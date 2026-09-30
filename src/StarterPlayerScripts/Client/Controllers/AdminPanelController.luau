@@ -46,22 +46,6 @@ local ITEMS = {
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
 	{ kind = "cmd", text = "🔁  Reset Daily Streak",  cmd = "/resetdaily", color = ORANGE },
 
-	{ kind = "header", text = "TUTORIAL" },
-	{ kind = "cmd", text = "🎓  Reset & Replay Tutorial", cmd = "/resettutorial", color = PURPLE },
-
-	{ kind = "header", text = "END OF ROUND" },
-	{ kind = "cmd", text = "💀  Results: You Lost",     cmd = "/results caught",  color = PURPLE },
-	{ kind = "cmd", text = "🏃  Results: You Escaped",  cmd = "/results escaped", color = PURPLE },
-	{ kind = "cmd", text = "😢  Results: Team Escaped", cmd = "/results team",    color = PURPLE },
-	{ kind = "cmd", text = "⏱  Results: Out Of Time",  cmd = "/results timeup",  color = PURPLE },
-	{ kind = "cmd", text = "👁  Spectate (fake caught)", cmd = "/spectate",     color = ORANGE },
-	{ kind = "cmd", text = "👁  Spectate Off",           cmd = "/spectate off", color = ORANGE },
-	{ kind = "cmd", text = "🚪  Hide (nearest spot)",     cmd = "/hide",         color = ORANGE },
-	{ kind = "cmd", text = "🚪  Leave Hiding Spot",       cmd = "/hide off",     color = ORANGE },
-
-	{ kind = "header", text = "JOE AI" },
-	{ kind = "cmd", text = "🧠  Joe Debug Overlay (F7)", cmd = "/joedebug", color = PURPLE },
-
 	{ kind = "header", text = "DANGER" },
 	{ kind = "cmd", text = "♻  RESET DATA (kick)", cmd = "/reset", color = RED, confirm = true },
 }

@@ -24,7 +24,7 @@ local CLEANUP_SECONDS = 10
 local WORLD_ROLLOFF_MIN = 10
 local WORLD_ROLLOFF_MAX = 70
 
--- "npc" is Joe's reactions: any lower and the 3D falloff makes them inaudible at normal camera range.
+-- "npc" cues: any lower and the 3D falloff makes them inaudible at normal camera range.
 local SOURCE_VOLUME_SCALE: { [string]: number } = {
 	npc = 0.8,
 }
@@ -366,7 +366,7 @@ function SFXController:ToggleDebugOverlay()
 	end
 end
 
--- The single owner of the click sound; UITweenController must not play it too or clicks double up.
+-- The single owner of the click sound.
 function SFXController:_bindButton(inst: Instance)
 	if inst:IsA("GuiButton") then
 		-- A reparented button fires DescendantAdded again.

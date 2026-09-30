@@ -21,7 +21,7 @@ local ClassResult = Packet("ClassResult")
 local ClassLeveledUp = Packet("ClassLeveledUp")
 local Notify = Packet("Notify")
 
-local DEFAULT_CLASS = "Scavenger"
+local DEFAULT_CLASS = "Standard"
 local EQUIP_GAP = 0.3
 
 local ClassService = {}
@@ -128,7 +128,7 @@ function ClassService:Equip(player: Player, classId: string): (boolean, string?)
 	if not self:Owns(player, classId) then
 		return false, "NotOwned"
 	end
-	-- Perks are read live, so swapping mid-round would change a player's speed and carry mid-chase.
+	-- A tank is built from the equipped class when the round starts, so swapping mid-round would do nothing.
 	if Loader.RoundService:IsInRound(player) then
 		return false, "InRound"
 	end

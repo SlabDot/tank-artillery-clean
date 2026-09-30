@@ -10,7 +10,7 @@ local WorldLabel = require(ReplicatedStorage.Shared.Util.WorldLabel)
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
 
-local ZONE_TAG = "JoeZone"
+local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
 local SIGN_SIZE = UDim2.fromOffset(260, 90)
 local SIGN_MAX_DISTANCE = 150

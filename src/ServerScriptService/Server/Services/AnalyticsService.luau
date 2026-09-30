@@ -125,11 +125,6 @@ function AnalyticsService:LogOnboardingStep(player: Player, step: number): boole
 	return true
 end
 
--- The tutorial's numbering is the funnel's first steps (see OnboardingFunnel).
-function AnalyticsService:LogTutorialStep(player: Player, step: number)
-	self:LogOnboardingStep(player, step)
-end
-
 -- Returns true if the step was newly logged.
 function AnalyticsService:LogJoinStep(player: Player, step: number): boolean
 	if not player or not player.Parent then return false end
@@ -148,14 +143,6 @@ function AnalyticsService:LogJoinStep(player: Player, step: number): boolean
 		end)
 	end
 	return true
-end
-
-function AnalyticsService:LogTutorialCompleted(player: Player)
-	if not RobloxAnalytics then return end
-	if not player or not player.Parent then return end
-	safeLog(function()
-		RobloxAnalytics:LogCustomEvent(player, "TutorialCompleted", 1)
-	end)
 end
 
 function AnalyticsService:LogCustom(player: Player, eventName: string, value: number?, customData: any?)
@@ -181,7 +168,6 @@ local SKU_TX: { [string]: string } = {
 	Playtime   = "TimedReward",
 	Round      = "Gameplay",
 	Quest      = "Gameplay",
-	Tutorial   = "Onboarding",
 	Group      = "Gameplay",
 	RobuxPack  = "IAP",
 	Admin      = "Gameplay",
@@ -244,7 +230,7 @@ end
 -- far fewer events. A flushed event carries the balance at flush time.
 local COALESCE_WINDOW = 30
 
--- Joe banks at round end, so nothing trickles yet.
+-- Rewards bank at round end, so nothing trickles yet.
 local TRICKLE_BUCKETS: { [string]: boolean } = {}
 
 local function isTrickle(sku: string): boolean
@@ -335,8 +321,9 @@ local function leaveBucket(player: Player): string
 	if player:GetAttribute("DataLoaded") ~= true then
 		return "Join:DuringProfileLoad"
 	end
-	if player:GetAttribute("TutorialCompleted") ~= true then
-		return "Tutorial:" .. Funnel.NameFor(funnelStep[player.UserId] or 0)
+	local step = funnelStep[player.UserId] or 0
+	if step < Funnel.Final then
+		return "Onboarding:" .. Funnel.NameFor(step)
 	end
 	return "Playing"
 end
@@ -393,17 +380,7 @@ function AnalyticsService:Start()
 		-- DataLoaded is false on a failed load: the player is being kicked.
 		if not player.Parent or player:GetAttribute("DataLoaded") ~= true then return end
 		AnalyticsService:LogJoinStep(player, 2)
-		local DataManager = Loader.DataManager
-		local completed = DataManager ~= nil and DataManager:GetValue(player, "Tutorial.Completed") == true
-		local tutorial = completed and "done"
-			or Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))
-
-		if completed then
-			AnalyticsService:MarkOnboardingStep(player, Funnel.TutorialFinal)
-		end
-
-		warn(("[Join] tutorial=%s funnel=%s"):format(
-			tutorial, Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))))
+		warn(("[Join] funnel=%s"):format(Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))))
 	end
 	Players.PlayerAdded:Connect(function(player) task.spawn(logJoin, player) end)
 	for _, player in ipairs(Players:GetPlayers()) do task.spawn(logJoin, player) end

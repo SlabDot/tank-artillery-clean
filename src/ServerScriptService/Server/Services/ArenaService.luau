@@ -1,0 +1,375 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local Log = require(ReplicatedStorage.Shared.Util.Log)
+local Maps = require(ReplicatedStorage.Shared.Util.Maps)
+local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+
+local ArenaState = Packet("ArenaState")
+local RequestArenaState = Packet("RequestArenaState")
+local TankUpdate = Packet("TankUpdate")
+local AimUpdate = Packet("AimUpdate")
+local MoveIntent = Packet("MoveIntent")
+
+local DEFAULT_ORIGIN = Vector3.new(0, 300, 0)
+local MOVE_BROADCAST_GAP = 0.1
+local SLOPE_LOOKAHEAD = 2
+local EDGE_MARGIN = 6
+
+export type Tank = {
+	player: Player,
+	userId: number,
+	team: number,
+	classId: string,
+	x: number,
+	y: number,
+	angle: number,
+	power: number,
+	health: number,
+	maxHealth: number,
+	fuel: number,
+	maxFuel: number,
+	moveSpeed: number,
+	damageMul: number,
+	blastMul: number,
+	alive: boolean,
+	ammo: { [string]: number },
+	moveDir: number,
+	moveUntil: number,
+}
+
+local ArenaService = {}
+
+local log = Log.new("ArenaService")
+local heights: Terrain.Heights = {}
+local tanks: { Tank } = {}
+local tankOf: { [Player]: Tank } = {}
+local origin = DEFAULT_ORIGIN
+local seed = 0
+local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
+local built = false
+local activeTank: Tank? = nil
+local lastMoveBroadcast = 0
+local lastAim: { [Player]: number } = {}
+
+local function view(tank: Tank): { [string]: any }
+	return {
+		userId = tank.userId,
+		team = tank.team,
+		name = tank.player.DisplayName,
+		classId = tank.classId,
+		x = tank.x,
+		y = tank.y,
+		angle = tank.angle,
+		power = tank.power,
+		health = tank.health,
+		maxHealth = tank.maxHealth,
+		fuel = tank.fuel,
+		maxFuel = tank.maxFuel,
+		alive = tank.alive,
+		ammo = tank.ammo,
+	}
+end
+
+local function views(): { { [string]: any } }
+	local list = {}
+	for _, tank in tanks do
+		table.insert(list, view(tank))
+	end
+	return list
+end
+
+local function snapshot(matchId: number): { [string]: any }
+	return {
+		matchId = matchId,
+		mode = mode,
+		seed = seed,
+		heights = heights,
+		origin = origin,
+		tanks = views(),
+	}
+end
+
+local function shuffle<T>(list: { T })
+	for index = #list, 2, -1 do
+		local swap = math.random(index)
+		list[index], list[swap] = list[swap], list[index]
+	end
+end
+
+local function teamSeating(players: { Player }, teamOf: { [Player]: number }): { Player }
+	local sides: { { Player } } = { {}, {} }
+	for _, player in players do
+		table.insert(sides[if teamOf[player] == 2 then 2 else 1], player)
+	end
+	shuffle(sides[1])
+	shuffle(sides[2])
+	local seating = {}
+	for index = 1, math.max(#sides[1], #sides[2]) do
+		for _, side in sides do
+			if side[index] then
+				table.insert(seating, side[index])
+			end
+		end
+	end
+	return seating
+end
+
+local function spawnPositions(count: number, shuffled: boolean): { number }
+	local width = Terrain.Width()
+	local inset = width * ArenaConfig.SpawnInset
+	local span = width - inset * 2
+	local slots = {}
+	for index = 1, count do
+		table.insert(slots, inset + span * (index - 0.5) / count)
+	end
+	if shuffled then
+		shuffle(slots)
+	end
+	return slots
+end
+
+local function newTank(player: Player, x: number, team: number): Tank
+	local ClassService = Loader.ClassService
+	local perk = function(name: string): number
+		return if ClassService then ClassService:Perk(player, name) else (if string.sub(name, -3) == "Mul" then 1 else 0)
+	end
+
+	local maxHealth = math.floor(TankConfig.MaxHealth * perk("HealthMul"))
+	local maxFuel = TankConfig.Fuel * perk("FuelMul")
+	local ammo: { [string]: number } = {}
+	for id, weapon in WeaponConfig.Weapons do
+		if weapon.ammo then
+			ammo[id] = weapon.ammo + math.floor(perk("AmmoAdd"))
+		end
+	end
+
+	return {
+		player = player,
+		userId = player.UserId,
+		team = team,
+		classId = if ClassService then ClassService:Equipped(player) else "Standard",
+		x = x,
+		y = Terrain.HeightAt(heights, x),
+		angle = if x < Terrain.Width() / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
+		power = TankConfig.PowerStart,
+		health = maxHealth,
+		maxHealth = maxHealth,
+		fuel = maxFuel,
+		maxFuel = maxFuel,
+		moveSpeed = TankConfig.MoveSpeed * perk("MoveSpeedMul"),
+		damageMul = perk("DamageMul"),
+		blastMul = perk("BlastRadiusMul"),
+		alive = true,
+		ammo = ammo,
+		moveDir = 0,
+		moveUntil = 0,
+	}
+end
+
+local function tryMove(tank: Tank, dt: number)
+	if tank.moveDir == 0 or os.clock() > tank.moveUntil or tank.fuel <= 0 then
+		return false
+	end
+
+	local step = math.min(tank.moveSpeed * dt, tank.fuel)
+	local target = math.clamp(tank.x + tank.moveDir * step, EDGE_MARGIN, Terrain.Width() - EDGE_MARGIN)
+	local ahead = math.clamp(tank.x + tank.moveDir * SLOPE_LOOKAHEAD, 0, Terrain.Width())
+	local rise = Terrain.HeightAt(heights, ahead) - Terrain.HeightAt(heights, tank.x)
+	if rise / SLOPE_LOOKAHEAD > TankConfig.MaxSlope then
+		return false
+	end
+
+	local moved = math.abs(target - tank.x)
+	if moved < 1e-4 then
+		return false
+	end
+	tank.fuel -= moved
+	tank.x = target
+	tank.y = Terrain.HeightAt(heights, tank.x)
+	return true
+end
+
+function ArenaService:IsBuilt(): boolean
+	return built
+end
+
+function ArenaService:Heights(): Terrain.Heights
+	return heights
+end
+
+function ArenaService:Tanks(): { Tank }
+	return tanks
+end
+
+function ArenaService:TankOf(player: Player): Tank?
+	return tankOf[player]
+end
+
+function ArenaService:Views(): { { [string]: any } }
+	return views()
+end
+
+function ArenaService:View(tank: Tank): { [string]: any }
+	return view(tank)
+end
+
+function ArenaService:Mode(): RoundConfig.ModeId
+	return mode
+end
+
+function ArenaService:Build(
+	players: { Player },
+	matchId: number,
+	buildMode: RoundConfig.ModeId?,
+	teamOf: { [Player]: number }?
+): boolean
+	self:Teardown()
+	if #players < 1 then
+		return false
+	end
+
+	seed = math.random(1, 2 ^ 30)
+	heights = Terrain.Generate(seed)
+	origin = Maps.Origin("Arena") or DEFAULT_ORIGIN
+
+	mode = buildMode or RoundConfig.DefaultMode
+	local teams = if mode == "Teams" and teamOf then teamOf else {}
+	local seating = if mode == "Teams" and teamOf then teamSeating(players, teamOf) else players
+	local slots = spawnPositions(#seating, mode ~= "Teams")
+	for index, player in seating do
+		local tank = newTank(player, slots[index], teams[player] or 0)
+		table.insert(tanks, tank)
+		tankOf[player] = tank
+	end
+	built = true
+
+	ArenaState:Fire(snapshot(matchId))
+	log:Info("arena built: seed %d, %d tank(s)", seed, #tanks)
+	return true
+end
+
+function ArenaService:Teardown()
+	table.clear(tanks)
+	table.clear(tankOf)
+	table.clear(lastAim)
+	heights = {}
+	activeTank = nil
+	built = false
+	mode = RoundConfig.DefaultMode
+end
+
+function ArenaService:SetActive(player: Player?)
+	if activeTank then
+		activeTank.moveDir = 0
+	end
+	local tank = if player then tankOf[player] else nil
+	activeTank = if tank and tank.alive then tank else nil
+	if activeTank then
+		activeTank.fuel = activeTank.maxFuel
+		TankUpdate:Fire(view(activeTank))
+	end
+end
+
+function ArenaService:Remove(player: Player)
+	local tank = tankOf[player]
+	if not tank or not tank.alive then
+		return
+	end
+	tank.alive = false
+	tank.moveDir = 0
+	if activeTank == tank then
+		activeTank = nil
+	end
+	TankUpdate:Fire(view(tank))
+end
+
+function ArenaService:Carve(cx: number, cy: number, radius: number): (number?, number?, { number })
+	local first, last = Terrain.Carve(heights, cx, cy, radius)
+	local slice = {}
+	if first and last then
+		table.move(heights, first, last, 1, slice)
+	end
+	for _, tank in tanks do
+		if tank.alive then
+			tank.y = Terrain.HeightAt(heights, tank.x)
+		end
+	end
+	return first, last, slice
+end
+
+function ArenaService:Init() end
+
+function ArenaService:Start()
+	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
+		if built then
+			ArenaState:FireClient(player, snapshot(Loader.RoundService:GetMatchId()))
+		end
+	end)
+
+	AimUpdate.OnServerEvent:Connect(function(player: Player, data: any)
+		local tank = tankOf[player]
+		if type(data) ~= "table" or tank == nil or tank ~= activeTank or type(data.angle) ~= "number" then
+			return
+		end
+		local now = os.clock()
+		if now - (lastAim[player] or 0) < TankConfig.AimSendGap then
+			return
+		end
+		lastAim[player] = now
+
+		local power = if type(data.power) == "number" then data.power else tank.power
+		if data.angle ~= data.angle or power ~= power then
+			return
+		end
+		tank.angle = math.clamp(data.angle, TankConfig.AngleMin, TankConfig.AngleMax)
+		tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
+		AimUpdate:Fire({ userId = tank.userId, angle = tank.angle, power = tank.power })
+	end)
+
+	MoveIntent.OnServerEvent:Connect(function(player: Player, data: any)
+		local tank = tankOf[player]
+		if type(data) ~= "table" or tank == nil or tank ~= activeTank then
+			return
+		end
+		local dir = data.dir
+		if dir ~= -1 and dir ~= 0 and dir ~= 1 then
+			return
+		end
+		tank.moveDir = dir
+		tank.moveUntil = os.clock() + TankConfig.MoveIntentTimeout
+	end)
+
+	RunService.Heartbeat:Connect(function(dt)
+		local tank = activeTank
+		if not tank or not tank.alive then
+			return
+		end
+		local moved = tryMove(tank, dt)
+		local now = os.clock()
+		if moved and now - lastMoveBroadcast >= MOVE_BROADCAST_GAP then
+			lastMoveBroadcast = now
+			TankUpdate:Fire(view(tank))
+		elseif not moved and tank.moveDir ~= 0 then
+			tank.moveDir = 0
+			TankUpdate:Fire(view(tank))
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		lastAim[player] = nil
+	end)
+end
+
+return ArenaService

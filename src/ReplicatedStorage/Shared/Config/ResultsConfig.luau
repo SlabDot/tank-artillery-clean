@@ -1,7 +1,7 @@
 --!strict
 -- The end-of-round screen: what it says for each way a round can end, and what its two
--- buttons offer. The key is picked from the player's own status first, so an escapee never
--- reads "you lost" because the team was wiped behind them.
+-- buttons offer. A drawn or abandoned round reads the same for everyone; otherwise the
+-- player's own status decides between Won and Lost.
 
 export type Result = {
 	title: string,
@@ -11,21 +11,21 @@ export type Result = {
 local ResultsConfig = {}
 
 ResultsConfig.Results = {
-	Escaped = {
-		title = "YOU ESCAPED!",
-		quote = "You made it out. Joe is still in there, waiting.",
+	Won = {
+		title = "VICTORY!",
+		quote = "Last tank standing.",
 	},
-	TeamEscaped = {
-		title = "THEY GOT OUT",
-		quote = "Your team escaped without you.",
+	Lost = {
+		title = "DESTROYED",
+		quote = "Your tank is scrap. Shape the next shot better.",
 	},
-	Caught = {
-		title = "YOU LOST :(",
-		quote = "Everyone died.. Joe continues his plans.",
+	Draw = {
+		title = "DRAW",
+		quote = "Nobody walked away from that one.",
 	},
-	TimeUp = {
-		title = "OUT OF TIME",
-		quote = "Joe outlasted you. The house keeps its secrets.",
+	Abandoned = {
+		title = "MATCH CANCELLED",
+		quote = "Everyone left the arena.",
 	},
 } :: { [string]: Result }
 
@@ -43,7 +43,7 @@ ResultsConfig.Revive = {
 }
 
 ResultsConfig.PlayAgain = {
-	Label = "Play again with the same team (%d)",
+	Label = "Play again with the same players (%d)",
 	Queued = "Queued for the next round (%d)",
 }
 

@@ -4,13 +4,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Signal = require(ReplicatedStorage.Packages.Signal)
 
-export type JoeState = "Idle" | "Routine" | "Suspicious" | "Chase" | "Search" | "Stunned" | "Away"
 export type RoundPhase = "Lobby" | "Countdown" | "Active" | "Ending"
-export type RoundOutcome = "Escaped" | "Caught" | "TimeUp"
-export type NoiseKind = "Footstep" | "Sprint" | "Door" | "Drop" | "Throw" | "Break" | "Craft" | "Scripted"
-export type MaterialRarity = "Common" | "Uncommon" | "Rare" | "Secret"
-export type ClassId = "Scavenger" | "Runner" | "Ghost" | "Tinkerer" | "Medic" | "Scout"
-export type StunCause = "Sabotage" | "Trap" | "Item"
+export type RoundOutcome = "Won" | "Draw" | "Abandoned"
+export type ClassId = "Standard" | "Heavy" | "Scout" | "Sapper" | "Marksman"
 
 export type Connection = Signal.Connection
 
@@ -22,29 +18,13 @@ export type Event<T...> = {
 
 export type GameEvents = {
 	RoundStarted: Event<(number, { Player })>,
-	RoundEnded: Event<(number, RoundOutcome, number)>,
+	RoundEnded: Event<(number, RoundOutcome, Player?)>,
+	TeamRoundEnded: Event<(number, number?)>,
 	PlayerJoinedRound: Event<(Player, number)>,
-	PlayerSpotted: Event<(Player, Vector3)>,
-	ChaseStarted: Event<(Player)>,
-	ChaseEnded: Event<(Player, number)>,
-	NoiseEmitted: Event<(Player?, NoiseKind, Vector3, number)>,
-	DoorOpened: Event<(Player?, string)>,
-	ObjectCrafted: Event<(Player, string)>,
-	ObjectUsed: Event<(Player, string, string?)>,
-	MaterialCollected: Event<(Player, string, MaterialRarity)>,
-	RecipeDiscovered: Event<(Player, string)>,
-	ObjectiveCompleted: Event<(Player, string, number)>,
-	SecretFound: Event<(Player, string)>,
-	PlayerHidden: Event<(Player, string, boolean)>,
-	PlayerDowned: Event<(Player)>,
-	PlayerRevived: Event<(Player, Player)>,
-	PlayerEscaped: Event<(Player, number)>,
-	PlayerGrabbed: Event<(Player, number, number)>,
-	PlayerCaught: Event<(Player, number)>,
-	JoeStateChanged: Event<(JoeState, JoeState)>,
-	JoeStunned: Event<(Player?, StunCause, number)>,
-	JoeDeparted: Event<(number)>,
-	JoeReturned: Event<()>,
+	TurnStarted: Event<(Player, number)>,
+	ShotFired: Event<(Player, string)>,
+	TankDamaged: Event<(Player, Player?, number)>,
+	TankDestroyed: Event<(Player, Player?)>,
 	CurrencyEarned: Event<(Player, number, string)>,
 	ClassEquipped: Event<(Player, ClassId)>,
 	ClassUnlocked: Event<(Player, ClassId)>,
@@ -62,28 +42,12 @@ end
 local GameEvents: GameEvents = {
 	RoundStarted = event(),
 	RoundEnded = event(),
+	TeamRoundEnded = event(),
 	PlayerJoinedRound = event(),
-	PlayerSpotted = event(),
-	ChaseStarted = event(),
-	ChaseEnded = event(),
-	NoiseEmitted = event(),
-	DoorOpened = event(),
-	ObjectCrafted = event(),
-	ObjectUsed = event(),
-	MaterialCollected = event(),
-	RecipeDiscovered = event(),
-	ObjectiveCompleted = event(),
-	SecretFound = event(),
-	PlayerHidden = event(),
-	PlayerDowned = event(),
-	PlayerRevived = event(),
-	PlayerEscaped = event(),
-	PlayerGrabbed = event(),
-	PlayerCaught = event(),
-	JoeStateChanged = event(),
-	JoeStunned = event(),
-	JoeDeparted = event(),
-	JoeReturned = event(),
+	TurnStarted = event(),
+	ShotFired = event(),
+	TankDamaged = event(),
+	TankDestroyed = event(),
 	CurrencyEarned = event(),
 	ClassEquipped = event(),
 	ClassUnlocked = event(),

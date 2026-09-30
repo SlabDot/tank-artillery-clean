@@ -16,8 +16,6 @@ local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
 -- Player.Chatted does not fire server-side. A client controller relays "/" chat.
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
-local RoundStatePacket = Packet("RoundState")
-local RoundResultPacket = Packet("RoundResult")
 
 local ADMINS = GameConfig.Admins or {}
 
@@ -45,7 +43,7 @@ local function isAdmin(player: Player): boolean
 	return false
 end
 
-local HELP = "Commands: /currency n, /setcurrency n, /resettutorial, /results [kind], /spectate [off], /joedebug [on|off], /reset [name|all] (alias /wipe)"
+local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe)"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -152,135 +150,6 @@ end
 
 handlers["reset"] = doReset
 handlers["wipe"] = doReset
-
--- The end-of-round screen is fed by RoundResult plus the Ending phase of RoundState, so this
--- sends that pair to the CALLER only. A real round's next broadcast overwrites it, which is
--- what makes both of these safe to fire mid-match.
-local RESULT_KINDS: { [string]: { outcome: string, status: string } } = {
-	caught = { outcome = "Caught", status = "Caught" },
-	escaped = { outcome = "Escaped", status = "Escaped" },
-	team = { outcome = "Escaped", status = "Caught" },
-	timeup = { outcome = "TimeUp", status = "Alive" },
-}
-
-local function sendPhase(player: Player, phase: string, duration: number, players: { any }?)
-	RoundStatePacket:FireClient(player, {
-		phase = phase,
-		startedAt = TimerKit.Now(),
-		duration = duration,
-		matchId = -1,
-		players = players or {},
-	})
-end
-
-handlers["results"] = function(player, args)
-	local kind = (args[1] or "caught"):lower()
-	if kind == "off" then
-		sendPhase(player, "Lobby", 0)
-		reply(player, "Results screen closed", "success")
-		return
-	end
-
-	local result = RESULT_KINDS[kind]
-	if not result then
-		reply(player, "Usage: /results [caught|escaped|team|timeup|off] [seconds]", "error")
-		return
-	end
-
-	local seconds = tonumber(args[2]) or RoundConfig.Phases.Ending
-	seconds = math.clamp(seconds, 1, 300)
-
-	sendPhase(player, "Ending", seconds)
-	RoundResultPacket:FireClient(player, {
-		outcome = result.outcome,
-		status = result.status,
-		matchId = -1,
-		secondsLeft = 0,
-	})
-	reply(player, ("Results: %s for %ds"):format(kind, seconds), "success")
-
-	task.delay(seconds + 0.5, function()
-		if player.Parent then
-			sendPhase(player, "Lobby", 0)
-		end
-	end)
-end
-
--- Previews the spectate flow without a round or a catch: tells one client it is dead while
--- everyone else is alive.
-handlers["spectate"] = function(player, args)
-	if (args[1] or ""):lower() == "off" then
-		sendPhase(player, "Lobby", 0)
-		reply(player, "Spectate off", "success")
-		return
-	end
-
-	local players = { { userId = player.UserId, status = "Caught" } }
-	for _, other in Players:GetPlayers() do
-		if other ~= player then
-			table.insert(players, { userId = other.UserId, status = "Alive" })
-		end
-	end
-	if #players < 2 then
-		reply(player, "Nobody else in this server to spectate", "error")
-		return
-	end
-
-	sendPhase(player, "Active", RoundConfig.Phases.Active, players)
-	reply(player, ("Spectating %d player(s) — /spectate off to stop"):format(#players - 1), "success")
-end
-
-handlers["joedebug"] = function(player, args)
-	local JoeDebugService = Loader.JoeDebugService
-	local mode = (args[1] or ""):lower()
-	local enabled = if mode == "on" then true elseif mode == "off" then false else not JoeDebugService:IsViewing(player)
-	JoeDebugService:SetEnabled(player, enabled)
-	reply(player, if enabled then "Joe debug on" else "Joe debug off", "success")
-end
-
--- Hiding is a round mechanic, and a round needs a house and a party; this reaches the same
--- service without one. Reach still applies: stand at the locker.
-local HIDE_SEARCH_STUDS = 30
-
-handlers["hide"] = function(player, args)
-	local Hiding = Loader.HidingService
-	if not Hiding then
-		reply(player, "HidingService unavailable", "error")
-		return
-	end
-	if (args[1] or ""):lower() == "off" then
-		reply(player, if Hiding:Leave(player, "Command") then "Out" else "You are not hiding", "info")
-		return
-	end
-
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not (root and root:IsA("BasePart")) then
-		reply(player, "No character", "error")
-		return
-	end
-
-	local spotId = Hiding:NearestSpot(root.Position, HIDE_SEARCH_STUDS)
-	if not spotId then
-		reply(player, "No hiding spot within " .. HIDE_SEARCH_STUDS .. " studs", "error")
-		return
-	end
-	if Hiding:Enter(player, spotId, true) then
-		reply(player, "Hidden in " .. spotId .. " — E to leave, Q to peek", "success")
-	else
-		reply(player, "Could not enter " .. spotId .. " (full, on cooldown, or out of reach)", "error")
-	end
-end
-
-handlers["resettutorial"] = function(player)
-	local TS = Loader.TutorialService
-	if TS and typeof(TS.ResetForPlayer) == "function" then
-		TS:ResetForPlayer(player)
-		reply(player, "Tutorial reset — replaying from step 1", "success")
-	else
-		reply(player, "TutorialService unavailable", "error")
-	end
-end
 
 local function onChat(player: Player, message: string)
 	if type(message) ~= "string" or message:sub(1, 1) ~= "/" then return end

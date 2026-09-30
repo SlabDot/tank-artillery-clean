@@ -9,7 +9,6 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
-local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
@@ -19,19 +18,14 @@ local RoundResult = Packet("RoundResult")
 local LeaveMatch = Packet("LeaveMatch")
 
 local TICK_SECONDS = 0.25
-local SPAWN_LIFT = 3
-local STREAM_TIMEOUT = 5
-local LOBBY_READY_ATTRIBUTE = "LobbyReady"
-local DEFAULT_DIFFICULTY =
-	RoundConfig.Difficulty.Tiers[RoundConfig.Difficulty.Default] :: RoundConfig.Difficulty
+local MIN_TANKS = 2
 
-export type PlayerStatus = "Alive" | "Escaped" | "Caught" | "Left"
+export type PlayerStatus = "Alive" | "Dead" | "Left"
 
 type MatchPlayer = {
 	player: Player,
 	status: PlayerStatus,
-	joinedAt: number,
-	seat: number,
+	team: number,
 }
 
 local RoundService = {}
@@ -40,26 +34,31 @@ local log = Log.new("RoundService")
 local phase: RoundConfig.Phase = "Lobby"
 local phaseTimer: TimerKit.Timer = TimerKit.Start(0)
 local matchId = 0
+local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local matchPlayers: { [Player]: MatchPlayer } = {}
 local lobbyCooldown: TimerKit.Timer? = nil
-local difficulty: RoundConfig.DifficultyId = RoundConfig.Difficulty.Default
 
-local function statusList(): { { userId: number, status: PlayerStatus } }
-	local list: { { userId: number, status: PlayerStatus } } = {}
+local function statusList(): { { userId: number, status: PlayerStatus, team: number } }
+	local list: { { userId: number, status: PlayerStatus, team: number } } = {}
 	for player, entry in matchPlayers do
-		table.insert(list, { userId = player.UserId, status = entry.status })
+		table.insert(list, { userId = player.UserId, status = entry.status, team = entry.team })
 	end
 	return list
 end
 
-local function broadcastState()
-	RoundState:Fire({
+local function statePayload(): { [string]: any }
+	return {
 		phase = phase,
 		startedAt = phaseTimer.startedAt,
 		duration = phaseTimer.duration,
 		matchId = matchId,
+		mode = mode,
 		players = statusList(),
-	})
+	}
+end
+
+local function broadcastState()
+	RoundState:Fire(statePayload())
 end
 
 local function setPhase(next: RoundConfig.Phase, duration: number)
@@ -67,16 +66,6 @@ local function setPhase(next: RoundConfig.Phase, duration: number)
 	phaseTimer = TimerKit.Start(duration)
 	broadcastState()
 	log:Info("phase -> %s (%ds)", next, duration)
-end
-
-local function livingCount(): number
-	local n = 0
-	for _, entry in matchPlayers do
-		if entry.status == "Alive" then
-			n += 1
-		end
-	end
-	return n
 end
 
 local function countStatus(status: PlayerStatus): number
@@ -89,39 +78,6 @@ local function countStatus(status: PlayerStatus): number
 	return n
 end
 
-local function seatAt(player: Player, target: CFrame)
-	local character = player.Character
-	if not character or not character.PrimaryPart then
-		return
-	end
-
-	local lifted = target + Vector3.new(0, SPAWN_LIFT, 0)
-	-- The house is thousands of studs from the lobby, so it is not streamed in for this client
-	-- yet; without this the character can land before the floor under it exists and fall through.
-	local ok = pcall(function()
-		player:RequestStreamAroundAsync(lifted.Position, STREAM_TIMEOUT)
-	end)
-	if not ok then
-		log:Debug("stream-around for %s timed out; seating anyway", player.Name)
-	end
-
-	if not player.Character or player.Character ~= character or not character.Parent then
-		return
-	end
-	character:PivotTo(lifted)
-end
-
-local function sendToLobby(player: Player)
-	local spawns = Maps.LobbySpawns()
-	local spawn = spawns[math.random(math.max(1, #spawns))]
-	if not spawn then
-		log:Warn("no LobbySpawn in Lobby/Spawns; %s was not moved", player.Name)
-		return
-	end
-	seatAt(player, spawn.CFrame)
-	player:SetAttribute(LOBBY_READY_ATTRIBUTE, true)
-end
-
 local function setStatus(player: Player, status: PlayerStatus)
 	local entry = matchPlayers[player]
 	if not entry or entry.status == status then
@@ -131,42 +87,47 @@ local function setStatus(player: Player, status: PlayerStatus)
 	broadcastState()
 end
 
--- Quitting is the same shape as disconnecting: a quitter stops counting toward the end
--- conditions, so a team that all quits resolves the round instead of running over an empty house.
-function RoundService:Leave(player: Player): boolean
-	if not matchPlayers[player] then
-		return false
+local function soleSurvivor(): Player?
+	for player, entry in matchPlayers do
+		if entry.status == "Alive" then
+			return player
+		end
 	end
-	if phase ~= "Countdown" and phase ~= "Active" then
-		return false
-	end
-
-	matchPlayers[player] = nil
-	sendToLobby(player)
-	broadcastState()
-	log:Info("%s left match %d", player.Name, matchId)
-	return true
+	return nil
 end
 
-function RoundService:GetDifficulty(): RoundConfig.Difficulty
-	return RoundConfig.Difficulty.Tiers[difficulty] or DEFAULT_DIFFICULTY
+local function aliveTeams(): { number }
+	local seen: { [number]: boolean } = {}
+	local teams = {}
+	for _, entry in matchPlayers do
+		if entry.status == "Alive" and not seen[entry.team] then
+			seen[entry.team] = true
+			table.insert(teams, entry.team)
+		end
+	end
+	return teams
 end
 
--- Seats the player back at their own house spawn, which is how a survivable catch puts them
--- outside again without giving them a different corner of the yard each time.
-function RoundService:SendToEntrance(player: Player): boolean
-	local entry = matchPlayers[player]
-	if not entry or phase ~= "Active" then
-		return false
+local function firstAliveOf(team: number): Player?
+	for player, entry in matchPlayers do
+		if entry.status == "Alive" and entry.team == team then
+			return player
+		end
 	end
-	local spawns = Loader.HouseService:PlayerSpawns()
-	local spawn = spawns[entry.seat] or spawns[1]
-	if not spawn then
-		log:Warn("no house player spawn; %s was not moved to the entrance", player.Name)
-		return false
+	return nil
+end
+
+local function assignTeams(players: { Player }, teamSize: number): { [Player]: number }
+	local shuffled = table.clone(players)
+	for index = #shuffled, 2, -1 do
+		local swap = math.random(index)
+		shuffled[index], shuffled[swap] = shuffled[swap], shuffled[index]
 	end
-	seatAt(player, spawn.CFrame)
-	return true
+	local teams = {}
+	for index, player in shuffled do
+		teams[player] = math.min(2, (index - 1) // teamSize + 1)
+	end
+	return teams
 end
 
 function RoundService:GetPhase(): RoundConfig.Phase
@@ -177,9 +138,23 @@ function RoundService:GetMatchId(): number
 	return matchId
 end
 
+function RoundService:GetMode(): RoundConfig.ModeId
+	return mode
+end
+
+function RoundService:GetTeam(player: Player): number
+	local entry = matchPlayers[player]
+	return if entry then entry.team else 0
+end
+
+function RoundService:AreTeammates(a: Player, b: Player): boolean
+	local team = self:GetTeam(a)
+	return team ~= 0 and team == self:GetTeam(b)
+end
+
 function RoundService:IsInRound(player: Player): boolean
 	local entry = matchPlayers[player]
-	return entry ~= nil and entry.status == "Alive"
+	return entry ~= nil and entry.status == "Alive" and (phase == "Countdown" or phase == "Active")
 end
 
 function RoundService:GetStatus(player: Player): PlayerStatus?
@@ -193,6 +168,10 @@ function RoundService:GetPlayers(): { Player }
 		table.insert(list, player)
 	end
 	return list
+end
+
+function RoundService:AliveCount(): number
+	return countStatus("Alive")
 end
 
 function RoundService:SecondsRemaining(): number
@@ -209,37 +188,51 @@ function RoundService:CanStart(): boolean
 	return true
 end
 
-function RoundService:StartRound(
-	party: { Player },
-	difficultyId: RoundConfig.DifficultyId?,
-	countdownSeconds: number?
-): boolean
+-- Quitting and being dropped are the same shape: the player stops counting as alive and their
+-- tank leaves the arena, so the rest of the round resolves without waiting on them.
+function RoundService:Drop(player: Player): boolean
+	local entry = matchPlayers[player]
+	if not entry or entry.status ~= "Alive" then
+		return false
+	end
+	if phase ~= "Countdown" and phase ~= "Active" then
+		return false
+	end
+	setStatus(player, "Left")
+	Loader.ArenaService:Remove(player)
+	log:Info("%s left match %d", player.Name, matchId)
+	return true
+end
+
+function RoundService:StartRound(party: { Player }, countdownSeconds: number?, startMode: RoundConfig.ModeId?): boolean
 	if not self:CanStart() then
 		return false
 	end
-	if #party < 1 then
-		return false
-	end
 
-	local HouseService = Loader.HouseService
-	if not HouseService or not HouseService:Build() then
-		log:Warn("house failed validation; the round will not start")
-		Loader.MatchmakingService:SetOpen(true)
-		return false
-	end
+	local nextMode = startMode or RoundConfig.DefaultMode
+	local modeConfig = RoundConfig.Modes[nextMode]
 
-	matchId += 1
-	difficulty = if difficultyId and RoundConfig.Difficulty.Tiers[difficultyId]
-		then difficultyId
-		else RoundConfig.Difficulty.Default
-	table.clear(matchPlayers)
-	local seat = 0
+	local players = {}
 	for _, player in party do
 		if player.Parent then
-			seat += 1
-			matchPlayers[player] =
-				{ player = player, status = "Alive", joinedAt = TimerKit.Now(), seat = seat }
+			table.insert(players, player)
 		end
+	end
+	if #players < math.max(MIN_TANKS, modeConfig.minPlayers) or #players > modeConfig.maxPlayers then
+		return false
+	end
+
+	local teams = if modeConfig.teamSize > 0 then assignTeams(players, modeConfig.teamSize) else nil
+	matchId += 1
+	if not Loader.ArenaService:Build(players, matchId, nextMode, teams) then
+		log:Warn("arena failed to build; the round will not start")
+		return false
+	end
+
+	mode = nextMode
+	table.clear(matchPlayers)
+	for _, player in players do
+		matchPlayers[player] = { player = player, status = "Alive", team = if teams then teams[player] else 0 }
 	end
 
 	Loader.MatchmakingService:SetOpen(false)
@@ -247,101 +240,61 @@ function RoundService:StartRound(
 	return true
 end
 
--- Everyone left before the house opened. Nothing was played, so there is no result screen and
--- no lobby cooldown to sit through.
 function RoundService:_cancelCountdown()
 	table.clear(matchPlayers)
-	local HouseService = Loader.HouseService
-	if HouseService then
-		HouseService:Teardown()
-	end
+	Loader.ArenaService:Teardown()
 	lobbyCooldown = TimerKit.Start(0)
 	setPhase("Lobby", 0)
 	Loader.MatchmakingService:SetOpen(true)
-	log:Info("match %d cancelled: everyone left during the countdown", matchId)
+	log:Info("match %d cancelled: too few players left during the countdown", matchId)
 end
 
 function RoundService:_beginActive()
-	local HouseService = Loader.HouseService
-	local spawns = HouseService:PlayerSpawns()
-
-	for player, entry in matchPlayers do
-		local spawn = spawns[entry.seat] or spawns[1]
-		if spawn then
-			seatAt(player, spawn.CFrame)
-		end
-		player:SetAttribute(LOBBY_READY_ATTRIBUTE, false)
+	setPhase("Active", 0)
+	for player in matchPlayers do
 		GameEvents.PlayerJoinedRound:Fire(player, matchId)
-		entry.joinedAt = TimerKit.Now()
 	end
-
-	setPhase("Active", RoundConfig.Phases.Active)
 	GameEvents.RoundStarted:Fire(matchId, self:GetPlayers())
 end
 
--- Checked in RoundConfig.EndConditions order: all escaped, then all caught, then the clock.
-function RoundService:_resolveOutcome(): GameEvents.RoundOutcome?
-	local total = 0
-	for _ in matchPlayers do
-		total += 1
-	end
-	if total == 0 then
-		return "TimeUp"
-	end
-
-	if livingCount() == 0 then
-		if countStatus("Escaped") > 0 then
-			return "Escaped"
-		end
-		return "Caught"
-	end
-
-	if TimerKit.IsDone(phaseTimer) then
-		return "TimeUp"
-	end
-	return nil
-end
-
-function RoundService:EndRound(outcome: GameEvents.RoundOutcome)
-	if phase ~= "Active" and phase ~= "Countdown" then
+function RoundService:EndRound(outcome: GameEvents.RoundOutcome, winner: Player?, winnerTeam: number?)
+	if phase ~= "Active" then
 		return
 	end
 
-	local secondsLeft = TimerKit.Remaining(phaseTimer)
 	setPhase("Ending", RoundConfig.Phases.Ending)
-
-	local everyoneEscaped = countStatus("Escaped") > 0 and livingCount() == 0 and countStatus("Caught") == 0
 	for player, entry in matchPlayers do
 		if player.Parent then
-			local payout = Loader.RewardService:Settle(player, outcome, everyoneEscaped)
+			local teamWon = if mode == "Teams"
+				then winnerTeam ~= nil and entry.team == winnerTeam and entry.status ~= "Left"
+				else nil
+			local payout = Loader.RewardService:Settle(player, outcome, winner, teamWon)
 			RoundResult:FireClient(player, {
 				outcome = outcome,
 				status = entry.status,
+				mode = mode,
+				winnerTeam = winnerTeam,
+				team = entry.team,
+				winnerUserId = if winner then winner.UserId else nil,
 				matchId = matchId,
-				secondsLeft = secondsLeft,
 				currency = payout.currency,
 				xp = payout.xp,
+				damage = payout.damage,
+				kills = payout.kills,
 			})
 		end
 	end
 
-	GameEvents.RoundEnded:Fire(matchId, outcome, secondsLeft)
+	GameEvents.RoundEnded:Fire(matchId, outcome, winner)
+	if mode == "Teams" then
+		GameEvents.TeamRoundEnded:Fire(matchId, winnerTeam)
+	end
 	log:Info("match %d ended: %s", matchId, outcome)
 end
 
 function RoundService:_returnToLobby()
-	for player in matchPlayers do
-		if player.Parent then
-			sendToLobby(player)
-		end
-	end
 	table.clear(matchPlayers)
-
-	local HouseService = Loader.HouseService
-	if HouseService then
-		HouseService:Teardown()
-	end
-
+	Loader.ArenaService:Teardown()
 	lobbyCooldown = TimerKit.Start(RoundConfig.Phases.LobbyCooldown)
 	setPhase("Lobby", RoundConfig.Phases.LobbyCooldown)
 	Loader.MatchmakingService:SetOpen(true)
@@ -349,7 +302,7 @@ end
 
 function RoundService:_tick()
 	if phase == "Countdown" then
-		if next(matchPlayers) == nil then
+		if countStatus("Alive") < MIN_TANKS or (mode == "Teams" and #aliveTeams() < 2) then
 			self:_cancelCountdown()
 		elseif TimerKit.IsDone(phaseTimer) then
 			self:_beginActive()
@@ -358,9 +311,25 @@ function RoundService:_tick()
 	end
 
 	if phase == "Active" then
-		local outcome = self:_resolveOutcome()
-		if outcome then
-			self:EndRound(outcome)
+		local alive = countStatus("Alive")
+		if mode == "Teams" then
+			local teams = aliveTeams()
+			if #teams >= 2 then
+				return
+			end
+			if #teams == 1 then
+				self:EndRound("Won", firstAliveOf(teams[1]), teams[1])
+				return
+			end
+		elseif alive >= 2 then
+			return
+		end
+		if alive == 1 then
+			self:EndRound("Won", soleSurvivor())
+		elseif countStatus("Left") == 0 or countStatus("Dead") > 0 then
+			self:EndRound("Draw", nil)
+		else
+			self:EndRound("Abandoned", nil)
 		end
 		return
 	end
@@ -374,48 +343,25 @@ function RoundService:Init() end
 
 function RoundService:Start()
 	PacketGuard.connect(RequestRoundState, "RequestRoundState", 1, function(player)
-		RoundState:FireClient(player, {
-			phase = phase,
-			startedAt = phaseTimer.startedAt,
-			duration = phaseTimer.duration,
-			matchId = matchId,
-			players = statusList(),
-		})
+		RoundState:FireClient(player, statePayload())
 	end)
 
 	LeaveMatch.OnServerEvent:Connect(function(player)
-		self:Leave(player)
+		self:Drop(player)
 	end)
 
-	GameEvents.PlayerEscaped:Connect(function(player)
-		setStatus(player, "Escaped")
+	GameEvents.TankDestroyed:Connect(function(victim: Player)
+		setStatus(victim, "Dead")
 	end)
 
-	GameEvents.PlayerCaught:Connect(function(player)
-		setStatus(player, "Caught")
-	end)
-
-	local function bindPlayer(player: Player)
-		player:SetAttribute(LOBBY_READY_ATTRIBUTE, false)
-		player.CharacterAdded:Connect(function()
-			local entry = matchPlayers[player]
-			if not entry or entry.status ~= "Alive" then
-				task.defer(sendToLobby, player)
-			end
-		end)
-	end
-
-	for _, player in Players:GetPlayers() do
-		bindPlayer(player)
-	end
-	Players.PlayerAdded:Connect(bindPlayer)
-
-	-- A player who leaves mid-round must stop counting toward the end conditions, or a round
-	-- whose last living player disconnects never resolves.
+	-- A player who disconnects must stop counting as alive, or a round whose last living
+	-- opponent disconnects never resolves.
 	Players.PlayerRemoving:Connect(function(player)
 		if matchPlayers[player] then
-			matchPlayers[player] = nil
-			broadcastState()
+			self:Drop(player)
+			if phase == "Lobby" or phase == "Ending" then
+				matchPlayers[player] = nil
+			end
 		end
 	end)
 

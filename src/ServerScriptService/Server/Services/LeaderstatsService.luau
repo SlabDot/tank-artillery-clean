@@ -10,7 +10,7 @@ local TICK_INTERVAL = 1
 
 local LeaderstatsService = {}
 
-local stats: { [Player]: { folder: Folder, time: StringValue, currency: IntValue, escapes: IntValue } } = {}
+local stats: { [Player]: { folder: Folder, time: StringValue, currency: IntValue, wins: IntValue } } = {}
 
 local function dataReady(player: Player): boolean
 	return player ~= nil and player.Parent ~= nil and player:GetAttribute("DataLoaded") == true
@@ -39,8 +39,8 @@ function LeaderstatsService:_push(player: Player)
 	local data = profile.Data
 
 	entry.currency.Value = math.max(0, math.floor(tonumber(data.Currency) or 0))
-	local escapes = if type(data.Stats) == "table" then tonumber(data.Stats.Escapes) else nil
-	entry.escapes.Value = math.max(0, math.floor(escapes or 0))
+	local wins = if type(data.Stats) == "table" then tonumber(data.Stats.Wins) else nil
+	entry.wins.Value = math.max(0, math.floor(wins or 0))
 
 	-- profile.Playtime is only banked on release, so the current session is added on top.
 	local lifetime = math.max(0, tonumber(data.Playtime) or 0)
@@ -73,13 +73,13 @@ function LeaderstatsService:_build(player: Player)
 	-- Creation order is the column order in the player list.
 	local time = ensureChild(folder, "Time", "StringValue") :: StringValue
 	local currency = ensureChild(folder, "Currency", "IntValue") :: IntValue
-	local escapes = ensureChild(folder, "Escapes", "IntValue") :: IntValue
+	local wins = ensureChild(folder, "Wins", "IntValue") :: IntValue
 
 	stats[player] = {
 		folder = folder,
 		time = time,
 		currency = currency,
-		escapes = escapes,
+		wins = wins,
 	}
 	self:_push(player)
 end

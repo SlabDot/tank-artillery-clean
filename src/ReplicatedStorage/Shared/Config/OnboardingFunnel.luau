@@ -1,36 +1,29 @@
 --!strict
---[[
-	OnboardingFunnel: the new-player funnel from docs/ROADMAP.md — joined, lobby shown,
-	queue entered, match started, first material, first craft, first escape. Every step is
-	re-exported from TutorialSteps so the two can't drift.
-
-	A step can land in a later session, so AnalyticsService:LogOnboardingStep dedupes
-	against the persisted profile field FunnelStep and keys the event by userId.
-
-	The analytics dashboard keys history by step name: renumber freely, never rename a live step.
---]]
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TutorialSteps = require(ReplicatedStorage.Shared.Config.TutorialSteps)
+-- The new-player funnel: joined, lobby shown, queue entered, match started, first shot, first win.
+-- AnalyticsService:LogOnboardingStep dedupes against the persisted FunnelStep and keys the event
+-- by userId, so a step can land in a later session.
+-- The analytics dashboard keys history by step name: renumber freely, never rename a live step.
 
 local OnboardingFunnel = {}
 
-OnboardingFunnel.Started = TutorialSteps.Started
-OnboardingFunnel.LobbyShown = TutorialSteps.LobbyShown
-OnboardingFunnel.ClassPicked = TutorialSteps.ClassPicked
-OnboardingFunnel.QueueEntered = TutorialSteps.QueueEntered
-OnboardingFunnel.MatchStarted = TutorialSteps.MatchStarted
-OnboardingFunnel.FirstMaterialPicked = TutorialSteps.FirstMaterialPicked
-OnboardingFunnel.FirstCraft = TutorialSteps.FirstCraft
-OnboardingFunnel.FirstEscape = TutorialSteps.FirstEscape
+OnboardingFunnel.Started = 1
+OnboardingFunnel.LobbyShown = 2
+OnboardingFunnel.QueueEntered = 3
+OnboardingFunnel.MatchStarted = 4
+OnboardingFunnel.FirstShot = 5
+OnboardingFunnel.FirstWin = 6
 
 -- Reaching this step ends the funnel.
-OnboardingFunnel.Final = OnboardingFunnel.FirstEscape
+OnboardingFunnel.Final = OnboardingFunnel.FirstWin
 
--- Steps at or below this are driven by the tutorial overlay; above it, by gameplay services.
-OnboardingFunnel.TutorialFinal = TutorialSteps.Final
-
-OnboardingFunnel.Names = TutorialSteps.Names
+OnboardingFunnel.Names = {
+	[1] = "Started",
+	[2] = "LobbyShown",
+	[3] = "QueueEntered",
+	[4] = "MatchStarted",
+	[5] = "FirstShot",
+	[6] = "FirstWin",
+} :: { [number]: string }
 
 function OnboardingFunnel.NameFor(step: number?): string
 	local s = tonumber(step) or 0

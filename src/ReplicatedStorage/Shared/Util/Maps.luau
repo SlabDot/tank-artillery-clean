@@ -1,29 +1,16 @@
 --!strict
 -- The only module that knows literal Workspace paths. Everything else asks Maps.
--- Paths and names come from docs/WORLD.md §2; changing one there changes it here and nowhere else.
+-- Names come from docs/WORLD.md; changing one there changes it here and nowhere else.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 
-export type OriginName = "Lobby" | "House" | "PowerPlant"
+export type OriginName = "Lobby" | "Arena"
 
--- Every folder a builder must author. MatchProps is deliberately absent: code creates it.
--- Property and PowerPlant are not required until Joe's car trip is built.
-local REQUIRED_PATHS = {
-	"Lobby",
-	"Lobby/Spawns",
-	"House",
-	"House/Doors",
-	"House/Windows",
-	"Interior",
-	"Rooms",
-}
-local REQUIRED_ORIGINS: { OriginName } = { "Lobby", "House" }
-
-local MATCH_PROPS = "MatchProps"
-local MATCH_PROPS_CHILDREN = { "Materials", "Crafted" }
+local REQUIRED_PATHS = { "Lobby", "Lobby/Spawns" }
+local REQUIRED_ORIGINS: { OriginName } = { "Lobby" }
 
 local Maps = {}
 
@@ -51,40 +38,6 @@ function Maps.Lobby(): Instance?
 	return resolve("Lobby")
 end
 
-function Maps.House(): Instance?
-	return resolve("House")
-end
-
-function Maps.Property(): Instance?
-	return resolve("Property")
-end
-
-function Maps.PowerPlant(): Instance?
-	return resolve("PowerPlant")
-end
-
--- The dressed interior the house props live in.
-function Maps.Interior(): Instance?
-	return resolve("Interior")
-end
-
-function Maps.Doors(): Instance?
-	return resolve("House/Doors")
-end
-
-function Maps.Windows(): Instance?
-	return resolve("House/Windows")
-end
-
-function Maps.Car(): Model?
-	local car = resolve("Property/Driveway/Car")
-	return if car and car:IsA("Model") then car else nil
-end
-
-function Maps.CarPath(): Instance?
-	return resolve("Property/Driveway/CarPath")
-end
-
 function Maps.LobbySpawns(): { SpawnLocation }
 	local folder = resolve("Lobby/Spawns")
 	local spawns: { SpawnLocation } = {}
@@ -97,62 +50,6 @@ function Maps.LobbySpawns(): { SpawnLocation }
 		end
 	end
 	return spawns
-end
-
--- The JoeRoom bounds, grouped as Rooms/<floor>/<room>.
-function Maps.RoomsFolder(): Instance?
-	return resolve("Rooms")
-end
-
--- The runtime folder HouseService fills and empties. This is the one place code builds world
--- structure, so it is also the one resolver that creates rather than warns.
-function Maps.MatchProps(): Folder
-	local existing = Workspace:FindFirstChild(MATCH_PROPS)
-	if existing and existing:IsA("Folder") then
-		return existing
-	end
-
-	local folder = Instance.new("Folder")
-	folder.Name = MATCH_PROPS
-	for _, name in MATCH_PROPS_CHILDREN do
-		local child = Instance.new("Folder")
-		child.Name = name
-		child.Parent = folder
-	end
-	folder.Parent = Workspace
-	return folder
-end
-
-function Maps.Materials(): Folder
-	local props = Maps.MatchProps()
-	local folder = props:FindFirstChild("Materials")
-	if folder and folder:IsA("Folder") then
-		return folder
-	end
-	local created = Instance.new("Folder")
-	created.Name = "Materials"
-	created.Parent = props
-	return created
-end
-
-function Maps.Crafted(): Folder
-	local props = Maps.MatchProps()
-	local folder = props:FindFirstChild("Crafted")
-	if folder and folder:IsA("Folder") then
-		return folder
-	end
-	local created = Instance.new("Folder")
-	created.Name = "Crafted"
-	created.Parent = props
-	return created
-end
-
-function Maps.ClearMatchProps()
-	local props = Workspace:FindFirstChild(MATCH_PROPS)
-	if not props then
-		return
-	end
-	props:Destroy()
 end
 
 function Maps.Origin(name: OriginName): Vector3?
@@ -182,9 +79,7 @@ function Maps.TaggedParts(tag: string): { BasePart }
 	return parts
 end
 
--- Every authored folder that is missing, as WORLD.md §10 phrases it. An empty list means the
--- map satisfies the folder contract; it says nothing about the contents of those folders,
--- which HouseService validates at round start.
+-- Every authored folder that is missing. An empty list means the lobby satisfies the contract.
 function Maps.Validate(): { string }
 	local problems: { string } = {}
 	for _, path in REQUIRED_PATHS do
@@ -204,7 +99,6 @@ function Maps.IsReady(): boolean
 	return #Maps.Validate() == 0
 end
 
--- Logs every problem and answers the question RoundService actually asks: may a round start?
 function Maps.Report(): boolean
 	local problems = Maps.Validate()
 	for _, problem in problems do

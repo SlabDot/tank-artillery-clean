@@ -154,16 +154,14 @@ end
 local stuckMessage: string? = nil
 
 local TIPS = {
-	"Noise draws Joe. Sprinting, slamming doors and dropped crates all carry.",
-	"Crouch to move quietly. Slower, but he won't hear you coming.",
-	"A door left open is a tell. Close what you open.",
-	"Sprinting burns stamina. Save it for the chase you can't talk your way out of.",
-	"Listen for his footsteps. They tell you which floor he's on.",
-	"When Joe drives off, that's your window. Move.",
-	"Split up to search faster, but never be the last one alone.",
-	"Get the power back on first. Nothing downstairs opens in the dark.",
-	"Hiding works right up until he saw where you went.",
-	"Go back for a downed teammate. Four hands beat two.",
+	"Check the wind arrow before every shot. It bends the shell the whole way.",
+	"A crater is cover, a trench and a trap. Dig deliberately.",
+	"Steeper angles fly higher and land softer. Flatter angles arrive faster.",
+	"Fuel is per turn. Spend it to get out of a rival's line, not just to get closer.",
+	"A blast hurts most at its centre. Near misses still count.",
+	"Heavy Shells are slow. Lead them into the wind.",
+	"Bury a rival with a Digger, then finish them while they climb out.",
+	"Low on health? Put a hill between you and your enemies.",
 }
 do
 	local i = 0

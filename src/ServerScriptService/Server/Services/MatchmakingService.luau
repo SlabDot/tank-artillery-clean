@@ -18,32 +18,56 @@ local JoinQueue = Packet("JoinQueue")
 local LeaveQueue = Packet("LeaveQueue")
 
 local TICK_SECONDS = 0.5
-local ZONE_TAG = "JoeZone"
+local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
 
 local MatchmakingService = {}
 
 local log = Log.new("MatchmakingService")
-local queued: { Player } = {}
-local inQueue: { [Player]: boolean } = {}
-local fillTimer: TimerKit.Timer? = nil
+local queues: { [RoundConfig.ModeId]: { Player } } = {}
+local fillTimers: { [RoundConfig.ModeId]: TimerKit.Timer? } = {}
 local soloTimer: TimerKit.Timer? = nil
+local queueMode: { [Player]: RoundConfig.ModeId } = {}
+local lastMode: { [Player]: RoundConfig.ModeId } = {}
 local open = true
 local zoneJoined: { [Player]: boolean } = {}
 -- Set by Leave while standing in the zone, so the next tick doesn't re-queue them on the spot.
 local optedOut: { [Player]: boolean } = {}
 
-local function indexOf(player: Player): number?
-	return table.find(queued, player)
+local function resetQueues()
+	for _, id in RoundConfig.ModeOrder do
+		queues[id] = {}
+		fillTimers[id] = nil
+	end
+	soloTimer = nil
+end
+
+local function parseMode(data: any): RoundConfig.ModeId
+	if type(data) == "table" and type(data.mode) == "string" then
+		for _, id in RoundConfig.ModeOrder do
+			if id == data.mode then
+				return id
+			end
+		end
+	end
+	return RoundConfig.DefaultMode
 end
 
 local function snapshotFor(player: Player): { [string]: any }
-	local timer = fillTimer or soloTimer
+	local mode = queueMode[player] or lastMode[player] or RoundConfig.DefaultMode
+	local config = RoundConfig.Modes[mode]
+	local timer = fillTimers[mode] or (if mode == RoundConfig.DefaultMode then soloTimer else nil)
+	local sizes = {}
+	for _, id in RoundConfig.ModeOrder do
+		sizes[id] = #queues[id]
+	end
 	return {
-		inQueue = inQueue[player] == true,
-		size = #queued,
-		needed = RoundConfig.Party.MinPlayers,
-		max = RoundConfig.Party.MaxPlayers,
+		mode = mode,
+		sizes = sizes,
+		inQueue = queueMode[player] ~= nil,
+		size = sizes[mode],
+		needed = config.minPlayers,
+		max = config.maxPlayers,
 		open = open,
 		startsIn = if timer then TimerKit.Remaining(timer) else nil,
 	}
@@ -110,40 +134,74 @@ local function refreshTimers()
 	soloTimer = nil
 end
 
+local function refreshTimers(mode: RoundConfig.ModeId)
+	local config = RoundConfig.Modes[mode]
+	local size = #queues[mode]
+	if size >= config.minPlayers and size < config.maxPlayers then
+		soloTimer = nil
+		if not fillTimers[mode] then
+			fillTimers[mode] = TimerKit.Start(RoundConfig.Party.FillSeconds)
+		end
+		return
+	end
+
+	fillTimers[mode] = nil
+	if mode == RoundConfig.DefaultMode and size == 1 and RoundConfig.Party.AllowSolo then
+		if not soloTimer then
+			soloTimer = TimerKit.Start(RoundConfig.Party.SoloFallbackSeconds)
+		end
+		return
+	end
+	if mode == RoundConfig.DefaultMode then
+		soloTimer = nil
+	end
+end
+
+local function detach(player: Player): RoundConfig.ModeId?
+	local mode = queueMode[player]
+	if not mode then
+		return nil
+	end
+	local index = table.find(queues[mode], player)
+	if index then
+		table.remove(queues[mode], index)
+	end
+	queueMode[player] = nil
+	refreshTimers(mode)
+	return mode
+end
+
 function MatchmakingService:IsQueued(player: Player): boolean
-	return inQueue[player] == true
+	return queueMode[player] ~= nil
 end
 
-function MatchmakingService:QueueSize(): number
-	return #queued
+function MatchmakingService:QueueSize(mode: RoundConfig.ModeId?): number
+	return #queues[mode or RoundConfig.DefaultMode]
 end
 
-function MatchmakingService:Add(player: Player): boolean
-	if not open or inQueue[player] then
+function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): boolean
+	local target = mode or RoundConfig.DefaultMode
+	if not open or queueMode[player] == target then
 		return false
 	end
-	if #queued >= RoundConfig.Party.MaxPlayers then
+	if #queues[target] >= RoundConfig.Modes[target].maxPlayers then
 		return false
 	end
 
-	inQueue[player] = true
-	table.insert(queued, player)
-	refreshTimers()
+	detach(player)
+	queueMode[player] = target
+	lastMode[player] = target
+	table.insert(queues[target], player)
+	refreshTimers(target)
 	broadcast()
 	return true
 end
 
 function MatchmakingService:Remove(player: Player): boolean
-	local index = indexOf(player)
-	if not index then
-		inQueue[player] = nil
+	zoneJoined[player] = nil
+	if not detach(player) then
 		return false
 	end
-
-	table.remove(queued, index)
-	inQueue[player] = nil
-	zoneJoined[player] = nil
-	refreshTimers()
 	broadcast()
 	return true
 end
@@ -155,11 +213,9 @@ function MatchmakingService:SetOpen(isOpen: boolean)
 	end
 	open = isOpen
 	if not isOpen then
-		table.clear(queued)
-		table.clear(inQueue)
+		resetQueues()
+		table.clear(queueMode)
 		table.clear(zoneJoined)
-		fillTimer = nil
-		soloTimer = nil
 	end
 	broadcast()
 end
@@ -168,35 +224,36 @@ function MatchmakingService:IsOpen(): boolean
 	return open
 end
 
--- The party to start with, or nil if the queue is not ready. Full party starts immediately;
--- otherwise a countdown has to have expired.
-function MatchmakingService:TakeReadyParty(): { Player }?
+-- The party and mode to start with, or nil if no queue is ready. A full queue starts immediately;
+-- a partly filled one has to have its countdown expire.
+function MatchmakingService:TakeReadyParty(): ({ Player }?, RoundConfig.ModeId?)
 	if not open then
-		return nil
+		return nil, nil
 	end
 
-	local size = #queued
-	local ready = false
-	if size >= RoundConfig.Party.MaxPlayers then
-		ready = true
-	elseif size >= RoundConfig.Party.MinPlayers then
-		ready = fillTimer ~= nil and TimerKit.IsDone(fillTimer)
-	elseif size == 1 and RoundConfig.Party.AllowSolo then
-		ready = soloTimer ~= nil and TimerKit.IsDone(soloTimer)
-	end
+	for _, mode in RoundConfig.ModeOrder do
+		local config = RoundConfig.Modes[mode]
+		local size = #queues[mode]
+		local ready = false
+		if size >= config.maxPlayers then
+			ready = true
+		elseif size >= config.minPlayers then
+			local timer = fillTimers[mode]
+			ready = timer ~= nil and TimerKit.IsDone(timer)
+		elseif mode == RoundConfig.DefaultMode and size == 1 and RoundConfig.Party.AllowSolo then
+			ready = soloTimer ~= nil and TimerKit.IsDone(soloTimer)
+		end
 
-	if not ready then
-		return nil
+		if ready then
+			local party = table.clone(queues[mode])
+			resetQueues()
+			table.clear(queueMode)
+			table.clear(zoneJoined)
+			broadcast()
+			return party, mode
+		end
 	end
-
-	local party = table.clone(queued)
-	table.clear(queued)
-	table.clear(inQueue)
-	table.clear(zoneJoined)
-	fillTimer = nil
-	soloTimer = nil
-	broadcast()
-	return party
+	return nil, nil
 end
 
 -- Standing in a queue zone is the queue: walking in joins, walking out leaves. Players who
@@ -209,21 +266,23 @@ function MatchmakingService:_syncQueueZones()
 			if zoneJoined[player] then
 				self:Remove(player)
 			end
-		elseif not inQueue[player] and not optedOut[player] and self:Add(player) then
+		elseif not queueMode[player] and not optedOut[player] and self:Add(player, RoundConfig.DefaultMode) then
 			zoneJoined[player] = true
 		end
 	end
 end
 
-function MatchmakingService:Init() end
+function MatchmakingService:Init()
+	resetQueues()
+end
 
 function MatchmakingService:Start()
 	PacketGuard.connect(RequestQueue, "RequestQueue", 1, function(player)
 		QueueState:FireClient(player, snapshotFor(player))
 	end)
 
-	JoinQueue.OnServerEvent:Connect(function(player)
-		self:Add(player)
+	JoinQueue.OnServerEvent:Connect(function(player: Player, data: any)
+		self:Add(player, parseMode(data))
 	end)
 
 	LeaveQueue.OnServerEvent:Connect(function(player)
@@ -235,6 +294,7 @@ function MatchmakingService:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		self:Remove(player)
 		optedOut[player] = nil
+		lastMode[player] = nil
 	end)
 
 	task.spawn(function()
@@ -247,10 +307,10 @@ function MatchmakingService:Start()
 				continue
 			end
 
-			local party = self:TakeReadyParty()
-			if party then
-				log:Info("starting a round with %d player(s)", #party)
-				RoundService:StartRound(party)
+			local party, mode = self:TakeReadyParty()
+			if party and mode then
+				log:Info("starting a %s round with %d player(s)", mode, #party)
+				RoundService:StartRound(party, nil, mode)
 			end
 		end
 	end)

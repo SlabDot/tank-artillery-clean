@@ -19,7 +19,7 @@ local Settings: { Setting } = {
 	{
 		key = "SFX",
 		name = "Sound Effects",
-		blurb = "Footsteps, doors, Joe and every other sound cue.",
+		blurb = "Cannon fire, blasts and every other sound cue.",
 		default = true,
 	},
 	{

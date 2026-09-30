@@ -1,9 +1,0 @@
-{
-  "properties": {
-    "Attributes": {
-      "StudioDiagnosticsEnabled": false,
-      "StudioTestOverridesEnabled": false,
-      "StudioTestSeed": 0
-    }
-  }
-}

@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 
--- Saved player schema. Nothing about a house or an in-progress match is saved: matches are
+-- Saved player schema. Nothing about an arena or an in-progress match is saved: matches are
 -- round-based and their state dies with the round. Add keys only through the schema owner.
 
 return {
@@ -13,38 +13,28 @@ return {
 	-- AdjustValue auto-tracks Total<Key> for top-level keys, so this must exist as a number.
 	TotalCurrency = 0,
 
-	-- { [classId] = true }. Scavenger is the free starting class; ClassService equips it on a fresh profile.
-	OwnedClasses = { Scavenger = true },
-	EquippedClass = "Scavenger",
+	-- { [classId] = true }. Standard is the free starting tank; ClassService equips it on a fresh profile.
+	OwnedClasses = { Standard = true },
+	EquippedClass = "Standard",
 	-- Total XP per class; ProgressionKit.Tracks derives the level from the curve, so a curve
 	-- change re-levels everyone without a migration.
 	ClassXp = {},
 
 	-- { [cosmeticId] = true }
 	OwnedCosmetics = {},
-	-- { [slot] = cosmeticId }, slots are "Skin", "Hat", "Trail", "DeathEffect".
+	-- { [slot] = cosmeticId }, slots are "Paint", "Decal", "Trail", "BlastEffect".
 	EquippedCosmetics = {},
-
-	-- { [recipeId] = true }. Recipes persist so a returning player keeps what they learned.
-	DiscoveredRecipes = {},
 
 	Stats = {
 		Wins = 0,
-		Escapes = 0,
-		Caught = 0,
-		ObjectivesCompleted = 0,
-		SecretsFound = 0,
 		MatchesPlayed = 0,
+		Kills = 0,
+		Deaths = 0,
+		DamageDealt = 0,
+		ShotsFired = 0,
+		ShotsHit = 0,
 		CurrencyEarned = 0,
-		TimeSurvived = 0,
-		MaterialsCollected = 0,
-		ItemsCrafted = 0,
-		JoeStuns = 0,
-		Revives = 0,
 	},
-
-	-- { [secretId] = true }; a secret pays its bonus only the first time it is found.
-	SecretsFound = {},
 
 	-- QuestKit saved shape, one table per board. Index is the active quest in a chain;
 	-- Progress and Claimed are keyed by tostring(questId). Pending holds rewards whose
@@ -56,7 +46,6 @@ return {
 	RankPoints = 0,
 
 	Settings = SettingsConfig.Defaults(),
-	Tutorial = { Step = 0, Completed = false },
 
 	GamePasses = {},
 	RobuxSpent = 0,

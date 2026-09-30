@@ -1,54 +1,35 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
-local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
 local Notify = Packet("Notify")
 
 export type Payout = {
 	currency: number,
 	xp: number,
+	damage: number,
+	kills: number,
 }
 
 type Ledger = {
-	objectives: number,
-	materials: number,
-	crafts: number,
-	stuns: number,
-	secrets: number,
-	-- Secrets this player had never found before; only these pay currency.
-	newSecrets: number,
-	escaped: boolean,
-	caught: boolean,
-	survivedUntil: number?,
+	damage: number,
+	kills: number,
+	shots: number,
+	hits: number,
+	died: boolean,
 }
 
 local RewardService = {}
 
 local log = Log.new("RewardService")
 local ledgers: { [Player]: Ledger } = {}
-local objectiveCurrency: { [string]: number } = {}
-local teamObjectiveCurrency = 0
-local teamObjectives = 0
-local roundStartedAt = 0
-
-for _, objective in RoundConfig.Objectives do
-	objectiveCurrency[objective.id] = objective.currency
-end
-
-local function ledgerOf(player: Player): Ledger?
-	return ledgers[player]
-end
 
 local function addStat(player: Player, stat: string, amount: number)
 	if amount ~= 0 then
@@ -58,56 +39,44 @@ end
 
 function RewardService:_open(players: { Player })
 	table.clear(ledgers)
-	teamObjectiveCurrency = 0
-	teamObjectives = 0
-	roundStartedAt = TimerKit.Now()
 	for _, player in players do
-		ledgers[player] = {
-			objectives = 0,
-			materials = 0,
-			crafts = 0,
-			stuns = 0,
-			secrets = 0,
-			newSecrets = 0,
-			escaped = false,
-			caught = false,
-			survivedUntil = nil,
-		}
+		ledgers[player] = { damage = 0, kills = 0, shots = 0, hits = 0, died = false }
 	end
 end
 
 -- Pays out and records one player's round. Called by RoundService as it ends the round, so the
 -- result screen can show the payout it just granted.
-function RewardService:Settle(player: Player, outcome: GameEvents.RoundOutcome, everyoneEscaped: boolean): Payout
-	local ledger = ledgerOf(player)
+function RewardService:Settle(
+	player: Player,
+	outcome: GameEvents.RoundOutcome,
+	winner: Player?,
+	teamWon: boolean?
+): Payout
+	local ledger = ledgers[player]
 	ledgers[player] = nil
 	if not ledger or not player.Parent then
-		return { currency = 0, xp = 0 }
+		return { currency = 0, xp = 0, damage = 0, kills = 0 }
 	end
 
+	local won = if teamWon ~= nil then teamWon else winner == player
+	local left = Loader.RoundService:GetStatus(player) == "Left"
 	local payouts = GameConfig.Payouts
-	local survived = math.max(0, (ledger.survivedUntil or TimerKit.Now()) - roundStartedAt)
-	local currency = teamObjectiveCurrency
-		+ ledger.materials * payouts.MaterialCollected
-		+ ledger.crafts * payouts.ItemCrafted
-		+ ledger.stuns * payouts.JoeStunned
-		+ ledger.newSecrets * payouts.Secret
-		+ math.min(survived, payouts.SurvivalCapSeconds) * payouts.SurvivalPerSecond
-	if ledger.escaped then
-		currency += payouts.Escape
-		if everyoneEscaped then
-			currency *= payouts.TeamEscapeMultiplier
-		end
-	elseif outcome ~= "Escaped" then
-		currency *= payouts.LossMultiplier
+	local currency = payouts.Participation
+		+ math.min(ledger.damage, payouts.DamageCap) * payouts.PerDamage
+		+ ledger.kills * payouts.PerKill
+		+ (if won then payouts.Win else 0)
+	if left then
+		currency *= payouts.LeftMultiplier
+	end
+	if outcome == "Abandoned" then
+		currency = 0
 	end
 	currency = math.floor(currency)
 
 	local experience = GameConfig.Experience
-	local xp = teamObjectives * experience.PerObjective
-		+ ledger.secrets * experience.PerSecret
-		+ math.floor(survived / 60 * experience.PerMinuteSurvived)
-		+ (if ledger.escaped then experience.PerEscape else 0)
+	local xp = if outcome == "Abandoned" then 0 else experience.PerRound
+		+ ledger.kills * experience.PerKill
+		+ (if won then experience.PerWin else 0)
 
 	if currency > 0 then
 		Loader.CurrencyService:Grant(player, "Currency", currency, "Round")
@@ -117,27 +86,24 @@ function RewardService:Settle(player: Player, outcome: GameEvents.RoundOutcome, 
 		ClassService:AddXP(player, xp)
 	end
 
-	addStat(player, "MatchesPlayed", 1)
-	addStat(player, "CurrencyEarned", currency)
-	addStat(player, "TimeSurvived", math.floor(survived))
-	addStat(player, "ObjectivesCompleted", ledger.objectives)
-	addStat(player, "MaterialsCollected", ledger.materials)
-	addStat(player, "ItemsCrafted", ledger.crafts)
-	addStat(player, "JoeStuns", ledger.stuns)
-	addStat(player, "SecretsFound", ledger.secrets)
-	if ledger.escaped then
-		addStat(player, "Escapes", 1)
-		if RoundConfig.Scoring.EscapeCountsAsWin then
+	if outcome ~= "Abandoned" then
+		addStat(player, "MatchesPlayed", 1)
+		addStat(player, "DamageDealt", math.floor(ledger.damage))
+		addStat(player, "Kills", ledger.kills)
+		addStat(player, "ShotsFired", ledger.shots)
+		addStat(player, "ShotsHit", ledger.hits)
+		addStat(player, "CurrencyEarned", currency)
+		if ledger.died then
+			addStat(player, "Deaths", 1)
+		end
+		if won then
 			addStat(player, "Wins", 1)
 		end
-	end
-	if ledger.caught then
-		addStat(player, "Caught", 1)
 	end
 
 	Notify:FireClient(player, { text = `+{currency} currency · +{xp} XP`, kind = "success" })
 	log:Info("%s earned %d currency and %d xp (%s)", player.Name, currency, xp, outcome)
-	return { currency = currency, xp = xp }
+	return { currency = currency, xp = xp, damage = math.floor(ledger.damage), kills = ledger.kills }
 end
 
 function RewardService:Init() end
@@ -147,63 +113,33 @@ function RewardService:Start()
 		self:_open(players)
 	end)
 
-	GameEvents.ObjectiveCompleted:Connect(function(player: Player, objectiveId: string)
-		teamObjectives += 1
-		teamObjectiveCurrency += objectiveCurrency[objectiveId] or GameConfig.Payouts.Objective
-		local ledger = ledgerOf(player)
+	GameEvents.ShotFired:Connect(function(player: Player)
+		local ledger = ledgers[player]
 		if ledger then
-			ledger.objectives += 1
+			ledger.shots += 1
 		end
 	end)
 
-	GameEvents.MaterialCollected:Connect(function(player: Player)
-		local ledger = ledgerOf(player)
-		if ledger then
-			ledger.materials += 1
-		end
-	end)
-
-	GameEvents.ObjectCrafted:Connect(function(player: Player)
-		local ledger = ledgerOf(player)
-		if ledger then
-			ledger.crafts += 1
-		end
-	end)
-
-	GameEvents.JoeStunned:Connect(function(player: Player?)
-		local ledger = if player then ledgerOf(player) else nil
-		if ledger then
-			ledger.stuns += 1
-		end
-	end)
-
-	GameEvents.SecretFound:Connect(function(player: Player, secretId: string)
-		local ledger = ledgerOf(player)
-		if not ledger then
+	GameEvents.TankDamaged:Connect(function(victim: Player, attacker: Player?, amount: number)
+		local RoundService = Loader.RoundService
+		if attacker and RoundService and RoundService:AreTeammates(attacker, victim) then
 			return
 		end
-		ledger.secrets += 1
-		local data = PlayerProfile.Get(player)
-		local known = data and type(data.SecretsFound) == "table" and data.SecretsFound[secretId] == true
-		if data and not known then
-			ledger.newSecrets += 1
-			Loader.DataManager:SetValue(player, `SecretsFound.{secretId}`, true)
+		local ledger = if attacker and attacker ~= victim then ledgers[attacker] else nil
+		if ledger then
+			ledger.damage += amount
+			ledger.hits += 1
 		end
 	end)
 
-	GameEvents.PlayerEscaped:Connect(function(player: Player)
-		local ledger = ledgerOf(player)
-		if ledger then
-			ledger.escaped = true
-			ledger.survivedUntil = TimerKit.Now()
+	GameEvents.TankDestroyed:Connect(function(victim: Player, killer: Player?)
+		local victimLedger = ledgers[victim]
+		if victimLedger then
+			victimLedger.died = true
 		end
-	end)
-
-	GameEvents.PlayerCaught:Connect(function(player: Player)
-		local ledger = ledgerOf(player)
-		if ledger then
-			ledger.caught = true
-			ledger.survivedUntil = TimerKit.Now()
+		local killerLedger = if killer then ledgers[killer] else nil
+		if killerLedger then
+			killerLedger.kills += 1
 		end
 	end)
 

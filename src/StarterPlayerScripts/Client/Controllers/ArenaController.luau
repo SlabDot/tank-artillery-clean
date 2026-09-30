@@ -11,6 +11,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
@@ -32,7 +33,7 @@ local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
 local LeaveMatch = Packet("LeaveMatch")
 
-local CAMERA_FOV = 40
+local CAMERA_FOV = 20
 local CAMERA_MARGIN = 1.08
 local CAMERA_VIEW_WIDTH = 150
 local CAMERA_MIN_WIDTH = 80
@@ -50,13 +51,14 @@ local AIM_DOT_SIZE = 0.7
 local MARKER_BOB = 0.6
 local EDGE_ARROW_INSET = 16
 local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
-local PROJECTILE_SIZE = 1.6
-local GRASS_COLOR = Color3.fromRGB(104, 168, 76)
+local RECOIL_STUDS = 1.2
+local RECOIL_SECONDS = 0.25
 local DIRT_COLOR = Color3.fromRGB(122, 90, 62)
 local DUG_COLOR = Color3.fromRGB(92, 66, 46)
 local GRASS_DEPTH = 1.4
 local GRASS_OVERHANG = 0.6
-local COLOR_JITTER = 0.06
+local GRASS_JOIN = 0.35
+local FLAT_EPSILON = 0.05
 
 type TankView = {
 	userId: number,
@@ -80,6 +82,7 @@ type TankView = {
 	marker: TextLabel?,
 	bar: Frame?,
 	arrow: TextLabel?,
+	recoilAt: number?,
 }
 
 local ArenaController = {}
@@ -87,9 +90,9 @@ local ArenaController = {}
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
 local folder: Folder? = nil
-local columns: { Part } = {}
-local grassCaps: { Part } = {}
-local dugColumns: { [number]: boolean } = {}
+type Segment = { body: Part, slope: WedgePart, edge: Part, dug: boolean }
+
+local segments: { Segment } = {}
 local heights: Terrain.Heights = {}
 local origin = Vector3.zero
 local tanks: { [number]: TankView } = {}
@@ -142,32 +145,73 @@ local function makePart(size: Vector3, color: Color3, parent: Instance): Part
 	return part
 end
 
-local function paintColumn(column: number)
-	local part = columns[column]
-	if not part then
+-- The ground is the same polyline Terrain.HeightAt samples: flat ends at the map edges, then one
+-- point per column centre. Segment k joins point k and k + 1, so column c touches segments c and c + 1.
+local function surfacePoint(index: number): Vector2
+	local count = ArenaConfig.Columns
+	if index <= 1 then
+		return Vector2.new(0, heights[1])
+	elseif index >= count + 2 then
+		return Vector2.new(Terrain.Width(), heights[count])
+	end
+	return Vector2.new(Terrain.ColumnCenter(index - 1), heights[index - 1])
+end
+
+local function paintSegment(index: number)
+	local segment = segments[index]
+	if not segment then
 		return
 	end
-	local height = heights[column]
-	local x = Terrain.ColumnCenter(column)
-	part.Size = Vector3.new(ArenaConfig.ColumnWidth, height, ArenaConfig.Depth)
-	part.Position = worldPosition(x, height / 2)
+	local a, b = surfacePoint(index), surfacePoint(index + 1)
+	local run = b.X - a.X
+	local low, high = math.min(a.Y, b.Y), math.max(a.Y, b.Y)
+	local midX = (a.X + b.X) / 2
 
-	local cap = grassCaps[column]
-	if cap then
-		cap.Position = worldPosition(x, height - GRASS_DEPTH / 2 + 0.05)
-		if dugColumns[column] then
-			cap.Color = DUG_COLOR
-		end
+	segment.body.Size = Vector3.new(run, low, ArenaConfig.Depth)
+	segment.body.Position = worldPosition(midX, low / 2)
+
+	local rise = high - low
+	local slope = segment.slope
+	if rise < FLAT_EPSILON then
+		slope.Transparency = 1
+	else
+		slope.Transparency = 0
+		-- A wedge's tall face is its local +Z; point that at the higher end, with local Y up.
+		local depthAxis = if b.Y > a.Y then Vector3.new(0, 0, -1) else Vector3.new(0, 0, 1)
+		slope.Size = Vector3.new(ArenaConfig.Depth, rise, run)
+		slope.CFrame = CFrame.fromMatrix(worldPosition(midX, low + rise / 2), depthAxis, Vector3.yAxis)
+	end
+
+	local delta = b - a
+	local tilt = math.atan2(delta.Y, delta.X)
+	local normal = Vector2.new(-math.sin(tilt), math.cos(tilt))
+	local center = (a + b) / 2 - normal * (GRASS_DEPTH / 2 - 0.05)
+	segment.edge.Size = Vector3.new(delta.Magnitude + GRASS_JOIN, GRASS_DEPTH, ArenaConfig.Depth + GRASS_OVERHANG)
+	segment.edge.CFrame = CFrame.new(worldPosition(center.X, center.Y)) * CFrame.Angles(0, 0, tilt)
+	if segment.dug then
+		segment.edge.Color = DUG_COLOR
 	end
 end
 
-local function shade(color: Color3, column: number): Color3
-	local shift = math.noise(column * 0.37, 4.2) * COLOR_JITTER * 2
-	return Color3.new(
-		math.clamp(color.R + shift, 0, 1),
-		math.clamp(color.G + shift, 0, 1),
-		math.clamp(color.B + shift, 0, 1)
-	)
+local function buildGround(container: Instance, dirtColor: Color3, grassColor: Color3)
+	for index = 1, ArenaConfig.Columns + 1 do
+		local body = makePart(Vector3.one, dirtColor, container)
+		body.Name = `Ground_{index}`
+		local slope = Instance.new("WedgePart")
+		slope.Name = `Slope_{index}`
+		slope.Anchored = true
+		slope.CanCollide = false
+		slope.CanQuery = false
+		slope.CanTouch = false
+		slope.CastShadow = false
+		slope.Material = Enum.Material.SmoothPlastic
+		slope.Color = dirtColor
+		slope.Parent = container
+		local edge = makePart(Vector3.one, grassColor, container)
+		edge.Name = `Edge_{index}`
+		segments[index] = { body = body, slope = slope, edge = edge, dug = false }
+		paintSegment(index)
+	end
 end
 
 local function placeTank(tank: TankView)
@@ -184,6 +228,15 @@ local function placeTank(tank: TankView)
 		tank.angle,
 		not tank.alive
 	)
+	local recoilAt = tank.recoilAt
+	if recoilAt and tank.alive then
+		local t = (os.clock() - recoilAt) / RECOIL_SECONDS
+		if t < 1 then
+			model.barrel.CFrame *= CFrame.new(-RECOIL_STUDS * (1 - t) ^ 2, 0, 0)
+		else
+			tank.recoilAt = nil
+		end
+	end
 	if tank.billboard then
 		tank.billboard.Enabled = tank.alive
 	end
@@ -392,9 +445,7 @@ end
 local function clearArena()
 	janitor:Cleanup()
 	folder = nil
-	table.clear(columns)
-	table.clear(grassCaps)
-	table.clear(dugColumns)
+	table.clear(segments)
 	table.clear(tanks)
 	table.clear(tankOrder)
 	heights = {}
@@ -437,21 +488,11 @@ local function buildArena(data: { [string]: any })
 	container.Parent = Workspace
 	folder = container
 
-	for column = 1, ArenaConfig.Columns do
-		local part = makePart(Vector3.one, shade(DIRT_COLOR, column), container)
-		part.Name = `Column_{column}`
-		part.Material = Enum.Material.Sand
-		columns[column] = part
-		local cap = makePart(
-			Vector3.new(ArenaConfig.ColumnWidth, GRASS_DEPTH, ArenaConfig.Depth + GRASS_OVERHANG),
-			shade(GRASS_COLOR, column),
-			container
-		)
-		cap.Name = `Grass_{column}`
-		cap.Material = Enum.Material.Grass
-		grassCaps[column] = cap
-		paintColumn(column)
-	end
+	local themes = SceneryConfig.Themes
+	local seed = if type(data.seed) == "number" then data.seed else 0
+	-- Same pick as ArenaSceneryController so the ground matches the backdrop.
+	local theme = themes[seed % #themes + 1]
+	buildGround(container, DIRT_COLOR:Lerp(theme.bedrock, 0.35), theme.tuft)
 
 	for index, row in tankData do
 		if type(row) == "table" and type(row.userId) == "number" then
@@ -635,7 +676,7 @@ local function updateAimGuide()
 end
 
 local function animateShot(data: { [string]: any })
-	local samples, flight, weaponKey = data.samples, data.flightSeconds, data.weaponId
+	local samples, flight = data.samples, data.flightSeconds
 	local container = folder
 	if type(samples) ~= "table" or type(flight) ~= "number" or not container or #samples < 2 then
 		return
@@ -643,34 +684,29 @@ local function animateShot(data: { [string]: any })
 
 	shotActive = true
 	waitingForShot = false
-	local weapon = if type(weaponKey) == "string" then WeaponConfig.Weapons[weaponKey] else nil
-	local shell = makePart(Vector3.one * PROJECTILE_SIZE, Color3.fromRGB(250, 220, 120), container)
-	shell.Shape = Enum.PartType.Ball
-	shell.Size = Vector3.one * (PROJECTILE_SIZE * (if weapon and weapon.crater > 12 then 1.4 else 1))
-	shell.Material = Enum.Material.Neon
-
 	local shooter = tanks[data.userId]
-	if shooter and type(data.angle) == "number" then
-		shooter.angle = data.angle
+	if shooter then
+		shooter.recoilAt = os.clock()
+		if type(data.angle) == "number" then
+			shooter.angle = data.angle
+		end
 		placeTank(shooter)
 	end
 
 	local start = os.clock()
 	task.spawn(function()
 		local stepSeconds = ArenaConfig.SimStep * ArenaConfig.SampleEvery
-		while shell.Parent and os.clock() - start < flight do
+		while folder == container and os.clock() - start < flight do
 			local index = (os.clock() - start) / stepSeconds + 1
 			local low = math.clamp(math.floor(index), 1, #samples)
 			local high = math.clamp(low + 1, 1, #samples)
 			local a, b = samples[low], samples[high]
 			local t = math.clamp(index - low, 0, 1)
 			local x, y = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
-			shell.Position = worldPosition(x, y)
 			shellFocus = Vector2.new(x, y)
 			RunService.Heartbeat:Wait()
 		end
 		shellFocus = nil
-		shell:Destroy()
 	end)
 end
 
@@ -687,9 +723,12 @@ local function onBlast(data: any)
 		for offset, height in data.slice do
 			heights[data.first + offset - 1] = height
 		end
-		for column = data.first, data.last do
-			dugColumns[column] = true
-			paintColumn(column)
+		for index = data.first, data.last + 1 do
+			local segment = segments[index]
+			if segment then
+				segment.dug = true
+			end
+			paintSegment(index)
 		end
 	end
 

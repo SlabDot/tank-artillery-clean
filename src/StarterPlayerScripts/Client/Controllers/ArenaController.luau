@@ -1,5 +1,4 @@
 --!strict
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,11 +10,14 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local TankModel = require(script.Parent:WaitForChild("TankModel"))
 
 local ArenaState = Packet("ArenaState")
 local RequestArenaState = Packet("RequestArenaState")
@@ -31,16 +33,32 @@ local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
 local LeaveMatch = Packet("LeaveMatch")
 
-local CAMERA_FOV = 40
+local CAMERA_FOV = 20
 local CAMERA_MARGIN = 1.08
-local CAMERA_HEIGHT_FRACTION = 0.42
+local CAMERA_VIEW_WIDTH = 150
+local CAMERA_MIN_WIDTH = 80
+local CAMERA_FOLLOW = 5
+local CAMERA_FLOOR_PAD = 0.18
+local CAMERA_WHEEL_ZOOM = 1.15
+local BLAST_HOLD_SECONDS = 1.2
 local ANGLE_RATE = 45
 local POWER_RATE = 35
 local MOVE_REFRESH = 0.2
-local BARREL_THICKNESS = 0.9
-local PROJECTILE_SIZE = 1.6
-local GROUND_COLOR = Color3.fromRGB(96, 122, 72)
-local DIRT_COLOR = Color3.fromRGB(110, 84, 60)
+local TANK_GLIDE = 12
+local AIM_DOTS = 10
+local AIM_DOT_SECONDS = 0.05
+local AIM_DOT_SIZE = 0.7
+local MARKER_BOB = 0.6
+local EDGE_ARROW_INSET = 16
+local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
+local RECOIL_STUDS = 1.2
+local RECOIL_SECONDS = 0.25
+local DIRT_COLOR = Color3.fromRGB(122, 90, 62)
+local DUG_COLOR = Color3.fromRGB(92, 66, 46)
+local GRASS_DEPTH = 1.4
+local GRASS_OVERHANG = 0.6
+local GRASS_JOIN = 0.35
+local FLAT_EPSILON = 0.05
 
 type TankView = {
 	userId: number,
@@ -57,10 +75,14 @@ type TankView = {
 	ammo: { [string]: number },
 	color: Color3,
 	team: number,
-	body: Part?,
-	barrel: Part?,
-	tag: TextLabel?,
+	displayX: number,
+	displayY: number,
+	model: TankModel.Model?,
+	billboard: BillboardGui?,
+	marker: TextLabel?,
 	bar: Frame?,
+	arrow: TextLabel?,
+	recoilAt: number?,
 }
 
 local ArenaController = {}
@@ -68,7 +90,9 @@ local ArenaController = {}
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
 local folder: Folder? = nil
-local columns: { Part } = {}
+type Segment = { body: Part, slope: WedgePart, edge: Part, dug: boolean }
+
+local segments: { Segment } = {}
 local heights: Terrain.Heights = {}
 local origin = Vector3.zero
 local tanks: { [number]: TankView } = {}
@@ -86,6 +110,12 @@ local lastMoveSend = 0
 local lastSentMove = 0
 local waitingForShot = false
 local shotActive = false
+local viewWidth = CAMERA_VIEW_WIDTH
+local cameraFocus: Vector2? = nil
+local shellFocus: Vector2? = nil
+local blastFocus: { at: Vector2, untilTime: number }? = nil
+local pinchStartWidth = viewWidth
+local aimDots: { Part } = {}
 
 local function worldPosition(x: number, y: number): Vector3
 	return origin + Vector3.new(x, y, 0)
@@ -115,72 +145,143 @@ local function makePart(size: Vector3, color: Color3, parent: Instance): Part
 	return part
 end
 
-local function paintColumn(column: number)
-	local part = columns[column]
-	if not part then
+-- The ground is the same polyline Terrain.HeightAt samples: flat ends at the map edges, then one
+-- point per column centre. Segment k joins point k and k + 1, so column c touches segments c and c + 1.
+local function surfacePoint(index: number): Vector2
+	local count = ArenaConfig.Columns
+	if index <= 1 then
+		return Vector2.new(0, heights[1])
+	elseif index >= count + 2 then
+		return Vector2.new(Terrain.Width(), heights[count])
+	end
+	return Vector2.new(Terrain.ColumnCenter(index - 1), heights[index - 1])
+end
+
+local function paintSegment(index: number)
+	local segment = segments[index]
+	if not segment then
 		return
 	end
-	local height = heights[column]
-	part.Size = Vector3.new(ArenaConfig.ColumnWidth, height, ArenaConfig.Depth)
-	part.Position = worldPosition(Terrain.ColumnCenter(column), height / 2)
+	local a, b = surfacePoint(index), surfacePoint(index + 1)
+	local run = b.X - a.X
+	local low, high = math.min(a.Y, b.Y), math.max(a.Y, b.Y)
+	local midX = (a.X + b.X) / 2
+
+	segment.body.Size = Vector3.new(run, low, ArenaConfig.Depth)
+	segment.body.Position = worldPosition(midX, low / 2)
+
+	local rise = high - low
+	local slope = segment.slope
+	if rise < FLAT_EPSILON then
+		slope.Transparency = 1
+	else
+		slope.Transparency = 0
+		-- A wedge's tall face is its local +Z; point that at the higher end, with local Y up.
+		local depthAxis = if b.Y > a.Y then Vector3.new(0, 0, -1) else Vector3.new(0, 0, 1)
+		slope.Size = Vector3.new(ArenaConfig.Depth, rise, run)
+		slope.CFrame = CFrame.fromMatrix(worldPosition(midX, low + rise / 2), depthAxis, Vector3.yAxis)
+	end
+
+	local delta = b - a
+	local tilt = math.atan2(delta.Y, delta.X)
+	local normal = Vector2.new(-math.sin(tilt), math.cos(tilt))
+	local center = (a + b) / 2 - normal * (GRASS_DEPTH / 2 - 0.05)
+	segment.edge.Size = Vector3.new(delta.Magnitude + GRASS_JOIN, GRASS_DEPTH, ArenaConfig.Depth + GRASS_OVERHANG)
+	segment.edge.CFrame = CFrame.new(worldPosition(center.X, center.Y)) * CFrame.Angles(0, 0, tilt)
+	if segment.dug then
+		segment.edge.Color = DUG_COLOR
+	end
+end
+
+local function buildGround(container: Instance, dirtColor: Color3, grassColor: Color3)
+	for index = 1, ArenaConfig.Columns + 1 do
+		local body = makePart(Vector3.one, dirtColor, container)
+		body.Name = `Ground_{index}`
+		local slope = Instance.new("WedgePart")
+		slope.Name = `Slope_{index}`
+		slope.Anchored = true
+		slope.CanCollide = false
+		slope.CanQuery = false
+		slope.CanTouch = false
+		slope.CastShadow = false
+		slope.Material = Enum.Material.SmoothPlastic
+		slope.Color = dirtColor
+		slope.Parent = container
+		local edge = makePart(Vector3.one, grassColor, container)
+		edge.Name = `Edge_{index}`
+		segments[index] = { body = body, slope = slope, edge = edge, dug = false }
+		paintSegment(index)
+	end
 end
 
 local function placeTank(tank: TankView)
-	local body, barrel = tank.body, tank.barrel
-	if not body or not barrel then
+	local model = tank.model
+	if not model then
 		return
 	end
-	local visible = tank.alive
-	body.Transparency = if visible then 0 else 1
-	barrel.Transparency = if visible then 0 else 1
-	if tank.tag and tank.tag.Parent then
-		tank.tag.Parent.Enabled = visible
+	local x, halfWidth = tank.displayX, TankConfig.BodySize.X / 2
+	TankModel.Pose(
+		model,
+		worldPosition(x, tank.displayY),
+		Terrain.HeightAt(heights, x - halfWidth),
+		Terrain.HeightAt(heights, x + halfWidth),
+		tank.angle,
+		not tank.alive
+	)
+	local recoilAt = tank.recoilAt
+	if recoilAt and tank.alive then
+		local t = (os.clock() - recoilAt) / RECOIL_SECONDS
+		if t < 1 then
+			model.barrel.CFrame *= CFrame.new(-RECOIL_STUDS * (1 - t) ^ 2, 0, 0)
+		else
+			tank.recoilAt = nil
+		end
 	end
-	if not visible then
-		return
+	if tank.billboard then
+		tank.billboard.Enabled = tank.alive
 	end
-
-	local bodySize = TankConfig.BodySize
-	local center = worldPosition(tank.x, tank.y + bodySize.Y / 2)
-	body.CFrame = CFrame.new(center)
-
-	local radians = math.rad(tank.angle)
-	local direction = Vector3.new(math.cos(radians), math.sin(radians), 0)
-	local pivot = center + Vector3.new(0, bodySize.Y / 2, 0)
-	barrel.CFrame = CFrame.lookAt(pivot + direction * (TankConfig.BarrelLength / 2), pivot + direction * TankConfig.BarrelLength)
-		* CFrame.Angles(0, math.rad(90), 0)
-
 	if tank.bar then
 		tank.bar.Size = UDim2.fromScale(math.clamp(tank.health / math.max(1, tank.maxHealth), 0, 1), 1)
 	end
 end
 
 local function buildTank(tank: TankView, parent: Instance)
-	local body = makePart(TankConfig.BodySize, tank.color, parent)
-	body.Name = `Tank_{tank.userId}`
-	local barrel = makePart(Vector3.new(TankConfig.BarrelLength, BARREL_THICKNESS, BARREL_THICKNESS), tank.color:Lerp(Color3.new(0, 0, 0), 0.35), parent)
-	barrel.Name = `Barrel_{tank.userId}`
+	local model = TankModel.Build(tank.color, parent, `Tank_{tank.userId}`)
+	local isMe = tank.userId == player.UserId
 
 	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(120, 34)
-	billboard.StudsOffset = Vector3.new(0, 4.5, 0)
+	billboard.Size = UDim2.fromOffset(120, 58)
+	billboard.StudsOffset = Vector3.new(0, 5.5, 0)
 	billboard.AlwaysOnTop = true
-	billboard.Parent = body
+	billboard.Adornee = model.hull
+	billboard.Parent = model.hull
+
+	local marker = Instance.new("TextLabel")
+	marker.BackgroundTransparency = 1
+	marker.Size = UDim2.new(1, 0, 0, 22)
+	marker.Font = Enum.Font.GothamBlack
+	marker.TextSize = 22
+	marker.TextColor3 = tank.color
+	marker.TextStrokeTransparency = 0.3
+	marker.Text = "▼"
+	marker.Visible = false
+	marker.Parent = billboard
 
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromOffset(0, 22)
 	label.Size = UDim2.new(1, 0, 0, 18)
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 14
-	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextColor3 = if isMe then MY_NAME_COLOR else Color3.new(1, 1, 1)
 	label.TextStrokeTransparency = 0.5
-	label.Text = tank.name
+	label.Text = if isMe then `{tank.name} (You)` else tank.name
 	label.Parent = billboard
 
 	local back = Instance.new("Frame")
 	back.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
 	back.BorderSizePixel = 0
-	back.Position = UDim2.new(0, 10, 0, 22)
+	back.Position = UDim2.new(0, 10, 0, 44)
 	back.Size = UDim2.new(1, -20, 0, 8)
 	back.Parent = billboard
 
@@ -190,8 +291,27 @@ local function buildTank(tank: TankView, parent: Instance)
 	bar.Size = UDim2.fromScale(1, 1)
 	bar.Parent = back
 
-	tank.body, tank.barrel, tank.tag, tank.bar = body, barrel, label, bar
+	tank.model, tank.billboard, tank.marker, tank.bar = model, billboard, marker, bar
 	placeTank(tank)
+end
+
+local function buildArrow(tank: TankView, screen: ScreenGui)
+	local arrow = Instance.new("TextLabel")
+	arrow.Name = `Arrow_{tank.userId}`
+	arrow.AnchorPoint = Vector2.new(0.5, 0.5)
+	arrow.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	arrow.BackgroundTransparency = 0.35
+	arrow.Size = UDim2.fromOffset(130, 30)
+	arrow.Font = Enum.Font.GothamBold
+	arrow.TextSize = 15
+	arrow.TextColor3 = tank.color
+	arrow.TextStrokeTransparency = 0.6
+	arrow.Visible = false
+	arrow.Parent = screen
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = arrow
+	tank.arrow = arrow
 end
 
 local function mergeTank(data: any)
@@ -325,14 +445,16 @@ end
 local function clearArena()
 	janitor:Cleanup()
 	folder = nil
-	table.clear(columns)
+	table.clear(segments)
 	table.clear(tanks)
 	table.clear(tankOrder)
 	heights = {}
+	table.clear(aimDots)
 	turn = nil
 	inArena = false
 	shotActive = false
 	waitingForShot = false
+	cameraFocus, shellFocus, blastFocus = nil, nil, nil
 	table.clear(held)
 	held.angle, held.power, held.move = 0, 0, 0
 	local camera = Workspace.CurrentCamera
@@ -366,12 +488,11 @@ local function buildArena(data: { [string]: any })
 	container.Parent = Workspace
 	folder = container
 
-	for column = 1, ArenaConfig.Columns do
-		local part = makePart(Vector3.one, if column % 2 == 0 then GROUND_COLOR else GROUND_COLOR:Lerp(DIRT_COLOR, 0.15), container)
-		part.Name = `Column_{column}`
-		columns[column] = part
-		paintColumn(column)
-	end
+	local themes = SceneryConfig.Themes
+	local seed = if type(data.seed) == "number" then data.seed else 0
+	-- Same pick as ArenaSceneryController so the ground matches the backdrop.
+	local theme = themes[seed % #themes + 1]
+	buildGround(container, DIRT_COLOR:Lerp(theme.bedrock, 0.35), theme.tuft)
 
 	for index, row in tankData do
 		if type(row) == "table" and type(row.userId) == "number" then
@@ -391,11 +512,29 @@ local function buildArena(data: { [string]: any })
 				ammo = if type(row.ammo) == "table" then row.ammo else {},
 				color = UiTheme.TeamColor(team, index),
 				team = team,
+				displayX = row.x,
+				displayY = row.y,
 			}
 			tanks[view.userId] = view
 			table.insert(tankOrder, view)
 			buildTank(view, container)
 		end
+	end
+
+	local screen = janitor:Add(UiTheme.Screen("ArenaMarkers", 5, true), "Destroy") :: ScreenGui
+	for _, tank in tankOrder do
+		if tank.userId ~= player.UserId then
+			buildArrow(tank, screen)
+		end
+	end
+
+	for index = 1, AIM_DOTS do
+		local dot = makePart(Vector3.one * AIM_DOT_SIZE, Color3.new(1, 1, 1), container)
+		dot.Name = `AimDot_{index}`
+		dot.Shape = Enum.PartType.Ball
+		dot.Material = Enum.Material.Neon
+		dot.Transparency = 1
+		aimDots[index] = dot
 	end
 
 	local mine = tanks[player.UserId]
@@ -405,7 +544,44 @@ local function buildArena(data: { [string]: any })
 	refreshHud()
 end
 
-local function updateCamera()
+local function maxViewWidth(): number
+	return Terrain.Width() * CAMERA_MARGIN
+end
+
+local function setViewWidth(width: number)
+	viewWidth = math.clamp(width, CAMERA_MIN_WIDTH, maxViewWidth())
+end
+
+local function focusTarget(): Vector2?
+	if shellFocus then
+		return shellFocus
+	end
+	if blastFocus and os.clock() < blastFocus.untilTime then
+		return blastFocus.at
+	end
+	local current = turn
+	local tank = if current then tanks[current.userId] else nil
+	if not tank or not tank.alive then
+		tank = myTank()
+	end
+	if tank then
+		return Vector2.new(tank.displayX, tank.displayY + TankConfig.BodySize.Y)
+	end
+	return nil
+end
+
+local function clampFocus(focus: Vector2, halfWidth: number, halfHeight: number): Vector2
+	local arenaWidth = Terrain.Width()
+	local edge = (maxViewWidth() - arenaWidth) / 2
+	local x = if halfWidth * 2 >= maxViewWidth()
+		then arenaWidth / 2
+		else math.clamp(focus.X, halfWidth - edge, arenaWidth + edge - halfWidth)
+	-- Keep the floor near the bottom of the screen so the ground fills the view instead of the void under it.
+	local y = math.max(focus.Y, halfHeight * (1 - 2 * CAMERA_FLOOR_PAD))
+	return Vector2.new(x, y)
+end
+
+local function updateCamera(dt: number)
 	local camera = Workspace.CurrentCamera
 	if not camera or not inArena then
 		return
@@ -413,14 +589,94 @@ local function updateCamera()
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.FieldOfView = CAMERA_FOV
 	local aspect = camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y)
-	local width = Terrain.Width() * CAMERA_MARGIN
-	local distance = (width / 2) / (math.tan(math.rad(CAMERA_FOV / 2)) * aspect)
-	local center = worldPosition(Terrain.Width() / 2, ArenaConfig.MaxHeight * CAMERA_HEIGHT_FRACTION)
+	local halfWidth = viewWidth / 2
+	local halfHeight = halfWidth / aspect
+	local target = focusTarget() or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
+	target = clampFocus(target, halfWidth, halfHeight)
+
+	local focus = cameraFocus
+	if focus then
+		focus = focus:Lerp(target, 1 - math.exp(-CAMERA_FOLLOW * dt))
+	else
+		focus = target
+	end
+	focus = clampFocus(focus, halfWidth, halfHeight)
+	cameraFocus = focus
+
+	local distance = halfHeight / math.tan(math.rad(CAMERA_FOV / 2))
+	local center = worldPosition(focus.X, focus.Y)
 	camera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, distance), center)
 end
 
+local function updateTanks(dt: number)
+	local glide = 1 - math.exp(-TANK_GLIDE * dt)
+	local bob = math.abs(math.sin(os.clock() * 5)) * MARKER_BOB
+	local current = turn
+	local activeId = if current and not shotActive then current.userId else nil
+	for _, tank in tankOrder do
+		tank.displayX += (tank.x - tank.displayX) * glide
+		tank.displayY += (tank.y - tank.displayY) * glide
+		placeTank(tank)
+		if tank.marker then
+			tank.marker.Visible = tank.userId == activeId
+			tank.marker.Position = UDim2.fromOffset(0, -bob * 10)
+		end
+	end
+end
+
+local function updateArrows()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local viewport = camera.ViewportSize
+	for _, tank in tankOrder do
+		local arrow = tank.arrow
+		if not arrow then
+			continue
+		end
+		local point = camera:WorldToViewportPoint(worldPosition(tank.displayX, tank.displayY + TankConfig.BodySize.Y))
+		local offLeft, offRight = point.X < 0, point.X > viewport.X
+		arrow.Visible = tank.alive and (offLeft or offRight)
+		if not arrow.Visible then
+			continue
+		end
+		local halfWidth = arrow.AbsoluteSize.X / 2 + EDGE_ARROW_INSET
+		local x = if offLeft then halfWidth else viewport.X - halfWidth
+		local y = math.clamp(point.Y, viewport.Y * 0.2, viewport.Y * 0.7)
+		arrow.Position = UDim2.fromOffset(x, y)
+		arrow.Text = if offLeft then `◀ {tank.name}` else `{tank.name} ▶`
+	end
+end
+
+-- Shows only the first moments of flight and ignores wind, so reading the wind is still the player's job.
+local function updateAimGuide()
+	local mine = myTank()
+	local visible = isMyTurn() and not waitingForShot and mine ~= nil and mine.alive
+	local weapon = WeaponConfig.Weapons[weaponId]
+	local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
+	local radians = math.rad(angle)
+	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
+	local startX, startY = 0, 0
+	if mine then
+		startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
+	end
+	for index, dot in aimDots do
+		local t = index * AIM_DOT_SECONDS
+		local x = startX + vx * t
+		local y = startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t
+		visible = visible and x >= 0 and x <= Terrain.Width() and y > Terrain.HeightAt(heights, x)
+		if not visible then
+			dot.Transparency = 1
+			continue
+		end
+		dot.Position = worldPosition(x, y)
+		dot.Transparency = 0.15 + 0.75 * (index / AIM_DOTS)
+	end
+end
+
 local function animateShot(data: { [string]: any })
-	local samples, flight, weaponKey = data.samples, data.flightSeconds, data.weaponId
+	local samples, flight = data.samples, data.flightSeconds
 	local container = folder
 	if type(samples) ~= "table" or type(flight) ~= "number" or not container or #samples < 2 then
 		return
@@ -428,53 +684,29 @@ local function animateShot(data: { [string]: any })
 
 	shotActive = true
 	waitingForShot = false
-	local weapon = if type(weaponKey) == "string" then WeaponConfig.Weapons[weaponKey] else nil
-	local shell = makePart(Vector3.one * PROJECTILE_SIZE, Color3.fromRGB(250, 220, 120), container)
-	shell.Shape = Enum.PartType.Ball
-	shell.Size = Vector3.one * (PROJECTILE_SIZE * (if weapon and weapon.crater > 12 then 1.4 else 1))
-	shell.Material = Enum.Material.Neon
-
 	local shooter = tanks[data.userId]
-	if shooter and type(data.angle) == "number" then
-		shooter.angle = data.angle
+	if shooter then
+		shooter.recoilAt = os.clock()
+		if type(data.angle) == "number" then
+			shooter.angle = data.angle
+		end
 		placeTank(shooter)
 	end
 
 	local start = os.clock()
 	task.spawn(function()
 		local stepSeconds = ArenaConfig.SimStep * ArenaConfig.SampleEvery
-		while shell.Parent and os.clock() - start < flight do
+		while folder == container and os.clock() - start < flight do
 			local index = (os.clock() - start) / stepSeconds + 1
 			local low = math.clamp(math.floor(index), 1, #samples)
 			local high = math.clamp(low + 1, 1, #samples)
 			local a, b = samples[low], samples[high]
 			local t = math.clamp(index - low, 0, 1)
-			shell.Position = worldPosition(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+			local x, y = a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t
+			shellFocus = Vector2.new(x, y)
 			RunService.Heartbeat:Wait()
 		end
-		shell:Destroy()
-	end)
-end
-
-local function explode(x: number, y: number, radius: number)
-	local container = folder
-	if not container then
-		return
-	end
-	local blast = makePart(Vector3.one, Color3.fromRGB(255, 170, 70), container)
-	blast.Shape = Enum.PartType.Ball
-	blast.Material = Enum.Material.Neon
-	blast.Transparency = 0.2
-	blast.Position = worldPosition(x, y)
-	Debris:AddItem(blast, 0.5)
-	task.spawn(function()
-		local start = os.clock()
-		while blast.Parent and os.clock() - start < 0.4 do
-			local t = (os.clock() - start) / 0.4
-			blast.Size = Vector3.one * (radius * 2 * t)
-			blast.Transparency = 0.2 + 0.8 * t
-			RunService.Heartbeat:Wait()
-		end
+		shellFocus = nil
 	end)
 end
 
@@ -483,14 +715,20 @@ local function onBlast(data: any)
 		return
 	end
 	shotActive = false
-	explode(data.x, data.y, data.radius)
-
+	shellFocus = nil
+	if type(data.x) == "number" and type(data.y) == "number" then
+		blastFocus = { at = Vector2.new(data.x, data.y), untilTime = os.clock() + BLAST_HOLD_SECONDS }
+	end
 	if type(data.first) == "number" and type(data.last) == "number" and type(data.slice) == "table" then
 		for offset, height in data.slice do
 			heights[data.first + offset - 1] = height
 		end
-		for column = data.first, data.last do
-			paintColumn(column)
+		for index = data.first, data.last + 1 do
+			local segment = segments[index]
+			if segment then
+				segment.dug = true
+			end
+			paintSegment(index)
 		end
 	end
 
@@ -498,6 +736,9 @@ local function onBlast(data: any)
 		for _, row in data.tanks do
 			mergeTank(row)
 		end
+	end
+	for _, tank in tankOrder do
+		placeTank(tank)
 	end
 end
 
@@ -603,6 +844,24 @@ function ArenaController:Start()
 		end
 	end)
 
+	UserInputService.InputChanged:Connect(function(input, processed)
+		if processed or not inArena or input.UserInputType ~= Enum.UserInputType.MouseWheel then
+			return
+		end
+		setViewWidth(viewWidth * CAMERA_WHEEL_ZOOM ^ -input.Position.Z)
+	end)
+
+	UserInputService.TouchPinch:Connect(function(_, scale, _, state, processed)
+		if processed or not inArena then
+			return
+		end
+		if state == Enum.UserInputState.Begin then
+			pinchStartWidth = viewWidth
+		elseif scale > 0 then
+			setViewWidth(pinchStartWidth / scale)
+		end
+	end)
+
 	UserInputService.InputEnded:Connect(function(input)
 		local key = input.KeyCode
 		if (key == Enum.KeyCode.A and held.move == -1) or (key == Enum.KeyCode.D and held.move == 1) then
@@ -618,7 +877,10 @@ function ArenaController:Start()
 		if not inArena then
 			return
 		end
-		updateCamera()
+		updateTanks(dt)
+		updateCamera(dt)
+		updateArrows()
+		updateAimGuide()
 
 		local mine = myTank()
 		if isMyTurn() and mine and mine.alive then

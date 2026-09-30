@@ -11,6 +11,7 @@ local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
@@ -145,6 +146,110 @@ local function beginTurn()
 	GameEvents.TurnStarted:Fire(player, turnNumber)
 end
 
+local function raiseMound(cx: number, radius: number): (number?, number?, { number })
+	local ArenaService = Loader.ArenaService
+	local heights = ArenaService:Heights()
+	local first: number?
+	local last: number?
+	for column = Terrain.ColumnOf(cx - radius), Terrain.ColumnOf(cx + radius) do
+		local dx = Terrain.ColumnCenter(column) - cx
+		if math.abs(dx) < radius then
+			local height = heights[column]
+			local raised = height + math.sqrt(radius * radius - dx * dx)
+			raised = math.clamp(raised, ArenaConfig.MinHeight, ArenaConfig.MaxHeight)
+			if raised ~= height then
+				heights[column] = raised
+				first = first or column
+				last = column
+			end
+		end
+	end
+	local slice = {}
+	if first and last then
+		table.move(heights, first, last, 1, slice)
+		for _, tank in ArenaService:Tanks() do
+			if tank.alive then
+				tank.y = Terrain.HeightAt(heights, tank.x)
+			end
+		end
+	end
+	return first, last, slice
+end
+
+local function simulateBounces(
+	heights: Terrain.Heights,
+	weapon: WeaponConfig.Weapon,
+	first: Ballistics.Shot,
+	angle: number,
+	power: number,
+	targets: { Ballistics.Target },
+	shooterId: number
+): Ballistics.Shot
+	local bounces = weapon.bounces or 0
+	if bounces <= 0 or first.kind ~= "Terrain" then
+		return first
+	end
+
+	local samples = table.clone(first.samples)
+	local leg = first
+	local speedScale = ArenaConfig.SpeedPerPower * weapon.speedMul
+	local reach = TankConfig.BarrelLength + TankConfig.MuzzleClearance
+	local keep = weapon.bounceKeep or 0.5
+	local slopeRun = ArenaConfig.ColumnWidth
+	for _ = 1, bounces do
+		if leg.kind ~= "Terrain" then
+			break
+		end
+		-- Semi-implicit Euler adds a * dt every step, so the landing velocity is exact from flight time.
+		local radians = math.rad(angle)
+		local vx = math.cos(radians) * power * speedScale + wind * ArenaConfig.WindAcceleration * leg.flightSeconds
+		local vy = math.sin(radians) * power * speedScale - ArenaConfig.Gravity * leg.flightSeconds
+
+		local x = leg.impactX
+		local slope = (Terrain.HeightAt(heights, x + slopeRun) - Terrain.HeightAt(heights, x - slopeRun)) / (slopeRun * 2)
+		local length = math.sqrt(slope * slope + 1)
+		local nx, ny = -slope / length, 1 / length
+		local along = vx * nx + vy * ny
+		vx = (vx - 2 * along * nx) * keep
+		vy = (vy - 2 * along * ny) * keep
+		local speed = math.sqrt(vx * vx + vy * vy)
+		if speed < WeaponConfig.BounceMinSpeed then
+			break
+		end
+
+		angle = math.deg(math.atan2(vy, vx))
+		power = speed / speedScale
+		radians = math.rad(angle)
+		local startY = math.max(leg.impactY, Terrain.HeightAt(heights, x)) + WeaponConfig.BounceLift
+		local nextLeg = Ballistics.Simulate(
+			heights,
+			x - math.cos(radians) * reach,
+			startY - math.sin(radians) * reach,
+			angle,
+			power,
+			weapon.speedMul,
+			wind,
+			targets,
+			shooterId
+		)
+		table.move(nextLeg.samples, 2, #nextLeg.samples, #samples + 1, samples)
+		leg = nextLeg
+	end
+	if leg == first then
+		return first
+	end
+
+	return {
+		samples = samples,
+		impactX = leg.impactX,
+		impactY = leg.impactY,
+		-- Clients play samples at a fixed rate, so the joined path is timed by its sample count.
+		flightSeconds = (#samples - 1) * ArenaConfig.SimStep * ArenaConfig.SampleEvery,
+		kind = leg.kind,
+		hitId = leg.hitId,
+	}
+end
+
 local function resolveBlast(
 	shooter: Player,
 	weapon: WeaponConfig.Weapon,
@@ -160,7 +265,12 @@ local function resolveBlast(
 	local ArenaService = Loader.ArenaService
 	local crater = weapon.crater * blastMul
 	local radius = weapon.radius * blastMul
-	local first, last, slice = ArenaService:Carve(shot.impactX, shot.impactY, crater)
+	local first: number?, last: number?, slice: { number }
+	if weapon.effect == "Mound" then
+		first, last, slice = raiseMound(shot.impactX, crater)
+	else
+		first, last, slice = ArenaService:Carve(shot.impactX, shot.impactY, crater)
+	end
 
 	local hits = {}
 	for _, tank in ArenaService:Tanks() do
@@ -241,13 +351,15 @@ local function handleFire(player: Player, data: any)
 	local targets: { Ballistics.Target } = {}
 	for _, other in ArenaService:Tanks() do
 		if other.alive then
-			table.insert(targets, { id = other.userId, x = other.x, y = other.y })
+			table.insert(targets, { id = other.userId, x = other.x, y = other.y + TankConfig.BodySize.Y / 2 })
 		end
 	end
-	local shot = Ballistics.Simulate(
-		ArenaService:Heights(),
+	local heights = ArenaService:Heights()
+	local firstLeg = Ballistics.Simulate(
+		heights,
 		tank.x,
-		tank.y,
+		-- Fire from the turret, where clients draw the barrel, not from the ground under the tracks.
+		tank.y + TankConfig.BodySize.Y,
 		tank.angle,
 		tank.power,
 		weapon.speedMul,
@@ -255,6 +367,7 @@ local function handleFire(player: Player, data: any)
 		targets,
 		tank.userId
 	)
+	local shot = simulateBounces(heights, weapon, firstLeg, tank.angle, tank.power, targets, tank.userId)
 
 	resolving = true
 	idleTurns[player] = 0

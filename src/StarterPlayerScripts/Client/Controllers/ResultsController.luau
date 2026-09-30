@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local QuipConfig = require(ReplicatedStorage.Shared.Config.QuipConfig)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
@@ -33,6 +35,9 @@ local STATS = {
 }
 local REPAINT_SECONDS = 0.25
 local POP_SECONDS = 0.35
+local AWARD_ROW_HEIGHT = 28
+local AWARDS_HEIGHT = AWARD_ROW_HEIGHT * QuipConfig.Awards.Max
+local AWARDS_SHIFT = AWARDS_HEIGHT + 8
 
 local ResultsController = {}
 
@@ -45,6 +50,7 @@ local modeLabel: TextLabel? = nil
 local timerLabel: TextLabel? = nil
 local playAgain: TextButton? = nil
 local statValues: { [string]: TextLabel } = {}
+local awardRows: { { title: TextLabel, winner: TextLabel } } = {}
 
 local endingTimer: TimerKit.Timer? = nil
 local resultMode = "FFA"
@@ -92,6 +98,22 @@ local function paintTimer()
 	label.Text = if left > 0 then string.format(ResultsConfig.Timer.Text, left) else ResultsConfig.Timer.Done
 end
 
+local function paintAwards()
+	local quips = Loader.QuipController
+	local awards = if quips then quips:GetAwards() else {}
+	for index, row in awardRows do
+		local award = awards[index]
+		row.title.Size = UDim2.new(if award then 0.55 else 1, 0, 0, AWARD_ROW_HEIGHT)
+		if award then
+			row.title.Text = `{award.icon} {award.title}`
+			row.winner.Text = `{award.name} · {award.detail}`
+		else
+			row.title.Text = if index == 1 then QuipConfig.Awards.Empty else ""
+			row.winner.Text = ""
+		end
+	end
+end
+
 local function show(data: { [string]: any })
 	local frame = root
 	if not frame then
@@ -118,6 +140,7 @@ local function show(data: { [string]: any })
 		end
 	end
 	wantsQueue = false
+	paintAwards()
 	paintTimer()
 	paintPlayAgain()
 
@@ -181,7 +204,13 @@ local function build()
 	backdrop.Visible = false
 	root = backdrop
 
-	local holder = UiTheme.Frame(backdrop, UDim2.fromOffset(440, 420), UDim2.fromScale(0.5, 0.5), nil, "Holder")
+	local holder = UiTheme.Frame(
+		backdrop,
+		UDim2.fromOffset(440, 420 + AWARDS_SHIFT),
+		UDim2.fromScale(0.5, 0.5),
+		nil,
+		"Holder"
+	)
 	holder.AnchorPoint = Vector2.new(0.5, 0.5)
 	holder.BackgroundTransparency = 1
 	UiTheme.BindScale(holder)
@@ -219,12 +248,38 @@ local function build()
 		buildStat(grid, stat, index)
 	end
 
+	local awardsFrame =
+		UiTheme.Frame(card, UDim2.new(1, -40, 0, AWARDS_HEIGHT), UDim2.fromOffset(20, 272), nil, "Awards")
+	awardsFrame.BackgroundTransparency = 1
+	for index = 1, QuipConfig.Awards.Max do
+		local top = (index - 1) * AWARD_ROW_HEIGHT
+		table.insert(awardRows, {
+			title = UiTheme.Label(awardsFrame, {
+				name = `Award{index}`,
+				size = UDim2.new(0.55, 0, 0, AWARD_ROW_HEIGHT),
+				position = UDim2.fromOffset(0, top),
+				textSize = 14,
+				color = Colors.Accent,
+				align = Enum.TextXAlignment.Left,
+			}),
+			winner = UiTheme.Label(awardsFrame, {
+				name = `Winner{index}`,
+				size = UDim2.new(0.45, 0, 0, AWARD_ROW_HEIGHT),
+				position = UDim2.new(0.55, 0, 0, top),
+				textSize = 13,
+				font = UiTheme.BodyFont,
+				color = Colors.Muted,
+				align = Enum.TextXAlignment.Right,
+			}),
+		})
+	end
+
 	playAgain = UiTheme.Button(card, {
 		name = "PlayAgain",
 		text = "",
 		color = Colors.Good,
 		size = UDim2.new(1, -40, 0, 52),
-		position = UDim2.fromOffset(20, 282),
+		position = UDim2.fromOffset(20, 282 + AWARDS_SHIFT),
 		textSize = 16,
 		onClick = function()
 			if queued then
@@ -237,7 +292,7 @@ local function build()
 	timerLabel = UiTheme.Label(card, {
 		name = "Timer",
 		size = UDim2.new(1, -40, 0, 24),
-		position = UDim2.fromOffset(20, 346),
+		position = UDim2.fromOffset(20, 346 + AWARDS_SHIFT),
 		textSize = 15,
 		color = Colors.Muted,
 	})

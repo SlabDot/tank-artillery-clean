@@ -21,6 +21,12 @@ local HEALTH_WARN_COLOR = Color3.fromRGB(240, 190, 70)
 local HEALTH_LOW_COLOR = Color3.fromRGB(226, 84, 76)
 local POWER_COLOR = Color3.fromRGB(235, 130, 70)
 local ANGLE_COLOR = Colors.Blue
+local PANEL_PAD = 8
+local PANEL_TRANSPARENCY = 0.2
+local WEAPON_WIDTH = 210
+local BLURB_SECONDS = 4
+local PIP_SIZE = Vector2.new(24, 12)
+local WIND_WORDS = { { 0, "calm" }, { 4, "breezy" }, { 9, "gusty" }, { 13, "howling" } }
 
 export type TankRow = {
 	userId: number,
@@ -79,7 +85,15 @@ local powerBar: UiTheme.Bar? = nil
 local needle: Frame? = nil
 local dialLabel: TextLabel? = nil
 local fireButton: TextButton? = nil
-local weaponButtons: { [string]: TextButton } = {}
+local weaponName: TextLabel? = nil
+local weaponAmmo: TextLabel? = nil
+local weaponPips: { [string]: TextButton } = {}
+local blurbCard: Frame? = nil
+local blurbLabel: TextLabel? = nil
+local blurbToken = 0
+local shownWeapon = ""
+local selectedWeapon = WeaponConfig.Default
+local lastAmmo: { [string]: number } = {}
 local strip: Frame? = nil
 local chips: { [number]: Chip } = {}
 local chipSignature = ""
@@ -105,6 +119,39 @@ local function holdButton(parent: Instance, text: string, key: string, value: nu
 	button.MouseButton1Up:Connect(release)
 	button.MouseLeave:Connect(release)
 	return button
+end
+
+local function panel(host: Frame, name: string, size: Vector2, position: UDim2, anchor: Vector2): Frame
+	local box = UiTheme.Card(host, UDim2.fromOffset(size.X + PANEL_PAD * 2, size.Y + PANEL_PAD * 2), position, name)
+	box.AnchorPoint = anchor
+	box.BackgroundTransparency = PANEL_TRANSPARENCY
+	UiTheme.Padding(box, PANEL_PAD)
+	UiTheme.BindScale(box)
+	table.insert(controls, box)
+	return box
+end
+
+local function hasAmmo(id: string): boolean
+	local weapon = WeaponConfig.Weapons[id]
+	return weapon ~= nil and (weapon.ammo == nil or (lastAmmo[id] or 0) > 0)
+end
+
+local function pickWeapon(id: string)
+	if handlers and WeaponConfig.Weapons[id] then
+		handlers.weapon(id)
+	end
+end
+
+local function cycleWeapon(step: number)
+	local order = WeaponConfig.Order
+	local index = table.find(order, selectedWeapon) or 1
+	for offset = 1, #order do
+		local id = order[(index - 1 + step * offset) % #order + 1]
+		if hasAmmo(id) then
+			pickWeapon(id)
+			return
+		end
+	end
 end
 
 local function buildBanner(host: Frame)
@@ -183,24 +230,16 @@ local function buildStrip(host: Frame)
 end
 
 local function buildVitals(host: Frame)
-	local box = UiTheme.Frame(host, UDim2.fromOffset(240, 150), UDim2.new(0, 12, 1, -12), nil, "Vitals")
-	box.AnchorPoint = Vector2.new(0, 1)
-	box.BackgroundTransparency = 1
-	UiTheme.BindScale(box)
-	table.insert(controls, box)
+	local box = panel(host, "Vitals", Vector2.new(240, 142), UDim2.new(0, 12, 1, -12), Vector2.new(0, 1))
 
 	healthBar = UiTheme.Bar(box, HEALTH_COLOR, UDim2.fromOffset(240, 22), UDim2.new())
 	fuelBar = UiTheme.Bar(box, FUEL_COLOR, UDim2.fromOffset(240, 18), UDim2.fromOffset(0, 28))
-	holdButton(box, "◀", "move", -1, UDim2.fromOffset(116, 74), UDim2.fromOffset(0, 62))
-	holdButton(box, "▶", "move", 1, UDim2.fromOffset(116, 74), UDim2.fromOffset(124, 62))
+	holdButton(box, "◀", "move", -1, UDim2.fromOffset(116, 90), UDim2.fromOffset(0, 52))
+	holdButton(box, "▶", "move", 1, UDim2.fromOffset(116, 90), UDim2.fromOffset(124, 52))
 end
 
 local function buildAim(host: Frame)
-	local box = UiTheme.Frame(host, UDim2.fromOffset(360, 108), UDim2.new(0.5, 0, 1, -12), nil, "Aim")
-	box.AnchorPoint = Vector2.new(0.5, 1)
-	box.BackgroundTransparency = 1
-	UiTheme.BindScale(box)
-	table.insert(controls, box)
+	local box = panel(host, "Aim", Vector2.new(360, 108), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
 
 	local dial = UiTheme.Frame(box, UDim2.fromOffset(DIAL_SIZE, DIAL_SIZE), UDim2.fromOffset(0, 4), Colors.Ink, "Dial")
 	UiTheme.Corner(dial, UDim.new(0.5, 0))
@@ -230,34 +269,93 @@ local function buildAim(host: Frame)
 	powerBar = row(56, "power", POWER_COLOR)
 end
 
-local function buildFire(host: Frame)
-	local box = UiTheme.Frame(host, UDim2.fromOffset(156, 290), UDim2.new(1, -12, 1, -12), nil, "Fire")
-	box.AnchorPoint = Vector2.new(1, 1)
-	box.BackgroundTransparency = 1
-	UiTheme.BindScale(box)
-	table.insert(controls, box)
+local function buildBlurb(box: Frame)
+	local card = UiTheme.Card(box, UDim2.fromScale(1, 0), UDim2.new(0, 0, 0, -PANEL_PAD * 2), "Blurb")
+	card.AnchorPoint = Vector2.new(0, 1)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.Visible = false
+	UiTheme.Padding(card, PANEL_PAD)
+	local label = UiTheme.Label(card, {
+		size = UDim2.fromScale(1, 0),
+		textSize = 13,
+		font = UiTheme.BodyFont,
+		align = Enum.TextXAlignment.Left,
+		wrap = true,
+	})
+	label.AutomaticSize = Enum.AutomaticSize.Y
+	blurbLabel = label
+	blurbCard = card
+end
 
+local function buildPips(box: Frame)
+	local row = UiTheme.Frame(box, UDim2.fromOffset(WEAPON_WIDTH, PIP_SIZE.Y), UDim2.fromOffset(0, 52), nil, "Pips")
+	row.BackgroundTransparency = 1
+	UiTheme.New("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 6),
+	}, row)
 	for index, id in WeaponConfig.Order do
-		weaponButtons[id] = UiTheme.Button(box, {
-			name = id,
-			text = id,
+		local pip = UiTheme.New("TextButton", {
+			Name = id,
+			Size = UDim2.fromOffset(PIP_SIZE.X, PIP_SIZE.Y),
+			BackgroundColor3 = Colors.Stroke,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			LayoutOrder = index,
+			Text = "",
+		}, row) :: TextButton
+		UiTheme.Corner(pip, UDim.new(0.5, 0))
+		pip.Activated:Connect(function()
+			pickWeapon(id)
+		end)
+		weaponPips[id] = pip
+	end
+end
+
+local function buildFire(host: Frame)
+	local box = panel(host, "Fire", Vector2.new(WEAPON_WIDTH, 170), UDim2.new(1, -12, 1, -12), Vector2.new(1, 1))
+
+	local function arrow(text: string, step: number, x: number)
+		UiTheme.Button(box, {
+			name = if step < 0 then "PrevWeapon" else "NextWeapon",
+			text = text,
 			color = Colors.PanelLight,
-			size = UDim2.fromOffset(156, 42),
-			position = UDim2.fromOffset(0, (index - 1) * 46),
-			textSize = 15,
+			size = UDim2.fromOffset(40, 46),
+			position = UDim2.fromOffset(x, 0),
+			textSize = 20,
 			onClick = function()
-				if handlers then
-					handlers.weapon(id)
-				end
+				cycleWeapon(step)
 			end,
 		})
 	end
+	arrow("◀", -1, 0)
+	arrow("▶", 1, WEAPON_WIDTH - 40)
+
+	weaponName = UiTheme.Label(box, {
+		name = "WeaponName",
+		size = UDim2.fromOffset(WEAPON_WIDTH - 88, 26),
+		position = UDim2.fromOffset(44, 0),
+		textSize = 17,
+		font = UiTheme.TitleFont,
+	})
+	weaponAmmo = UiTheme.Label(box, {
+		name = "WeaponAmmo",
+		size = UDim2.fromOffset(WEAPON_WIDTH - 88, 18),
+		position = UDim2.fromOffset(44, 26),
+		textSize = 12,
+		color = Colors.Muted,
+	})
+	buildPips(box)
+	buildBlurb(box)
 
 	fireButton = UiTheme.Button(box, {
 		name = "Fire",
 		text = "FIRE",
 		color = Colors.Bad,
-		size = UDim2.fromOffset(156, 110),
+		size = UDim2.fromOffset(WEAPON_WIDTH, 94),
 		position = UDim2.new(0, 0, 1, 0),
 		anchor = Vector2.new(0, 1),
 		textSize = 34,
@@ -267,6 +365,58 @@ local function buildFire(host: Frame)
 			end
 		end,
 	})
+end
+
+local function showBlurb(id: string)
+	local card, label = blurbCard, blurbLabel
+	local weapon = WeaponConfig.Weapons[id]
+	if not card or not label or not weapon then
+		return
+	end
+	blurbToken += 1
+	local token = blurbToken
+	label.Text = weapon.blurb
+	card.Visible = true
+	task.delay(BLURB_SECONDS, function()
+		if blurbToken == token then
+			card.Visible = false
+		end
+	end)
+end
+
+local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
+	local stats = `DMG {weapon.damage} · BLAST {weapon.radius}`
+	if weapon.ammo == nil then
+		return `∞ · {stats}`
+	end
+	return if ammo > 0 then `x{ammo} · {stats}` else "OUT OF AMMO"
+end
+
+local function paintWeapons(view: View)
+	lastAmmo = view.ammo
+	selectedWeapon = view.weaponId
+	local weapon = WeaponConfig.Weapons[view.weaponId]
+	if not weapon then
+		return
+	end
+	local ammo = view.ammo[weapon.id] or 0
+	if weaponName then
+		weaponName.Text = weapon.name
+	end
+	if weaponAmmo then
+		weaponAmmo.Text = ammoText(weapon, ammo)
+		weaponAmmo.TextColor3 = if hasAmmo(weapon.id) then Colors.Muted else Colors.Bad
+	end
+	for id, pip in weaponPips do
+		local selected = id == view.weaponId
+		pip.BackgroundColor3 = if selected then Colors.Accent elseif hasAmmo(id) then Colors.Stroke else Colors.Neutral
+		pip.BackgroundTransparency = if selected or hasAmmo(id) then 0 else 0.5
+		pip.Size = UDim2.fromOffset(if selected then PIP_SIZE.X * 1.5 else PIP_SIZE.X, PIP_SIZE.Y)
+	end
+	if weapon.id ~= shownWeapon then
+		shownWeapon = weapon.id
+		showBlurb(weapon.id)
+	end
 end
 
 local function healthColor(fraction: number): Color3
@@ -350,7 +500,14 @@ local function paintWind(wind: number)
 	local fraction = math.clamp(wind / ArenaConfig.WindMax, -1, 1) / 2
 	fill.AnchorPoint = Vector2.new(if fraction < 0 then 1 else 0, 0)
 	fill.Size = UDim2.fromScale(math.abs(fraction), 1)
-	label.Text = if wind == 0 then "calm" else `{if wind > 0 then "▶" else "◀"} {math.abs(wind)}`
+	local strength = math.abs(wind)
+	local word = WIND_WORDS[1][2]
+	for _, step in WIND_WORDS do
+		if strength >= step[1] then
+			word = step[2]
+		end
+	end
+	label.Text = if wind == 0 then word else `{if wind > 0 then "▶" else "◀"} {strength} {word}`
 end
 
 function ArenaHudController:SetHandlers(value: Handlers)
@@ -363,6 +520,7 @@ function ArenaHudController:SetVisible(visible: boolean)
 	end
 	if not visible then
 		chipSignature = ""
+		shownWeapon = ""
 	end
 end
 
@@ -409,16 +567,11 @@ function ArenaHudController:Update(view: View)
 	if dialLabel then
 		dialLabel.Text = `{math.floor(view.angle + 0.5)}°`
 	end
-	for id, button in weaponButtons do
-		local weapon = WeaponConfig.Weapons[id]
-		local ammo = view.ammo[id]
-		local text = if weapon.ammo == nil then weapon.name else `{weapon.name} x{ammo or 0}`
-		local selected = id == view.weaponId
-		local empty = weapon.ammo ~= nil and (ammo or 0) <= 0
-		UiTheme.SetButton(button, text, if selected then Colors.Blue else Colors.PanelLight, not empty)
-	end
+	paintWeapons(view)
 	if fireButton then
-		UiTheme.SetButton(fireButton, if view.canFire then "FIRE" else "WAIT", Colors.Bad, view.canFire)
+		local ready = view.canFire and hasAmmo(view.weaponId)
+		local text = if ready then "FIRE" elseif view.canFire then "EMPTY" else "WAIT"
+		UiTheme.SetButton(fireButton, text, Colors.Bad, ready)
 	end
 end
 

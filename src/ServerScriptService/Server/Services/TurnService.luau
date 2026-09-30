@@ -241,13 +241,14 @@ local function handleFire(player: Player, data: any)
 	local targets: { Ballistics.Target } = {}
 	for _, other in ArenaService:Tanks() do
 		if other.alive then
-			table.insert(targets, { id = other.userId, x = other.x, y = other.y })
+			table.insert(targets, { id = other.userId, x = other.x, y = other.y + TankConfig.BodySize.Y / 2 })
 		end
 	end
 	local shot = Ballistics.Simulate(
 		ArenaService:Heights(),
 		tank.x,
-		tank.y,
+		-- Fire from the turret, where clients draw the barrel, not from the ground under the tracks.
+		tank.y + TankConfig.BodySize.Y,
 		tank.angle,
 		tank.power,
 		weapon.speedMul,

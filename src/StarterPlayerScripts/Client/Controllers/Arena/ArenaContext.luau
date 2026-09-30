@@ -1,0 +1,142 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local TankModel = require(script.Parent.Parent:WaitForChild("TankModel"))
+
+local BASE_VIEW_WIDTH = 150
+
+export type TankView = {
+	userId: number,
+	name: string,
+	x: number,
+	y: number,
+	angle: number,
+	power: number,
+	health: number,
+	maxHealth: number,
+	fuel: number,
+	maxFuel: number,
+	alive: boolean,
+	ammo: { [string]: number },
+	color: Color3,
+	team: number,
+	displayX: number,
+	displayY: number,
+	model: TankModel.Model?,
+	billboard: BillboardGui?,
+	tagScale: UIScale?,
+	tagRoot: Frame?,
+	label: TextLabel?,
+	back: Frame?,
+	marker: TextLabel?,
+	bar: Frame?,
+	arrow: TextLabel?,
+	recoilAt: number?,
+	shownAlive: boolean?,
+	shownHealth: number?,
+	markerShown: boolean?,
+	arrowShown: boolean?,
+	arrowLeft: boolean?,
+	arrowPosition: UDim2?,
+}
+
+export type Turn = { userId: number, timer: TimerKit.Timer, wind: number }
+export type Drag = { input: InputObject, angle: number, power: number }
+
+local player = Players.LocalPlayer
+
+local ArenaContext = {
+	BaseViewWidth = BASE_VIEW_WIDTH,
+	player = player,
+	janitor = Janitor.new(),
+	folder = nil :: Folder?,
+	heights = {} :: Terrain.Heights,
+	origin = Vector3.zero,
+	tanks = {} :: { [number]: TankView },
+	tankOrder = {} :: { TankView },
+	inArena = false,
+	roundPhase = "Lobby",
+	roundTimer = TimerKit.Start(0),
+	turn = nil :: Turn?,
+	angle = TankConfig.AngleStart,
+	power = TankConfig.PowerStart,
+	weaponId = WeaponConfig.Default,
+	held = { angle = 0, power = 0, move = 0 },
+	waitingForShot = false,
+	shotActive = false,
+	viewWidth = BASE_VIEW_WIDTH,
+	zoomGoal = BASE_VIEW_WIDTH,
+	shellFocus = nil :: Vector2?,
+	blastFocus = nil :: { at: Vector2, untilTime: number }?,
+	drag = nil :: Drag?,
+}
+
+function ArenaContext.WorldPosition(x: number, y: number): Vector3
+	return ArenaContext.origin + Vector3.new(x, y, 0)
+end
+
+function ArenaContext.MyTank(): TankView?
+	return ArenaContext.tanks[player.UserId]
+end
+
+function ArenaContext.IsMyTurn(): boolean
+	local turn = ArenaContext.turn
+	return turn ~= nil and turn.userId == player.UserId and not ArenaContext.shotActive
+end
+
+function ArenaContext.CanAim(): boolean
+	local mine = ArenaContext.MyTank()
+	return ArenaContext.IsMyTurn() and not ArenaContext.waitingForShot and mine ~= nil and mine.alive
+end
+
+function ArenaContext.MakePart(size: Vector3, color: Color3, parent: Instance): Part
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Size = size
+	part.Color = color
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+function ArenaContext.MakeFolder(name: string, parent: Instance): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = parent
+	return folder
+end
+
+function ArenaContext.Clear()
+	ArenaContext.janitor:Cleanup()
+	ArenaContext.folder = nil
+	table.clear(ArenaContext.tanks)
+	table.clear(ArenaContext.tankOrder)
+	ArenaContext.heights = {}
+	ArenaContext.drag = nil
+	ArenaContext.turn = nil
+	ArenaContext.inArena = false
+	ArenaContext.shotActive = false
+	ArenaContext.waitingForShot = false
+	ArenaContext.shellFocus, ArenaContext.blastFocus = nil, nil
+	local held = ArenaContext.held
+	held.angle, held.power, held.move = 0, 0, 0
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+return ArenaContext

@@ -1,0 +1,214 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local FxArena = require(script.Parent.FxArena)
+local FxGhosts = require(script.Parent.FxGhosts)
+local FxQuality = require(script.Parent.FxQuality)
+local SceneryParts = require(script.Parent.SceneryParts)
+
+local FX = SceneryConfig.Fx
+local SHELL = FX.Shell
+local WHISTLE = FX.Whistle
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+local WHITE = Color3.new(1, 1, 1)
+local STEP_SECONDS = ArenaConfig.SimStep * ArenaConfig.SampleEvery
+
+type Shell = {
+	tracer: Part,
+	mesh: SpecialMesh,
+	light: PointLight?,
+	whistle: TextLabel?,
+	samples: { { number } },
+	start: number,
+	flight: number,
+	style: FxArena.Style,
+	userId: number,
+	emitters: { ParticleEmitter },
+}
+
+local FxShells = {}
+
+local shells: { Shell } = {}
+local parent: Folder? = nil
+
+local function addTrail(tracer: Part, style: FxArena.Style)
+	local top = Instance.new("Attachment")
+	top.Name = "TrailTop"
+	top.Position = Vector3.new(0, style.trailWidth / 2, 0)
+	top.Parent = tracer
+	local bottom = Instance.new("Attachment")
+	bottom.Name = "TrailBottom"
+	bottom.Position = Vector3.new(0, -style.trailWidth / 2, 0)
+	bottom.Parent = tracer
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Lifetime = SHELL.TrailLifetime
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.MinLength = 0.1
+	trail.Color = ColorSequence.new(style.color:Lerp(WHITE, 0.4), style.color:Lerp(style.smoke, 0.7))
+	trail.Transparency = FxArena.Fade(0.05, 1)
+	trail.WidthScale = FxArena.Fade(1, 0)
+	trail.Parent = tracer
+end
+
+local function addEmitters(tracer: Part, style: FxArena.Style): { ParticleEmitter }
+	if not FxQuality.EffectsOn() then
+		return {}
+	end
+	local rate = FxArena.Count(SHELL.TrailRate)
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Name = "Smoke"
+	smoke.Texture = SMOKE_TEXTURE
+	smoke.Rate = rate
+	smoke.Color = ColorSequence.new(style.smoke)
+	smoke.Size = FxArena.Fade(style.size * 0.9, style.size * 2.4)
+	smoke.Transparency = FxArena.Fade(0.45, 1)
+	smoke.Lifetime = NumberRange.new(0.5, 0.9)
+	smoke.Speed = NumberRange.new(0.5, 2)
+	smoke.SpreadAngle = Vector2.new(180, 180)
+	smoke.Parent = tracer
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "Sparks"
+	sparks.Texture = SPARK_TEXTURE
+	sparks.Rate = rate / 2
+	sparks.Color = ColorSequence.new(style.color)
+	sparks.LightEmission = 1
+	sparks.Size = FxArena.Fade(style.size * 0.5, 0)
+	sparks.Transparency = FxArena.Fade(0, 1)
+	sparks.Lifetime = NumberRange.new(0.3, 0.6)
+	sparks.Speed = NumberRange.new(2, 8)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Parent = tracer
+	return { smoke, sparks }
+end
+
+local function addLight(tracer: Part, style: FxArena.Style): PointLight?
+	if FxArena.quality.low then
+		return nil
+	end
+	local light = Instance.new("PointLight")
+	light.Color = style.color
+	light.Range = SHELL.GlowRange
+	light.Brightness = SHELL.GlowBrightness
+	light.Parent = tracer
+	return light
+end
+
+local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
+	if FxArena.rng:NextNumber() >= WHISTLE.Chance then
+		return nil
+	end
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "Whistle"
+	billboard.Size = UDim2.fromOffset(180, 40)
+	billboard.StudsOffset = Vector3.new(0, style.size + 2.5, 0)
+	billboard.AlwaysOnTop = true
+	billboard.LightInfluence = 0
+	billboard.Enabled = false
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = FX.Comic.Font
+	label.TextColor3 = WHITE
+	label.TextStrokeTransparency = 0.2
+	label.TextStrokeColor3 = FX.Comic.Stroke
+	label.TextSize = WHISTLE.TextMin
+	label.Text = FxArena.Pick(WHISTLE.Words)
+	label.Parent = billboard
+	billboard.Parent = tracer
+	return label
+end
+
+local function finish(shell: Shell)
+	shell.tracer.Transparency = 1
+	if shell.light then
+		shell.light.Enabled = false
+	end
+	for _, emitter in shell.emitters do
+		emitter.Enabled = false
+	end
+	local whistle = shell.whistle
+	if whistle and whistle.Parent then
+		whistle.Parent:Destroy()
+	end
+	local tracer = shell.tracer
+	task.delay(SHELL.TrailLifetime + 1, tracer.Destroy, tracer)
+	FxGhosts.Draw(shell.userId, shell.samples, shell.style)
+end
+
+local function updateWhistle(shell: Shell, elapsed: number, falling: boolean)
+	local whistle = shell.whistle
+	local billboard = if whistle then whistle.Parent :: BillboardGui? else nil
+	if not whistle or not billboard then
+		return
+	end
+	local remaining = shell.flight - elapsed
+	local show = falling and remaining < WHISTLE.Seconds
+	if billboard.Enabled ~= show then
+		billboard.Enabled = show
+	end
+	if show then
+		local closeness = 1 - remaining / WHISTLE.Seconds
+		whistle.TextSize = math.floor(WHISTLE.TextMin + (WHISTLE.TextMax - WHISTLE.TextMin) * closeness)
+	end
+end
+
+local function move(shell: Shell, elapsed: number)
+	local index = elapsed / STEP_SECONDS + 1
+	local position = FxArena.SamplePosition(shell.samples, index)
+	local ahead = FxArena.SamplePosition(shell.samples, index + 0.5)
+	local heading = ahead - position
+	shell.tracer.CFrame = if heading.Magnitude > 1e-3 then CFrame.lookAt(position, ahead) else CFrame.new(position)
+	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
+	updateWhistle(shell, elapsed, heading.Y < 0)
+end
+
+function FxShells.Reset(folder: Folder?)
+	table.clear(shells)
+	parent = folder
+end
+
+function FxShells.Launch(userId: number, samples: { { number } }, flight: number, style: FxArena.Style)
+	local container = parent
+	if not container then
+		return
+	end
+	local size = Vector3.new(style.size, style.size, style.size * SHELL.Stretch)
+	local start = CFrame.new(FxArena.SamplePosition(samples, 1))
+	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.Neon })
+	addTrail(tracer, style)
+	table.insert(shells, {
+		tracer = tracer,
+		mesh = tracer:FindFirstChildOfClass("SpecialMesh") :: SpecialMesh,
+		light = addLight(tracer, style),
+		whistle = addWhistle(tracer, style),
+		samples = samples,
+		start = os.clock(),
+		flight = flight,
+		style = style,
+		userId = userId,
+		emitters = addEmitters(tracer, style),
+	})
+end
+
+function FxShells.Step()
+	local now = os.clock()
+	for index = #shells, 1, -1 do
+		local shell = shells[index]
+		local elapsed = now - shell.start
+		if elapsed >= shell.flight or not shell.tracer.Parent then
+			finish(shell)
+			table.remove(shells, index)
+		else
+			move(shell, elapsed)
+		end
+	end
+end
+
+return FxShells

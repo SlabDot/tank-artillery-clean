@@ -9,11 +9,11 @@ ArenaConfig.ColumnWidth = 3
 ArenaConfig.Depth = 10
 ArenaConfig.MinHeight = 6
 ArenaConfig.MaxHeight = 110
-ArenaConfig.BaseHeight = 42
+ArenaConfig.BaseHeight = 40
 ArenaConfig.Octaves = {
-	{ amplitude = 22, wavelength = 320 },
-	{ amplitude = 12, wavelength = 140 },
-	{ amplitude = 5, wavelength = 60 },
+	{ amplitude = 17, wavelength = 420 },
+	{ amplitude = 8, wavelength = 190 },
+	{ amplitude = 2.5, wavelength = 90 },
 }
 -- Spawns are spread over this fraction of the width, in seat order, then shuffled per round.
 ArenaConfig.SpawnInset = 0.08

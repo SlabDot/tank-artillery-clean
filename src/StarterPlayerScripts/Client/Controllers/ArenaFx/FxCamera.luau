@@ -1,0 +1,119 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local FxQuality = require(script.Parent.FxQuality)
+
+local CAMERA = SceneryConfig.Fx.Camera
+local SHAKE_BIND = "ArenaFxShake"
+local WHITE = Color3.new(1, 1, 1)
+local FLASH_TWEEN = TweenInfo.new(CAMERA.ScreenFlashSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local FxCamera = {}
+
+local shake = { amplitude = 0, startedAt = 0 }
+local punch = { amount = 0, startedAt = 0 }
+local bound = false
+local flashFrame: Frame? = nil
+
+local function shakeLeft(now: number): number
+	return math.max(0, 1 - (now - shake.startedAt) / CAMERA.ShakeSeconds)
+end
+
+local function punchLeft(now: number): number
+	return math.max(0, 1 - (now - punch.startedAt) / CAMERA.PunchSeconds)
+end
+
+local function unbind()
+	if bound then
+		RunService:UnbindFromRenderStep(SHAKE_BIND)
+		bound = false
+	end
+	shake.amplitude = 0
+	punch.amount = 0
+end
+
+local function step()
+	local camera = Workspace.CurrentCamera
+	local now = os.clock()
+	local shaking, punching = shakeLeft(now), punchLeft(now)
+	if not camera or (shaking <= 0 and punching <= 0) then
+		unbind()
+		return
+	end
+	local phase = (now - shake.startedAt) * CAMERA.ShakeFrequency
+	local amount = shake.amplitude * shaking ^ 2
+	local offset = Vector3.new(
+		math.noise(phase, 1.7) * 2 * amount,
+		math.noise(phase, 8.3) * 2 * amount,
+		-punch.amount * punching ^ 3
+	)
+	camera.CFrame = camera.CFrame * CFrame.new(offset)
+end
+
+local function bind()
+	if not bound then
+		bound = true
+		RunService:BindToRenderStep(SHAKE_BIND, Enum.RenderPriority.Last.Value, step)
+	end
+end
+
+function FxCamera.Shake(amplitude: number)
+	if not FxQuality.EffectsOn() then
+		return
+	end
+	local now = os.clock()
+	local remaining = if bound then shake.amplitude * shakeLeft(now) else 0
+	shake.amplitude = math.max(math.min(amplitude, CAMERA.ShakeMax), remaining)
+	shake.startedAt = now
+	bind()
+end
+
+function FxCamera.Punch(amount: number)
+	if not FxQuality.EffectsOn() then
+		return
+	end
+	local now = os.clock()
+	local remaining = if bound then punch.amount * punchLeft(now) else 0
+	punch.amount = math.max(amount, remaining)
+	punch.startedAt = now
+	bind()
+end
+
+function FxCamera.Flash()
+	local frame = flashFrame
+	if not frame or not FxQuality.EffectsOn() then
+		return
+	end
+	frame.BackgroundTransparency = CAMERA.ScreenFlashTransparency
+	TweenService:Create(frame, FLASH_TWEEN, { BackgroundTransparency = 1 }):Play()
+end
+
+function FxCamera.BuildFlash(playerGui: Instance): ScreenGui
+	local screen = Instance.new("ScreenGui")
+	screen.Name = "ArenaFxFlash"
+	screen.IgnoreGuiInset = true
+	screen.ResetOnSpawn = false
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Flash"
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = WHITE
+	frame.BackgroundTransparency = 1
+	frame.BorderSizePixel = 0
+	frame.Active = false
+	frame.Parent = screen
+	screen.Parent = playerGui
+	flashFrame = frame
+	return screen
+end
+
+function FxCamera.Stop()
+	unbind()
+	flashFrame = nil
+end
+
+return FxCamera

@@ -1,0 +1,87 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local FxQuality = require(script.Parent.FxQuality)
+
+export type Style = { color: Color3, size: number, trailWidth: number, smoke: Color3 }
+export type TankSpot = { x: number, y: number, alive: boolean }
+export type Folders = {
+	root: Folder,
+	shells: Folder,
+	ghosts: Folder,
+	debris: Folder,
+	blasts: Folder,
+	emitters: Folder,
+	labels: Folder,
+	scorches: Folder,
+	wind: Folder,
+}
+
+local FX = SceneryConfig.Fx
+
+local FxArena = {
+	active = false,
+	origin = Vector3.zero,
+	heights = {} :: Terrain.Heights,
+	tankSpots = {} :: { [number]: TankSpot },
+	wind = 0,
+	slowUntil = 0,
+	lastShooter = 0,
+	rng = Random.new(),
+	quality = { low = false, countScale = 1 } :: FxQuality.Profile,
+	folders = nil :: Folders?,
+	grassColor = FX.Debris.Colors[#FX.Debris.Colors],
+}
+
+function FxArena.World(x: number, y: number, z: number): Vector3
+	return FxArena.origin + Vector3.new(x, y, z)
+end
+
+function FxArena.Pick<T>(list: { T }): T
+	return list[FxArena.rng:NextInteger(1, #list)]
+end
+
+function FxArena.Count(count: number): number
+	return FxQuality.Count(FxArena.quality, count)
+end
+
+function FxArena.StyleOf(weaponId: any): Style
+	local key = if type(weaponId) == "string" and FX.Weapons[weaponId] then weaponId else FX.DefaultWeapon
+	return FX.Weapons[key]
+end
+
+function FxArena.SamplePosition(samples: { { number } }, index: number): Vector3
+	local low = math.clamp(math.floor(index), 1, #samples)
+	local high = math.min(low + 1, #samples)
+	local t = math.clamp(index - low, 0, 1)
+	local a, b = samples[low], samples[high]
+	return FxArena.World(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 0)
+end
+
+function FxArena.Tween(
+	instance: Instance,
+	seconds: number,
+	goal: { [string]: any },
+	style: Enum.EasingStyle?,
+	direction: Enum.EasingDirection?,
+	delay: number?
+)
+	local info = TweenInfo.new(
+		seconds,
+		style or Enum.EasingStyle.Quad,
+		direction or Enum.EasingDirection.Out,
+		0,
+		false,
+		delay or 0
+	)
+	TweenService:Create(instance, info, goal):Play()
+end
+
+function FxArena.Fade(from: number, to: number): NumberSequence
+	return NumberSequence.new({ NumberSequenceKeypoint.new(0, from), NumberSequenceKeypoint.new(1, to) })
+end
+
+return FxArena

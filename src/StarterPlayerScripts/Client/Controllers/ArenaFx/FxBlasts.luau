@@ -1,0 +1,233 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local FxArena = require(script.Parent.FxArena)
+local FxBits = require(script.Parent.FxBits)
+local FxBursts = require(script.Parent.FxBursts)
+local FxCamera = require(script.Parent.FxCamera)
+local FxLabels = require(script.Parent.FxLabels)
+local FxPartPool = require(script.Parent.FxPartPool)
+
+local FX = SceneryConfig.Fx
+local BLAST = FX.Blast
+local DEBRIS = FX.Debris
+local KILL = FX.Kill
+local WHITE = Color3.new(1, 1, 1)
+local CORE_COLOR = Color3.fromRGB(255, 250, 230)
+local SMOKE_DARK = Color3.fromRGB(70, 66, 64)
+local SMOKE_LIGHT = Color3.fromRGB(150, 146, 142)
+local MAX_LIGHT_RANGE = 60
+local HULL_LIFT = 1.5
+local QUAD = Enum.EasingStyle.Quad
+local OUT = Enum.EasingDirection.Out
+
+local FxBlasts = {}
+
+local pool: FxPartPool.Pool? = nil
+
+function FxBlasts.GlowBall(position: Vector3, diameter: number, color: Color3, lifetime: number): Part?
+	local owner = pool
+	if not owner then
+		return nil
+	end
+	local size = Vector3.one * diameter
+	local ball = FxPartPool.Take(owner, CFrame.new(position), size, color, Enum.Material.Neon, Enum.PartType.Ball)
+	FxPartPool.GiveLater(owner, ball, lifetime)
+	return ball
+end
+
+local function flashLight(flash: Part, radius: number, delay: number)
+	if FxArena.quality.low then
+		return
+	end
+	local light = Instance.new("PointLight")
+	light.Color = BLAST.FireballHot
+	light.Range = math.min(MAX_LIGHT_RANGE, radius * BLAST.LightRangePerRadius)
+	light.Brightness = BLAST.LightBrightness
+	light.Parent = flash
+	FxArena.Tween(light, BLAST.LightSeconds, { Brightness = 0 }, QUAD, OUT, delay)
+end
+
+local function puffs(position: Vector3, radius: number, color: Color3, delay: number)
+	local rng = FxArena.rng
+	for index = 1, FxArena.Count(BLAST.FireballPuffs) do
+		local offset =
+			Vector3.new(rng:NextNumber(-0.5, 0.5) * radius, rng:NextNumber(-0.2, 0.6) * radius, rng:NextNumber(-1, 1))
+		local puffDelay = delay + index * 0.04
+		local seconds = BLAST.FireballSeconds * rng:NextNumber(0.8, 1.2)
+		local tint = color:Lerp(BLAST.FireballHot, rng:NextNumber())
+		local puff = FxBlasts.GlowBall(position + offset, radius * 0.25, tint, puffDelay + seconds + 0.1)
+		if puff then
+			puff.Transparency = 0.1
+			local goal = { Size = Vector3.one * radius * rng:NextNumber(0.8, 1.2), Transparency = 1 }
+			FxArena.Tween(puff, seconds, goal, QUAD, OUT, puffDelay)
+		end
+	end
+end
+
+local function fireball(position: Vector3, radius: number, color: Color3, delay: number)
+	local flash = FxBlasts.GlowBall(position, radius * BLAST.FlashScale * 0.5, WHITE, delay + BLAST.LightSeconds + 0.1)
+	if flash then
+		local goal = { Size = Vector3.one * radius * BLAST.FlashScale, Transparency = 1 }
+		FxArena.Tween(flash, BLAST.FlashSeconds, goal, QUAD, OUT, delay)
+		flashLight(flash, radius, delay)
+	end
+
+	local ball = FxBlasts.GlowBall(position, radius * 0.4, color, delay + BLAST.FireballSeconds + 0.1)
+	if ball then
+		ball.Transparency = 0.15
+		local goal = { Size = Vector3.one * radius * 2.1, Transparency = 1 }
+		FxArena.Tween(ball, BLAST.FireballSeconds, goal, QUAD, OUT, delay)
+	end
+
+	local core = FxBlasts.GlowBall(position, radius * 0.3, CORE_COLOR, delay + BLAST.FireballSeconds)
+	if core then
+		local goal = { Size = Vector3.one * radius * 1.2, Transparency = 1 }
+		FxArena.Tween(core, BLAST.FireballSeconds * 0.6, goal, QUAD, OUT, delay)
+	end
+	puffs(position, radius, color, delay)
+end
+
+local function smoke(position: Vector3, scale: number, count: number)
+	FxBursts.Emit(position, count, {
+		color = ColorSequence.new(SMOKE_DARK, SMOKE_LIGHT),
+		size = FxArena.Fade(3 * scale, 9 * scale),
+		transparency = FxArena.Fade(0.4, 1),
+		lifetime = NumberRange.new(BLAST.SmokeLife * 0.6, BLAST.SmokeLife),
+		speed = NumberRange.new(3, 9),
+		spread = Vector2.new(40, 40),
+		acceleration = Vector3.new(FxArena.wind * 0.5, 5, 0),
+		drag = 1.5,
+		rotation = NumberRange.new(0, 360),
+		rotSpeed = NumberRange.new(-25, 25),
+	}, Vector3.yAxis)
+end
+
+local function chunkColor(): Color3
+	if FxArena.rng:NextNumber() < DEBRIS.GrassShare then
+		return FxArena.grassColor
+	end
+	return FxArena.Pick(DEBRIS.Colors)
+end
+
+local function chunks(position: Vector3, radius: number, crater: number)
+	local rng = FxArena.rng
+	local count = FxArena.Count(math.min(DEBRIS.Max, math.floor(crater * DEBRIS.PerRadius)))
+	for _ = 1, count do
+		local theta = math.rad(rng:NextNumber(15, 165))
+		local speed = rng:NextNumber(DEBRIS.SpeedMin, DEBRIS.SpeedMax) * (0.7 + radius / 40)
+		local size = rng:NextNumber(DEBRIS.SizeMin, DEBRIS.SizeMax)
+		local scatter =
+			Vector3.new(rng:NextNumber(-0.5, 0.5) * crater, rng:NextNumber(-0.3, 0.3) * crater, rng:NextNumber(-1, 2))
+		FxBits.Spawn({
+			position = position + scatter,
+			velocity = Vector3.new(math.cos(theta) * speed, math.sin(theta) * speed, rng:NextNumber(-3, 3)),
+			size = Vector3.new(size, size * rng:NextNumber(0.6, 1), size),
+			color = chunkColor(),
+			life = DEBRIS.Life * rng:NextNumber(0.8, 1.2),
+			gravity = DEBRIS.Gravity,
+			neon = false,
+			grounded = true,
+		})
+	end
+end
+
+local function embers(position: Vector3)
+	local rng = FxArena.rng
+	for _ = 1, FxArena.Count(BLAST.EmberCount) do
+		local theta = math.rad(rng:NextNumber(20, 160))
+		local speed = rng:NextNumber(25, 55)
+		FxBits.Spawn({
+			position = position,
+			velocity = Vector3.new(math.cos(theta) * speed, math.sin(theta) * speed, rng:NextNumber(-2, 2)),
+			size = Vector3.one * rng:NextNumber(0.25, 0.45),
+			color = BLAST.EmberColor:Lerp(BLAST.FireballHot, rng:NextNumber()),
+			life = rng:NextNumber(0.6, 1.1),
+			gravity = 35,
+			neon = true,
+			grounded = false,
+		})
+	end
+end
+
+local function dust(position: Vector3, scale: number)
+	local color = ColorSequence.new(DEBRIS.Colors[1]:Lerp(WHITE, 0.2))
+	FxBursts.Emit(position, BLAST.DustPuff, {
+		color = color,
+		size = FxArena.Fade(2 * scale, 7 * scale),
+		transparency = FxArena.Fade(0.3, 1),
+		lifetime = NumberRange.new(0.6, 1.3),
+		speed = NumberRange.new(10, 26),
+		spread = Vector2.new(180, 180),
+		drag = 3,
+	})
+	local skirt: FxBursts.Burst = {
+		color = color,
+		size = FxArena.Fade(1.5 * scale, 5 * scale),
+		transparency = FxArena.Fade(0.35, 1),
+		lifetime = NumberRange.new(0.7, 1.4),
+		speed = NumberRange.new(18, 34),
+		spread = Vector2.new(12, 12),
+		drag = 4,
+	}
+	FxBursts.Emit(position, BLAST.DustSkirt, skirt, Vector3.new(-1, 0.15, 0))
+	FxBursts.Emit(position, BLAST.DustSkirt, skirt, Vector3.new(1, 0.15, 0))
+end
+
+function FxBlasts.Reset(folder: Folder?)
+	pool = if folder then FxPartPool.new(folder, "Glow") else nil
+end
+
+function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, style: FxArena.Style, delay: number)
+	local position = FxArena.World(x, y, 0)
+	fireball(position, radius, style.color, delay)
+	FxLabels.Ring(position, {
+		from = radius * 0.4,
+		to = radius * 3.6,
+		color = style.color,
+		seconds = BLAST.RingSeconds,
+		thickness = BLAST.RingStroke,
+		delay = delay,
+	})
+	FxLabels.Ring(position, {
+		from = radius * 0.3,
+		to = radius * 2.4,
+		color = WHITE,
+		seconds = BLAST.RingSeconds * 0.6,
+		thickness = BLAST.RingStroke * 0.6,
+		delay = delay,
+	})
+	chunks(position, radius, crater)
+	embers(position)
+	local scale = radius / 12
+	dust(position, scale)
+	smoke(position, scale, BLAST.SmokePuffs)
+end
+
+function FxBlasts.KillBoom(spot: FxArena.TankSpot)
+	local position = FxArena.World(spot.x, spot.y + HULL_LIFT, 1)
+	local radius = KILL.BoomRadius
+	fireball(position, radius, BLAST.EmberColor, 0)
+	FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, 3))
+	local rng = FxArena.rng
+	for _ = 1, FxArena.Count(KILL.Scrap) do
+		local theta = math.rad(rng:NextNumber(30, 150))
+		local speed = rng:NextNumber(20, 42)
+		local size = rng:NextNumber(0.6, 1.5)
+		FxBits.Spawn({
+			position = position,
+			velocity = Vector3.new(math.cos(theta) * speed, math.sin(theta) * speed, rng:NextNumber(-3, 3)),
+			size = Vector3.new(size, size * 0.5, size * rng:NextNumber(0.8, 1.6)),
+			color = FxArena.Pick(KILL.ScrapColors),
+			life = DEBRIS.Life * 1.3,
+			gravity = DEBRIS.Gravity,
+			neon = false,
+			grounded = true,
+		})
+	end
+	smoke(position, radius / 12, math.ceil(BLAST.SmokePuffs / 2))
+	FxCamera.Shake(radius * FX.Camera.ShakePerRadius * FX.Camera.ShakeBigBonus)
+end
+
+return FxBlasts

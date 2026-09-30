@@ -808,9 +808,13 @@ local function scorch(x: number, crater: number)
 		local top = heights[column]
 		if closeness > 0 and type(top) == "number" then
 			clearScorch(column, column)
-			local size = Vector3.new(width, FX.ScorchThickness, ArenaConfig.Depth + SCORCH_OVERHANG)
+			local rise = Terrain.HeightAt(heights, center + width / 2) - Terrain.HeightAt(heights, center - width / 2)
+			local tilt = math.atan2(rise, width)
+			local size = Vector3.new(width / math.cos(tilt), FX.ScorchThickness, ArenaConfig.Depth + SCORCH_OVERHANG)
 			local part = makePart(size, FX.ScorchColor, container)
-			part.Position = world(center, top - FX.ScorchThickness / 2 + SCORCH_LIFT, 0)
+			local surface = Terrain.HeightAt(heights, center)
+			part.CFrame = CFrame.new(world(center, surface - FX.ScorchThickness / 2 + SCORCH_LIFT, 0))
+				* CFrame.Angles(0, 0, tilt)
 			part.Transparency = FX.ScorchTransparency + (1 - FX.ScorchTransparency) * (1 - closeness) ^ 2
 			tween(part, fade, { Transparency = 1 }, Enum.EasingStyle.Linear, Enum.EasingDirection.In, hold)
 			Debris:AddItem(part, hold + fade + 0.1)

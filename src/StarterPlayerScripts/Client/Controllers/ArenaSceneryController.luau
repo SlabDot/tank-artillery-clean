@@ -392,25 +392,6 @@ local function buildWater(parent: Instance, theme: SceneryConfig.Theme, rng: Ran
 	end
 end
 
-local function buildBackSlab(parent: Instance, theme: SceneryConfig.Theme)
-	local step = S.SlabColumnStep
-	local bottom = S.WaterTop
-	for first = 1, ArenaConfig.Columns, step do
-		local top = 0
-		local last = math.min(first + step - 1, ArenaConfig.Columns)
-		for column = first, last do
-			top = math.max(top, heights[column] or 0)
-		end
-		local centerX = (first - 1 + (last - first + 1) / 2) * ArenaConfig.ColumnWidth
-		makePart(
-			Vector3.new((last - first + 1) * ArenaConfig.ColumnWidth + 0.1, top - bottom, S.SlabThickness),
-			theme.slab,
-			world(centerX, (top + bottom) / 2, -S.SlabOffset),
-			parent
-		)
-	end
-end
-
 local function buildEdges(parent: Instance, theme: SceneryConfig.Theme)
 	local width = Terrain.Width()
 	local height = ArenaConfig.MaxHeight + S.PostExtraHeight
@@ -719,7 +700,6 @@ local function build(data: { [string]: any })
 	buildBirds(folder, theme, rng)
 	buildBalloons(folder, rng)
 	buildWater(folder, theme, rng)
-	buildBackSlab(folder, theme)
 	buildEdges(folder, theme)
 	buildDecor(folder, theme, rng)
 	followSky()

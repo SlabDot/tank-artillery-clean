@@ -114,26 +114,6 @@ local function broadcast()
 	end
 end
 
-local function refreshTimers()
-	local size = #queued
-	if size >= RoundConfig.Party.MinPlayers then
-		soloTimer = nil
-		if not fillTimer then
-			fillTimer = TimerKit.Start(RoundConfig.Party.FillSeconds)
-		end
-		return
-	end
-
-	fillTimer = nil
-	if size == 1 and RoundConfig.Party.AllowSolo then
-		if not soloTimer then
-			soloTimer = TimerKit.Start(RoundConfig.Party.SoloFallbackSeconds)
-		end
-		return
-	end
-	soloTimer = nil
-end
-
 local function refreshTimers(mode: RoundConfig.ModeId)
 	local config = RoundConfig.Modes[mode]
 	local size = #queues[mode]

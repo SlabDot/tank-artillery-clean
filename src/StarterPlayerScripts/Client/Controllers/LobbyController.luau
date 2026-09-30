@@ -7,6 +7,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local Wallet = require(ReplicatedStorage.Shared.Util.Wallet)
@@ -143,7 +144,9 @@ local function paintQueue()
 	if deadline then
 		status.Text = `Starting in {math.max(0, math.ceil(deadline - os.clock()))}s`
 	else
-		status.Text = `Waiting for players (need {queue.needed})`
+		status.Text = if RoundConfig.Party.AllowSolo
+			then "Starting solo practice..."
+			else `Waiting for players (need {queue.needed})`
 	end
 	sub.Text = `{modeLabel(queue.mode)}   ·   {queue.size}/{queue.max} queued`
 end

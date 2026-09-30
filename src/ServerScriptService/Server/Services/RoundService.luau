@@ -37,6 +37,7 @@ local matchId = 0
 local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local matchPlayers: { [Player]: MatchPlayer } = {}
 local lobbyCooldown: TimerKit.Timer? = nil
+local practice = false
 
 local function statusList(): { { userId: number, status: PlayerStatus, team: number } }
 	local list: { { userId: number, status: PlayerStatus, team: number } } = {}
@@ -218,9 +219,12 @@ function RoundService:StartRound(party: { Player }, countdownSeconds: number?, s
 			table.insert(players, player)
 		end
 	end
-	if #players < math.max(MIN_TANKS, modeConfig.minPlayers) or #players > modeConfig.maxPlayers then
+	local practiceRound = #players == 1 and nextMode == RoundConfig.DefaultMode and RoundConfig.Party.AllowSolo
+	local minimum = if practiceRound then 1 else math.max(MIN_TANKS, modeConfig.minPlayers)
+	if #players < minimum or #players > modeConfig.maxPlayers then
 		return false
 	end
+	practice = practiceRound
 
 	local teams = if modeConfig.teamSize > 0 then assignTeams(players, modeConfig.teamSize) else nil
 	matchId += 1
@@ -302,7 +306,7 @@ end
 
 function RoundService:_tick()
 	if phase == "Countdown" then
-		if countStatus("Alive") < MIN_TANKS or (mode == "Teams" and #aliveTeams() < 2) then
+		if countStatus("Alive") < (if practice then 1 else MIN_TANKS) or (mode == "Teams" and #aliveTeams() < 2) then
 			self:_cancelCountdown()
 		elseif TimerKit.IsDone(phaseTimer) then
 			self:_beginActive()
@@ -321,7 +325,7 @@ function RoundService:_tick()
 				self:EndRound("Won", firstAliveOf(teams[1]), teams[1])
 				return
 			end
-		elseif alive >= 2 then
+		elseif alive >= (if practice then 1 else 2) then
 			return
 		end
 		if alive == 1 then

@@ -24,7 +24,9 @@ RoundConfig.Party = {
 	MaxPlayers = 4,
 	-- Seconds the queue waits for MaxPlayers once MinPlayers are ready before starting anyway.
 	FillSeconds = 20,
-	AllowSolo = false,
+	AllowSolo = true,
+	-- Seconds a lone player waits in the queue before a solo practice round starts.
+	SoloFallbackSeconds = 3,
 }
 
 RoundConfig.Phases = {

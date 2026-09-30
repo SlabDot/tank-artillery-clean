@@ -64,6 +64,7 @@ local tanks: { [number]: TankInfo } = {}
 local stats: { [number]: Stats } = {}
 local matchId: number? = nil
 local pendingShooter: number? = nil
+local shotHitFoe = false
 local activeUserId: number? = nil
 local lowFuelSaid = false
 local noFuelSaid = false
@@ -311,6 +312,7 @@ local function clearAll()
 		end
 	end
 	pendingShooter = nil
+	shotHitFoe = false
 	activeUserId = nil
 end
 
@@ -374,8 +376,11 @@ local function onBlast(data: any)
 		return
 	end
 	local x, y = number(data.x, 0), number(data.y, 0)
-	local shooter = pendingShooter
-	pendingShooter = nil
+	local final = data.final ~= false
+	local shooter = if type(data.userId) == "number" then data.userId else pendingShooter
+	if final then
+		pendingShooter = nil
+	end
 
 	local hitFoe = false
 	local hits = if type(data.hits) == "table" then data.hits else {}
@@ -389,9 +394,11 @@ local function onBlast(data: any)
 	end
 	readTanks(data.tanks)
 
-	if not shooter then
+	shotHitFoe = shotHitFoe or hitFoe
+	if not shooter or not final then
 		return
 	end
+	hitFoe, shotHitFoe = shotHitFoe, false
 	local shooterStats = statsOf(shooter)
 	if isOffMap(x, y) then
 		shooterStats.offMap += 1

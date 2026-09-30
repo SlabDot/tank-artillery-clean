@@ -16,6 +16,28 @@ local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local WHITE = Color3.new(1, 1, 1)
 local STEP_SECONDS = ArenaConfig.SimStep * ArenaConfig.SampleEvery
 
+type KindLook = { scale: number, trail: boolean, whistle: boolean, emitters: boolean }
+
+local DEFAULT_LOOK: KindLook = { scale = 1, trail = true, whistle = true, emitters = true }
+local RESTING_LOOK: KindLook = { scale = 1.35, trail = false, whistle = false, emitters = false }
+local SHARD_LOOK: KindLook = { scale = 0.6, trail = true, whistle = false, emitters = false }
+local GROUND_LOOK: KindLook = { scale = 0.85, trail = true, whistle = false, emitters = true }
+local BURIED_LOOK: KindLook = { scale = 1, trail = false, whistle = false, emitters = true }
+local KIND_LOOKS: { [string]: KindLook } = {
+	Mine = SHARD_LOOK,
+	Pellet = SHARD_LOOK,
+	Petal = SHARD_LOOK,
+	Quill = SHARD_LOOK,
+	Crayon = SHARD_LOOK,
+	Roll = GROUND_LOOK,
+	Skim = GROUND_LOOK,
+	Wheel = GROUND_LOOK,
+	Burrow = BURIED_LOOK,
+	Bore = BURIED_LOOK,
+	Cone = { scale = 2.2, trail = false, whistle = false, emitters = true },
+	Bubble = { scale = 1.8, trail = false, whistle = false, emitters = false },
+}
+
 type Shell = {
 	tracer: Part,
 	mesh: SpecialMesh,
@@ -26,6 +48,7 @@ type Shell = {
 	flight: number,
 	style: FxArena.Style,
 	userId: number,
+	ghost: boolean,
 	emitters: { ParticleEmitter },
 }
 
@@ -125,6 +148,14 @@ local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
 	return label
 end
 
+local function lookOf(kind: string?, samples: { { number } }): KindLook
+	local first, last = samples[1], samples[#samples]
+	if first[1] == last[1] and first[2] == last[2] then
+		return RESTING_LOOK
+	end
+	return if kind then KIND_LOOKS[kind] or DEFAULT_LOOK else DEFAULT_LOOK
+end
+
 local function finish(shell: Shell)
 	shell.tracer.Transparency = 1
 	if shell.light then
@@ -139,7 +170,9 @@ local function finish(shell: Shell)
 	end
 	local tracer = shell.tracer
 	task.delay(SHELL.TrailLifetime + 1, tracer.Destroy, tracer)
-	FxGhosts.Draw(shell.userId, shell.samples, shell.style)
+	if shell.ghost then
+		FxGhosts.Draw(shell.userId, shell.samples, shell.style)
+	end
 end
 
 local function updateWhistle(shell: Shell, elapsed: number, falling: boolean)
@@ -174,26 +207,39 @@ function FxShells.Reset(folder: Folder?)
 	parent = folder
 end
 
-function FxShells.Launch(userId: number, samples: { { number } }, flight: number, style: FxArena.Style)
+function FxShells.Launch(
+	userId: number,
+	samples: { { number } },
+	flight: number,
+	style: FxArena.Style,
+	kind: string?,
+	ghost: boolean?
+)
 	local container = parent
 	if not container then
 		return
 	end
-	local size = Vector3.new(style.size, style.size, style.size * SHELL.Stretch)
+	local look = lookOf(kind, samples)
+	local width = style.size * look.scale
+	local stretch = if look.trail then SHELL.Stretch else 1
+	local size = Vector3.new(width, width, width * stretch)
 	local start = CFrame.new(FxArena.SamplePosition(samples, 1))
 	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.Neon })
-	addTrail(tracer, style)
+	if look.trail then
+		addTrail(tracer, style)
+	end
 	table.insert(shells, {
 		tracer = tracer,
 		mesh = tracer:FindFirstChildOfClass("SpecialMesh") :: SpecialMesh,
 		light = addLight(tracer, style),
-		whistle = addWhistle(tracer, style),
+		whistle = if look.whistle then addWhistle(tracer, style) else nil,
 		samples = samples,
 		start = os.clock(),
 		flight = flight,
 		style = style,
 		userId = userId,
-		emitters = addEmitters(tracer, style),
+		ghost = ghost == true,
+		emitters = if look.emitters then addEmitters(tracer, style) else {},
 	})
 end
 

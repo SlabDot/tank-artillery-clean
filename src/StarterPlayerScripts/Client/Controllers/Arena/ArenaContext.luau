@@ -73,6 +73,7 @@ local ArenaContext = {
 	shotActive = false,
 	viewWidth = BASE_VIEW_WIDTH,
 	zoomGoal = BASE_VIEW_WIDTH,
+	shotId = 0,
 	shellFocus = nil :: Vector2?,
 	blastFocus = nil :: { at: Vector2, untilTime: number }?,
 	drag = nil :: Drag?,
@@ -130,6 +131,7 @@ function ArenaContext.Clear()
 	ArenaContext.inArena = false
 	ArenaContext.shotActive = false
 	ArenaContext.waitingForShot = false
+	ArenaContext.shotId += 1
 	ArenaContext.shellFocus, ArenaContext.blastFocus = nil, nil
 	local held = ArenaContext.held
 	held.angle, held.power, held.move = 0, 0, 0

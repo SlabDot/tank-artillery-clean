@@ -6,7 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local ArenaArsenal = require(script.Parent:WaitForChild("ArenaArsenal"))
 local ArenaCamera = require(script.Parent:WaitForChild("ArenaCamera"))
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local AimGuide = require(script.Parent:WaitForChild("AimGuide"))
@@ -60,10 +60,16 @@ local function fire()
 	FireShot:Fire({ angle = ArenaContext.angle, power = ArenaContext.power, weaponId = ArenaContext.weaponId })
 end
 
+local function myAmmo(): { [string]: number }
+	local mine = ArenaContext.MyTank()
+	return if mine then mine.ammo else {}
+end
+
 local function cycleWeapon(step: number)
-	local order = WeaponConfig.Order
-	local index = table.find(order, ArenaContext.weaponId) or 1
-	ArenaContext.weaponId = order[(index - 1 + step) % #order + 1]
+	local id = ArenaArsenal.Cycle(ArenaContext.weaponId, step, myAmmo())
+	if id then
+		ArenaContext.weaponId = id
+	end
 end
 
 local function isPointer(input: InputObject): boolean
@@ -210,7 +216,7 @@ end
 ArenaInput.Fire = fire
 
 function ArenaInput.SelectWeapon(id: string)
-	if WeaponConfig.Weapons[id] then
+	if ArenaArsenal.IsAvailable(id, myAmmo()) then
 		ArenaContext.weaponId = id
 	end
 end

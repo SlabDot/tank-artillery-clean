@@ -7,20 +7,22 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
+local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
 local ArenaState = Packet("ArenaState")
 local RequestArenaState = Packet("RequestArenaState")
 local TankUpdate = Packet("TankUpdate")
 local AimUpdate = Packet("AimUpdate")
 local MoveIntent = Packet("MoveIntent")
+local ArsenalSnapshot = Packet("ArsenalSnapshot")
+local RequestArsenal = Packet("RequestArsenal")
 
 local DEFAULT_ORIGIN = Vector3.new(0, 300, 0)
 local MOVE_BROADCAST_GAP = 0.1
@@ -45,6 +47,7 @@ export type Tank = {
 	blastMul: number,
 	alive: boolean,
 	ammo: { [string]: number },
+	unlocked: { [string]: boolean },
 	moveDir: number,
 	moveUntil: number,
 }
@@ -62,6 +65,7 @@ local built = false
 local activeTank: Tank? = nil
 local lastMoveBroadcast = 0
 local lastAim: { [Player]: number } = {}
+local sentLevel: { [Player]: number } = {}
 
 local function view(tank: Tank): { [string]: any }
 	return {
@@ -127,13 +131,7 @@ local function teamSeating(players: { Player }, teamOf: { [Player]: number }): {
 end
 
 local function spawnPositions(count: number, shuffled: boolean): { number }
-	local width = Terrain.Width()
-	local inset = width * ArenaConfig.SpawnInset
-	local span = width - inset * 2
-	local slots = {}
-	for index = 1, count do
-		table.insert(slots, inset + span * (index - 0.5) / count)
-	end
+	local slots = Terrain.SpawnSlots(count)
 	if shuffled then
 		shuffle(slots)
 	end
@@ -148,11 +146,10 @@ local function newTank(player: Player, x: number, team: number): Tank
 
 	local maxHealth = math.floor(TankConfig.MaxHealth * perk("HealthMul"))
 	local maxFuel = TankConfig.Fuel * perk("FuelMul")
-	local ammo: { [string]: number } = {}
-	for id, weapon in WeaponConfig.Weapons do
-		if weapon.ammo then
-			ammo[id] = weapon.ammo + math.floor(perk("AmmoAdd"))
-		end
+	local level = Arsenal.Level(player)
+	local unlocked: { [string]: boolean } = {}
+	for _, id in Arsenal.Unlocked(level) do
+		unlocked[id] = true
 	end
 
 	return {
@@ -172,10 +169,20 @@ local function newTank(player: Player, x: number, team: number): Tank
 		damageMul = perk("DamageMul"),
 		blastMul = perk("BlastRadiusMul"),
 		alive = true,
-		ammo = ammo,
+		ammo = Arsenal.Ammo(level, perk("AmmoAdd")),
+		unlocked = unlocked,
 		moveDir = 0,
 		moveUntil = 0,
 	}
+end
+
+local function sendArsenal(player: Player)
+	if player.Parent == nil then
+		return
+	end
+	local snapshot = Arsenal.Snapshot(player)
+	sentLevel[player] = snapshot.level
+	ArsenalSnapshot:FireClient(player, snapshot)
 end
 
 local function tryMove(tank: Tank, dt: number)
@@ -282,6 +289,10 @@ function ArenaService:SetActive(player: Player?)
 	end
 end
 
+function ArenaService:SendTank(tank: Tank)
+	TankUpdate:Fire(view(tank))
+end
+
 function ArenaService:Remove(player: Player)
 	local tank = tankOf[player]
 	if not tank or not tank.alive then
@@ -295,26 +306,19 @@ function ArenaService:Remove(player: Player)
 	TankUpdate:Fire(view(tank))
 end
 
-function ArenaService:Carve(cx: number, cy: number, radius: number): (number?, number?, { number })
-	local first, last = Terrain.Carve(heights, cx, cy, radius)
-	local slice = {}
-	if first and last then
-		table.move(heights, first, last, 1, slice)
-	end
-	for _, tank in tanks do
-		if tank.alive then
-			tank.y = Terrain.HeightAt(heights, tank.x)
-		end
-	end
-	return first, last, slice
-end
-
 function ArenaService:Init() end
 
 function ArenaService:Start()
 	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
 		if built then
 			ArenaState:FireClient(player, snapshot(Loader.RoundService:GetMatchId()))
+		end
+	end)
+	PacketGuard.connect(RequestArsenal, "RequestArsenal", 1, sendArsenal)
+	PlayerProfile.OnLoaded(sendArsenal)
+	Loader.DataManager.Changed:Connect(function(player: Player, path: string)
+		if path == "Xp" and sentLevel[player] ~= nil and Arsenal.Level(player) ~= sentLevel[player] then
+			sendArsenal(player)
 		end
 	end)
 
@@ -369,6 +373,7 @@ function ArenaService:Start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastAim[player] = nil
+		sentLevel[player] = nil
 	end)
 end
 

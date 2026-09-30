@@ -7,17 +7,48 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 
 export type Target = { id: number, x: number, y: number }
 
+export type Kind = "Terrain" | "Tank" | "Out" | "Apex" | "Timeout" | "Distance"
+
 export type Shot = {
-	-- Arena-local { x, y } every SampleEvery steps, starting at the muzzle; the last entry is the impact.
+	-- Arena-local { x, y } every SampleEvery steps, starting at the launch point; the last entry is the end point.
 	samples: { { number } },
 	impactX: number,
 	impactY: number,
 	flightSeconds: number,
-	kind: "Terrain" | "Tank" | "Out",
+	kind: Kind,
 	hitId: number?,
+	vx: number,
+	vy: number,
+}
+
+export type FlyOptions = {
+	x: number,
+	y: number,
+	vx: number,
+	vy: number,
+	wind: number,
+	targets: { Target },
+	-- Not hittable until graceSeconds have passed, so a shell cannot hit its shooter at the muzzle.
+	ignoreId: number?,
+	graceSeconds: number?,
+	skip: { [number]: boolean }?,
+	gravityMul: number?,
+	windMul: number?,
+	maxSeconds: number?,
+	maxDistance: number?,
+	hitRadius: number?,
+	stopAtApex: boolean?,
+	ignoreTerrain: boolean?,
 }
 
 local Ballistics = {}
+
+Ballistics.SampleSeconds = ArenaConfig.SimStep * ArenaConfig.SampleEvery
+
+-- Clients play samples at a fixed rate, so a path always lasts exactly this long on screen.
+function Ballistics.Duration(samples: { { number } }): number
+	return math.max(0, #samples - 1) * Ballistics.SampleSeconds
+end
 
 -- Angle is degrees from the +X axis through +Y, so 0 fires right, 90 straight up, 180 left.
 function Ballistics.Muzzle(x: number, y: number, angle: number): (number, number)
@@ -26,38 +57,48 @@ function Ballistics.Muzzle(x: number, y: number, angle: number): (number, number
 	return x + math.cos(radians) * reach, y + math.sin(radians) * reach
 end
 
--- Deterministic: the server uses the result as the truth and clients only animate its samples.
-function Ballistics.Simulate(
-	heights: Terrain.Heights,
-	originX: number,
-	originY: number,
-	angle: number,
-	power: number,
-	speedMul: number,
-	wind: number,
-	targets: { Target },
-	shooterId: number
-): Shot
+function Ballistics.Velocity(angle: number, power: number, speedMul: number): (number, number)
 	local radians = math.rad(angle)
 	local speed = power * ArenaConfig.SpeedPerPower * speedMul
-	local vx = math.cos(radians) * speed
-	local vy = math.sin(radians) * speed
-	local ax = wind * ArenaConfig.WindAcceleration
-	local ay = -ArenaConfig.Gravity
+	return math.cos(radians) * speed, math.sin(radians) * speed
+end
+
+local function struck(options: FlyOptions, x: number, y: number, elapsed: number): number?
+	local radius = options.hitRadius or TankConfig.HitRadius
+	local armed = elapsed >= (options.graceSeconds or 0)
+	local skip = options.skip
+	for _, target in options.targets do
+		if (target.id ~= options.ignoreId or armed) and not (skip and skip[target.id]) then
+			local dx = x - target.x
+			local dy = y - target.y
+			if dx * dx + dy * dy <= radius * radius then
+				return target.id
+			end
+		end
+	end
+	return nil
+end
+
+-- Deterministic: the server uses the result as the truth and clients only animate its samples.
+function Ballistics.Fly(heights: Terrain.Heights, options: FlyOptions): Shot
 	local dt = ArenaConfig.SimStep
-	local hitRadius = TankConfig.HitRadius
+	local ax = options.wind * ArenaConfig.WindAcceleration * (options.windMul or 1)
+	local ay = -ArenaConfig.Gravity * (options.gravityMul or 1)
 	local width = Terrain.Width()
 	local floor = -TankConfig.KillFloorMargin
+	local maxSteps = math.floor((options.maxSeconds or ArenaConfig.MaxFlightSeconds) / dt)
+	local maxDistance = options.maxDistance
 
-	local x, y = Ballistics.Muzzle(originX, originY, angle)
+	local x, y, vx, vy = options.x, options.y, options.vx, options.vy
 	local samples = { { x, y } }
 	local steps = 0
-	local maxSteps = math.floor(ArenaConfig.MaxFlightSeconds / dt)
-	local kind: "Terrain" | "Tank" | "Out" = "Out"
+	local travelled = 0
+	local kind: Kind = "Timeout"
 	local hitId: number? = nil
 
 	while steps < maxSteps do
 		steps += 1
+		local rising = vy > 0
 		vx += ax * dt
 		vy += ay * dt
 		x += vx * dt
@@ -67,28 +108,25 @@ function Ballistics.Simulate(
 			kind = "Out"
 			break
 		end
-
-		local armed = steps * dt >= ArenaConfig.ShooterGraceSeconds
-		local struck = false
-		for _, target in targets do
-			if target.id ~= shooterId or armed then
-				local dx = x - target.x
-				local dy = y - target.y
-				if dx * dx + dy * dy <= hitRadius * hitRadius then
-					kind = "Tank"
-					hitId = target.id
-					struck = true
-					break
-				end
-			end
-		end
-		if struck then
+		hitId = struck(options, x, y, steps * dt)
+		if hitId then
+			kind = "Tank"
 			break
 		end
-
-		if y <= Terrain.HeightAt(heights, x) then
+		if not options.ignoreTerrain and y <= Terrain.HeightAt(heights, x) then
 			kind = "Terrain"
 			break
+		end
+		if options.stopAtApex and rising and vy <= 0 then
+			kind = "Apex"
+			break
+		end
+		if maxDistance then
+			travelled += math.sqrt(vx * vx + vy * vy) * dt
+			if travelled >= maxDistance then
+				kind = "Distance"
+				break
+			end
 		end
 
 		if steps % ArenaConfig.SampleEvery == 0 then
@@ -101,10 +139,37 @@ function Ballistics.Simulate(
 		samples = samples,
 		impactX = x,
 		impactY = y,
-		flightSeconds = steps * dt,
+		flightSeconds = Ballistics.Duration(samples),
 		kind = kind,
 		hitId = hitId,
+		vx = vx,
+		vy = vy,
 	}
+end
+
+function Ballistics.Simulate(
+	heights: Terrain.Heights,
+	originX: number,
+	originY: number,
+	angle: number,
+	power: number,
+	speedMul: number,
+	wind: number,
+	targets: { Target },
+	shooterId: number
+): Shot
+	local x, y = Ballistics.Muzzle(originX, originY, angle)
+	local vx, vy = Ballistics.Velocity(angle, power, speedMul)
+	return Ballistics.Fly(heights, {
+		x = x,
+		y = y,
+		vx = vx,
+		vy = vy,
+		wind = wind,
+		targets = targets,
+		ignoreId = shooterId,
+		graceSeconds = ArenaConfig.ShooterGraceSeconds,
+	})
 end
 
 return Ballistics

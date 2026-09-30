@@ -6,12 +6,14 @@ local Workspace = game:GetService("Workspace")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local PullRetry = require(ReplicatedStorage.Shared.Util.PullRetry)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local ArenaFolder = script.Parent:WaitForChild("Arena")
 local AimGuide = require(ArenaFolder:WaitForChild("AimGuide"))
+local ArenaArsenal = require(ArenaFolder:WaitForChild("ArenaArsenal"))
 local ArenaCamera = require(ArenaFolder:WaitForChild("ArenaCamera"))
 local ArenaContext = require(ArenaFolder:WaitForChild("ArenaContext"))
 local ArenaInput = require(ArenaFolder:WaitForChild("ArenaInput"))
@@ -29,13 +31,18 @@ local ShotResult = Packet("ShotResult")
 local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
 local LeaveMatch = Packet("LeaveMatch")
+local ArsenalSnapshot = Packet("ArsenalSnapshot")
+local RequestArsenal = Packet("RequestArsenal")
 
 local BLAST_HOLD_SECONDS = 1.2
+
+type Flight = { samples: { { number } }, delay: number, seconds: number }
 
 local ArenaController = {}
 
 local context = ArenaContext
 local player = context.player
+local arsenalReceived = false
 
 local function bannerText(): (string, number)
 	if context.roundPhase == "Countdown" then
@@ -151,30 +158,81 @@ local function buildArena(data: { [string]: any })
 	refreshHud()
 end
 
-local function followShell(samples: { any }, flight: number, container: Folder)
+local function readFlight(samples: any, seconds: any, delay: any): Flight?
+	if type(samples) ~= "table" or type(seconds) ~= "number" or #samples < 2 then
+		return nil
+	end
+	for _, sample in samples do
+		if type(sample) ~= "table" or type(sample[1]) ~= "number" or type(sample[2]) ~= "number" then
+			return nil
+		end
+	end
+	return { samples = samples, seconds = seconds, delay = if type(delay) == "number" then delay else 0 }
+end
+
+local function readFlights(data: { [string]: any }): { Flight }
+	local flights = {}
+	if type(data.projectiles) == "table" then
+		for _, row in data.projectiles do
+			local flight = if type(row) == "table" then readFlight(row.samples, row.flightSeconds, row.delay) else nil
+			if flight then
+				table.insert(flights, flight)
+			end
+		end
+	end
+	if #flights == 0 then
+		local flight = readFlight(data.samples, data.flightSeconds, 0)
+		if flight then
+			table.insert(flights, flight)
+		end
+	end
+	return flights
+end
+
+local function pointAt(samples: { { number } }, elapsed: number): Vector2
+	local index = elapsed / Ballistics.SampleSeconds + 1
+	local low = math.clamp(math.floor(index), 1, #samples)
+	local high = math.clamp(low + 1, 1, #samples)
+	local a, b = samples[low], samples[high]
+	local t = math.clamp(index - low, 0, 1)
+	return Vector2.new(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+end
+
+-- The camera follows the earliest projectile still moving; between launches it holds on the last one.
+local function leadFocus(flights: { Flight }, elapsed: number): Vector2?
+	for _, flight in flights do
+		local t = elapsed - flight.delay
+		if t >= 0 and t < flight.seconds then
+			return pointAt(flight.samples, t)
+		end
+	end
+	return nil
+end
+
+local function followShot(flights: { Flight }, total: number, container: Folder, shotId: number)
 	local start = os.clock()
-	local stepSeconds = ArenaConfig.SimStep * ArenaConfig.SampleEvery
-	while context.folder == container and os.clock() - start < flight do
-		local index = (os.clock() - start) / stepSeconds + 1
-		local low = math.clamp(math.floor(index), 1, #samples)
-		local high = math.clamp(low + 1, 1, #samples)
-		local a, b = samples[low], samples[high]
-		local t = math.clamp(index - low, 0, 1)
-		context.shellFocus = Vector2.new(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+	while context.folder == container and context.shotId == shotId and os.clock() - start < total do
+		local focus = leadFocus(flights, os.clock() - start)
+		if focus then
+			context.shellFocus = focus
+		end
 		RunService.Heartbeat:Wait()
 	end
-	context.shellFocus = nil
+	if context.shotId == shotId then
+		context.shellFocus = nil
+	end
 end
 
 local function animateShot(data: { [string]: any })
-	local samples, flight = data.samples, data.flightSeconds
 	local container = context.folder
-	if type(samples) ~= "table" or type(flight) ~= "number" or not container or #samples < 2 then
+	local flights = readFlights(data)
+	if not container or #flights == 0 then
 		return
 	end
 
 	context.shotActive = true
 	context.waitingForShot = false
+	context.shotId += 1
 	local shooter = context.tanks[data.userId]
 	if shooter then
 		shooter.recoilAt = os.clock()
@@ -182,15 +240,29 @@ local function animateShot(data: { [string]: any })
 			shooter.angle = data.angle
 		end
 	end
-	task.spawn(followShell, samples, flight, container)
+	local total = 0
+	for _, flight in flights do
+		total = math.max(total, flight.delay + flight.seconds)
+	end
+	task.spawn(followShot, flights, total, container, context.shotId)
+end
+
+local function keepUsableWeapon(ammo: any)
+	if type(ammo) ~= "table" or ArenaArsenal.HasAmmo(context.weaponId, ammo) then
+		return
+	end
+	context.weaponId = WeaponConfig.Default
 end
 
 local function onBlast(data: any)
 	if type(data) ~= "table" or not context.folder then
 		return
 	end
-	context.shotActive = false
-	context.shellFocus = nil
+	if data.final ~= false then
+		context.shotActive = false
+		context.shellFocus = nil
+		context.shotId += 1
+	end
 	if type(data.x) == "number" and type(data.y) == "number" then
 		context.blastFocus = { at = Vector2.new(data.x, data.y), untilTime = os.clock() + BLAST_HOLD_SECONDS }
 	end
@@ -273,6 +345,7 @@ function ArenaController:Start()
 		animateShot(data)
 		if data.userId == player.UserId then
 			TankViews.Merge({ userId = data.userId, ammo = data.ammo })
+			keepUsableWeapon(data.ammo)
 		end
 	end)
 	BlastResolved.OnClientEvent:Connect(onBlast)
@@ -282,12 +355,19 @@ function ArenaController:Start()
 		end
 	end)
 	RoundState.OnClientEvent:Connect(onRound)
+	ArsenalSnapshot.OnClientEvent:Connect(function(data: any)
+		arsenalReceived = true
+		ArenaArsenal.Apply(data)
+	end)
 
 	ArenaInput.Connect()
 	RunService.RenderStepped:Connect(onRenderStep)
 
 	RequestRoundState:Fire({})
 	RequestArenaState:Fire({})
+	PullRetry.Run(RequestArsenal, function(): boolean
+		return arsenalReceived
+	end, "ArenaController")
 end
 
 return ArenaController

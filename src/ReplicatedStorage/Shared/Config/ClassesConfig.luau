@@ -68,7 +68,7 @@ ClassesConfig.Classes = {
 	{
 		id = "Sapper",
 		name = "Sapper",
-		blurb = "Bigger craters and an extra Digger. Reshapes the battlefield.",
+		blurb = "Bigger craters and an extra shot of most weapons. Reshapes the battlefield.",
 		unlock = { kind = "Currency", price = 2800, text = "2,800 Currency" },
 		base = { BlastRadiusMul = 1.2, AmmoAdd = 1 },
 		perLevel = { BlastRadiusMul = 0.01 },

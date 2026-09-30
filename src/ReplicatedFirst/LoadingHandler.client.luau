@@ -159,8 +159,8 @@ local TIPS = {
 	"Steeper angles fly higher and land softer. Flatter angles arrive faster.",
 	"Fuel is per turn. Spend it to get out of a rival's line, not just to get closer.",
 	"A blast hurts most at its centre. Near misses still count.",
-	"Heavy Shells are slow. Lead them into the wind.",
-	"Bury a rival with a Digger, then finish them while they climb out.",
+	"Bubble Trouble floats on the wind. Let it drift into a rival.",
+	"Hit a tank directly for the most damage. Every weapon rewards a perfect shot.",
 	"Low on health? Put a hill between you and your enemies.",
 }
 do

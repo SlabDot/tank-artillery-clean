@@ -23,6 +23,7 @@ local FxMuzzle = require(ArenaFx.FxMuzzle)
 local FxQuality = require(ArenaFx.FxQuality)
 local FxScorches = require(ArenaFx.FxScorches)
 local FxShells = require(ArenaFx.FxShells)
+local FxWeapons = require(ArenaFx.FxWeapons)
 local FxWind = require(ArenaFx.FxWind)
 local SceneryParts = require(ArenaFx.SceneryParts)
 local SceneryView = require(ArenaFx.SceneryView)
@@ -36,7 +37,9 @@ local RoundState = Packet("RoundState")
 
 local FX = SceneryConfig.Fx
 local CAMERA = FX.Camera
-local MAX_SAMPLES = 600
+local MAX_SAMPLES = 2000
+-- A projectile starting this close to its shooter came out of the barrel, so it gets a muzzle flash.
+local MUZZLE_REACH = 14
 
 local ProjectileFxController = {}
 
@@ -58,6 +61,7 @@ end
 
 local function resetHelpers(folders: FxArena.Folders?)
 	FxShells.Reset(folders and folders.shells)
+	FxWeapons.Reset(folders and folders.blasts)
 	FxGhosts.Reset(folders and folders.ghosts)
 	FxBits.Reset(folders and folders.debris)
 	FxBlasts.Reset(folders and folders.blasts)
@@ -161,22 +165,52 @@ local function build(data: { [string]: any })
 	buildFlash()
 end
 
+local function fromBarrel(userId: number, samples: { { number } }): boolean
+	local spot = FxArena.tankSpots[userId]
+	local first, last = samples[1], samples[#samples]
+	if not spot or (first[1] == last[1] and first[2] == last[2]) then
+		return false
+	end
+	local dx, dy = first[1] - spot.x, first[2] - spot.y
+	return dx * dx + dy * dy <= MUZZLE_REACH * MUZZLE_REACH
+end
+
+local function launch(data: { [string]: any }, row: any, style: FxArena.Style, lead: boolean, root: Folder)
+	local samples = if type(row) == "table" then readSamples(row.samples) else nil
+	if not samples or type(row.flightSeconds) ~= "number" or not FxArena.active or FxArena.folders == nil then
+		return
+	end
+	if (FxArena.folders :: FxArena.Folders).root ~= root then
+		return
+	end
+	local kind = if type(row.kind) == "string" then row.kind else nil
+	if fromBarrel(data.userId, samples) then
+		FxMuzzle.Fire(data.userId, samples, data.angle, style)
+	end
+	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead)
+	FxWeapons.Launch(data.weaponId, samples, style)
+end
+
 local function onShot(data: any)
-	if not FxArena.active or type(data) ~= "table" then
+	if not FxArena.active or type(data) ~= "table" or type(data.userId) ~= "number" then
 		return
 	end
-	if type(data.userId) ~= "number" or type(data.flightSeconds) ~= "number" then
+	local folders = FxArena.folders
+	if not folders then
 		return
 	end
-	local samples = readSamples(data.samples)
-	if not samples then
-		return
-	end
+	local rows = if type(data.projectiles) == "table" then data.projectiles else { data }
 	local style = FxArena.StyleOf(data.weaponId)
 	lastStyle = style
 	FxArena.lastShooter = data.userId
-	FxMuzzle.Fire(data.userId, samples, data.angle, style)
-	FxShells.Launch(data.userId, samples, data.flightSeconds, style)
+	for index, row in rows do
+		local delay = if type(row) == "table" and type(row.delay) == "number" then row.delay else 0
+		if delay > 0 then
+			task.delay(delay, launch, data, row, style, index == 1, folders.root)
+		else
+			launch(data, row, style, index == 1, folders.root)
+		end
+	end
 end
 
 local function applySlice(data: { [string]: any })
@@ -224,7 +258,9 @@ local function onBlast(data: any)
 		FxArena.slowUntil = os.clock() + hitstop + CAMERA.SlowMoSeconds
 	end
 	local crater = if type(data.crater) == "number" then data.crater else radius
-	FxBlasts.Blast(x, y, radius, crater, lastStyle, hitstop)
+	local style = if type(data.weaponId) == "string" then FxArena.StyleOf(data.weaponId) else lastStyle
+	FxBlasts.Blast(x, y, radius, crater, style, hitstop)
+	FxWeapons.Blast(data, style)
 	FxScorches.Lay(x, crater)
 	FxCamera.Shake(radius * CAMERA.ShakePerRadius * (if hitstop > 0 then CAMERA.ShakeBigBonus else 1))
 

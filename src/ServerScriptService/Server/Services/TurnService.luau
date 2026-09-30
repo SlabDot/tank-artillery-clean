@@ -1,17 +1,19 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
+local BlastOps = require(ServerScriptService.Modules.Weapons.BlastOps)
+local PlanCore = require(ServerScriptService.Modules.Weapons.PlanCore)
+local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
@@ -22,8 +24,8 @@ local BlastResolved = Packet("BlastResolved")
 local ShotResult = Packet("ShotResult")
 
 local TICK_SECONDS = 0.25
--- Damage falls off linearly to this fraction at the edge of a blast.
-local EDGE_DAMAGE_FRACTION = 0.3
+
+type ShotInfo = { userId: number, weaponId: string, damageMul: number, blasts: number }
 
 local TurnService = {}
 
@@ -146,174 +148,126 @@ local function beginTurn()
 	GameEvents.TurnStarted:Fire(player, turnNumber)
 end
 
-local function raiseMound(cx: number, radius: number): (number?, number?, { number })
-	local ArenaService = Loader.ArenaService
-	local heights = ArenaService:Heights()
-	local first: number?
-	local last: number?
-	for column = Terrain.ColumnOf(cx - radius), Terrain.ColumnOf(cx + radius) do
-		local dx = Terrain.ColumnCenter(column) - cx
-		if math.abs(dx) < radius then
-			local height = heights[column]
-			local raised = height + math.sqrt(radius * radius - dx * dx)
-			raised = math.clamp(raised, ArenaConfig.MinHeight, ArenaConfig.MaxHeight)
-			if raised ~= height then
-				heights[column] = raised
-				first = first or column
-				last = column
-			end
+local function simTanks(): { PlanCore.SimTank }
+	local list = {}
+	for _, tank in Loader.ArenaService:Tanks() do
+		table.insert(list, {
+			userId = tank.userId,
+			team = tank.team,
+			x = tank.x,
+			y = tank.y,
+			health = tank.health,
+			alive = tank.alive,
+		})
+	end
+	return list
+end
+
+local function blastCount(plan: PlanCore.Plan): number
+	local count = 0
+	for _, op in plan.ops do
+		if op.blast then
+			count += 1
 		end
 	end
+	return count
+end
+
+local function applyPull(pull: BlastOps.Pull)
+	local ArenaService = Loader.ArenaService
+	for _, tank in BlastOps.ApplyPull(ArenaService:Heights(), ArenaService:Tanks() :: any, pull) do
+		ArenaService:SendTank(tank :: any)
+	end
+end
+
+local function applyBlast(shooter: Player, shot: ShotInfo, blast: BlastOps.Blast, index: number)
+	local ArenaService = Loader.ArenaService
+	local heights = ArenaService:Heights()
+	local first, last, hits = BlastOps.Apply(heights, ArenaService:Tanks() :: any, blast, shot.damageMul)
 	local slice = {}
 	if first and last then
 		table.move(heights, first, last, 1, slice)
-		for _, tank in ArenaService:Tanks() do
-			if tank.alive then
-				tank.y = Terrain.HeightAt(heights, tank.x)
-			end
-		end
-	end
-	return first, last, slice
-end
-
-local function simulateBounces(
-	heights: Terrain.Heights,
-	weapon: WeaponConfig.Weapon,
-	first: Ballistics.Shot,
-	angle: number,
-	power: number,
-	targets: { Ballistics.Target },
-	shooterId: number
-): Ballistics.Shot
-	local bounces = weapon.bounces or 0
-	if bounces <= 0 or first.kind ~= "Terrain" then
-		return first
 	end
 
-	local samples = table.clone(first.samples)
-	local leg = first
-	local speedScale = ArenaConfig.SpeedPerPower * weapon.speedMul
-	local reach = TankConfig.BarrelLength + TankConfig.MuzzleClearance
-	local keep = weapon.bounceKeep or 0.5
-	local slopeRun = ArenaConfig.ColumnWidth
-	for _ = 1, bounces do
-		if leg.kind ~= "Terrain" then
-			break
-		end
-		-- Semi-implicit Euler adds a * dt every step, so the landing velocity is exact from flight time.
-		local radians = math.rad(angle)
-		local vx = math.cos(radians) * power * speedScale + wind * ArenaConfig.WindAcceleration * leg.flightSeconds
-		local vy = math.sin(radians) * power * speedScale - ArenaConfig.Gravity * leg.flightSeconds
-
-		local x = leg.impactX
-		local slope = (Terrain.HeightAt(heights, x + slopeRun) - Terrain.HeightAt(heights, x - slopeRun)) / (slopeRun * 2)
-		local length = math.sqrt(slope * slope + 1)
-		local nx, ny = -slope / length, 1 / length
-		local along = vx * nx + vy * ny
-		vx = (vx - 2 * along * nx) * keep
-		vy = (vy - 2 * along * ny) * keep
-		local speed = math.sqrt(vx * vx + vy * vy)
-		if speed < WeaponConfig.BounceMinSpeed then
-			break
-		end
-
-		angle = math.deg(math.atan2(vy, vx))
-		power = speed / speedScale
-		radians = math.rad(angle)
-		local startY = math.max(leg.impactY, Terrain.HeightAt(heights, x)) + WeaponConfig.BounceLift
-		local nextLeg = Ballistics.Simulate(
-			heights,
-			x - math.cos(radians) * reach,
-			startY - math.sin(radians) * reach,
-			angle,
-			power,
-			weapon.speedMul,
-			wind,
-			targets,
-			shooterId
-		)
-		table.move(nextLeg.samples, 2, #nextLeg.samples, #samples + 1, samples)
-		leg = nextLeg
-	end
-	if leg == first then
-		return first
-	end
-
-	return {
-		samples = samples,
-		impactX = leg.impactX,
-		impactY = leg.impactY,
-		-- Clients play samples at a fixed rate, so the joined path is timed by its sample count.
-		flightSeconds = (#samples - 1) * ArenaConfig.SimStep * ArenaConfig.SampleEvery,
-		kind = leg.kind,
-		hitId = leg.hitId,
-	}
-end
-
-local function resolveBlast(
-	shooter: Player,
-	weapon: WeaponConfig.Weapon,
-	shot: Ballistics.Shot,
-	blastMul: number,
-	damageMul: number,
-	shotToken: number
-)
-	if shotToken ~= token or not active then
-		return
-	end
-
-	local ArenaService = Loader.ArenaService
-	local crater = weapon.crater * blastMul
-	local radius = weapon.radius * blastMul
-	local first: number?, last: number?, slice: { number }
-	if weapon.effect == "Mound" then
-		first, last, slice = raiseMound(shot.impactX, crater)
-	else
-		first, last, slice = ArenaService:Carve(shot.impactX, shot.impactY, crater)
-	end
-
-	local hits = {}
-	for _, tank in ArenaService:Tanks() do
-		if tank.alive then
-			local dx = tank.x - shot.impactX
-			local dy = tank.y - shot.impactY
-			local distance = math.sqrt(dx * dx + dy * dy)
-			if distance <= radius then
-				local falloff = 1 - (1 - EDGE_DAMAGE_FRACTION) * (distance / radius)
-				local amount = math.max(1, math.floor(weapon.damage * damageMul * falloff + 0.5))
-				amount = math.min(amount, tank.health)
-				tank.health -= amount
-				local friendly = tank.player == shooter or Loader.RoundService:AreTeammates(tank.player, shooter)
-				local killer = if friendly then nil else shooter
-				table.insert(hits, { userId = tank.userId, damage = amount, health = tank.health })
-				GameEvents.TankDamaged:Fire(tank.player, shooter, amount)
-				if tank.health <= 0 then
-					tank.alive = false
-					GameEvents.TankDestroyed:Fire(tank.player, killer)
-				end
-			end
+	local rows = {}
+	for _, hit in hits do
+		local tank = hit.tank :: any
+		local friendly = tank.player == shooter or Loader.RoundService:AreTeammates(tank.player, shooter)
+		table.insert(rows, { userId = tank.userId, damage = hit.damage, health = tank.health })
+		GameEvents.TankDamaged:Fire(tank.player, shooter, hit.damage)
+		if hit.killed then
+			GameEvents.TankDestroyed:Fire(tank.player, if friendly then nil else shooter)
 		end
 	end
 
 	BlastResolved:Fire({
-		x = shot.impactX,
-		y = shot.impactY,
-		crater = crater,
-		radius = radius,
+		x = blast.x,
+		y = blast.y,
+		crater = blast.crater,
+		radius = blast.radius,
 		first = first,
 		last = last,
 		slice = slice,
-		hits = hits,
+		hits = rows,
 		tanks = ArenaService:Views(),
+		userId = shot.userId,
+		weaponId = shot.weaponId,
+		index = index,
+		count = shot.blasts,
+		final = index >= shot.blasts,
+		shape = blast.shape,
+		mound = blast.effect == "Mound" or nil,
+		fx = blast.fx,
 	})
+end
 
-	task.delay(RoundConfig.Turn.ResolveSeconds, function()
+local function finishTurn(shotToken: number)
+	if shotToken ~= token or not active then
+		return
+	end
+	resolving = false
+	beginTurn()
+end
+
+-- Replays the planned timeline on the real arena. Errors are contained so a bad blast can never stall the round.
+local function replay(shooter: Player, shot: ShotInfo, plan: PlanCore.Plan, shotToken: number)
+	local started = os.clock()
+	local index = 0
+	for _, op in plan.ops do
+		local wait = op.at - (os.clock() - started)
+		if wait > 0 then
+			task.wait(wait)
+		end
 		if shotToken ~= token or not active then
 			return
 		end
-		resolving = false
-		beginTurn()
-	end)
+		local ok, err = pcall(function()
+			if op.pull then
+				applyPull(op.pull)
+			elseif op.blast then
+				index += 1
+				applyBlast(shooter, shot, op.blast, index)
+			end
+		end)
+		if not ok then
+			log:Error("shot step failed: %s", tostring(err))
+		end
+	end
+	task.wait(RoundConfig.Turn.ResolveSeconds)
+	finishTurn(shotToken)
+end
+
+local function projectilesPayload(plan: PlanCore.Plan): { { [string]: any } }
+	local list = {}
+	for _, projectile in plan.projectiles do
+		table.insert(list, {
+			samples = projectile.samples,
+			flightSeconds = projectile.flightSeconds,
+			delay = projectile.delay,
+			kind = projectile.kind,
+		})
+	end
+	return list
 end
 
 local function handleFire(player: Player, data: any)
@@ -332,7 +286,7 @@ local function handleFire(player: Player, data: any)
 		return
 	end
 	local weapon = if type(weaponId) == "string" then WeaponConfig.Weapons[weaponId] else nil
-	if not weapon then
+	if not weapon or not tank.unlocked[weapon.id] then
 		ShotResult:FireClient(player, { ok = false, reason = "UnknownWeapon" })
 		return
 	end
@@ -348,47 +302,53 @@ local function handleFire(player: Player, data: any)
 		tank.ammo[weapon.id] -= 1
 	end
 
-	local targets: { Ballistics.Target } = {}
-	for _, other in ArenaService:Tanks() do
-		if other.alive then
-			table.insert(targets, { id = other.userId, x = other.x, y = other.y + TankConfig.BodySize.Y / 2 })
-		end
-	end
-	local heights = ArenaService:Heights()
-	local firstLeg = Ballistics.Simulate(
-		heights,
-		tank.x,
+	local plan = ShotPlan.Build({
+		weapon = weapon,
+		heights = ArenaService:Heights(),
+		tanks = simTanks(),
+		wind = wind,
+		shooterId = tank.userId,
+		shooterTeam = tank.team,
+		teams = Loader.RoundService:GetMode() == "Teams",
+		angle = tank.angle,
+		power = tank.power,
+		originX = tank.x,
 		-- Fire from the turret, where clients draw the barrel, not from the ground under the tracks.
-		tank.y + TankConfig.BodySize.Y,
-		tank.angle,
-		tank.power,
-		weapon.speedMul,
-		wind,
-		targets,
-		tank.userId
-	)
-	local shot = simulateBounces(heights, weapon, firstLeg, tank.angle, tank.power, targets, tank.userId)
+		originY = tank.y + TankConfig.BodySize.Y,
+		blastMul = tank.blastMul,
+		damageMul = tank.damageMul,
+	})
+	local shot: ShotInfo = {
+		userId = tank.userId,
+		weaponId = weapon.id,
+		damageMul = tank.damageMul,
+		blasts = blastCount(plan),
+	}
 
 	resolving = true
 	idleTurns[player] = 0
 	turnTimer = TimerKit.Start(0)
 	ArenaService:SetActive(nil)
 	ShotResult:FireClient(player, { ok = true })
+	local lead = plan.projectiles[1]
+	local leadSamples = if lead then lead.samples else {}
+	local leadEnd = leadSamples[#leadSamples]
 	ShotFiredPacket:Fire({
 		userId = tank.userId,
 		weaponId = weapon.id,
 		angle = tank.angle,
 		power = tank.power,
-		samples = shot.samples,
-		flightSeconds = shot.flightSeconds,
-		impact = { x = shot.impactX, y = shot.impactY },
+		samples = leadSamples,
+		flightSeconds = if lead then lead.flightSeconds else 0,
+		impact = if leadEnd then { x = leadEnd[1], y = leadEnd[2] } else nil,
+		projectiles = projectilesPayload(plan),
+		duration = plan.duration,
+		blasts = shot.blasts,
 		ammo = tank.ammo,
 	})
 	GameEvents.ShotFired:Fire(player, weapon.id)
 
-	local shotToken = token
-	local blastMul, damageMul = tank.blastMul, tank.damageMul
-	task.delay(shot.flightSeconds, resolveBlast, player, weapon, shot, blastMul, damageMul, shotToken)
+	task.spawn(replay, player, shot, plan, token)
 end
 
 local function tick()

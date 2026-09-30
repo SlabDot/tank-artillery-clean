@@ -1,0 +1,197 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+
+export type Shape = "Circle" | "Ring" | "Cone" | "Single"
+export type Effect = "Carve" | "Mound" | "None"
+
+export type Blast = {
+	x: number,
+	y: number,
+	radius: number,
+	crater: number,
+	damage: number,
+	maxDamage: number,
+	effect: Effect,
+	shape: Shape,
+	directId: number?,
+	targetId: number?,
+	skip: { [number]: boolean }?,
+	stickTo: number?,
+	inner: number?,
+	coneAngle: number?,
+	coneHalf: number?,
+	carves: { { number } }?,
+	-- Drawing hints passed through to clients untouched.
+	fx: { [string]: any }?,
+}
+
+export type Pull = { x: number, radius: number, distance: number }
+
+-- Structural view of both ArenaService tanks and planner copies.
+export type TankLike = { userId: number, x: number, y: number, health: number, alive: boolean }
+
+export type Hit = { tank: TankLike, damage: number, killed: boolean }
+
+local BlastOps = {}
+
+local function widen(first: number?, last: number?, a: number?, b: number?): (number?, number?)
+	if not a or not b then
+		return first, last
+	end
+	return if first then math.min(first, a) else a, if last then math.max(last, b) else b
+end
+
+function BlastOps.Raise(heights: Terrain.Heights, cx: number, radius: number): (number?, number?)
+	local first: number?
+	local last: number?
+	for column = Terrain.ColumnOf(cx - radius), Terrain.ColumnOf(cx + radius) do
+		local dx = Terrain.ColumnCenter(column) - cx
+		if math.abs(dx) < radius then
+			local height = heights[column]
+			local raised = height + math.sqrt(radius * radius - dx * dx)
+			raised = math.clamp(raised, ArenaConfig.MinHeight, ArenaConfig.MaxHeight)
+			if raised ~= height then
+				heights[column] = raised
+				first = first or column
+				last = column
+			end
+		end
+	end
+	return first, last
+end
+
+function BlastOps.Settle(heights: Terrain.Heights, tanks: { TankLike })
+	for _, tank in tanks do
+		if tank.alive then
+			tank.y = Terrain.HeightAt(heights, tank.x)
+		end
+	end
+end
+
+function BlastOps.Find(tanks: { TankLike }, userId: number?): TankLike?
+	if not userId then
+		return nil
+	end
+	for _, tank in tanks do
+		if tank.userId == userId and tank.alive then
+			return tank
+		end
+	end
+	return nil
+end
+
+-- Moves every tank inside the pull radius toward the centre, never past it. Returns the tanks that moved.
+function BlastOps.ApplyPull(heights: Terrain.Heights, tanks: { TankLike }, pull: Pull): { TankLike }
+	local moved = {}
+	local margin = WeaponConfig.PullEdgeMargin
+	for _, tank in tanks do
+		local dx = pull.x - tank.x
+		if tank.alive and math.abs(dx) <= pull.radius and math.abs(dx) > 1e-3 then
+			local step = math.sign(dx) * math.min(math.abs(dx), pull.distance)
+			tank.x = math.clamp(tank.x + step, margin, Terrain.Width() - margin)
+			tank.y = Terrain.HeightAt(heights, tank.x)
+			table.insert(moved, tank)
+		end
+	end
+	return moved
+end
+
+local function lerp(a: number, b: number, t: number): number
+	return a + (b - a) * math.clamp(t, 0, 1)
+end
+
+local function angleGap(a: number, b: number): number
+	return math.abs((a - b + 180) % 360 - 180)
+end
+
+-- Peak damage for one tank before damageMul, or nil when the blast misses it.
+local function peakFor(blast: Blast, tank: TankLike): number?
+	if blast.skip and blast.skip[tank.userId] then
+		return nil
+	end
+	if blast.shape == "Single" then
+		return if blast.targetId == tank.userId then blast.damage else nil
+	end
+	if blast.directId == tank.userId and blast.shape == "Circle" then
+		return blast.maxDamage
+	end
+	local dx = tank.x - blast.x
+	local dy = tank.y - blast.y
+	local distance = math.sqrt(dx * dx + dy * dy)
+	if blast.shape == "Ring" then
+		local inner = blast.inner or 0
+		if distance < inner or distance > blast.radius then
+			return nil
+		end
+		return lerp(blast.maxDamage, blast.damage, (distance - inner) / math.max(1e-3, blast.radius - inner))
+	end
+	if blast.shape == "Cone" then
+		local cy = tank.y + TankConfig.BodySize.Y / 2 - blast.y
+		local reach = math.sqrt(dx * dx + cy * cy)
+		if reach > blast.radius + TankConfig.HitRadius then
+			return nil
+		end
+		local bearing = math.deg(math.atan2(cy, dx))
+		local slack = math.deg(math.atan2(TankConfig.HitRadius, math.max(reach, 1)))
+		if angleGap(bearing, blast.coneAngle or 0) > (blast.coneHalf or 0) + slack then
+			return nil
+		end
+		return lerp(blast.maxDamage, blast.damage, reach / blast.radius)
+	end
+	if distance > blast.radius then
+		return nil
+	end
+	return blast.damage * (1 - (1 - WeaponConfig.EdgeDamageFraction) * (distance / blast.radius))
+end
+
+local function reshape(heights: Terrain.Heights, blast: Blast): (number?, number?)
+	local first: number?, last: number?
+	for _, circle in blast.carves or {} do
+		first, last = widen(first, last, Terrain.Carve(heights, circle[1], circle[2], circle[3]))
+	end
+	if blast.crater > 0 and blast.effect == "Carve" then
+		first, last = widen(first, last, Terrain.Carve(heights, blast.x, blast.y, blast.crater))
+	elseif blast.crater > 0 and blast.effect == "Mound" then
+		first, last = widen(first, last, BlastOps.Raise(heights, blast.x, blast.crater))
+	end
+	return first, last
+end
+
+-- Reshapes the ground, settles tanks, then damages them. Used unchanged by the planner and at runtime,
+-- so the ground clients see after the last blast is exactly the ground the planner simulated.
+function BlastOps.Apply(
+	heights: Terrain.Heights,
+	tanks: { TankLike },
+	blast: Blast,
+	damageMul: number
+): (number?, number?, { Hit })
+	local stuck = BlastOps.Find(tanks, blast.stickTo)
+	if stuck then
+		blast.x, blast.y = stuck.x, stuck.y
+	end
+	local first, last = reshape(heights, blast)
+	BlastOps.Settle(heights, tanks)
+
+	local hits: { Hit } = {}
+	for _, tank in tanks do
+		local peak = if tank.alive then peakFor(blast, tank) else nil
+		if peak and peak > 0 then
+			local amount = math.max(1, math.floor(peak * damageMul + 0.5))
+			amount = math.min(amount, tank.health)
+			tank.health -= amount
+			local killed = tank.health <= 0
+			if killed then
+				tank.alive = false
+			end
+			table.insert(hits, { tank = tank, damage = amount, killed = killed })
+		end
+	end
+	return first, last, hits
+end
+
+return BlastOps

@@ -77,12 +77,15 @@ local HudStyle = {
 	},
 
 	Grid = {
-		TileSize = Vector2.new(128, 62),
-		Columns = 3,
+		TileSize = Vector2.new(128, 56),
+		Columns = 4,
 		Gap = 6,
 		Pad = 10,
 		Title = 22,
-		PipSize = Vector2.new(16, 6),
+		Height = 320,
+		SectionTitle = 18,
+		ScrollBar = 6,
+		RarityStripe = 4,
 	},
 
 	Timing = {

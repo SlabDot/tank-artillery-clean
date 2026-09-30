@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("ArenaArsenal"))
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
@@ -22,16 +23,17 @@ local ui: {
 	name: HudTypes.Btn?,
 	stats: TextLabel?,
 	caret: TextLabel?,
+	rarity: TextLabel?,
 	blurbCard: Frame?,
 	blurbLabel: TextLabel?,
 } = {}
-local pips: { [string]: Frame } = {}
 local tiles: { [string]: HudTypes.Tile } = {}
+local sections: { [string]: Frame } = {}
 local blurbToken = 0
+local shownUnlocks = -1
 
 function HudWeapons.HasAmmo(id: string): boolean
-	local weapon = WeaponConfig.Weapons[id]
-	return weapon ~= nil and (weapon.ammo == nil or (HudState.lastAmmo[id] or 0) > 0)
+	return ArenaArsenal.HasAmmo(id, HudState.lastAmmo)
 end
 
 function HudWeapons.SetGridOpen(open: boolean)
@@ -58,15 +60,14 @@ local function pickWeapon(id: string)
 end
 
 local function cycleWeapon(step: number)
-	local order = WeaponConfig.Order
-	local index = table.find(order, HudState.selectedWeapon) or 1
-	for offset = 1, #order do
-		local id = order[(index - 1 + step * offset) % #order + 1]
-		if HudWeapons.HasAmmo(id) then
-			pickWeapon(id)
-			return
-		end
+	local id = ArenaArsenal.Cycle(HudState.selectedWeapon, step, HudState.lastAmmo)
+	if id then
+		pickWeapon(id)
 	end
+end
+
+local function damageText(weapon: WeaponConfig.Weapon): string
+	return `DMG {weapon.damage}–{weapon.maxDamage}`
 end
 
 function HudWeapons.BuildDismiss(host: Frame)
@@ -91,16 +92,25 @@ local function buildTile(body: Frame, index: number, id: string)
 		name = id,
 		text = weapon.name,
 		color = Palette.Cell,
-		textSize = 16,
+		textSize = 15,
 		font = UiTheme.TitleFont,
 	})
 	btn.button.LayoutOrder = index
-	btn.label.Size = UDim2.new(1, -48, 0, 24)
-	btn.label.Position = UDim2.fromOffset(8, 6)
+	btn.label.Size = UDim2.new(1, -52, 0, 22)
+	btn.label.Position = UDim2.fromOffset(Grid.RarityStripe + 8, 6)
 	btn.label.TextXAlignment = Enum.TextXAlignment.Left
 	btn.label.TextTruncate = Enum.TextTruncate.AtEnd
+	local stripe = UiTheme.Frame(
+		btn.button,
+		UDim2.new(0, Grid.RarityStripe, 1, -12),
+		UDim2.fromOffset(4, 6),
+		ArenaArsenal.RarityColor(id),
+		"Rarity"
+	)
+	stripe.ZIndex = 2
+	UiTheme.Corner(stripe, Radius.Round)
 	local ammo = UiTheme.Label(btn.button, {
-		size = UDim2.fromOffset(44, 24),
+		size = UDim2.fromOffset(44, 22),
 		position = UDim2.new(1, -8, 0, 6),
 		anchor = Vector2.new(1, 0),
 		textSize = 14,
@@ -110,9 +120,9 @@ local function buildTile(body: Frame, index: number, id: string)
 	})
 	ammo.ZIndex = 2
 	local stats = UiTheme.Label(btn.button, {
-		text = `DMG {weapon.damage}  ·  BLAST {weapon.radius}`,
-		size = UDim2.new(1, -16, 0, 14),
-		position = UDim2.fromOffset(8, 36),
+		text = damageText(weapon),
+		size = UDim2.new(1, -16 - Grid.RarityStripe, 0, 14),
+		position = UDim2.fromOffset(Grid.RarityStripe + 8, 32),
 		textSize = 11,
 		font = UiTheme.BodyFont,
 		color = Colors.Muted,
@@ -127,14 +137,58 @@ local function buildTile(body: Frame, index: number, id: string)
 	tiles[id] = { btn = btn, ammo = ammo }
 end
 
+local function buildSection(list: ScrollingFrame, order: number, info: WeaponConfig.RarityInfo): Frame
+	local section = UiTheme.Frame(list, UDim2.fromScale(1, 0), nil, nil, info.id)
+	section.BackgroundTransparency = 1
+	section.AutomaticSize = Enum.AutomaticSize.Y
+	section.LayoutOrder = order
+	UiTheme.New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, section)
+	local title = UiTheme.Label(section, {
+		text = string.upper(info.name),
+		size = UDim2.new(1, 0, 0, Grid.SectionTitle),
+		textSize = 12,
+		font = Enum.Font.GothamBlack,
+		color = info.color,
+		align = Enum.TextXAlignment.Left,
+	})
+	title.LayoutOrder = 1
+	local body = UiTheme.Frame(section, UDim2.fromScale(1, 0), nil, nil, "Tiles")
+	body.BackgroundTransparency = 1
+	body.AutomaticSize = Enum.AutomaticSize.Y
+	body.LayoutOrder = 2
+	UiTheme.New("UIGridLayout", {
+		CellSize = UDim2.fromOffset(Grid.TileSize.X, Grid.TileSize.Y),
+		CellPadding = UDim2.fromOffset(Grid.Gap, Grid.Gap),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, body)
+	sections[info.id] = section
+	return body
+end
+
+local function buildList(frame: Frame): ScrollingFrame
+	local list: ScrollingFrame = UiTheme.New("ScrollingFrame", {
+		Name = "Weapons",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -Grid.Pad * 2, 1, -Grid.Pad * 2 - Grid.Title),
+		Position = UDim2.fromOffset(Grid.Pad, Grid.Pad + Grid.Title),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = Grid.ScrollBar,
+		ScrollBarImageColor3 = Colors.Muted,
+		ZIndex = 10,
+	}, frame)
+	UiTheme.New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, list)
+	return list
+end
+
 function HudWeapons.BuildGrid(parent: Frame)
-	local rows = math.ceil(#WeaponConfig.Order / Grid.Columns)
-	local width = Grid.Columns * Grid.TileSize.X + (Grid.Columns - 1) * Grid.Gap + Grid.Pad * 2
-	local height = Grid.Title + rows * Grid.TileSize.Y + (rows - 1) * Grid.Gap + Grid.Pad * 2
+	local width = Grid.Columns * Grid.TileSize.X + (Grid.Columns - 1) * Grid.Gap + Grid.Pad * 2 + Grid.ScrollBar + 4
 	local frame = HudWidgets.Panel(
 		parent,
 		"WeaponGrid",
-		UDim2.fromOffset(width, height),
+		UDim2.fromOffset(width, Grid.Height),
 		UDim2.fromOffset(Dock.WeaponCenterX, Dock.TabHeight - 6),
 		Palette.Panel,
 		Radius.Panel
@@ -151,21 +205,16 @@ function HudWeapons.BuildGrid(parent: Frame)
 		color = Colors.Muted,
 		align = Enum.TextXAlignment.Left,
 	})
-	local body = UiTheme.Frame(
-		frame,
-		UDim2.new(1, -Grid.Pad * 2, 1, -Grid.Pad * 2 - Grid.Title),
-		UDim2.fromOffset(Grid.Pad, Grid.Pad + Grid.Title),
-		nil,
-		"Tiles"
-	)
-	body.BackgroundTransparency = 1
-	UiTheme.New("UIGridLayout", {
-		CellSize = UDim2.fromOffset(Grid.TileSize.X, Grid.TileSize.Y),
-		CellPadding = UDim2.fromOffset(Grid.Gap, Grid.Gap),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, body)
-	for index, id in WeaponConfig.Order do
-		buildTile(body, index, id)
+	local list = buildList(frame)
+	local bodies: { [string]: Frame } = {}
+	for order, info in WeaponConfig.Rarities do
+		bodies[info.id] = buildSection(list, order, info)
+	end
+	for index, id in ArenaArsenal.Ordered() do
+		local body = bodies[WeaponConfig.Weapons[id].rarity]
+		if body then
+			buildTile(body, index, id)
+		end
 	end
 	ui.grid = frame
 end
@@ -233,27 +282,16 @@ local function buildNameButton(frame: Frame)
 	ui.caret = caret
 end
 
-local function buildPips(frame: Frame)
-	local row = UiTheme.Frame(
-		frame,
-		UDim2.new(1, -Dock.CenterX * 2, 0, Grid.PipSize.Y),
-		UDim2.fromOffset(Dock.CenterX, Dock.FootY),
-		nil,
-		"Pips"
-	)
-	row.BackgroundTransparency = 1
-	UiTheme.New("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 5),
-	}, row)
-	for index, id in WeaponConfig.Order do
-		local pip = UiTheme.Frame(row, UDim2.fromOffset(Grid.PipSize.X, Grid.PipSize.Y), nil, Colors.Stroke, id)
-		pip.LayoutOrder = index
-		UiTheme.Corner(pip, Radius.Round)
-		pips[id] = pip
-	end
+local function buildRarityTag(frame: Frame)
+	local tag = UiTheme.Label(frame, {
+		name = "Rarity",
+		size = UDim2.new(1, -Dock.CenterX * 2, 0, Dock.FootHeight + 6),
+		position = UDim2.fromOffset(Dock.CenterX, Dock.FootY - 3),
+		textSize = 10,
+		font = Enum.Font.GothamBlack,
+		color = Colors.Muted,
+	})
+	ui.rarity = tag
 end
 
 function HudWeapons.BuildCell(parent: Frame, x: number)
@@ -267,7 +305,7 @@ function HudWeapons.BuildCell(parent: Frame, x: number)
 		cycleWeapon(1)
 	end)
 	buildNameButton(frame)
-	buildPips(frame)
+	buildRarityTag(frame)
 end
 
 local function showBlurb(id: string)
@@ -294,21 +332,32 @@ local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
 	return if ammo > 0 then `x{ammo}` else "EMPTY"
 end
 
+-- Mirrors the server's ammo table exactly: a missing key means the weapon did not come to this match.
 local function ammoChanged(ammo: { [string]: number }): boolean
 	local lastAmmo = HudState.lastAmmo
 	local dirty = false
-	for _, id in WeaponConfig.Order do
-		local count = ammo[id] or 0
+	for id in WeaponConfig.Weapons do
+		local count = ammo[id]
 		if lastAmmo[id] ~= count then
 			lastAmmo[id] = count
 			dirty = true
 		end
 	end
+	if ArenaArsenal.version ~= shownUnlocks then
+		shownUnlocks = ArenaArsenal.version
+		dirty = true
+	end
 	return dirty
 end
 
 local function paintTiles(weaponId: string)
+	local shown: { [string]: boolean } = {}
 	for id, tile in tiles do
+		local available = ArenaArsenal.IsAvailable(id, HudState.lastAmmo)
+		tile.btn.button.Visible = available
+		if available then
+			shown[WeaponConfig.Weapons[id].rarity] = true
+		end
 		local selected = id == weaponId
 		local stocked = HudWeapons.HasAmmo(id)
 		tile.ammo.Text = ammoText(WeaponConfig.Weapons[id], HudState.lastAmmo[id] or 0)
@@ -317,6 +366,9 @@ local function paintTiles(weaponId: string)
 		tile.btn.stroke.Color = if selected then Colors.Accent else Palette.Black
 		tile.btn.stroke.Thickness = if selected then 2.5 else 1.5
 		tile.btn.stroke.Transparency = if selected then 0 else 0.45
+	end
+	for rarity, section in sections do
+		section.Visible = shown[rarity] == true
 	end
 end
 
@@ -337,13 +389,12 @@ function HudWeapons.Paint(view: HudTypes.View)
 	end
 	if ui.stats then
 		local ammo = ammoText(weapon, HudState.lastAmmo[weapon.id] or 0)
-		ui.stats.Text = `{ammo}  ·  DMG {weapon.damage}  ·  BLAST {weapon.radius}`
+		ui.stats.Text = `{ammo}  ·  {damageText(weapon)}`
 		ui.stats.TextColor3 = if available then Colors.Muted else Colors.Bad
 	end
-	for id, pip in pips do
-		local selected = id == view.weaponId
-		pip.BackgroundColor3 = if selected then Colors.Accent else Colors.Stroke
-		pip.BackgroundTransparency = if selected or HudWeapons.HasAmmo(id) then 0 else 0.65
+	if ui.rarity then
+		ui.rarity.Text = string.upper(weapon.rarity)
+		ui.rarity.TextColor3 = ArenaArsenal.RarityColor(weapon.id)
 	end
 	paintTiles(view.weaponId)
 	if weapon.id ~= HudState.shownWeapon then

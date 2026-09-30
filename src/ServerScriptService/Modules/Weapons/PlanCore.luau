@@ -1,0 +1,316 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local BlastOps = require(script.Parent.BlastOps)
+
+local DROP_TOLERANCE = 0.5
+local MAX_CONTINUES = 4
+local MAX_EVENTS = 400
+
+export type SimTank = { userId: number, team: number, x: number, y: number, health: number, alive: boolean }
+
+export type Projectile = { samples: { { number } }, flightSeconds: number, delay: number, kind: string }
+
+export type Op = { at: number, blast: BlastOps.Blast?, pull: BlastOps.Pull? }
+
+export type Input = {
+	weapon: WeaponConfig.Weapon,
+	heights: Terrain.Heights,
+	tanks: { SimTank },
+	wind: number,
+	shooterId: number,
+	shooterTeam: number,
+	teams: boolean,
+	angle: number,
+	power: number,
+	originX: number,
+	originY: number,
+	blastMul: number,
+	damageMul: number,
+}
+
+type Event = { at: number, seq: number, run: () -> () }
+
+export type Ctx = {
+	input: Input,
+	weapon: WeaponConfig.Weapon,
+	tune: { [string]: number },
+	heights: Terrain.Heights,
+	tanks: { SimTank },
+	now: number,
+	seq: number,
+	blasts: number,
+	projectiles: { Projectile },
+	ops: { Op },
+	events: { Event },
+}
+
+export type Plan = { projectiles: { Projectile }, ops: { Op }, duration: number }
+
+export type BlastSpec = {
+	x: number,
+	y: number,
+	share: number?,
+	-- 0..1 of the way from damage (A) to maxDamage (B).
+	bonus: number?,
+	directId: number?,
+	radiusMul: number?,
+	craterMul: number?,
+	effect: BlastOps.Effect?,
+	shape: BlastOps.Shape?,
+	targetId: number?,
+	skip: { [number]: boolean }?,
+	stickTo: number?,
+	inner: number?,
+	coneAngle: number?,
+	coneHalf: number?,
+	carves: { { number } }?,
+	fx: { [string]: any }?,
+}
+
+export type LandFn = (ctx: Ctx, shot: Ballistics.Shot, projectile: Projectile) -> ()
+
+local PlanCore = {}
+
+function PlanCore.New(input: Input): Ctx
+	local tanks = {}
+	for _, tank in input.tanks do
+		table.insert(tanks, table.clone(tank))
+	end
+	return {
+		input = input,
+		weapon = input.weapon,
+		tune = input.weapon.tune,
+		heights = table.clone(input.heights),
+		tanks = tanks,
+		now = 0,
+		seq = 0,
+		blasts = 0,
+		projectiles = {},
+		ops = {},
+		events = {},
+	}
+end
+
+function PlanCore.At(ctx: Ctx, delay: number, run: () -> ())
+	if #ctx.events >= MAX_EVENTS then
+		return
+	end
+	ctx.seq += 1
+	table.insert(ctx.events, { at = ctx.now + math.max(0, delay), seq = ctx.seq, run = run })
+end
+
+function PlanCore.Targets(ctx: Ctx): { Ballistics.Target }
+	local targets = {}
+	for _, tank in ctx.tanks do
+		if tank.alive then
+			table.insert(targets, { id = tank.userId, x = tank.x, y = tank.y + TankConfig.BodySize.Y / 2 })
+		end
+	end
+	return targets
+end
+
+function PlanCore.Tank(ctx: Ctx, userId: number?): SimTank?
+	return BlastOps.Find(ctx.tanks :: any, userId) :: any
+end
+
+function PlanCore.IsEnemy(ctx: Ctx, tank: SimTank): boolean
+	local input = ctx.input
+	return tank.alive and tank.userId ~= input.shooterId and not (input.teams and tank.team == input.shooterTeam)
+end
+
+function PlanCore.Surface(ctx: Ctx, x: number): number
+	return Terrain.HeightAt(ctx.heights, math.clamp(x, 0, Terrain.Width()))
+end
+
+function PlanCore.Direction(shot: Ballistics.Shot, fallback: number): number
+	if math.abs(shot.vx) > 1e-3 then
+		return math.sign(shot.vx)
+	end
+	return if fallback >= 90 then -1 else 1
+end
+
+function PlanCore.Record(ctx: Ctx, samples: { { number } }, kind: string): Projectile
+	local projectile = { samples = samples, flightSeconds = Ballistics.Duration(samples), delay = ctx.now, kind = kind }
+	table.insert(ctx.projectiles, projectile)
+	return projectile
+end
+
+-- Records a ground path and calls `done` when clients finish drawing it.
+function PlanCore.Follow(ctx: Ctx, samples: { { number } }, kind: string, done: () -> ())
+	local projectile = PlanCore.Record(ctx, samples, kind)
+	PlanCore.At(ctx, projectile.flightSeconds, done)
+end
+
+local function append(projectile: Projectile, samples: { { number } })
+	table.move(samples, 2, #samples, #projectile.samples + 1, projectile.samples)
+	projectile.flightSeconds = Ballistics.Duration(projectile.samples)
+end
+
+local function landAt(ctx: Ctx, projectile: Projectile): number
+	return projectile.delay + projectile.flightSeconds - ctx.now
+end
+
+-- Earlier blasts may have dug away the ground this shell was about to hit, or killed its tank; then it flies on.
+local function watchLanding(
+	ctx: Ctx,
+	projectile: Projectile,
+	options: Ballistics.FlyOptions,
+	shot: Ballistics.Shot,
+	onLand: LandFn
+)
+	local continues = 0
+	local function land()
+		local dropped = shot.kind == "Terrain" and shot.impactY > PlanCore.Surface(ctx, shot.impactX) + DROP_TOLERANCE
+		local lost = shot.kind == "Tank" and PlanCore.Tank(ctx, shot.hitId) == nil
+		if (dropped or lost) and continues < MAX_CONTINUES then
+			continues += 1
+			options.x, options.y, options.vx, options.vy = shot.impactX, shot.impactY, shot.vx, shot.vy
+			options.graceSeconds = 0
+			options.targets = PlanCore.Targets(ctx)
+			shot = Ballistics.Fly(ctx.heights, options)
+			append(projectile, shot.samples)
+			PlanCore.At(ctx, landAt(ctx, projectile), land)
+			return
+		end
+		onLand(ctx, shot, projectile)
+	end
+	PlanCore.At(ctx, landAt(ctx, projectile), land)
+end
+
+function PlanCore.Fly(ctx: Ctx, options: Ballistics.FlyOptions, kind: string, onLand: LandFn): Projectile
+	options.targets = PlanCore.Targets(ctx)
+	local shot = Ballistics.Fly(ctx.heights, options)
+	local projectile = PlanCore.Record(ctx, shot.samples, kind)
+	watchLanding(ctx, projectile, options, shot, onLand)
+	return projectile
+end
+
+-- Keeps flying an existing projectile from where it is now (a bounce, a pierce, a mid-air correction).
+function PlanCore.Extend(ctx: Ctx, projectile: Projectile, options: Ballistics.FlyOptions, onLand: LandFn)
+	options.targets = PlanCore.Targets(ctx)
+	local shot = Ballistics.Fly(ctx.heights, options)
+	append(projectile, shot.samples)
+	watchLanding(ctx, projectile, options, shot, onLand)
+end
+
+function PlanCore.Muzzle(ctx: Ctx, angleOffset: number?, options: { [string]: any }?): Ballistics.FlyOptions
+	local input = ctx.input
+	local angle = input.angle + (angleOffset or 0)
+	local x, y = Ballistics.Muzzle(input.originX, input.originY, angle)
+	local vx, vy = Ballistics.Velocity(angle, input.power, ctx.weapon.speedMul)
+	local fly: Ballistics.FlyOptions = {
+		x = x,
+		y = y,
+		vx = vx,
+		vy = vy,
+		wind = input.wind,
+		targets = {},
+		ignoreId = input.shooterId,
+		graceSeconds = ArenaConfig.ShooterGraceSeconds,
+	}
+	for key, value in options or {} do
+		(fly :: any)[key] = value
+	end
+	return fly
+end
+
+-- Straight-down (or thrown) child shells ignore wind so drops land where the player can read them.
+function PlanCore.Drop(ctx: Ctx, x: number, y: number): Ballistics.FlyOptions
+	return {
+		x = x,
+		y = y,
+		vx = 0,
+		vy = -WeaponConfig.DropSpeed,
+		wind = ctx.input.wind,
+		windMul = 0,
+		targets = {},
+	}
+end
+
+function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
+	if ctx.blasts >= WeaponConfig.MaxBlasts then
+		return
+	end
+	ctx.blasts += 1
+	local weapon, input = ctx.weapon, ctx.input
+	local share = spec.share or 1
+	local bonus = math.clamp(spec.bonus or 0, 0, 1)
+	local blast: BlastOps.Blast = {
+		x = spec.x,
+		y = spec.y,
+		radius = weapon.radius * (spec.radiusMul or 1) * input.blastMul,
+		crater = weapon.crater * (spec.craterMul or 1) * input.blastMul,
+		damage = (weapon.damage + (weapon.maxDamage - weapon.damage) * bonus) * share,
+		maxDamage = weapon.maxDamage * share,
+		effect = spec.effect or "Carve",
+		shape = spec.shape or "Circle",
+		directId = spec.directId,
+		targetId = spec.targetId,
+		skip = spec.skip,
+		stickTo = spec.stickTo,
+		inner = spec.inner,
+		coneAngle = spec.coneAngle,
+		coneHalf = spec.coneHalf,
+		carves = spec.carves,
+		fx = spec.fx,
+	}
+	BlastOps.Apply(ctx.heights, ctx.tanks :: any, blast, input.damageMul)
+	table.insert(ctx.ops, { at = ctx.now, blast = blast })
+end
+
+-- The ordinary end of a shell: a blast where it stopped, direct on the tank it hit.
+function PlanCore.Impact(ctx: Ctx, shot: Ballistics.Shot, share: number?, extra: BlastSpec?)
+	local spec: BlastSpec = extra or { x = 0, y = 0 }
+	spec.x, spec.y = shot.impactX, shot.impactY
+	spec.share = share or spec.share
+	if shot.kind == "Tank" then
+		spec.directId = shot.hitId
+	end
+	PlanCore.Blast(ctx, spec)
+end
+
+function PlanCore.Pull(ctx: Ctx, pull: BlastOps.Pull)
+	BlastOps.ApplyPull(ctx.heights, ctx.tanks :: any, pull)
+	table.insert(ctx.ops, { at = ctx.now, pull = pull })
+end
+
+local function nextEvent(ctx: Ctx): Event?
+	local bestIndex: number? = nil
+	for index, event in ctx.events do
+		local best = if bestIndex then ctx.events[bestIndex] else nil
+		if not best or event.at < best.at or (event.at == best.at and event.seq < best.seq) then
+			bestIndex = index
+		end
+	end
+	return if bestIndex then table.remove(ctx.events, bestIndex) else nil
+end
+
+function PlanCore.Run(ctx: Ctx): Plan
+	local handled = 0
+	while handled < MAX_EVENTS do
+		local event = nextEvent(ctx)
+		if not event or event.at > WeaponConfig.MaxShotSeconds then
+			break
+		end
+		handled += 1
+		ctx.now = event.at
+		event.run()
+	end
+
+	local duration = 0
+	for _, projectile in ctx.projectiles do
+		duration = math.max(duration, projectile.delay + projectile.flightSeconds)
+	end
+	for _, op in ctx.ops do
+		duration = math.max(duration, op.at)
+	end
+	return { projectiles = ctx.projectiles, ops = ctx.ops, duration = math.min(duration, WeaponConfig.MaxShotSeconds) }
+end
+
+return PlanCore

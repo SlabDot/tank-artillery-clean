@@ -50,7 +50,7 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	grade.Name = "ArenaColorGrade"
 	grade.Saturation = LIGHTING.Saturation
 	grade.Contrast = LIGHTING.Contrast
-	grade.TintColor = theme.sun:Lerp(WHITE, LIGHTING.TintBlend)
+	grade.TintColor = theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
 	grade.Enabled = fancy
 	grade.Parent = Lighting
 	janitor:Add(grade, "Destroy")

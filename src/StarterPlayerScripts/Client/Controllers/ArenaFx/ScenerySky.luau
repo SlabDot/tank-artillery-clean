@@ -78,7 +78,8 @@ end
 
 local function buildSun(context: SceneryContext.Context)
 	local theme, rng = context.theme, context.rng
-	local folder = SceneryParts.Folder(if theme.moon then "Moon" else "Sun", context.root)
+	local moon = theme.orb == "moon"
+	local folder = SceneryParts.Folder(if moon then "Moon" else "Sun", context.root)
 	sunX = context.width * rng:NextNumber(0.15, 0.85)
 	sunZ = -SUN.Depth
 	local center = SceneryContext.World(context, sunX, SUN.Height + rng:NextNumber(-12, 25), sunZ)
@@ -91,7 +92,7 @@ local function buildSun(context: SceneryContext.Context)
 		SceneryParts.Ball("Glow", SUN.Size * SUN.GlowScales[index], theme.sun, position, folder, look)
 	end
 
-	if theme.moon then
+	if moon then
 		buildMoonCraters(context, folder, center)
 	else
 		rayHub = center + Vector3.new(0, 0, -RAY_BEHIND_SUN)
@@ -115,7 +116,9 @@ end
 function ScenerySky.Build(context: SceneryContext.Context)
 	local folder = SceneryParts.Folder("Sky", context.root)
 	buildBackdrop(context, folder)
-	buildSun(context)
+	if context.theme.orb ~= "none" then
+		buildSun(context)
+	end
 	if context.theme.stars then
 		buildStars(context, SceneryParts.Folder("Stars", folder))
 	end

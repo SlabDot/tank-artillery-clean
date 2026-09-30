@@ -14,6 +14,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaFx = script.Parent:WaitForChild("ArenaFx")
 local FxMover = require(ArenaFx.FxMover)
 local FxQuality = require(ArenaFx.FxQuality)
+local SceneryBackdrop = require(ArenaFx.SceneryBackdrop)
 local SceneryBounds = require(ArenaFx.SceneryBounds)
 local SceneryClouds = require(ArenaFx.SceneryClouds)
 local SceneryContext = require(ArenaFx.SceneryContext)
@@ -22,6 +23,8 @@ local SceneryDecor = require(ArenaFx.SceneryDecor)
 local SceneryLighting = require(ArenaFx.SceneryLighting)
 local SceneryRidges = require(ArenaFx.SceneryRidges)
 local ScenerySky = require(ArenaFx.ScenerySky)
+local SceneryTitle = require(ArenaFx.SceneryTitle)
+local SceneryUnderground = require(ArenaFx.SceneryUnderground)
 local SceneryView = require(ArenaFx.SceneryView)
 
 local ArenaState = Packet("ArenaState")
@@ -43,6 +46,7 @@ local driftBoost = 1
 local clock = 0
 local sinceTick = 0
 local built = false
+local titledSeed: number? = nil
 
 local function animate(dt: number)
 	clock += dt
@@ -51,6 +55,8 @@ local function animate(dt: number)
 	ScenerySky.Step(clock)
 	SceneryClouds.Step(dt, drift)
 	SceneryCritters.Step(clock, dt, drift)
+	SceneryBackdrop.Step(clock, dt)
+	SceneryUnderground.Step(clock)
 	FxMover.Flush()
 end
 
@@ -71,6 +77,8 @@ local function clear()
 	SceneryClouds.Clear()
 	SceneryCritters.Clear()
 	SceneryDecor.Clear()
+	SceneryBackdrop.Clear()
+	SceneryUnderground.Clear()
 	table.clear(heights)
 	clock = 0
 	sinceTick = 0
@@ -99,8 +107,7 @@ local function build(data: { [string]: any })
 	origin = originData
 	heights = table.clone(heightsData)
 	local seed = if type(data.seed) == "number" then data.seed else 0
-	local themes = SceneryConfig.Themes
-	local theme = themes[seed % #themes + 1]
+	local theme = SceneryConfig.MapForSeed(seed)
 
 	local root = Instance.new("Folder")
 	root.Name = "ArenaScenery"
@@ -116,11 +123,17 @@ local function build(data: { [string]: any })
 	}
 	SceneryLighting.Apply(theme, context.quality, janitor)
 	ScenerySky.Build(context)
+	SceneryBackdrop.Build(context)
 	SceneryRidges.Build(context)
-	SceneryClouds.Build(context)
-	SceneryCritters.Build(context)
+	if theme.clouds then
+		SceneryClouds.Build(context)
+	end
+	if theme.critters then
+		SceneryCritters.Build(context)
+	end
 	SceneryBounds.Build(context)
 	SceneryDecor.Build(context, heights)
+	SceneryUnderground.Build(context)
 	-- Parenting the finished tree once avoids a render/physics update for every part as it is built.
 	root.Parent = Workspace
 
@@ -128,6 +141,11 @@ local function build(data: { [string]: any })
 	animate(0)
 	janitor:Add(RunService.Heartbeat:Connect(onHeartbeat))
 	built = true
+	-- A mid-match resync resends ArenaState; only a new arena earns the title again.
+	if titledSeed ~= seed then
+		titledSeed = seed
+		SceneryTitle.Show(theme, janitor)
+	end
 end
 
 local function onBlast(data: any)

@@ -150,8 +150,7 @@ local function build(data: { [string]: any })
 		FxArena.wind = data.wind
 	end
 	if type(data.seed) == "number" then
-		local themes = SceneryConfig.Themes
-		FxArena.grassColor = themes[math.floor(data.seed) % #themes + 1].tuft
+		FxArena.grassColor = SceneryConfig.MapForSeed(data.seed).grass
 	end
 
 	local folders = makeFolders()

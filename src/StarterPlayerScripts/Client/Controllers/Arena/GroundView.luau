@@ -6,40 +6,35 @@ local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
-local DIRT_COLOR = Color3.fromRGB(122, 90, 62)
-local DIRT_BEDROCK_BLEND = 0.35
-local DUG_SHADE = 0.12
-local DUG_EDGE_SHADE = 0.3
-local EDGE_SHADE = 0.3
-local EDGE_BAND = 0.6
-local GRASS_BAND = 2.6
-local DEEP_BAND = 14
+local GROUND = SceneryConfig.Scenery.Ground
+local SAG_ALLOWANCE = GROUND.GrassBand / 2
+local WHITE = Color3.new(1, 1, 1)
 local BAND_OVERLAP = 0.4
 local SEAM_OVERLAP = 0.03
 local GROUND_SHEET = 0.12
 local GROUND_FRONT_Z = 4.7
 local LAYER_STEP = 0.35
 local FLAT_EPSILON = 0.01
-local ROCK_DIRT_BLEND = 0.3
-local ROCK_SHADE = 0.25
 local ROCK_DEPTH = 320
-local STRATA = { { height = 16, shade = 0 }, { height = 28, shade = 0.12 }, { height = 44, shade = 0.05 } }
-local STRATA_DARKEN = 0.18
-local STONE_COUNT = 48
-local STONE_SIZE = NumberRange.new(1.5, 6)
-local STONE_SHADE = NumberRange.new(-0.12, 0.18)
 
 type Piece = { body: Part?, slope: WedgePart?, color: Color3 }
-type Layer = { offset: number, depth: number?, z: number, dug: Color3?, folder: Folder, pieces: { Piece } }
-type Painted = { a: number, b: number, before: number?, after: number? }
+type Layer = {
+	offset: number,
+	depth: number?,
+	z: number,
+	stride: number,
+	dug: Color3?,
+	folder: Folder,
+	pieces: { Piece },
+}
+type Band = { name: string, offset: number, color: Color3, dug: Color3?, stride: number, toFloor: boolean }
 
 local GroundView = {}
 
 local layers: { Layer } = {}
-local painted: { [number]: Painted } = {}
 
-local function segmentCount(): number
-	return ArenaConfig.Columns + 1
+local function lastPoint(): number
+	return ArenaConfig.Columns + 2
 end
 
 -- The ground is the same polyline Terrain.HeightAt samples: flat ends at the map edges, then one
@@ -53,6 +48,41 @@ local function surfacePoint(index: number): Vector2
 		return Vector2.new(Terrain.Width(), heights[count])
 	end
 	return Vector2.new(Terrain.ColumnCenter(index - 1), heights[index - 1])
+end
+
+local function pointCount(layer: Layer): number
+	return math.ceil((lastPoint() - 1) / layer.stride) + 1
+end
+
+local function fineIndex(layer: Layer, index: number): number
+	return math.min(1 + (index - 1) * layer.stride, lastPoint())
+end
+
+local function sag(layer: Layer, index: number): number
+	if index < 1 or index >= pointCount(layer) then
+		return 0
+	end
+	local first, last = fineIndex(layer, index), fineIndex(layer, index + 1)
+	local a, b = surfacePoint(first), surfacePoint(last)
+	local worst = 0
+	for fine = first + 1, last - 1 do
+		local point = surfacePoint(fine)
+		local chord = a.Y + (b.Y - a.Y) * (point.X - a.X) / (b.X - a.X)
+		worst = math.max(worst, chord - point.Y)
+	end
+	return worst
+end
+
+-- Soil bands skip columns to cut their parts. Where the skipped ground dips, each kept point is lowered by
+-- the worst sag of its two chords beyond half the grass band, so soil may thin the grass but never pokes
+-- above it into the sky.
+local function layerPoint(layer: Layer, index: number): Vector2
+	local point = surfacePoint(fineIndex(layer, index))
+	if layer.stride <= 1 then
+		return point
+	end
+	local worst = math.max(sag(layer, index - 1), sag(layer, index))
+	return point - Vector2.new(0, math.max(0, worst - SAG_ALLOWANCE))
 end
 
 local function heightJustPast(point: Vector2, toward: Vector2?): number?
@@ -97,10 +127,9 @@ local function slopeFor(piece: Piece, layer: Layer, index: number): WedgePart
 	return created
 end
 
--- Parts are only created once a span first needs them, so flat spans get no wedge and bands that sit
--- wholly below the water line get no parts at all. Pieces overlap their neighbours by a hair so no
--- background shows through rounding cracks. A body only reaches into the next span where that span's
--- surface stays above it, so the overlap never pokes out.
+-- Parts are only created once a span first needs them, so flat spans get no wedge. Pieces overlap their
+-- neighbours by a hair so no background shows through rounding cracks. A body only reaches into the next
+-- span where that span's surface stays above it, so the overlap never pokes out.
 local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, leftY: number?, rightY: number?)
 	local piece = layer.pieces[index]
 	local origin = ArenaContext.origin
@@ -136,147 +165,133 @@ local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, l
 	end
 end
 
-local function isUnchanged(index: number, a: Vector2, b: Vector2, before: Vector2?, after: Vector2?): boolean
-	local last = painted[index]
-	local beforeY = if before then before.Y else nil
-	local afterY = if after then after.Y else nil
-	if last and last.a == a.Y and last.b == b.Y and last.before == beforeY and last.after == afterY then
-		return true
-	end
-	painted[index] = { a = a.Y, b = b.Y, before = beforeY, after = afterY }
-	return false
-end
-
-local function paintSegment(index: number)
-	if index < 1 or index > segmentCount() then
+local function paintSegment(layer: Layer, index: number)
+	if index < 1 or index >= pointCount(layer) then
 		return
 	end
-	local a, b = surfacePoint(index), surfacePoint(index + 1)
-	local before = if index > 1 then surfacePoint(index - 1) else nil
-	local after = if index + 2 <= ArenaConfig.Columns + 2 then surfacePoint(index + 2) else nil
-	if isUnchanged(index, a, b, before, after) then
-		return
-	end
+	local a, b = layerPoint(layer, index), layerPoint(layer, index + 1)
+	local before = if index > 1 then layerPoint(layer, index - 1) else nil
+	local after = if index + 2 <= pointCount(layer) then layerPoint(layer, index + 2) else nil
+	local drop = Vector2.new(0, layer.offset)
 	local leftY, rightY = heightJustPast(a, before), heightJustPast(b, after)
-	for _, layer in layers do
-		local drop = Vector2.new(0, layer.offset)
-		local shiftedLeft = if leftY then leftY - layer.offset else nil
-		local shiftedRight = if rightY then rightY - layer.offset else nil
-		paintPiece(index, layer, a - drop, b - drop, shiftedLeft, shiftedRight)
+	local shiftedLeft = if leftY then leftY - layer.offset else nil
+	local shiftedRight = if rightY then rightY - layer.offset else nil
+	paintPiece(index, layer, a - drop, b - drop, shiftedLeft, shiftedRight)
+end
+
+local function segmentOf(layer: Layer, fine: number): number
+	return (fine - 1) // layer.stride + 1
+end
+
+local function markDug(layer: Layer, index: number)
+	local piece = layer.pieces[index]
+	local dug = layer.dug
+	if not piece or not dug or piece.color == dug then
+		return
+	end
+	piece.color = dug
+	if piece.body then
+		piece.body.Color = dug
+	end
+	if piece.slope then
+		piece.slope.Color = dug
 	end
 end
 
-local function markDug(index: number)
-	for _, layer in layers do
-		local piece = layer.pieces[index]
-		local dug = layer.dug
-		if not piece or not dug or piece.color == dug then
-			continue
-		end
-		piece.color = dug
-		if piece.body then
-			piece.body.Color = dug
-		end
-		if piece.slope then
-			piece.slope.Color = dug
-		end
-	end
-end
-
-local function shadeBy(color: Color3, amount: number): Color3
-	local target = if amount < 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
-	return color:Lerp(target, math.abs(amount))
-end
-
--- Solid rock under the playfield, darkening in strata with depth, dotted with embedded stones. Ground can
--- never be dug below ArenaConfig.MinHeight, so nothing here ever needs repainting.
-local function buildBedrock(ground: Folder, rockColor: Color3, seed: number)
+-- Flat, full-width strata under the playfield. Ground can never be dug below ArenaConfig.MinHeight,
+-- so nothing here ever needs repainting.
+local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum })
 	local folder = ArenaContext.MakeFolder("Bedrock", ground)
 	local origin = ArenaContext.origin
 	local width = Terrain.Width()
-	local z = GROUND_FRONT_Z
 	local top = 0
-	for index = 1, #STRATA + 1 do
-		local layer = STRATA[index]
-		local height = if layer then layer.height else ROCK_DEPTH + top
-		local shade = if layer then layer.shade else STRATA_DARKEN
-		local color = shadeBy(rockColor, shade + (index - 1) * STRATA_DARKEN / #STRATA)
-		local slab = ArenaContext.MakePart(Vector3.new(width, height, GROUND_SHEET), color, folder)
+	for index, stratum in rock do
+		local height = if index < #rock then stratum.thickness else ROCK_DEPTH + top
+		local slab = ArenaContext.MakePart(Vector3.new(width, height, GROUND_SHEET), stratum.color, folder)
 		slab.Name = `Stratum_{index}`
-		slab.Position = origin + Vector3.new(width / 2, top - height / 2, z)
+		slab.Position = origin + Vector3.new(width / 2, top - height / 2, GROUND_FRONT_Z)
 		top -= height
 	end
+end
 
-	local rng = Random.new(seed)
-	for index = 1, STONE_COUNT do
-		local size = rng:NextNumber(STONE_SIZE.Min, STONE_SIZE.Max)
-		local color = shadeBy(rockColor, rng:NextNumber(STONE_SHADE.Min, STONE_SHADE.Max))
-		local stone = ArenaContext.MakePart(Vector3.new(size * rng:NextNumber(1, 1.8), size, 0.1), color, folder)
-		stone.Name = `Stone_{index}`
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = stone
-		local x = rng:NextNumber(size, width - size)
-		local y = -rng:NextNumber(size + 2, ROCK_DEPTH * 0.6)
-		stone.CFrame = CFrame.new(origin + Vector3.new(x, y, z + GROUND_SHEET))
-			* CFrame.Angles(0, 0, rng:NextNumber(-0.5, 0.5))
+local function bandsFor(theme: SceneryConfig.Theme): { Band }
+	local soil = theme.soil
+	local topSoil = soil[1].color
+	local bands: { Band } = {
+		{
+			name = "GrassEdge",
+			offset = 0,
+			color = theme.grassEdge,
+			dug = topSoil:Lerp(WHITE, GROUND.DugEdgeLighten),
+			stride = 1,
+			toFloor = false,
+		},
+		{
+			name = "Grass",
+			offset = GROUND.EdgeBand,
+			color = theme.grass,
+			dug = topSoil:Lerp(WHITE, GROUND.DugGrassLighten),
+			stride = 1,
+			toFloor = true,
+		},
+	}
+	local offset = GROUND.EdgeBand + GROUND.GrassBand
+	for index, stratum in soil do
+		table.insert(bands, {
+			name = `Soil_{index}`,
+			offset = offset,
+			color = stratum.color,
+			stride = GROUND.SoilStride,
+			toFloor = index == #soil,
+		})
+		offset += stratum.thickness
 	end
+	return bands
 end
 
 -- Paper-thin flat sheets in front of the tanks, deepest band nearest the camera, so each band covers the one
 -- above it below its own top line. Only the front faces are ever seen, so the ground reads as flat 2D art.
--- Each band but the last stops a little under the next band's top line, which keeps the overlap (and any
--- depth fighting at far zoom) to a thin strip.
+-- The grass reaches down to y = 0 because the coarse soil in front of it may sit a little lower than its line.
 function GroundView.Build(container: Instance, seed: number)
-	local themes = SceneryConfig.Themes
-	-- Same pick as ArenaSceneryController so the ground matches the backdrop.
-	local theme = themes[seed % #themes + 1]
-	local grassColor, dirtColor = theme.tuft, DIRT_COLOR:Lerp(theme.bedrock, DIRT_BEDROCK_BLEND)
-	local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
-	local rockColor = theme.rock:Lerp(dirtColor, ROCK_DIRT_BLEND):Lerp(black, ROCK_SHADE)
-	local bands = {
-		{
-			name = "GrassEdge",
-			offset = 0,
-			color = grassColor:Lerp(white, EDGE_SHADE),
-			dug = dirtColor:Lerp(white, DUG_EDGE_SHADE),
-		},
-		{ name = "Grass", offset = EDGE_BAND, color = grassColor, dug = dirtColor:Lerp(white, DUG_SHADE) },
-		{ name = "Dirt", offset = GRASS_BAND, color = dirtColor },
-		{ name = "Deep", offset = DEEP_BAND, color = rockColor },
-	}
+	local theme = SceneryConfig.MapForSeed(seed)
+	local bands = bandsFor(theme)
 	local ground = ArenaContext.MakeFolder("Ground", container)
 	for order, band in bands do
 		local following = bands[order + 1]
 		local layer: Layer = {
 			offset = band.offset,
-			depth = if following then following.offset - band.offset else nil,
+			depth = if following and not band.toFloor then following.offset - band.offset else nil,
 			z = GROUND_FRONT_Z - (#bands - order) * LAYER_STEP,
+			stride = band.stride,
 			dug = band.dug,
 			folder = ArenaContext.MakeFolder(band.name, ground),
 			pieces = {},
 		}
-		for index = 1, segmentCount() do
+		for index = 1, pointCount(layer) - 1 do
 			layer.pieces[index] = { color = band.color }
 		end
 		layers[order] = layer
+		for index = 1, pointCount(layer) - 1 do
+			paintSegment(layer, index)
+		end
 	end
-	for index = 1, segmentCount() do
-		paintSegment(index)
-	end
-	buildBedrock(ground, rockColor, seed)
+	buildBedrock(ground, theme.rock)
 end
 
 function GroundView.Dig(first: number, last: number)
-	for index = first, last + 1 do
-		markDug(index)
-		paintSegment(index)
+	for _, layer in layers do
+		for fine = first, last + 1 do
+			markDug(layer, segmentOf(layer, fine))
+		end
+		local reach = layer.stride + 1
+		for index = segmentOf(layer, first) - reach, segmentOf(layer, last + 1) + reach do
+			paintSegment(layer, index)
+		end
 	end
 end
 
 function GroundView.Reset()
 	table.clear(layers)
-	table.clear(painted)
 end
 
 return GroundView

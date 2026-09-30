@@ -16,7 +16,7 @@ local LAYER_NAMES = { "Far", "Middle", "Near" }
 local FACE_RISING = CFrame.Angles(0, math.pi / 2, 0)
 local FACE_FALLING = CFrame.Angles(0, -math.pi / 2, 0)
 
-type Shape = { peak: number, p1: number, p2: number, p3: number, scale: number }
+type Shape = { peak: number, floor: number, p1: number, p2: number, p3: number, scale: number }
 type Paint = { fill: Color3, lit: Color3, shaded: Color3 }
 type Layer = { folder: Folder, z: number, paint: Paint }
 
@@ -27,7 +27,7 @@ local function heightAt(x: number, shape: Shape): number
 		+ 0.35 * (1 - math.abs(math.sin(x / shape.scale + shape.p1)))
 		+ 0.15 * math.sin(x / 29 + shape.p2)
 		+ 0.05 * math.sin(x / 13 + shape.p3)
-	return math.max(RIDGES.Floor, shape.peak * n)
+	return math.max(shape.floor, shape.peak * n)
 end
 
 local function sampleOutline(width: number, step: number, shape: Shape): ({ number }, { number })
@@ -112,7 +112,8 @@ end
 local function buildLayer(context: SceneryContext.Context, parent: Folder, index: number)
 	local rng = context.rng
 	local shape: Shape = {
-		peak = RIDGES.PeakHeights[index],
+		peak = RIDGES.PeakHeights[index] * context.theme.ridgeScale,
+		floor = RIDGES.Floor * context.theme.ridgeScale,
 		p1 = rng:NextNumber(0, TAU),
 		p2 = rng:NextNumber(0, TAU),
 		p3 = rng:NextNumber(0, TAU),
@@ -134,8 +135,10 @@ end
 
 function SceneryRidges.Build(context: SceneryContext.Context)
 	local folder = SceneryParts.Folder("Ridges", context.root)
-	for index in RIDGES.Depths do
-		buildLayer(context, folder, index)
+	for _, index in context.theme.ridgeLayers do
+		if RIDGES.Depths[index] then
+			buildLayer(context, folder, index)
+		end
 	end
 end
 

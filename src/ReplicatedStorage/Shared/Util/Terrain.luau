@@ -2,10 +2,16 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local TerrainProfiles = require(ReplicatedStorage.Shared.Util.TerrainShapes.TerrainProfiles)
+local TerrainSculpt = require(ReplicatedStorage.Shared.Util.TerrainShapes.TerrainSculpt)
 
 export type Heights = { number }
 
 local Terrain = {}
+
+local pads: { TerrainSculpt.Span }?
+local gaps: { TerrainSculpt.Span }?
 
 local function clampHeight(height: number): number
 	return math.clamp(height, ArenaConfig.MinHeight, ArenaConfig.MaxHeight)
@@ -23,22 +29,88 @@ function Terrain.ColumnCenter(column: number): number
 	return (column - 0.5) * ArenaConfig.ColumnWidth
 end
 
-function Terrain.Generate(seed: number): Heights
-	local rng = Random.new(seed)
-	local phases = {}
-	for index in ArenaConfig.Octaves do
-		phases[index] = rng:NextNumber(0, math.pi * 2)
+-- Where ArenaService seats `count` tanks, left to right, before any shuffle.
+function Terrain.SpawnSlots(count: number): { number }
+	local width = Terrain.Width()
+	local inset = width * ArenaConfig.SpawnInset
+	local span = width - inset * 2
+	local slots = table.create(count, 0)
+	for index = 1, count do
+		slots[index] = inset + span * (index - 0.5) / count
+	end
+	return slots
+end
+
+local function buildPadsAndGaps()
+	local spans: { TerrainSculpt.Span } = {}
+	for count = 1, RoundConfig.Party.MaxPlayers do
+		for _, x in Terrain.SpawnSlots(count) do
+			table.insert(spans, { lo = x - ArenaConfig.SpawnPadHalfWidth, hi = x + ArenaConfig.SpawnPadHalfWidth })
+		end
+	end
+	table.sort(spans, function(a, b)
+		return a.lo < b.lo
+	end)
+
+	local merged: { TerrainSculpt.Span } = {}
+	for _, span in spans do
+		local previous = merged[#merged]
+		if previous and span.lo - previous.hi < ArenaConfig.SpawnPadBlend * 2 then
+			previous.hi = math.max(previous.hi, span.hi)
+		else
+			table.insert(merged, { lo = span.lo, hi = span.hi })
+		end
 	end
 
-	local heights: Heights = table.create(ArenaConfig.Columns, 0)
-	for column = 1, ArenaConfig.Columns do
-		local x = Terrain.ColumnCenter(column)
-		local height = ArenaConfig.BaseHeight
-		for index, octave in ArenaConfig.Octaves do
-			height += math.sin(x / octave.wavelength * math.pi * 2 + phases[index]) * octave.amplitude
-		end
-		heights[column] = clampHeight(height)
+	local found: { TerrainSculpt.Span } = {}
+	local cursor = 0
+	for _, pad in merged do
+		table.insert(found, { lo = cursor, hi = pad.lo })
+		cursor = pad.hi
 	end
+	table.insert(found, { lo = cursor, hi = Terrain.Width() })
+	pads, gaps = merged, found
+end
+
+local function pickLandform(rng: Random): string
+	local total = 0
+	for _, landform in ArenaConfig.Landforms do
+		total += landform.weight
+	end
+	local roll = rng:NextNumber(0, total)
+	for _, landform in ArenaConfig.Landforms do
+		roll -= landform.weight
+		if roll <= 0 then
+			return landform.id
+		end
+	end
+	return ArenaConfig.Landforms[#ArenaConfig.Landforms].id
+end
+
+function Terrain.Landform(seed: number): string
+	return pickLandform(Random.new(seed))
+end
+
+function Terrain.Generate(seed: number): Heights
+	if not pads then
+		buildPadsAndGaps()
+	end
+	local rng = Random.new(seed)
+	local profile = TerrainProfiles[pickLandform(rng)]
+	local heights = profile({ rng = rng, width = Terrain.Width(), gaps = gaps :: { TerrainSculpt.Span } })
+	if rng:NextNumber() < 0.5 then
+		TerrainSculpt.Mirror(heights)
+	end
+	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
+	TerrainSculpt.Noise(heights, rng, ArenaConfig.Roughness, ArenaConfig.RoughnessSpacing)
+	TerrainSculpt.FlattenPads(
+		heights,
+		pads :: { TerrainSculpt.Span },
+		ArenaConfig.SpawnPadBlend,
+		ArenaConfig.SpawnPadMaxTilt
+	)
+	TerrainSculpt.Despike(heights, ArenaConfig.NeedleStep)
+	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
 	return heights
 end
 

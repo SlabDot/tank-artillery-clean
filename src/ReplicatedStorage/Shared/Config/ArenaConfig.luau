@@ -9,12 +9,31 @@ ArenaConfig.ColumnWidth = 3
 ArenaConfig.Depth = 10
 ArenaConfig.MinHeight = 6
 ArenaConfig.MaxHeight = 110
-ArenaConfig.BaseHeight = 40
-ArenaConfig.Octaves = {
-	{ amplitude = 17, wavelength = 420 },
-	{ amplitude = 8, wavelength = 190 },
-	{ amplitude = 2.5, wavelength = 90 },
+-- Generated ground stays inside this band: room below for craters, room above for mounds and the camera.
+ArenaConfig.TerrainFloor = 14
+ArenaConfig.TerrainCeiling = 92
+-- One landform is picked per match by weight. The array order is part of the seed -> map mapping.
+ArenaConfig.Landforms = {
+	{ id = "Peaks", weight = 12 },
+	{ id = "Mesa", weight = 10 },
+	{ id = "Canyon", weight = 9 },
+	{ id = "Terraces", weight = 9 },
+	{ id = "TwinSpires", weight = 7 },
+	{ id = "BigHill", weight = 10 },
+	{ id = "Valley", weight = 9 },
+	{ id = "RollingRidge", weight = 12 },
+	{ id = "CraterBowl", weight = 8 },
+	{ id = "Sawtooth", weight = 6 },
+	{ id = "Cliffside", weight = 8 },
 }
+ArenaConfig.Roughness = 1.2
+ArenaConfig.RoughnessSpacing = 7.5
+-- Ground around every possible spawn is levelled so each seat starts on fair, drivable footing.
+ArenaConfig.SpawnPadHalfWidth = 11
+ArenaConfig.SpawnPadBlend = 5
+ArenaConfig.SpawnPadMaxTilt = 0.25
+-- A lone column may stand at most this far above (or below) both neighbours, so no glitchy needles.
+ArenaConfig.NeedleStep = 12
 -- Spawns are spread over this fraction of the width, in seat order, then shuffled per round.
 ArenaConfig.SpawnInset = 0.08
 

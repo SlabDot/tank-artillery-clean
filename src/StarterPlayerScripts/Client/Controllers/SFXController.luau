@@ -1,0 +1,461 @@
+--!strict
+-- The one place every one-shot plays from (SoundService.SoundEffects.<name>). BGMusicController reports
+-- music and ambience here so the Studio-only F9 overlay can list everything that is sounding.
+local SoundService = game:GetService("SoundService")
+local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local SfxDebugOverlay = require(script.Parent:WaitForChild("SfxDebugOverlay"))
+local SfxThrottle = require(script.Parent:WaitForChild("SfxThrottle"))
+
+type ActiveEntry = SfxDebugOverlay.ActiveEntry
+type PlayProps = { Volume: number?, PlaybackSpeed: number?, MaxDistance: number? }
+
+local SFX_GROUP_NAME = "SfxGroup"
+local DEBUG_KEY = Enum.KeyCode.F9
+local OVERLAY_REFRESH_SECONDS = 0.2
+local CLEANUP_SECONDS = 10
+local WORLD_ROLLOFF_MIN = 10
+local WORLD_ROLLOFF_MAX = 70
+
+-- "npc" is Joe's reactions: any lower and the 3D falloff makes them inaudible at normal camera range.
+local SOURCE_VOLUME_SCALE: { [string]: number } = {
+	npc = 0.8,
+}
+
+-- Authored-volume outliers, normalized before props so an explicit props.Volume still wins.
+local VOLUME_NORMALIZE: { [string]: number } = {
+	Claim = 0.5,
+	Prize = 0.6,
+}
+
+-- Multiple takes; a random one is picked per play so repeats aren't identical.
+local VARIANTS: { [string]: { string } } = {
+	Whistle = { "135339776411761", "9120675895", "129175569741725" },
+	Notification = { "136001454409424", "122293143209564" },
+	MoneyLand = { "74054153559436", "9113818926", "9113820124" },
+}
+
+-- Created under SoundEffects on Start if the place file doesn't author them.
+local DEFINED: { [string]: string } = {
+	Chaching = "129022784031041",
+	MoneyLand = "74054153559436",
+	Impact = "124623492043035",
+}
+
+local player = Players.LocalPlayer
+
+local SFXController = {}
+
+local soundEffects: Instance? = nil
+local sfxValue: BoolValue? = nil
+local warned: { [string]: boolean } = {}
+-- Every clip routes through this group so muting SFX also silences clips already playing (looped ones included).
+local sfxGroup: SoundGroup? = nil
+
+local activeSfx: { [Sound]: ActiveEntry } = {}
+local currentMusic: string? = nil
+local activeAmbience: { [string]: boolean } = {}
+local DEBUG = (GameConfig.Debug and GameConfig.Debug.Sound) == true
+local SFX_TRACE = DEBUG
+local overlay: ScreenGui? = nil
+local overlayLabel: TextLabel? = nil
+
+local function logDebug(symbol: string, name: string, source: string)
+	if DEBUG then
+		print(("[Sound] %s %s (%s)"):format(symbol, name, source))
+	end
+end
+
+local function trace(...)
+	if SFX_TRACE then
+		print("[SFX]", ...)
+	end
+end
+
+local function findSound(name: string): Sound?
+	if not soundEffects then
+		return nil
+	end
+	local inst = soundEffects:FindFirstChild(name, true)
+	if inst and inst:IsA("Sound") then
+		return inst :: Sound
+	end
+	return nil
+end
+
+local function warnMissing(soundName: string)
+	if not warned[soundName] then
+		warned[soundName] = true
+		warn(("[SFXController] Sound '%s' not found in SoundEffects"):format(soundName))
+	end
+end
+
+function SFXController:GetGroup(): SoundGroup?
+	if sfxGroup and sfxGroup.Parent then
+		return sfxGroup
+	end
+	local existing = SoundService:FindFirstChild(SFX_GROUP_NAME)
+	if existing and existing:IsA("SoundGroup") then
+		sfxGroup = existing
+	else
+		local g = Instance.new("SoundGroup")
+		g.Name = SFX_GROUP_NAME
+		g.Volume = 1
+		g.Parent = SoundService
+		sfxGroup = g
+	end
+	-- The group can be created after the toggle already resolved to OFF.
+	sfxGroup.Volume = self:SfxEnabled() and 1 or 0
+	return sfxGroup
+end
+
+local function routeToGroup(sound: Sound)
+	local g = SFXController:GetGroup()
+	if g then
+		pcall(function()
+			sound.SoundGroup = g
+		end)
+	end
+end
+
+local function prepareClone(sound: Sound, soundName: string, props: PlayProps?, source: string?, duck: number): Sound
+	local variants = VARIANTS[soundName]
+	if variants and #variants > 0 then
+		sound.SoundId = "rbxassetid://" .. variants[math.random(#variants)]
+	end
+
+	local clone = sound:Clone()
+	local normalized = VOLUME_NORMALIZE[soundName]
+	if normalized then
+		clone.Volume = normalized
+	end
+	if props then
+		if props.Volume then
+			clone.Volume = props.Volume
+		end
+		if props.PlaybackSpeed then
+			clone.PlaybackSpeed = props.PlaybackSpeed
+		end
+	end
+	local scale = source and SOURCE_VOLUME_SCALE[source]
+	if scale then
+		clone.Volume = clone.Volume * scale
+	end
+	clone.Volume = clone.Volume * duck
+	routeToGroup(clone)
+	return clone
+end
+
+local function register(clone: Sound, soundName: string, sourceLabel: string, onEnded: (() -> ())?)
+	local entry: ActiveEntry = { name = soundName, source = sourceLabel, started = os.clock() }
+	activeSfx[clone] = entry
+	SfxThrottle.Acquire(soundName)
+	logDebug("\u{25B6}", soundName, entry.source)
+
+	local function unregister()
+		if activeSfx[clone] then
+			activeSfx[clone] = nil
+			SfxThrottle.Release(soundName)
+			logDebug("\u{25A0}", soundName, entry.source)
+		end
+	end
+	clone.Ended:Once(function()
+		unregister()
+		clone:Destroy()
+		if onEnded then
+			onEnded()
+		end
+	end)
+	clone.Destroying:Once(unregister)
+	-- Ended never fires for a clip whose asset hasn't streamed in, and the live count gates future plays,
+	-- so release on the clip's own length too. unregister is idempotent; the first path to run wins.
+	local playLength = clone.TimeLength > 0 and clone.TimeLength / math.max(clone.PlaybackSpeed, 0.1) or 1
+	task.delay(math.clamp(playLength, 0.2, CLEANUP_SECONDS), unregister)
+	Debris:AddItem(clone, CLEANUP_SECONDS)
+end
+
+-- Returns true only if a sound actually started; SFX_TRACE prints why it didn't.
+function SFXController:Play(soundName: string, props: PlayProps?, source: string?): boolean
+	if type(soundName) ~= "string" then
+		trace("REJECT non-string sound name:", typeof(soundName))
+		return false
+	end
+
+	if sfxValue and not sfxValue.Value then
+		trace("MUTED by the player's SFX setting:", soundName)
+		return false
+	end
+	if not soundEffects then
+		trace("NO SoundEffects folder resolved yet — dropping:", soundName)
+		return false
+	end
+
+	local sound = findSound(soundName)
+	if not sound then
+		warnMissing(soundName)
+		trace("NOT FOUND in SoundEffects:", soundName)
+		return false
+	end
+
+	local allowed, duck = SfxThrottle.Gate(soundName)
+	if not allowed then
+		trace("THROTTLED:", soundName, "src=" .. tostring(source))
+		return false
+	end
+
+	local clone = prepareClone(sound, soundName, props, source, duck)
+	clone.Parent = soundEffects
+	clone:Play()
+	register(clone, soundName, source or "code")
+
+	trace(
+		("PLAY %s src=%s vol=%.2f speed=%.2f len=%.2f group=%s"):format(
+			soundName,
+			tostring(source),
+			clone.Volume,
+			clone.PlaybackSpeed,
+			clone.TimeLength,
+			clone.SoundGroup and ("%s@%.2f"):format(clone.SoundGroup.Name, clone.SoundGroup.Volume) or "none"
+		)
+	)
+	return true
+end
+
+local function makeTempEmitter(position: Vector3): BasePart
+	local temp = Instance.new("Part")
+	temp.Name = "_SfxEmitter"
+	temp.Anchored = true
+	temp.CanCollide = false
+	temp.CanQuery = false
+	temp.CanTouch = false
+	temp.Transparency = 1
+	temp.Size = Vector3.one
+	temp.Position = position
+	temp.Parent = Workspace
+	return temp
+end
+
+-- Emits from `where` so the sound attenuates with distance; falls back to a 2D :Play if it can't resolve a position.
+function SFXController:PlayAt(soundName: string, where: (BasePart | Model | Vector3)?, props: PlayProps?, source: string?)
+	if type(soundName) ~= "string" then
+		return
+	end
+	if sfxValue and not sfxValue.Value then
+		return
+	end
+	if not soundEffects then
+		return
+	end
+
+	local emitter: BasePart? = nil
+	local temp: BasePart? = nil
+	if typeof(where) == "Instance" then
+		if where:IsA("BasePart") then
+			emitter = where
+		elseif where:IsA("Model") then
+			emitter = where.PrimaryPart or where:FindFirstChildWhichIsA("BasePart", true)
+		end
+	elseif typeof(where) == "Vector3" then
+		temp = makeTempEmitter(where)
+		emitter = temp
+	end
+	if not emitter then
+		return self:Play(soundName, props, source)
+	end
+
+	local sound = findSound(soundName)
+	if not sound then
+		warnMissing(soundName)
+		if temp then
+			temp:Destroy()
+		end
+		return
+	end
+
+	local allowed, duck = SfxThrottle.Gate(soundName)
+	if not allowed then
+		if temp then
+			temp:Destroy()
+		end
+		trace("THROTTLED (3D):", soundName, "src=" .. tostring(source))
+		return
+	end
+
+	local clone = prepareClone(sound, soundName, props, source, duck)
+	clone.RollOffMode = Enum.RollOffMode.InverseTapered
+	clone.RollOffMinDistance = WORLD_ROLLOFF_MIN
+	clone.RollOffMaxDistance = (props and props.MaxDistance) or WORLD_ROLLOFF_MAX
+	clone.Parent = emitter
+	clone:Play()
+	register(clone, soundName, source or "world", function()
+		if temp then
+			temp:Destroy()
+		end
+	end)
+	if temp then
+		Debris:AddItem(temp, CLEANUP_SECONDS)
+	end
+end
+
+function SFXController:SetMusic(name: string?)
+	currentMusic = name
+end
+
+function SFXController:SetAmbience(name: string, on: boolean)
+	if type(name) ~= "string" then
+		return
+	end
+	activeAmbience[name] = on or nil
+end
+
+function SFXController:GetPlaying(): { sfx: { ActiveEntry }, music: string?, ambience: { string } }
+	local sfx: { ActiveEntry } = {}
+	for _, e in pairs(activeSfx) do
+		table.insert(sfx, e)
+	end
+	local amb: { string } = {}
+	for n in pairs(activeAmbience) do
+		table.insert(amb, n)
+	end
+	return { sfx = sfx, music = currentMusic, ambience = amb }
+end
+
+function SFXController:SetDebug(on: boolean)
+	DEBUG = on == true
+end
+
+-- Code that spawns its own Sounds must honour this too. True until the setting resolves, matching :Play.
+function SFXController:SfxEnabled(): boolean
+	return not sfxValue or sfxValue.Value == true
+end
+
+function SFXController:_ensureOverlay(): ScreenGui?
+	if overlay and overlay.Parent then
+		return overlay
+	end
+	local pg = player:WaitForChild("PlayerGui", 30) :: Instance?
+	if not pg then
+		return nil
+	end
+	local gui, label = SfxDebugOverlay.Create(pg)
+	overlay = gui
+	overlayLabel = label
+	return gui
+end
+
+local function buildOverlayText(): string
+	return SfxDebugOverlay.BuildText(currentMusic, activeAmbience, activeSfx)
+end
+
+function SFXController:ToggleDebugOverlay()
+	local gui = self:_ensureOverlay()
+	if not gui then
+		return
+	end
+	gui.Enabled = not gui.Enabled
+	DEBUG = gui.Enabled
+	if gui.Enabled and overlayLabel then
+		overlayLabel.Text = buildOverlayText()
+	end
+end
+
+-- The single owner of the click sound; UITweenController must not play it too or clicks double up.
+function SFXController:_bindButton(inst: Instance)
+	if inst:IsA("GuiButton") then
+		-- A reparented button fires DescendantAdded again.
+		if inst:GetAttribute("_SfxBound") then
+			return
+		end
+		inst:SetAttribute("_SfxBound", true)
+		inst.Activated:Connect(function()
+			self:Play("ButtonClick", nil, "ui-button")
+		end)
+	end
+end
+
+function SFXController:_bindUiSounds()
+	local playerGui = player:WaitForChild("PlayerGui", 30) :: Instance?
+	if not playerGui then
+		warn("[SFXController] PlayerGui not found; click sounds not bound")
+		return
+	end
+	for _, d in ipairs(playerGui:GetDescendants()) do
+		self:_bindButton(d)
+	end
+	playerGui.DescendantAdded:Connect(function(d)
+		self:_bindButton(d)
+	end)
+end
+
+function SFXController:Init() end
+
+function SFXController:Start()
+	soundEffects = SoundService:WaitForChild("SoundEffects", 30)
+	if not soundEffects then
+		warn("[SFXController] SoundService.SoundEffects not found")
+	else
+		for name, id in pairs(DEFINED) do
+			if not soundEffects:FindFirstChild(name, true) then
+				local s = Instance.new("Sound")
+				s.Name = name
+				s.SoundId = "rbxassetid://" .. id
+				s.Parent = soundEffects
+			end
+		end
+	end
+
+	self:_bindUiSounds()
+	self:GetGroup()
+
+	-- Never gives up: a slow data load binds the toggle late instead of never.
+	task.spawn(function()
+		local playerData = ClientReady.GetPlayerData()
+		local settingsFolder = playerData and playerData:WaitForChild("Settings", 10)
+		local value = settingsFolder and settingsFolder:WaitForChild("SFX", 10)
+		if value and value:IsA("BoolValue") then
+			sfxValue = value
+			local function apply()
+				local g = self:GetGroup()
+				if g then
+					g.Volume = value.Value and 1 or 0
+				end
+			end
+			apply()
+			value:GetPropertyChangedSignal("Value"):Connect(apply)
+		end
+	end)
+
+	-- Studio only: never expose the overlay in a live server.
+	if RunService:IsStudio() then
+		UserInputService.InputBegan:Connect(function(input, gpe)
+			if gpe then
+				return
+			end
+			if input.KeyCode == DEBUG_KEY then
+				self:ToggleDebugOverlay()
+			end
+		end)
+	end
+
+	local accum = 0
+	RunService.Heartbeat:Connect(function(dt)
+		if not (overlay and overlay.Enabled and overlayLabel) then
+			return
+		end
+		accum += dt
+		if accum < OVERLAY_REFRESH_SECONDS then
+			return
+		end
+		accum = 0
+		overlayLabel.Text = buildOverlayText()
+	end)
+end
+
+return SFXController

@@ -1,0 +1,444 @@
+--!strict
+-- Pcall-guarded wrapper over Roblox AnalyticsService: onboarding and join funnels, economy events and an
+-- anonymous per-leave log. Every call no-ops where the engine service is unavailable.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Funnel = require(ReplicatedStorage.Shared.Config.OnboardingFunnel)
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+
+local JoinTelemetryPacket = Packet("JoinTelemetry")
+
+local AnalyticsService = {}
+
+local RobloxAnalytics: any
+
+-- Keyed by userId, not session: later onboarding steps land in later sessions.
+local ONBOARDING_FUNNEL_NAME = "onboarding funnel"
+
+-- Session-scoped. Steps 1-4 fire server-side on the join path; step 5 is the client saying the loading
+-- screen handed off, the only step that proves the player saw the game. Names are dashboard-stable.
+local JOIN_FUNNEL_NAME = "join funnel"
+local JOIN_STEPS: { string } = {
+	"Joined",
+	"DataLoaded",
+	"LobbyReady",
+	"Spawned",
+	"Revealed",
+}
+
+-- Cache of the persisted FunnelStep so hot paths skip the profile read.
+local funnelStep: { [number]: number } = {}
+-- Respawns re-run SpawnPlayer; only the first join counts.
+local loggedJoinSteps: { [number]: { [number]: boolean } } = {}
+
+local function safeLog(fn: (...any) -> ...any, ...)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		warn("[AnalyticsService] Log failed: " .. tostring(err))
+	end
+end
+
+local function getSessionId(player: Player): string
+	local id = player:GetAttribute("AnalyticsSessionId")
+	if not id then
+		id = player.UserId .. "_" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+		player:SetAttribute("AnalyticsSessionId", id)
+	end
+	return tostring(id)
+end
+
+-- Nil until the profile loads: seeding from an unloaded profile would read 0 and replay old steps.
+local function readFunnelStep(player: Player): number?
+	local cached = funnelStep[player.UserId]
+	if cached then return cached end
+	if player:GetAttribute("DataLoaded") ~= true then return nil end
+	local DataManager = Loader.DataManager
+	if not DataManager then return nil end
+	local saved = tonumber(DataManager:GetValue(player, "FunnelStep")) or 0
+	funnelStep[player.UserId] = saved
+	return saved
+end
+
+-- Raises the stored step without logging, so a player already past a step doesn't replay it.
+function AnalyticsService:MarkOnboardingStep(player: Player, step: number)
+	if not player or not player.Parent then return end
+	step = math.floor(tonumber(step) or 0)
+	if step <= 0 then return end
+	local prev = readFunnelStep(player)
+	if not prev or prev >= step then return end
+	funnelStep[player.UserId] = step
+	local DataManager = Loader.DataManager
+	if DataManager then
+		pcall(function() DataManager:SetValue(player, "FunnelStep", step) end)
+	end
+end
+
+-- Admin/test only (/resettutorial): the dedupe is persisted, so replayed steps would otherwise be
+-- swallowed. Clears the cache too, or it would shadow the field. Double-counts that account on purpose.
+function AnalyticsService:ResetFunnel(player: Player)
+	if not player then return end
+	funnelStep[player.UserId] = nil
+	local DataManager = Loader.DataManager
+	if DataManager then
+		pcall(function() DataManager:SetValue(player, "FunnelStep", 0) end)
+	end
+end
+
+function AnalyticsService:GetOnboardingStep(player: Player): number
+	if not player then return 0 end
+	return readFunnelStep(player) or 0
+end
+
+-- At most once per player lifetime. Steps are a ladder, so a skipped step is filled in rather than logged
+-- out of order. Returns true if anything new was logged.
+function AnalyticsService:LogOnboardingStep(player: Player, step: number): boolean
+	if not player or not player.Parent then return false end
+	step = math.floor(tonumber(step) or 0)
+	local stepName = Funnel.Names[step]
+	if not stepName or step < Funnel.Started then return false end
+
+	local prev = readFunnelStep(player)
+	if not prev or prev >= step then return false end
+
+	funnelStep[player.UserId] = step
+	local DataManager = Loader.DataManager
+	if DataManager then
+		pcall(function() DataManager:SetValue(player, "FunnelStep", step) end)
+	end
+
+	if not RobloxAnalytics then return true end
+	local funnelKey = tostring(player.UserId)
+	for s = prev + 1, step do
+		local name = Funnel.Names[s]
+		if name then
+			safeLog(function()
+				RobloxAnalytics:LogOnboardingFunnelStepEvent(player, s, name)
+			end)
+			safeLog(function()
+				RobloxAnalytics:LogFunnelStepEvent(player, ONBOARDING_FUNNEL_NAME, funnelKey, s, name)
+			end)
+		end
+	end
+	return true
+end
+
+-- The tutorial's numbering is the funnel's first steps (see OnboardingFunnel).
+function AnalyticsService:LogTutorialStep(player: Player, step: number)
+	self:LogOnboardingStep(player, step)
+end
+
+-- Returns true if the step was newly logged.
+function AnalyticsService:LogJoinStep(player: Player, step: number): boolean
+	if not player or not player.Parent then return false end
+	local stepName = JOIN_STEPS[step]
+	if not stepName then return false end
+
+	local userId = player.UserId
+	loggedJoinSteps[userId] = loggedJoinSteps[userId] or {}
+	if loggedJoinSteps[userId][step] then return false end
+	loggedJoinSteps[userId][step] = true
+
+	if RobloxAnalytics then
+		local sessionId = getSessionId(player)
+		safeLog(function()
+			RobloxAnalytics:LogFunnelStepEvent(player, JOIN_FUNNEL_NAME, sessionId, step, stepName)
+		end)
+	end
+	return true
+end
+
+function AnalyticsService:LogTutorialCompleted(player: Player)
+	if not RobloxAnalytics then return end
+	if not player or not player.Parent then return end
+	safeLog(function()
+		RobloxAnalytics:LogCustomEvent(player, "TutorialCompleted", 1)
+	end)
+end
+
+function AnalyticsService:LogCustom(player: Player, eventName: string, value: number?, customData: any?)
+	if not RobloxAnalytics then return end
+	if not player or not player.Parent then return end
+
+	safeLog(function()
+		if customData then
+			RobloxAnalytics:LogCustomEvent(player, eventName, value or 1, customData)
+		else
+			RobloxAnalytics:LogCustomEvent(player, eventName, value or 1)
+		end
+	end)
+end
+
+-- Roblox caps an experience at 5 currency types, 20 transaction types and 100 SKUs (extra SKUs are dropped
+-- silently), so there is one currency, built-in transaction names only, and SKU details must stay bounded.
+local CURRENCY_NAME = "Currency"
+
+-- The bucket is the SKU part before ":". Unlisted buckets fall back to Gameplay.
+local SKU_TX: { [string]: string } = {
+	Daily      = "TimedReward",
+	Playtime   = "TimedReward",
+	Round      = "Gameplay",
+	Quest      = "Gameplay",
+	Tutorial   = "Onboarding",
+	Group      = "Gameplay",
+	RobuxPack  = "IAP",
+	Admin      = "Gameplay",
+	Shop       = "Shop",
+}
+
+local function txTypeFor(sku: string): string
+	local bucket = string.match(sku, "^([^:]+)") or sku
+	return SKU_TX[bucket] or "Gameplay"
+end
+
+local function currencyBalance(player: Player): number
+	local DataManager = Loader.DataManager
+	if not DataManager then return 0 end
+	return tonumber(DataManager:GetValue(player, "Currency")) or 0
+end
+
+-- Custom-field values are capped at 8,000 unique combinations, so every value is bucketed.
+local CF3 = Enum.AnalyticsCustomFieldKeys.CustomField03.Name
+
+-- Session length, not lifetime playtime: how far into a sitting the income arrives.
+local function sessionBucket(player: Player): string
+	local joinTime = tonumber(player:GetAttribute("JoinTime"))
+	if not joinTime then return "t:?" end
+	local secs = os.time() - joinTime
+	if secs < 300 then return "t:0-5m" end
+	if secs < 900 then return "t:5-15m" end
+	if secs < 1800 then return "t:15-30m" end
+	if secs < 3600 then return "t:30-60m" end
+	if secs < 7200 then return "t:1-2h" end
+	return "t:2h+"
+end
+
+local function dimensions(player: Player): { [string]: string }
+	return {
+		[CF3] = sessionBucket(player),
+	}
+end
+
+-- Raw passthrough; prefer LogCurrencySource/LogCurrencySink.
+function AnalyticsService:LogEconomyEvent(
+	player: Player, flowType: any, currencyType: string, amount: number,
+	endingBalance: number, transactionType: string, itemSku: string, customFields: any?
+)
+	if not RobloxAnalytics then return end
+	if not player or not player.Parent then return end
+
+	safeLog(function()
+		if customFields then
+			RobloxAnalytics:LogEconomyEvent(player, flowType, currencyType, amount,
+				endingBalance, transactionType, itemSku, customFields)
+		else
+			RobloxAnalytics:LogEconomyEvent(player, flowType, currencyType, amount,
+				endingBalance, transactionType, itemSku)
+		end
+	end)
+end
+
+-- Trickle buckets are summed per (flow, sku) and sent once per window, on leave and on shutdown: same totals,
+-- far fewer events. A flushed event carries the balance at flush time.
+local COALESCE_WINDOW = 30
+
+-- Joe banks at round end, so nothing trickles yet.
+local TRICKLE_BUCKETS: { [string]: boolean } = {}
+
+local function isTrickle(sku: string): boolean
+	local bucket = string.match(sku, "^([^:]+)") or sku
+	return TRICKLE_BUCKETS[bucket] == true
+end
+
+type Bucket = { flow: any, sku: string, amount: number }
+local coalesced: { [Player]: { [string]: Bucket } } = {}
+
+local function accumulate(player: Player, flow: any, sku: string, amount: number)
+	local buckets = coalesced[player]
+	if not buckets then
+		buckets = {}
+		coalesced[player] = buckets
+	end
+	-- A source and a sink with the same sku must never be summed together.
+	local key = tostring(flow) .. "|" .. sku
+	local bucket = buckets[key]
+	if bucket then
+		bucket.amount += amount
+	else
+		buckets[key] = { flow = flow, sku = sku, amount = amount }
+	end
+end
+
+local function flushPlayer(player: Player)
+	local buckets = coalesced[player]
+	coalesced[player] = nil
+	if not buckets then return end
+	-- The API needs a live player; a leaver loses the tail of their trickle.
+	if not (player and player.Parent) then return end
+
+	local balance, dims = currencyBalance(player), dimensions(player)
+	for _, bucket in pairs(buckets) do
+		if bucket.amount > 0 then
+			AnalyticsService:LogEconomyEvent(player, bucket.flow, CURRENCY_NAME,
+				bucket.amount, balance, txTypeFor(bucket.sku), bucket.sku, dims)
+		end
+	end
+end
+
+local function flushAll()
+	for player in pairs(coalesced) do
+		flushPlayer(player)
+	end
+end
+
+function AnalyticsService:LogCurrencySource(player: Player, amount: number, sku: string)
+	if not player or not player.Parent then return end
+	amount = math.floor(tonumber(amount) or 0)
+	if amount <= 0 then return end
+	if isTrickle(sku) then
+		accumulate(player, Enum.AnalyticsEconomyFlowType.Source, sku, amount)
+		return
+	end
+	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Source, CURRENCY_NAME,
+		amount, currencyBalance(player), txTypeFor(sku), sku, dimensions(player))
+end
+
+function AnalyticsService:LogCurrencySink(player: Player, amount: number, sku: string)
+	if not player or not player.Parent then return end
+	amount = math.floor(tonumber(amount) or 0)
+	if amount <= 0 then return end
+	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Sink, CURRENCY_NAME,
+		amount, currencyBalance(player), txTypeFor(sku), sku, dimensions(player))
+end
+
+function AnalyticsService:Init()
+	local ok, svc = pcall(function()
+		return game:GetService("AnalyticsService")
+	end)
+	if ok and svc then
+		RobloxAnalytics = svc
+	else
+		warn("[AnalyticsService] Roblox AnalyticsService unavailable; logging disabled")
+	end
+end
+
+-- Where do players quit? Leave lines carry no UserId or name, only a bucket, and a per-server tally.
+local leaveTally: { [string]: number } = {}
+local leaveTotal = 0
+local TALLY_EVERY = 10
+
+-- Attributes a leaver to the earliest thing that went wrong. Reads attributes and the funnel cache
+-- because the profile is already released here.
+local function leaveBucket(player: Player): string
+	if player:GetAttribute("DataLoaded") ~= true then
+		return "Join:DuringProfileLoad"
+	end
+	if player:GetAttribute("TutorialCompleted") ~= true then
+		return "Tutorial:" .. Funnel.NameFor(funnelStep[player.UserId] or 0)
+	end
+	return "Playing"
+end
+
+local function dumpTally(reason: string)
+	if leaveTotal <= 0 then return end
+	local rows = {}
+	for bucket, n in pairs(leaveTally) do
+		table.insert(rows, { bucket = bucket, n = n })
+	end
+	table.sort(rows, function(a, b) return a.n > b.n end)
+	local parts = {}
+	for _, r in ipairs(rows) do
+		table.insert(parts, ("%s=%d(%d%%)"):format(r.bucket, r.n, math.floor(r.n / leaveTotal * 100 + 0.5)))
+	end
+	print(("[LeaveStats] %s — %d leave(s) this server | %s"):format(reason, leaveTotal, table.concat(parts, "  ")))
+end
+
+local function sessionBand(session: number): string
+	if session < 0 then return "?" end
+	if session <= 10 then return "0-10s" end
+	if session <= 60 then return "10-60s" end
+	if session <= 300 then return "1-5m" end
+	if session <= 1800 then return "5-30m" end
+	return "30m+"
+end
+
+local function logLeave(player: Player)
+	local joinTime = tonumber(player:GetAttribute("JoinTime"))
+	local session = joinTime and (os.time() - joinTime) or -1
+	local bucket = leaveBucket(player)
+
+	leaveTally[bucket] = (leaveTally[bucket] or 0) + 1
+	leaveTotal += 1
+
+	-- The dashboard groups by unique message text, so the warn stays bounded; exact seconds only go to print.
+	print(("[Leave] where=%s session=%ss"):format(bucket, session >= 0 and tostring(session) or "?"))
+	warn(("[Leave] where=%s band=%s"):format(bucket, sessionBand(session)))
+
+	if bucket:sub(1, 5) == "Join:" then
+		warn(("[Leave] where=%s band=%s — player never became playable; see [JoinTiming]")
+			:format(bucket, sessionBand(session)))
+	end
+
+	if leaveTotal % TALLY_EVERY == 0 then dumpTally("rolling") end
+end
+
+function AnalyticsService:Start()
+	local function logJoin(player: Player)
+		AnalyticsService:LogJoinStep(player, 1)
+		if not player:GetAttribute("DataLoaded") then
+			player:GetAttributeChangedSignal("DataLoaded"):Wait()
+		end
+		-- DataLoaded is false on a failed load: the player is being kicked.
+		if not player.Parent or player:GetAttribute("DataLoaded") ~= true then return end
+		AnalyticsService:LogJoinStep(player, 2)
+		local DataManager = Loader.DataManager
+		local completed = DataManager ~= nil and DataManager:GetValue(player, "Tutorial.Completed") == true
+		local tutorial = completed and "done"
+			or Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))
+
+		if completed then
+			AnalyticsService:MarkOnboardingStep(player, Funnel.TutorialFinal)
+		end
+
+		warn(("[Join] tutorial=%s funnel=%s"):format(
+			tutorial, Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))))
+	end
+	Players.PlayerAdded:Connect(function(player) task.spawn(logJoin, player) end)
+	for _, player in ipairs(Players:GetPlayers()) do task.spawn(logJoin, player) end
+
+	-- LogJoinStep dedupes, so a repeated or spoofed packet cannot spam the custom event.
+	JoinTelemetryPacket.OnServerEvent:Connect(function(player, data)
+		if AnalyticsService:LogJoinStep(player, 5) then
+			local secs = (type(data) == "table") and tonumber(data.revealSeconds) or nil
+			if secs and secs == secs and secs >= 0 then
+				secs = math.clamp(math.round(secs), 0, 600)
+				AnalyticsService:LogCustom(player, "JoinRevealSeconds", secs)
+				print(("[JoinTiming] #%s client REVEALED after %ds (loading screen handed off)")
+					:format(tostring(player:GetAttribute("JoinTag") or "?"), secs))
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(COALESCE_WINDOW)
+			flushAll()
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		pcall(logLeave, player)
+		pcall(flushPlayer, player)
+		loggedJoinSteps[player.UserId] = nil
+		funnelStep[player.UserId] = nil
+	end)
+
+	game:BindToClose(function()
+		pcall(flushAll)
+		dumpTally("server closing")
+	end)
+end
+
+return AnalyticsService

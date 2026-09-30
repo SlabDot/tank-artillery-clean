@@ -1,0 +1,339 @@
+--!strict
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Format = require(ReplicatedStorage.Shared.Util.Format)
+
+local SAVE_INTERVAL = 60
+local RENDER_INTERVAL = 30
+local MAX_DISPLAYED = 25
+local BOARDS_FOLDER = "Leaderboards"
+
+-- Just above Roblox's default of 10, and enforced at runtime so a re-authored board can't
+-- make the donate prompt follow players around again.
+local DONATE_PROMPT_DISTANCE = 12
+
+local BOARDS = {
+	Currency = { ProfilePath = "TotalCurrency", StoreScope = "TotalCurrency_v1", Format = "short" },
+	Playtime = { ProfilePath = "Playtime", StoreScope = "Playtime_v1", Format = "time" },
+}
+
+local LeaderboardService = {}
+
+local DataManager
+local dataStores: { [string]: any } = {}
+local boardCache: { [string]: { list: Instance, templates: { [number]: Instance }, default: Instance } } = {}
+-- Skips the destroy+clone of every row when standings are unchanged; each rebuilt row
+-- re-replicates to every client.
+local lastRenderSig: { [string]: string } = {}
+
+local function dataReady(player: Player): boolean
+	return player ~= nil and player.Parent ~= nil and player:GetAttribute("DataLoaded") == true
+end
+
+local function formatValue(kind: string, value: number): string
+	if kind == "time" then
+		local h = math.floor(value / 3600)
+		local m = math.floor(value / 60) % 60
+		if h > 0 then return ("%dh %dm"):format(h, m) end
+		return ("%dm"):format(m)
+	end
+	return Format.Short(value)
+end
+
+function LeaderboardService:_getStore(boardName: string)
+	local existing = dataStores[boardName]
+	if existing then return existing end
+	local cfg = BOARDS[boardName]
+	if not cfg then return nil end
+	local ok, store = pcall(function()
+		return DataStoreService:GetOrderedDataStore("Leaderboard", cfg.StoreScope)
+	end)
+	if ok and store then
+		dataStores[boardName] = store
+		return store
+	end
+	return nil
+end
+
+function LeaderboardService:_savePlayerStat(player: Player, boardName: string)
+	if player.UserId <= 0 or not dataReady(player) then return end
+	DataManager = DataManager or Loader.DataManager
+	if not DataManager then return end
+	local cfg = BOARDS[boardName]
+	local value = DataManager:GetValue(player, cfg.ProfilePath)
+	if type(value) ~= "number" or value <= 0 then return end
+	local store = self:_getStore(boardName)
+	if not store then return end
+	pcall(function() store:SetAsync(player.UserId, math.floor(value)) end)
+end
+
+function LeaderboardService:_saveAll()
+	for _, player in ipairs(Players:GetPlayers()) do
+		for boardName in pairs(BOARDS) do
+			task.spawn(function() self:_savePlayerStat(player, boardName) end)
+		end
+	end
+end
+
+-- Fills in for the ordered store when it is empty or unreachable (Studio without API
+-- access, a new game, the gap before the first save), and is fresher than it.
+function LeaderboardService:_liveStandings(boardName: string)
+	local cfg = BOARDS[boardName]
+	if not cfg then return {} end
+	DataManager = DataManager or Loader.DataManager
+	if not DataManager then return {} end
+
+	local out = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.UserId > 0 and dataReady(player) then
+			local ok, value = pcall(function() return DataManager:GetValue(player, cfg.ProfilePath) end)
+			if ok and type(value) == "number" and value > 0 then
+				table.insert(out, { UserId = player.UserId, Value = math.floor(value) })
+			end
+		end
+	end
+	return out
+end
+
+function LeaderboardService:GetTop(boardName: string, n: number?)
+	local cfg = BOARDS[boardName]
+	if not cfg then return {} end
+	local count = math.clamp(n or MAX_DISPLAYED, 1, MAX_DISPLAYED)
+
+	local results = {}
+	local store = self:_getStore(boardName)
+	if store then
+		local ok, pages = pcall(function() return store:GetSortedAsync(false, count) end)
+		if ok and pages then
+			local okPage, page = pcall(function() return pages:GetCurrentPage() end)
+			if okPage and page then
+				for _, entry in ipairs(page) do
+					local userId = tonumber(entry.key)
+					if userId and userId > 0 and type(entry.value) == "number" and entry.value > 0 then
+						table.insert(results, { UserId = userId, Value = entry.value })
+					end
+				end
+			end
+		end
+	end
+
+	local index = {}
+	for i, e in ipairs(results) do index[e.UserId] = i end
+	for _, live in ipairs(self:_liveStandings(boardName)) do
+		local at = index[live.UserId]
+		if at then
+			results[at].Value = math.max(results[at].Value, live.Value)
+		else
+			table.insert(results, live)
+			index[live.UserId] = #results
+		end
+	end
+
+	table.sort(results, function(a, b)
+		if a.Value == b.Value then return a.UserId < b.UserId end
+		return a.Value > b.Value
+	end)
+	while #results > count do
+		table.remove(results)
+	end
+	return results
+end
+
+local nameCache: { [number]: string } = {}
+local function getUserName(userId: number): string
+	if nameCache[userId] then return nameCache[userId] end
+	local ok, name = pcall(function() return Players:GetNameFromUserIdAsync(userId) end)
+	local result = (ok and name) or ("Player " .. userId)
+	nameCache[userId] = result
+	return result
+end
+
+-- GetUserThumbnailAsync yields and is rate limited, so the render loop must not call it per row.
+local iconCache: { [number]: string } = {}
+local function setIcon(iconFrame: Instance?, userId: number)
+	if not iconFrame then return end
+	local img = iconFrame:FindFirstChildWhichIsA("ImageLabel")
+	if not img then return end
+	local cached = iconCache[userId]
+	if cached then
+		img.Image = cached
+		return
+	end
+	local ok, content, isReady = pcall(function()
+		return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+	end)
+	if ok and content then
+		img.Image = content
+		-- Only cache once Roblox reports the thumbnail is ready; otherwise retry next render.
+		if isReady ~= false then iconCache[userId] = content end
+	end
+end
+
+local function buildBoardCache(board: Instance)
+	local gui = board:FindFirstChild("Leaderboard", true)
+	local list = gui and gui:FindFirstChild("PlayerList")
+	if not list then return nil end
+
+	local templates = {}
+	local default
+	for _, child in ipairs(list:GetChildren()) do
+		if child:IsA("Frame") then
+			if child.Name == "FirstPlayerTemplate" then templates[1] = child
+			elseif child.Name == "SecondPlayerTemplate" then templates[2] = child
+			elseif child.Name == "ThirdPlayerTemplate" then templates[3] = child
+			elseif child.Name == "PlayerTemplate" and not default then default = child end
+		end
+	end
+	if not default then return nil end
+
+	for _, tmpl in pairs(templates) do tmpl.Parent = nil end
+	default.Parent = nil
+	for _, child in ipairs(list:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+
+	return { list = list, templates = templates, default = default }
+end
+
+function LeaderboardService:_cacheBoard(boardName: string)
+	if boardCache[boardName] then return boardCache[boardName] end
+
+	local folder = workspace:FindFirstChild(BOARDS_FOLDER)
+	local board = folder and folder:FindFirstChild(boardName)
+	local cache = board and buildBoardCache(board)
+	if not cache then return nil end
+
+	local caches = { cache }
+	boardCache[boardName] = caches
+	return caches
+end
+
+function LeaderboardService:_renderBoard(boardName: string)
+	local cfg = BOARDS[boardName]
+	local caches = self:_cacheBoard(boardName)
+	if not caches then return end
+
+	local top = self:GetTop(boardName, MAX_DISPLAYED)
+
+	local parts = table.create(#top)
+	for i, e in ipairs(top) do
+		parts[i] = e.UserId .. ":" .. e.Value
+	end
+	local sig = table.concat(parts, "|")
+	if lastRenderSig[boardName] == sig then return end
+
+	for _, cache in ipairs(caches) do
+		for _, child in ipairs(cache.list:GetChildren()) do
+			if child:IsA("Frame") and child.Name == "Row" then child:Destroy() end
+		end
+
+		for rank, entry in ipairs(top) do
+			local tmpl = cache.templates[rank] or cache.default
+			local row = tmpl:Clone()
+			row.Name = "Row"
+			row.LayoutOrder = rank
+			row.Visible = true
+
+			-- Older templates have no rank field, so the rank goes into the name instead.
+			local rankLabel = row:FindFirstChild("PlayerPosition", true)
+			local hasRankField = rankLabel ~= nil and rankLabel:IsA("TextLabel")
+			if hasRankField then
+				(rankLabel :: TextLabel).Text = "#" .. rank
+			end
+			local nameLabel = row:FindFirstChild("PlayerName", true)
+			if nameLabel and nameLabel:IsA("TextLabel") then
+				nameLabel.Text = hasRankField and getUserName(entry.UserId)
+					or ("#" .. rank .. "  " .. getUserName(entry.UserId))
+			end
+			local valueLabel = row:FindFirstChild("Value", true)
+			if valueLabel and valueLabel:IsA("TextLabel") then
+				valueLabel.Text = formatValue(cfg.Format, entry.Value)
+			end
+			setIcon(row:FindFirstChild("PlayerIcon", true), entry.UserId)
+
+			row.Parent = cache.list
+		end
+	end
+
+	-- Committed only after a full successful render, so a mid-render error (caught by
+	-- the pcall in _renderAll) retries next tick instead of leaving a half-built board.
+	lastRenderSig[boardName] = sig
+end
+
+function LeaderboardService:_renderAll()
+	for boardName in pairs(BOARDS) do
+		task.spawn(function()
+			local ok, err = pcall(function() self:_renderBoard(boardName) end)
+			if not ok then warn("[LeaderboardService] render " .. boardName .. ": " .. tostring(err)) end
+		end)
+	end
+end
+
+function LeaderboardService:_normalizeDonatePrompts(): number
+	local n = 0
+	local folder = workspace:FindFirstChild(BOARDS_FOLDER)
+	if not folder then return n end
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.MaxActivationDistance > DONATE_PROMPT_DISTANCE then
+			d.MaxActivationDistance = DONATE_PROMPT_DISTANCE
+			n += 1
+		end
+	end
+	return n
+end
+
+function LeaderboardService:Init()
+	DataManager = Loader.DataManager
+end
+
+function LeaderboardService:Start()
+	for boardName in pairs(BOARDS) do
+		self:_getStore(boardName)
+	end
+
+	-- The world streams in, so run once now and again once it has settled.
+	task.spawn(function()
+		self:_normalizeDonatePrompts()
+		task.wait(10)
+		self:_normalizeDonatePrompts()
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(SAVE_INTERVAL)
+			self:_saveAll()
+		end
+	end)
+
+	task.spawn(function()
+		task.wait(3)
+		while true do
+			self:_renderAll()
+			task.wait(RENDER_INTERVAL)
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		for boardName in pairs(BOARDS) do
+			task.spawn(function() self:_savePlayerStat(player, boardName) end)
+		end
+	end)
+
+	local function onReady(player: Player)
+		if not player:GetAttribute("DataLoaded") then
+			player:GetAttributeChangedSignal("DataLoaded"):Wait()
+		end
+		if not player.Parent then return end
+		task.wait(5)
+		for boardName in pairs(BOARDS) do
+			task.spawn(function() self:_savePlayerStat(player, boardName) end)
+		end
+	end
+	Players.PlayerAdded:Connect(function(player) task.spawn(onReady, player) end)
+	for _, player in ipairs(Players:GetPlayers()) do task.spawn(onReady, player) end
+end
+
+return LeaderboardService

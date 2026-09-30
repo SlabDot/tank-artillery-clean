@@ -1,0 +1,33 @@
+--!strict
+-- Developer product ids for this experience, in one table so adding a product is one edit.
+-- 0 = not created yet: the button shows "Coming soon", and FakePurchases grants it in Studio.
+-- Verify ids with MarketplaceService:GetDeveloperProductsAsync(). GetProductInfo resolves ids
+-- from any experience, so it cannot prove an id belongs to this one.
+-- Keys follow the candidate table in docs/MONETIZATION.md.
+
+local DevProducts = {}
+
+DevProducts.Pending = {
+	CurrencySmall = 0,
+	CurrencyMedium = 0,
+	CurrencyLarge = 0,
+	CurrencyHuge = 0,
+	StarterPack = 0,
+	CurrencyBoost2x = 0,
+	CurrencyBoost4x = 0,
+	CurrencyBoost6x = 0,
+	CurrencyBoost8x = 0,
+	XPBoost2x = 0,
+	XPBoost4x = 0,
+	XPBoost6x = 0,
+	XPBoost8x = 0,
+} :: { [string]: number }
+
+-- Dashboard name by id, so a GetDeveloperProductsAsync dump can be diffed against source.
+DevProducts.Names = {} :: { [number]: string }
+
+function DevProducts.IsOurs(id: number?): boolean
+	return id ~= nil and id > 0 and DevProducts.Names[id] ~= nil
+end
+
+return DevProducts

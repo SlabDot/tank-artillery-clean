@@ -2,18 +2,14 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local TankPaint = require(script.Parent:WaitForChild("TankPaint"))
 
-local TREAD_COLOR = Color3.fromRGB(50, 50, 58)
-local WHEEL_COLOR = Color3.fromRGB(92, 94, 104)
-local SPOKE_COLOR = Color3.fromRGB(214, 216, 224)
 local CHAR_COLOR = Color3.fromRGB(38, 33, 31)
 local EYE_COLOR = Color3.fromRGB(255, 255, 255)
 local PUPIL_COLOR = Color3.fromRGB(18, 18, 24)
 local CHEEK_COLOR = Color3.fromRGB(255, 120, 140)
 local SMOKE_COLOR = Color3.fromRGB(78, 74, 72)
 local SURRENDER_COLOR = Color3.fromRGB(246, 246, 240)
-local WHITE = Color3.new(1, 1, 1)
-local BLACK = Color3.new(0, 0, 0)
 
 local TREAD_HEIGHT = 1.4
 local HULL_HEIGHT = 1.4
@@ -73,7 +69,15 @@ type Frame = "root" | "body" | "head"
 type Show = "always" | "alive" | "wreck"
 
 type Piece = { part: Part, offset: CFrame, frame: Frame }
-type Look = { part: Part, color: Color3, transparency: number, show: Show, char: boolean }
+type Look = {
+	part: Part,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number,
+	show: Show,
+	char: boolean,
+	role: TankPaint.Role?,
+}
 type Spoke = { part: Part, x: number }
 
 export type Model = {
@@ -140,7 +144,12 @@ local function charred(color: Color3): Color3
 	return color:Lerp(CHAR_COLOR, CHAR_BLEND)
 end
 
-function TankModel.Build(color: Color3, parent: Instance, name: string): Model
+-- `color` is the seat or team colour: it keeps the flag, and paints the body when no skin scheme is given.
+function TankModel.Build(color: Color3, parent: Instance, name: string, scheme: TankPaint.Scheme?): Model
+	local paint = scheme or TankPaint.FromColor(color)
+	local function tint(role: TankPaint.Role): Color3
+		return TankPaint.RoleColor(paint, role)
+	end
 	local size = TankConfig.BodySize
 	local instance = Instance.new("Model")
 	instance.Name = name
@@ -148,28 +157,30 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 
 	local pieces: { Piece } = {}
 	local looks: { Look } = {}
-	local function track(part: Part, show: Show?, char: boolean?): Part
+	local function track(part: Part, show: Show?, char: boolean?, role: TankPaint.Role?): Part
 		table.insert(looks, {
 			part = part,
 			color = part.Color,
+			material = part.Material,
 			transparency = part.Transparency,
 			show = show or "always",
 			char = if char == nil then true else char,
+			role = role,
 		})
 		return part
 	end
-	local function add(part: Part, frame: Frame, offset: CFrame, show: Show?, char: boolean?): Part
+	local function add(part: Part, frame: Frame, offset: CFrame, show: Show?, char: boolean?, role: TankPaint.Role?): Part
 		table.insert(pieces, { part = part, offset = offset, frame = frame })
-		return track(part, show, char)
+		return track(part, show, char, role)
 	end
 
 	local alongZ = CFrame.Angles(0, math.pi / 2, 0)
 	local treadCore = size.X - TREAD_HEIGHT
-	local tread = makePart(Vector3.new(treadCore, TREAD_HEIGHT, size.Z), TREAD_COLOR, instance, "Tread")
-	add(tread, "root", CFrame.new(0, TREAD_HEIGHT / 2, 0))
+	local tread = makePart(Vector3.new(treadCore, TREAD_HEIGHT, size.Z), tint("tread"), instance, "Tread")
+	add(tread, "root", CFrame.new(0, TREAD_HEIGHT / 2, 0), nil, nil, "tread")
 	for _, side in { -1, 1 } do
-		local cap = makeCylinder(Vector3.new(size.Z, TREAD_HEIGHT, TREAD_HEIGHT), TREAD_COLOR, instance, "TreadCap")
-		add(cap, "root", CFrame.new(side * treadCore / 2, TREAD_HEIGHT / 2, 0) * alongZ)
+		local cap = makeCylinder(Vector3.new(size.Z, TREAD_HEIGHT, TREAD_HEIGHT), tint("tread"), instance, "TreadCap")
+		add(cap, "root", CFrame.new(side * treadCore / 2, TREAD_HEIGHT / 2, 0) * alongZ, nil, nil, "tread")
 	end
 
 	local spokes: { Spoke } = {}
@@ -177,27 +188,27 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 	local spacing = (size.X - WHEEL_SIZE * 1.4) / (WHEEL_COUNT - 1)
 	for index = 1, WHEEL_COUNT do
 		local x = -size.X / 2 + WHEEL_SIZE * 0.7 + (index - 1) * spacing
-		local wheel = makeCylinder(Vector3.new(0.45, WHEEL_SIZE, WHEEL_SIZE), WHEEL_COLOR, instance, "Wheel")
-		add(wheel, "root", CFrame.new(x, TREAD_HEIGHT / 2, wheelZ) * alongZ)
-		local spoke = makePart(Vector3.new(0.16, WHEEL_SIZE * 0.8, 0.08), SPOKE_COLOR, instance, "Spoke")
-		track(spoke)
+		local wheel = makeCylinder(Vector3.new(0.45, WHEEL_SIZE, WHEEL_SIZE), tint("wheel"), instance, "Wheel")
+		add(wheel, "root", CFrame.new(x, TREAD_HEIGHT / 2, wheelZ) * alongZ, nil, nil, "wheel")
+		local spoke = makePart(Vector3.new(0.16, WHEEL_SIZE * 0.8, 0.08), tint("spoke"), instance, "Spoke")
+		track(spoke, nil, nil, "spoke")
 		table.insert(spokes, { part = spoke, x = x })
 	end
 
 	local hullY = TREAD_HEIGHT + HULL_HEIGHT / 2 - 0.1
 	local hullCore = size.X - HULL_INSET - HULL_HEIGHT
 	local hullDepth = size.Z - 0.6
-	local hull = makePart(Vector3.new(hullCore, HULL_HEIGHT, hullDepth), color, instance, "Hull")
-	add(hull, "body", CFrame.new(0, hullY, 0))
+	local hull = makePart(Vector3.new(hullCore, HULL_HEIGHT, hullDepth), tint("hull"), instance, "Hull")
+	add(hull, "body", CFrame.new(0, hullY, 0), nil, nil, "hull")
 	for _, side in { -1, 1 } do
-		local cap = makeCylinder(Vector3.new(hullDepth, HULL_HEIGHT, HULL_HEIGHT), color, instance, "HullCap")
-		add(cap, "body", CFrame.new(side * hullCore / 2, hullY, 0) * alongZ)
+		local cap = makeCylinder(Vector3.new(hullDepth, HULL_HEIGHT, HULL_HEIGHT), tint("hull"), instance, "HullCap")
+		add(cap, "body", CFrame.new(side * hullCore / 2, hullY, 0) * alongZ, nil, nil, "hull")
 	end
-	local stripe = makePart(Vector3.new(hullCore, 0.28, 0.06), color:Lerp(WHITE, 0.45), instance, "Stripe")
-	add(stripe, "body", CFrame.new(0, hullY + 0.25, hullDepth / 2 + 0.03))
+	local stripe = makePart(Vector3.new(hullCore, 0.28, 0.06), tint("accent"), instance, "Stripe")
+	add(stripe, "body", CFrame.new(0, hullY + 0.25, hullDepth / 2 + 0.03), nil, nil, "accent")
 
-	local turret = makeBlob(TURRET_SIZE, color:Lerp(WHITE, 0.12), instance, "Turret")
-	add(turret, "head", CFrame.identity)
+	local turret = makeBlob(TURRET_SIZE, tint("turret"), instance, "Turret")
+	add(turret, "head", CFrame.identity, nil, nil, "turret")
 
 	local eyes: { Part } = {}
 	local pupils: { Part } = {}
@@ -209,8 +220,9 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 		table.insert(pupils, track(makeBlob(PUPIL_SIZE, PUPIL_COLOR, instance, "Pupil"), "alive", false))
 		table.insert(shines, track(makeBlob(Vector3.one * SHINE_SIZE, EYE_COLOR, instance, "Shine"), "alive", false))
 
-		local brow = makePart(BROW_SIZE, color:Lerp(BLACK, 0.55), instance, "Brow")
-		add(brow, "head", CFrame.new(side * EYE_X, BROW_Y, BROW_Z) * CFrame.Angles(0, 0, side * BROW_ANGLE))
+		local brow = makePart(BROW_SIZE, tint("brow"), instance, "Brow")
+		local browOffset = CFrame.new(side * EYE_X, BROW_Y, BROW_Z) * CFrame.Angles(0, 0, side * BROW_ANGLE)
+		add(brow, "head", browOffset, nil, nil, "brow")
 
 		local cheek = makeBlob(CHEEK_SIZE, CHEEK_COLOR, instance, "Cheek")
 		cheek.Transparency = 0.35
@@ -223,18 +235,18 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 		end
 	end
 
-	local hatch = track(makeCylinder(HATCH_SIZE, color:Lerp(WHITE, 0.3), instance, "Hatch"))
+	local hatch = track(makeCylinder(HATCH_SIZE, tint("accent"), instance, "Hatch"), nil, nil, "accent")
 
 	local antennaSize = Vector3.new(ANTENNA_THICKNESS, ANTENNA_LENGTH, ANTENNA_THICKNESS)
-	local antenna = track(makePart(antennaSize, TREAD_COLOR, instance, "Antenna"))
-	local antennaTip = track(makeBlob(Vector3.one * 0.4, color:Lerp(WHITE, 0.5), instance, "AntennaTip"))
-	local flagColor = color:Lerp(WHITE, 0.2)
+	local antenna = track(makePart(antennaSize, tint("tread"), instance, "Antenna"), nil, nil, "tread")
+	local antennaTip = track(makeBlob(Vector3.one * 0.4, tint("accent"), instance, "AntennaTip"), nil, nil, "accent")
+	local flagColor = TankPaint.FlagColor(color)
 	local flag = track(makePart(FLAG_SIZE, flagColor, instance, "Flag"), "always", false)
 
-	local barrelColor = color:Lerp(BLACK, 0.35)
+	local barrelColor = tint("barrel")
 	local barrelSize = Vector3.new(TankConfig.BarrelLength, BARREL_THICKNESS, BARREL_THICKNESS)
-	local barrel = track(makeCylinder(barrelSize, barrelColor, instance, "Barrel"))
-	local muzzle = track(makeCylinder(MUZZLE_SIZE, barrelColor:Lerp(BLACK, 0.3), instance, "Muzzle"))
+	local barrel = track(makeCylinder(barrelSize, barrelColor, instance, "Barrel"), nil, nil, "barrel")
+	local muzzle = track(makeCylinder(MUZZLE_SIZE, tint("muzzle"), instance, "Muzzle"), nil, nil, "muzzle")
 
 	local smoke: { Part } = {}
 	for _ = 1, SMOKE_PUFFS do
@@ -243,7 +255,7 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 		table.insert(smoke, puff)
 	end
 
-	return {
+	local model: Model = {
 		pieces = pieces,
 		hull = hull,
 		barrel = barrel,
@@ -268,6 +280,8 @@ function TankModel.Build(color: Color3, parent: Instance, name: string): Model
 		spin = 0,
 		lean = 0,
 	}
+	TankModel.ApplyScheme(model, paint)
+	return model
 end
 
 local function setBlink(model: Model, blinking: boolean)
@@ -291,12 +305,27 @@ local function applyState(model: Model, wrecked: boolean)
 	for _, look in model.looks do
 		local visible = look.show == "always" or (look.show == "wreck") == wrecked
 		look.part.Transparency = if visible then look.transparency else 1
-		look.part.Color = if wrecked and look.char then charred(look.color) else look.color
+		local charring = wrecked and look.char
+		look.part.Color = if charring then charred(look.color) else look.color
+		local glowing = look.material == Enum.Material.Neon
+		look.part.Material = if charring and glowing then Enum.Material.SmoothPlastic else look.material
 	end
 	model.flag.Color = if wrecked then SURRENDER_COLOR else model.flagColor
 	for _, puff in model.smoke do
 		puff.Transparency = 1
 	end
+end
+
+function TankModel.ApplyScheme(model: Model, scheme: TankPaint.Scheme)
+	for _, look in model.looks do
+		local role = look.role
+		if role then
+			look.color = TankPaint.RoleColor(scheme, role)
+			look.material = TankPaint.RoleMaterial(scheme, role)
+		end
+	end
+	model.barrelColor = scheme.barrel
+	applyState(model, model.wrecked == true)
 end
 
 local function poseSmoke(model: Model, top: Vector3, now: number)

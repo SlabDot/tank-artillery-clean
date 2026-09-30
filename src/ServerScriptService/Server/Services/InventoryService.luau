@@ -1,0 +1,197 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+
+local InventoryUpdate = Packet("InventoryUpdate")
+local RequestInventory = Packet("RequestInventory")
+
+local PUSH_DELAY = 0.1
+local WATCHED_ROOTS = { Medals = true, Keys = true, Items = true, CoinBoostUntil = true }
+local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions" }
+
+export type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
+
+local InventoryService = {}
+
+local pushScheduled: { [Player]: boolean } = {}
+
+local function data(player: Player): any
+	return PlayerProfile.Get(player)
+end
+
+function InventoryService:ItemCount(player: Player, itemId: string): number
+	local profile = data(player)
+	local items = profile and profile.Items
+	return if type(items) == "table" then tonumber(items[itemId]) or 0 else 0
+end
+
+function InventoryService:AddItem(player: Player, itemId: string, amount: number): boolean
+	if not CrateConfig.Items[itemId] or amount <= 0 or not data(player) then
+		return false
+	end
+	local count = self:ItemCount(player, itemId) + math.floor(amount)
+	return Loader.DataManager:SetValue(player, `Items.{itemId}`, count) ~= nil
+end
+
+function InventoryService:TakeItem(player: Player, itemId: string, amount: number): boolean
+	local count = self:ItemCount(player, itemId)
+	if amount <= 0 or count < amount then
+		return false
+	end
+	local left = count - amount
+	return Loader.DataManager:SetValue(player, `Items.{itemId}`, if left > 0 then left else nil) ~= nil
+end
+
+function InventoryService:Keys(player: Player): number
+	local profile = data(player)
+	return if profile then tonumber(profile.Keys) or 0 else 0
+end
+
+function InventoryService:TakeKeys(player: Player, amount: number): boolean
+	if amount <= 0 then
+		return true
+	end
+	if self:Keys(player) < amount then
+		return false
+	end
+	return Loader.DataManager:AdjustValue(player, "Keys", -amount) ~= nil
+end
+
+function InventoryService:Owns(player: Player, kind: string, id: string): boolean
+	local key = OWNED_KEYS[kind]
+	local profile = data(player)
+	local owned = key and profile and profile[key]
+	return type(owned) == "table" and owned[id] == true
+end
+
+-- False when already owned, so the caller can pay the duplicate rule instead.
+function InventoryService:GrantCosmetic(player: Player, kind: string, id: string): boolean
+	local key = OWNED_KEYS[kind]
+	if not key or not data(player) or self:Owns(player, kind, id) then
+		return false
+	end
+	return Loader.DataManager:SetValue(player, `{key}.{id}`, true) ~= nil
+end
+
+function InventoryService:CoinBoostSecondsLeft(player: Player): number
+	local profile = data(player)
+	local untilTime = profile and tonumber(profile.CoinBoostUntil) or 0
+	return math.max(0, untilTime - os.time())
+end
+
+function InventoryService:CoinBoostMultiplier(player: Player): number
+	return if self:CoinBoostSecondsLeft(player) > 0 then RewardsConfig.CoinBoost.Multiplier else 1
+end
+
+function InventoryService:AddCoinBoost(player: Player, seconds: number): boolean
+	if seconds <= 0 or not data(player) then
+		return false
+	end
+	local left = math.min(self:CoinBoostSecondsLeft(player) + seconds, RewardsConfig.CoinBoost.MaxSeconds)
+	return Loader.DataManager:SetValue(player, "CoinBoostUntil", os.time() + left) ~= nil
+end
+
+function InventoryService:AddMedals(player: Player, amount: number): boolean
+	return amount > 0 and Loader.DataManager:AdjustValue(player, "Medals", amount) ~= nil
+end
+
+function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, source: string): boolean
+	local amount = math.floor(tonumber(grant.amount) or 0)
+	if amount <= 0 then
+		return false
+	end
+	if grant.kind == "Coins" then
+		return Loader.CurrencyService:Grant(player, "Currency", amount, source)
+	elseif grant.kind == "Medals" then
+		return self:AddMedals(player, amount)
+	elseif grant.kind == "Keys" then
+		return Loader.DataManager:AdjustValue(player, "Keys", amount) ~= nil
+	elseif grant.kind == "Item" then
+		return grant.id ~= nil and self:AddItem(player, grant.id, amount)
+	elseif grant.kind == "CoinBoost" then
+		return self:AddCoinBoost(player, amount)
+	end
+	warn(`[InventoryService] unknown grant kind '{grant.kind}' from {source}`)
+	return false
+end
+
+-- Never yields, so it is safe inside a receipt grant.
+function InventoryService:Grant(player: Player, grants: { RewardsConfig.Grant }, source: string): { Reward }?
+	if not PlayerProfile.IsLoaded(player) then
+		return nil
+	end
+	local rewards: { Reward } = {}
+	for _, grant in grants do
+		if self:GrantOne(player, grant, source) then
+			table.insert(rewards, { kind = grant.kind, id = grant.id or grant.kind, amount = grant.amount })
+		end
+	end
+	return rewards
+end
+
+function InventoryService:Snapshot(player: Player): { [string]: any }?
+	local profile = data(player)
+	if not profile then
+		return nil
+	end
+	local items = {}
+	if type(profile.Items) == "table" then
+		for itemId, count in profile.Items do
+			if type(itemId) == "string" and type(count) == "number" and count > 0 then
+				items[itemId] = count
+			end
+		end
+	end
+	return {
+		medals = tonumber(profile.Medals) or 0,
+		keys = tonumber(profile.Keys) or 0,
+		items = items,
+		coinBoostUntil = tonumber(profile.CoinBoostUntil) or 0,
+		coinBoostLeft = self:CoinBoostSecondsLeft(player),
+	}
+end
+
+function InventoryService:SendInventory(player: Player)
+	if pushScheduled[player] then
+		return
+	end
+	pushScheduled[player] = true
+	task.delay(PUSH_DELAY, function()
+		pushScheduled[player] = nil
+		local snapshot = if player.Parent then self:Snapshot(player) else nil
+		if snapshot then
+			InventoryUpdate:FireClient(player, snapshot)
+		end
+	end)
+end
+
+function InventoryService:Init() end
+
+function InventoryService:Start()
+	PacketGuard.connect(RequestInventory, "RequestInventory", 1, function(player)
+		self:SendInventory(player)
+	end)
+	Loader.DataManager.Changed:Connect(function(player: Player, path: string)
+		local root = string.split(path, ".")[1]
+		if WATCHED_ROOTS[root] then
+			self:SendInventory(player)
+		end
+	end)
+	PlayerProfile.OnLoaded(function(player)
+		self:SendInventory(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		pushScheduled[player] = nil
+	end)
+end
+
+return InventoryService

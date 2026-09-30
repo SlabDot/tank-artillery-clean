@@ -1,0 +1,114 @@
+--!strict
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local Format = require(ReplicatedStorage.Shared.Util.Format)
+
+local REASONS: { [string]: string } = {
+	ComingSoon = "Coming soon!",
+	NotOwned = "You don't have that item.",
+	NeedKeys = "You need more keys.",
+	TooFast = "Slow down a little.",
+	UnknownItem = "Unknown item.",
+	Owned = "You already own that.",
+	Locked = "That is still locked.",
+	CannotAfford = "Not enough coins.",
+	NotLoaded = "Still loading, try again.",
+	WrongSlot = "That can't go there.",
+}
+
+local ShopText = {}
+
+local prices: { [number]: number } = {}
+local fetching: { [number]: boolean } = {}
+local priceListeners: { () -> () } = {}
+
+function ShopText.OnPricesChanged(callback: () -> ())
+	table.insert(priceListeners, callback)
+end
+
+local function fetchPrice(id: number)
+	fetching[id] = true
+	task.spawn(function()
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfo(id, Enum.InfoType.Product)
+		end)
+		if ok and type(info) == "table" and type(info.PriceInRobux) == "number" then
+			prices[id] = info.PriceInRobux
+			for _, callback in priceListeners do
+				task.spawn(callback)
+			end
+		end
+	end)
+end
+
+-- The Marketplace price once known, the config target price until then or while the id is 0.
+function ShopText.Robux(productKey: string, fallback: number): string
+	local id = DevProducts.Pending[productKey] or 0
+	if id > 0 then
+		local known = prices[id]
+		if known then
+			return Format.Robux(known)
+		end
+		if not fetching[id] then
+			fetchPrice(id)
+		end
+	end
+	return Format.Robux(fallback)
+end
+
+function ShopText.Percent(value: number): string
+	return string.format("%.2f%%", value)
+end
+
+function ShopText.OddsLine(drops: { CrateConfig.Drop }): string
+	local odds = CrateConfig.Odds(drops)
+	local parts = {}
+	for index, drop in drops do
+		table.insert(parts, `{drop.name} {ShopText.Percent(odds[index])}`)
+	end
+	return table.concat(parts, "  ·  ")
+end
+
+function ShopText.DropName(id: string): string
+	for _, crate in CrateConfig.Crates do
+		for _, drop in crate.drops do
+			if drop.id == id then
+				return drop.name
+			end
+		end
+	end
+	local item = CrateConfig.Items[id]
+	return if item then item.name else id
+end
+
+function ShopText.SourceName(id: string): string
+	local crate = CrateConfig.Crates[id]
+	return if crate then crate.name else ShopText.DropName(id)
+end
+
+function ShopText.Reward(reward: { [string]: any }): string
+	local kind, id = tostring(reward.kind), tostring(reward.id)
+	local amount = tonumber(reward.amount) or 0
+	if kind == "Skin" then
+		return `{ShopText.DropName(id)} skin!`
+	elseif kind == "Explosion" then
+		return `{ShopText.DropName(id)} explosion!`
+	elseif kind == "Medals" and reward.duplicate == true then
+		return `+{Format.Comma(amount)} Medals (duplicate {ShopText.DropName(id)})`
+	elseif kind == "Item" then
+		return `{amount} x {ShopText.DropName(id)}`
+	elseif kind == "CoinBoost" then
+		return `{RewardsConfig.CoinBoost.Multiplier}x Coins for {math.floor(amount / 60)} min`
+	end
+	return `+{Format.Comma(amount)} {kind}`
+end
+
+function ShopText.Reason(reason: any): string
+	return REASONS[tostring(reason)] or "That didn't work."
+end
+
+return ShopText

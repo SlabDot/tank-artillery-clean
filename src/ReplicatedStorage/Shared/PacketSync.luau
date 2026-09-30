@@ -86,4 +86,14 @@ Packet("GroupRewardResult", Packet.Any) -- server -> client { Status, ok, reward
 Packet("FriendBoostUpdate", Packet.Any) -- server -> client { FriendCount }
 Packet("RequestFriendBoostData", Packet.Any) -- client -> server {}
 
+Packet("InventoryUpdate", Packet.Any) -- server -> client { medals, keys, items, coinBoostUntil }
+Packet("RequestInventory", Packet.Any) -- client -> server {}
+Packet("OpenCrate", Packet.Any) -- client -> server { crateId, count }
+Packet("CrateResult", Packet.Any) -- server -> client { ok, crateId, rewards = { { kind, id, amount } }, reason }
+Packet("CosmeticsSnapshot", Packet.Any) -- server -> client { skins, explosions, equippedSkin, equippedExplosion }
+Packet("RequestCosmetics", Packet.Any) -- client -> server {}
+Packet("EquipLoadout", Packet.Any) -- client -> server { kind = "Skin" | "Explosion", id }
+Packet("ArsenalSnapshot", Packet.Any) -- server -> client { level, xp, unlocked = { weaponId } }
+Packet("RequestArsenal", Packet.Any) -- client -> server {}
+
 return {}

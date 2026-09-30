@@ -8,22 +8,47 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local Wallet = require(ReplicatedStorage.Shared.Util.Wallet)
+local ShopFolder = script.Parent:WaitForChild("Shop")
+local ShopPremiumView = require(ShopFolder:WaitForChild("ShopPremiumView"))
+local ShopInventoryView = require(ShopFolder:WaitForChild("ShopInventoryView"))
+local DailyRewardStrip = require(ShopFolder:WaitForChild("DailyRewardStrip"))
+local ShopText = require(ShopFolder:WaitForChild("ShopText"))
 
 local ShopSnapshot = Packet("ShopSnapshot")
 local RequestShop = Packet("RequestShop")
 local BuyShopItem = Packet("BuyShopItem")
 local ShopResult = Packet("ShopResult")
 local EquipCosmetic = Packet("EquipCosmetic")
+local InventoryUpdate = Packet("InventoryUpdate")
+local RequestInventory = Packet("RequestInventory")
+local OpenCrate = Packet("OpenCrate")
+local DailyRewardUpdate = Packet("DailyRewardUpdate")
+local ClaimDailyReward = Packet("ClaimDailyReward")
+local RequestDailyRewardData = Packet("RequestDailyRewardData")
 
 local Colors = UiTheme.Colors
+
+local PANEL_SIZE = Vector2.new(780, 540)
+local TAB_HEIGHT = 40
+local GAP = 8
+local PREMIUM_TABS = {
+	{ id = "Crates", label = "Crates" },
+	{ id = "Skins", label = "Skins" },
+	{ id = "Medals", label = "Medals" },
+	{ id = "Inventory", label = "Inventory" },
+}
 
 local ShopPanelController = {}
 
 local janitor = Janitor.new()
 local list: ScrollingFrame? = nil
 local tabs: UiTheme.Tabs? = nil
+local daily: DailyRewardStrip.Strip? = nil
 local shopData: { [string]: any }? = nil
-local selectedCategory: string? = nil
+local inventory: { [string]: any }? = nil
+local inventoryAt = os.clock()
+local selectedCategory = "Crates"
+local dailyWaiting = false
 
 local function sortedCategories(data: { [string]: any }): { { [string]: any } }
 	local categories = {}
@@ -46,7 +71,7 @@ local function entryOptions(entry: { [string]: any }, index: number, balance: nu
 	local price = if type(entry.price) == "number" then entry.price else 0
 	local options: UiTheme.RowOptions = {
 		title = tostring(entry.name or entryId),
-		detail = `{Format.Comma(price)} currency`,
+		detail = `{Format.Comma(price)} coins`,
 		layoutOrder = index,
 		accent = Colors.Neutral,
 	}
@@ -88,47 +113,111 @@ local function entryOptions(entry: { [string]: any }, index: number, balance: nu
 	return options
 end
 
-local function render()
-	local scroller, data = list, shopData
-	if not scroller or not data then
-		return
-	end
-	local categories = sortedCategories(data)
-	local items = {}
-	local current: { [string]: any }? = nil
-	for _, category in categories do
-		table.insert(items, { id = category.id, label = tostring(category.name or category.id) })
-		if category.id == selectedCategory then
-			current = category
-		end
-	end
-	if not current and categories[1] then
-		current = categories[1]
-		selectedCategory = categories[1].id
-	end
-	if tabs then
-		tabs.Set(items, selectedCategory)
-	end
+local function boostLeft(): number
+	local left = if inventory then tonumber(inventory.coinBoostLeft) or 0 else 0
+	return math.max(0, left - (os.clock() - inventoryAt))
+end
 
-	UiTheme.ClearChildren(scroller)
-	if not current then
+local function openItem(itemId: string)
+	local RewardReveal = Loader.RewardRevealController
+	if itemId == "PickCard" and RewardReveal then
+		RewardReveal:PickCard()
 		return
 	end
+	OpenCrate:Fire({ crateId = itemId, count = 1 })
+end
+
+local function renderEarned(scroller: ScrollingFrame, category: { [string]: any })
 	local balance = Wallet.Get()
-	for index, entry in current.entries do
+	for index, entry in category.entries do
 		if type(entry) == "table" and type(entry.id) == "string" then
 			UiTheme.Row(scroller, entryOptions(entry, index, balance))
 		end
 	end
 end
 
-local function build(body: Frame)
-	tabs = UiTheme.Tabs(body, function(id)
+local function render()
+	local scroller = list
+	if not scroller then
+		return
+	end
+	local items = table.clone(PREMIUM_TABS)
+	local earned: { [string]: any }? = nil
+	local categories = if shopData then sortedCategories(shopData) else {}
+	for _, category in categories do
+		table.insert(items, { id = category.id, label = tostring(category.name or category.id) })
+		if category.id == selectedCategory then
+			earned = category
+		end
+	end
+	if tabs then
+		tabs.Set(items, selectedCategory)
+	end
+
+	UiTheme.ClearChildren(scroller)
+	local premium = if shopData then shopData.premium else nil
+	if selectedCategory == "Crates" then
+		ShopPremiumView.Crates(scroller, premium)
+	elseif selectedCategory == "Skins" then
+		ShopPremiumView.Skins(scroller, premium)
+	elseif selectedCategory == "Medals" then
+		ShopPremiumView.Medals(scroller, if inventory then tonumber(inventory.medals) or 0 else 0)
+	elseif selectedCategory == "Inventory" then
+		ShopInventoryView.Render(scroller, inventory, boostLeft(), openItem)
+	elseif earned then
+		renderEarned(scroller, earned)
+	end
+end
+
+local function buildTabs(body: Frame)
+	local host: ScrollingFrame = UiTheme.New("ScrollingFrame", {
+		Name = "TabStrip",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, TAB_HEIGHT),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.X,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = Colors.Stroke,
+	}, body)
+	local strip = UiTheme.Tabs(host, function(id)
 		selectedCategory = id
 		render()
 	end)
-	list = UiTheme.List(body, 8, UDim2.fromOffset(0, 46), UDim2.new(1, 0, 1, -46))
+	strip.root.Size = UDim2.fromOffset(0, TAB_HEIGHT - 4)
+	strip.root.AutomaticSize = Enum.AutomaticSize.X
+	tabs = strip
+end
+
+local function build(body: Frame)
+	buildTabs(body)
+	local listHeight = TAB_HEIGHT + DailyRewardStrip.Height + GAP * 2
+	list = UiTheme.List(body, 8, UDim2.fromOffset(0, TAB_HEIGHT + GAP), UDim2.new(1, 0, 1, -listHeight))
+	daily = DailyRewardStrip.Build(body, function()
+		ClaimDailyReward:Fire({})
+	end)
 	render()
+end
+
+local function tickTimers()
+	local strip = daily
+	if strip then
+		strip.Tick()
+		if dailyWaiting and strip.SecondsLeft() <= 0 then
+			dailyWaiting = false
+			RequestDailyRewardData:Fire({})
+		end
+	end
+	if selectedCategory == "Inventory" and boostLeft() > 0 then
+		render()
+	end
+end
+
+local function pullAll()
+	RequestShop:Fire({})
+	RequestInventory:Fire({})
+	RequestDailyRewardData:Fire({})
 end
 
 function ShopPanelController:Init() end
@@ -140,6 +229,20 @@ function ShopPanelController:Start()
 			render()
 		end
 	end))
+	janitor:Add(InventoryUpdate.OnClientEvent:Connect(function(data: any)
+		if type(data) == "table" then
+			inventory = data
+			inventoryAt = os.clock()
+			render()
+		end
+	end))
+	janitor:Add(DailyRewardUpdate.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or not daily then
+			return
+		end
+		dailyWaiting = data.canClaim ~= true
+		daily.Update(data)
+	end))
 	janitor:Add(ShopResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
@@ -147,24 +250,35 @@ function ShopPanelController:Start()
 		if data.ok == true then
 			Loader.NotificationController:Show("Purchase complete", "success")
 		else
-			Loader.NotificationController:Show(tostring(data.reason or "That didn't work"), "error")
+			Loader.NotificationController:Show(ShopText.Reason(data.reason), "error")
 		end
 	end))
 	Wallet.OnChanged(function()
 		render()
 	end)
+	ShopText.OnPricesChanged(render)
 
 	Loader.LobbyController:RegisterPanel({
 		id = "Shop",
 		title = "Shop",
 		icon = "🛒",
 		order = 2,
+		size = PANEL_SIZE,
 		build = build,
-		onOpen = function()
-			RequestShop:Fire({})
-		end,
+		onOpen = pullAll,
 	})
-	RequestShop:Fire({})
+	pullAll()
+
+	local running = true
+	janitor:Add(function()
+		running = false
+	end, true)
+	task.spawn(function()
+		while running do
+			task.wait(1)
+			tickTimers()
+		end
+	end)
 end
 
 return ShopPanelController

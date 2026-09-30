@@ -24,6 +24,17 @@ GameConfig.Experience = {
 	PerKill = 30,
 }
 
+-- Account XP (Shared/Util/PlayerLevel over LevelConfig), paid by RewardService at the end of a match.
+-- No purchased multiplier touches it, because the account level unlocks weapons.
+GameConfig.AccountXp = {
+	Participation = 30,
+	PerDamage = 0.2,
+	DamageCap = 250,
+	PerKill = 20,
+	Win = 60,
+	LeftMultiplier = 0.25,
+}
+
 -- Rank is a ladder over lifetime stats: points = sum of stat * weight, placed on Thresholds.
 -- Rank n is reached at Thresholds[n]; the first entry must be 0.
 GameConfig.Rank = {

@@ -42,6 +42,25 @@ return {
 	Quests = { Index = 1, Progress = {}, Claimed = {}, Pending = {} },
 	DailyQuests = { Index = 1, Progress = {}, Claimed = {}, Pending = {} },
 
+	-- Account XP from matches. Shared/Util/PlayerLevel turns it into the level that unlocks weapons.
+	Xp = 0,
+	TotalXp = 0,
+	-- Premium currency (bought with Robux or earned from rewards) and keys (open reward crates).
+	Medals = 0,
+	TotalMedals = 0,
+	Keys = 0,
+	TotalKeys = 0,
+	-- { [itemId] = count } for unopened crates, tickets, wheel spins, cards and packs.
+	Items = {},
+	-- { [skinId] = true } for skins that must be earned or bought; free skins need no entry (SkinConfig).
+	OwnedSkins = {},
+	EquippedSkin = "Cardboard",
+	-- { [explosionId] = true }, same rule as OwnedSkins (ExplosionConfig).
+	OwnedExplosions = {},
+	EquippedExplosion = "ClassicKaboom",
+	-- os.time() until which match coin payouts are doubled by a playtime gift.
+	CoinBoostUntil = 0,
+
 	-- Cached only; RankService recomputes the points from its sources on load.
 	RankPoints = 0,
 

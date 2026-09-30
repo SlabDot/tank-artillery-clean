@@ -2,12 +2,20 @@
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PremiumConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
+local ReceiptLedger = require(ServerScriptService.Modules.Economy.ReceiptLedger)
+local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+
+type SkinProduct = PremiumConfig.SkinProduct
+type MedalBundle = PremiumConfig.MedalBundle
 
 local FAKE_PURCHASES = (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) == true
 
@@ -16,6 +24,7 @@ MonetizationService._owns = {} :: { [number]: { [string]: boolean } }
 
 local productIdToKey: { [number]: string } = {}
 local productIdToItem: { [number]: string } = {}
+local productIdToEconomyKey: { [number]: string } = {}
 
 local PromptProductPacket
 local PromptGamepassPacket
@@ -110,24 +119,78 @@ function MonetizationService:_grantItem(player: Player, itemId: string): boolean
 	return false
 end
 
+local function findSkinByProduct(productKey: string): (string?, SkinProduct?)
+	for skinId, skin in PremiumConfig.SkinProducts do
+		if skin.Product == productKey then
+			return skinId, skin
+		end
+	end
+	return nil, nil
+end
+
+local function findMedalBundle(productKey: string): MedalBundle?
+	for _, bundle in PremiumConfig.MedalBundles do
+		if bundle.Product == productKey then
+			return bundle
+		end
+	end
+	return nil
+end
+
+-- Crates, direct skins and medal bundles. Never yields, because it runs inside ReceiptLedger.
+function MonetizationService:_grantEconomy(player: Player, productKey: string): boolean
+	local Inventory = Loader.InventoryService
+	local crate, pack = CrateConfig.FindPack(productKey)
+	if crate and pack then
+		local rewards = Loader.CrateService:OpenPaid(player, crate.id, pack.count)
+		if not rewards then
+			return false
+		end
+		Loader.CrateService:SendResult(player, crate.id, rewards, { count = pack.count })
+		return true
+	end
+	local skinId, skin = findSkinByProduct(productKey)
+	if skinId and skin then
+		if Inventory:GrantCosmetic(player, "Skin", skinId) then
+			notify(player, `Unlocked the {skin.Name} skin!`, "success")
+			return true
+		end
+		local tier = PremiumConfig.SkinTiers[skin.Tier]
+		local medals = if tier then tier.DuplicateMedals else 0
+		notify(player, `You already own {skin.Name}: +{medals} Medals instead`, "success")
+		return medals <= 0 or Inventory:AddMedals(player, medals)
+	end
+	local bundle = findMedalBundle(productKey)
+	if bundle then
+		if not Inventory:AddMedals(player, bundle.Medals) then
+			return false
+		end
+		notify(player, `+{bundle.Medals} Medals!`, "success")
+		return true
+	end
+	return false
+end
+
+function MonetizationService:_grantById(player: Player, pid: number): boolean
+	if productIdToKey[pid] then return self:_grantProduct(player, productIdToKey[pid]) end
+	if productIdToItem[pid] then return self:_grantItem(player, productIdToItem[pid]) end
+	if productIdToEconomyKey[pid] then return self:_grantEconomy(player, productIdToEconomyKey[pid]) end
+	local BoostService = self.BoostService or Loader.BoostService
+	if BoostService and typeof(BoostService.GrantByProductId) == "function" then
+		return BoostService:GrantByProductId(player, pid)
+	end
+	return false
+end
+
 function MonetizationService:_processReceipt(receiptInfo: any)
 	local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
-	if not player then return Enum.ProductPurchaseDecision.NotProcessedYet end
+	if not player or not player:GetAttribute("DataLoaded") then return Enum.ProductPurchaseDecision.NotProcessedYet end
+	local DataManager = self.DataManager or Loader.DataManager
+	local profile = DataManager and DataManager:GetProfile(player)
 	local pid = receiptInfo.ProductId
-	local granted = false
-	local ok, err = pcall(function()
-		if productIdToKey[pid] then granted = self:_grantProduct(player, productIdToKey[pid])
-		elseif productIdToItem[pid] then granted = self:_grantItem(player, productIdToItem[pid])
-		else
-			local BoostService = self.BoostService or Loader.BoostService
-			if BoostService and typeof(BoostService.GrantByProductId) == "function" then
-				granted = BoostService:GrantByProductId(player, pid)
-			end
-		end
+	return ReceiptLedger.Process(profile, tostring(receiptInfo.PurchaseId), function()
+		return self:_grantById(player, pid)
 	end)
-	if not ok then warn("[MonetizationService] grant error: " .. tostring(err)) return Enum.ProductPurchaseDecision.NotProcessedYet end
-	if granted then return Enum.ProductPurchaseDecision.PurchaseGranted end
-	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
 -- Kind-tagged shapes are matched before a bare `key`, because a kind-tagged payload can also
@@ -137,6 +200,10 @@ function MonetizationService:_resolveProductId(data: any): number
 	if data.kind == "item" and data.id then
 		return (PremiumConfig.ItemProducts or {})[data.id] or 0
 	end
+	local economyKey = self:_economyKey(data)
+	if economyKey then
+		return DevProducts.Pending[economyKey] or 0
+	end
 	if data.key then
 		local product = PremiumConfig.Products[data.key]
 		return (product and product.Id) or 0
@@ -144,9 +211,39 @@ function MonetizationService:_resolveProductId(data: any): number
 	return 0
 end
 
+-- The product key a crate, skin or medal payload asks for. The client names the offer, never the reward.
+function MonetizationService:_economyKey(data: any): string?
+	if data.kind == "crate" and type(data.crateId) == "string" and type(data.count) == "number" then
+		local crate = CrateConfig.Crates[data.crateId]
+		for _, pack in (if crate then crate.packs else {}) do
+			if pack.count == data.count then return pack.product end
+		end
+	elseif data.kind == "skin" and type(data.id) == "string" then
+		local skin = PremiumConfig.SkinProducts[data.id]
+		return skin and skin.Product
+	elseif data.kind == "medals" and type(data.id) == "string" then
+		local bundle = PremiumConfig.MedalBundles[data.id]
+		return bundle and bundle.Product
+	end
+	return nil
+end
+
+-- Refusal text when an economy offer must not be prompted for this player, else nil.
+function MonetizationService:_economyRefusal(player: Player, data: any): string?
+	if data.kind == "crate" then
+		if not Loader.CrateService:CanSell(tostring(data.crateId)) then return "Coming soon!" end
+		if not RandomItemPolicy.IsAllowed(player) then return "Crates are not available for your account." end
+	elseif data.kind == "skin" and Loader.InventoryService:Owns(player, "Skin", tostring(data.id)) then
+		return "You already own that skin."
+	end
+	return nil
+end
+
 function MonetizationService:_fakeGrant(player: Player, data: any): boolean
 	if type(data) ~= "table" then return false end
 	if data.kind == "item" and data.id then return self:_grantItem(player, data.id) end
+	local economyKey = self:_economyKey(data)
+	if economyKey then return self:_grantEconomy(player, economyKey) end
 	if data.key then return self:_grantProduct(player, data.key) end
 	return false
 end
@@ -175,6 +272,10 @@ end
 function MonetizationService:_onPromptProduct(player: Player, data: any)
 	if type(data) == "table" and data.kind == "boost" and data.boost then
 		return self:_onPromptBoost(player, data.boost)
+	end
+	if type(data) == "table" and self:_economyKey(data) then
+		local refusal = self:_economyRefusal(player, data)
+		if refusal then notify(player, refusal, "info"); return end
 	end
 	local productId = self:_resolveProductId(data)
 	if productId and productId > 0 then
@@ -219,6 +320,16 @@ function MonetizationService:_buildReverseMaps()
 	end
 	for itemId, pid in pairs(PremiumConfig.ItemProducts or {}) do
 		if pid and pid > 0 then productIdToItem[pid] = itemId end
+	end
+	local economyKeys: { string } = {}
+	for _, crate in CrateConfig.Crates do
+		for _, pack in crate.packs do table.insert(economyKeys, pack.product) end
+	end
+	for _, skin in PremiumConfig.SkinProducts do table.insert(economyKeys, skin.Product) end
+	for _, bundle in PremiumConfig.MedalBundles do table.insert(economyKeys, bundle.Product) end
+	for _, key in economyKeys do
+		local pid = DevProducts.Pending[key] or 0
+		if pid > 0 then productIdToEconomyKey[pid] = key end
 	end
 end
 

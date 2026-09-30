@@ -1,202 +1,137 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
-local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
-local Players = game:GetService("Players")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
+local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 
-local log = Log.new("PlaytimeRewardService")
+local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
+local ClaimPlaytimeReward = Packet("ClaimPlaytimeReward")
+local RequestPlaytimeData = Packet("RequestPlaytimeData")
+local Notify = Packet("Notify")
 
-local PlaytimeRewardUpdatePacket = Packet("PlaytimeRewardUpdate", Packet.Any)
-local ClaimPlaytimeRewardPacket = Packet("ClaimPlaytimeReward", Packet.Any)
-local RequestPlaytimeDataPacket = Packet("RequestPlaytimeData", Packet.Any)
-local NotifyPacket = Packet("Notify", Packet.Any)
-
-local CURRENCY_ICON = "rbxassetid://112267953921011"
-
--- Placeholder amounts until the M4 economy pass moves these into Shared/Config.
-local REWARDS = {
-	[1] = { Time = 5 * 60,  Currency = 100, Icon = CURRENCY_ICON },
-	[2] = { Time = 10 * 60, Currency = 200, Icon = CURRENCY_ICON },
-	[3] = { Time = 20 * 60, Currency = 400, Icon = CURRENCY_ICON },
-	[4] = { Time = 30 * 60, Currency = 800, Icon = CURRENCY_ICON },
-}
-
-local function abbrevCash(n: number): string
-	if n >= 1e12 then return string.format("+%.1fT", n / 1e12):gsub("%.0T", "T") end
-	if n >= 1e9 then return (string.format("+%.1fB", n / 1e9):gsub("%.0B", "B")) end
-	if n >= 1e6 then return (string.format("+%.1fM", n / 1e6):gsub("%.0M", "M")) end
-	if n >= 1e3 then return (string.format("+%.0fK", n / 1e3)) end
-	return "+" .. tostring(math.floor(n))
-end
+local CLAIM_GAP = 0.5
+local INDEX_PATH = "PlaytimeRewards.CurrentRewardIndex"
+local SESSION_PATH = "PlaytimeRewards.TimePlayedThisSession"
 
 local PlaytimeRewardService = {}
 
-local DataManager
-local CurrencyService
+local log = Log.new("PlaytimeRewardService")
+local joinedAt: { [Player]: number } = {}
+local readyTokens: { [Player]: number } = {}
+local lastClaim: { [Player]: number } = {}
 
-local playerTimers: { [Player]: number } = {}
-
-local function rewardCash(reward: any): number
-	return (reward and tonumber(reward.Currency)) or 0
+local function elapsed(player: Player): number
+	local started = joinedAt[player]
+	return if started then math.floor(os.clock() - started) else 0
 end
 
-local function rewardDescription(amount: number): string
-	local s = tostring(math.floor(amount))
-	local formatted = s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
-	return formatted .. " Scrap"
+local function currentIndex(player: Player): number
+	local index = Loader.DataManager:GetValue(player, INDEX_PATH)
+	return if type(index) == "number" then index else 1
 end
 
-local function getIndex(player: Player): number
-	local idx = DataManager and DataManager:GetValue(player, "PlaytimeRewards.CurrentRewardIndex")
-	if type(idx) ~= "number" then idx = 1 end
-	return idx
+local function giftSeconds(gift: RewardsConfig.Gift): number
+	return gift.minutes * 60
 end
 
-local function buildPayload(player: Player)
-	local idx = getIndex(player)
-	local elapsed = playerTimers[player] or 0
-	local reward = REWARDS[idx]
-	local completed = idx > #REWARDS
-	local total = reward and reward.Time or 0
-	local cash = rewardCash(reward)
-
+function PlaytimeRewardService:GetStatus(player: Player): { [string]: any }
+	local index = currentIndex(player)
+	local gift = RewardsConfig.Playtime[index]
+	local played = elapsed(player)
 	return {
-		RewardIndex = idx,
-		ElapsedTime = elapsed,
-		TotalTime = total,
-		TimeToNext = (reward and math.max(0, reward.Time - elapsed)) or 0,
-		CanClaim = (reward ~= nil) and elapsed >= total,
-		Icon = reward and reward.Icon or "",
-		AmountText = (cash > 0) and abbrevCash(cash) or "",
-		Description = (cash > 0) and rewardDescription(cash) or "",
-		Completed = completed,
+		index = index,
+		count = #RewardsConfig.Playtime,
+		elapsed = played,
+		readyAt = if gift then giftSeconds(gift) else 0,
+		secondsLeft = if gift then math.max(0, giftSeconds(gift) - played) else 0,
+		canClaim = gift ~= nil and played >= giftSeconds(gift),
+		text = if gift then gift.text else "",
+		completed = gift == nil,
 	}
 end
 
 function PlaytimeRewardService:SendUpdate(player: Player)
-	if not player or not player.Parent then return end
-	if not DataManager then return end
-	PlaytimeRewardUpdatePacket:FireClient(player, buildPayload(player))
+	if joinedAt[player] and PlayerProfile.IsLoaded(player) then
+		PlaytimeRewardUpdate:FireClient(player, self:GetStatus(player))
+	end
+end
+
+-- One pending wake-up per player, re-armed after each claim, instead of a per-second push.
+function PlaytimeRewardService:_armReadyNotice(player: Player)
+	local token = (readyTokens[player] or 0) + 1
+	readyTokens[player] = token
+	local status = self:GetStatus(player)
+	if status.completed or status.canClaim then
+		return
+	end
+	task.delay(status.secondsLeft, function()
+		if readyTokens[player] ~= token or not player.Parent then
+			return
+		end
+		self:SendUpdate(player)
+		Notify:FireClient(player, { text = `Gift ready: {status.text}!`, kind = "success" })
+	end)
 end
 
 function PlaytimeRewardService:ClaimReward(player: Player): boolean
-	if not player or not player.Parent then return false end
-	if not player:GetAttribute("DataLoaded") then return false end
-
-	local idx = getIndex(player)
-	local reward = REWARDS[idx]
-	if not reward then return false end
-
-	local elapsed = playerTimers[player] or 0
-	if elapsed < reward.Time then
+	if not joinedAt[player] or not PlayerProfile.IsLoaded(player) then
 		return false
 	end
-
-	local amount = rewardCash(reward)
-	if amount > 0 then
-		CurrencyService:Grant(player, "Currency", amount, "Playtime")
-		do
-			local Analytics = Loader.AnalyticsService
-			if Analytics then
-				pcall(function() Analytics:LogCurrencySource(player, amount, "Playtime") end)
-			end
-		end
+	local index = currentIndex(player)
+	local gift = RewardsConfig.Playtime[index]
+	if not gift or elapsed(player) < giftSeconds(gift) then
+		self:SendUpdate(player)
+		return false
 	end
+	Loader.DataManager:SetValue(player, INDEX_PATH, index + 1)
+	Loader.InventoryService:Grant(player, gift.grants, "Playtime")
 
-	DataManager:SetValue(player, "PlaytimeRewards.CurrentRewardIndex", idx + 1)
-
-	NotifyPacket:FireClient(player, {
-		text = "Playtime reward! " .. rewardDescription(amount),
-		kind = "reward",
-	})
-
+	Notify:FireClient(player, { text = `Gift claimed: {gift.text}!`, kind = "success" })
+	log:Info("%s claimed gift %d", player.Name, index)
 	self:SendUpdate(player)
-	log:Info("%s claimed reward %d", player.Name, idx)
+	self:_armReadyNotice(player)
 	return true
 end
 
-function PlaytimeRewardService:GetRewards()
-	return REWARDS
-end
-
-function PlaytimeRewardService:Init()
-	DataManager = Loader.DataManager
-	CurrencyService = Loader.CurrencyService
-end
-
-local function waitForData(player: Player): boolean
-	local t = 0
-	while player.Parent and not player:GetAttribute("DataLoaded") and t < 30 do
-		task.wait(0.1)
-		t += 0.1
-	end
-	return player.Parent ~= nil and player:GetAttribute("DataLoaded") == true
-end
-
-function PlaytimeRewardService:_beginTracking(player: Player)
-	if not waitForData(player) then return end
-
-	DataManager:SetValue(player, "PlaytimeRewards.TimePlayedThisSession", 0)
-	if type(DataManager:GetValue(player, "PlaytimeRewards.CurrentRewardIndex")) ~= "number" then
-		DataManager:SetValue(player, "PlaytimeRewards.CurrentRewardIndex", 1)
-	end
-	playerTimers[player] = 0
-
-	task.wait(1) -- let the client controller wire up
+function PlaytimeRewardService:_beginSession(player: Player)
+	joinedAt[player] = os.clock()
+	Loader.DataManager:SetValue(player, INDEX_PATH, 1)
+	Loader.DataManager:SetValue(player, SESSION_PATH, 0)
 	self:SendUpdate(player)
-
-	while player.Parent do
-		task.wait(1)
-		playerTimers[player] = (playerTimers[player] or 0) + 1
-		local elapsed = playerTimers[player]
-
-		if elapsed % 10 == 0 then
-			DataManager:SetValue(player, "PlaytimeRewards.TimePlayedThisSession", elapsed)
-			DataManager:AdjustValue(player, "Playtime", 10)
-		end
-
-		-- Once all rewards are claimed we still tick Playtime but stop pushing.
-		if getIndex(player) > #REWARDS then continue end
-
-		self:SendUpdate(player)
-	end
+	self:_armReadyNotice(player)
 end
+
+function PlaytimeRewardService:Init() end
 
 function PlaytimeRewardService:Start()
-	-- Each packet spawns a thread that can wait 30s for DataLoaded, so spam would pile up threads.
-	PacketGuard.connect(RequestPlaytimeDataPacket, "RequestPlaytimeData", 5, function(player)
-		task.spawn(function()
-			if waitForData(player) then
-				self:SendUpdate(player)
-			end
-		end)
+	PacketGuard.connect(RequestPlaytimeData, "RequestPlaytimeData", 1, function(player)
+		self:SendUpdate(player)
 	end)
-
-	ClaimPlaytimeRewardPacket.OnServerEvent:Connect(function(player)
+	ClaimPlaytimeReward.OnServerEvent:Connect(function(player: Player)
+		local now = os.clock()
+		if now - (lastClaim[player] or 0) < CLAIM_GAP then
+			return
+		end
+		lastClaim[player] = now
 		self:ClaimReward(player)
 	end)
-
-	Players.PlayerAdded:Connect(function(player)
-		task.spawn(function()
-			self:_beginTracking(player)
-		end)
+	PlayerProfile.OnLoaded(function(player)
+		self:_beginSession(player)
 	end)
-	for _, player in Players:GetPlayers() do
-		task.spawn(function()
-			self:_beginTracking(player)
-		end)
-	end
-
 	Players.PlayerRemoving:Connect(function(player)
-		if playerTimers[player] and DataManager then
-			DataManager:SetValue(player, "PlaytimeRewards.TimePlayedThisSession", playerTimers[player])
+		if joinedAt[player] then
+			Loader.DataManager:SetValue(player, SESSION_PATH, elapsed(player))
 		end
-		playerTimers[player] = nil
+		joinedAt[player] = nil
+		readyTokens[player] = nil
+		lastClaim[player] = nil
 	end)
 end
 

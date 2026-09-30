@@ -51,4 +51,34 @@ PremiumShopConfig.ItemDisplay = {
 	XPBoost8x = { Name = "8x XP", Blurb = "Permanent class XP boost" },
 } :: { [string]: { Name: string, Blurb: string } }
 
+-- DuplicateMedals is paid instead when a receipt arrives for a skin the player already owns.
+export type SkinTier = { Name: string, Robux: number, DuplicateMedals: number }
+export type SkinProduct = { Product: string, Tier: string, Name: string, Order: number }
+export type MedalBundle = { Product: string, Name: string, Robux: number, Medals: number, Order: number }
+
+-- Robux is the target price shown until the product has an id; the dashboard price is charged.
+PremiumShopConfig.SkinTiers = {
+	Low = { Name = "Low Tier", Robux = 289, DuplicateMedals = 250 },
+	Mid = { Name = "Mid Tier", Robux = 975, DuplicateMedals = 900 },
+	High = { Name = "High Tier", Robux = 1499, DuplicateMedals = 1400 },
+} :: { [string]: SkinTier }
+
+-- Paid skins sold directly, by SkinConfig id. The tier of each skin is an assumption until confirmed.
+PremiumShopConfig.SkinProducts = {
+	Pirate = { Product = "SkinPirate", Tier = "Low", Name = "Pirate", Order = 1 },
+	Balloon = { Product = "SkinBalloon", Tier = "Low", Name = "Balloon", Order = 2 },
+	Pixel = { Product = "SkinPixel", Tier = "Mid", Name = "Pixel", Order = 3 },
+	Arcade = { Product = "SkinArcade", Tier = "Mid", Name = "Arcade", Order = 4 },
+	Dragon = { Product = "SkinDragon", Tier = "High", Name = "Dragon", Order = 5 },
+} :: { [string]: SkinProduct }
+
+-- Medals are placeholders ("xx" in the spec). Medals per Robux must climb with the bundle size.
+PremiumShopConfig.MedalBundles = {
+	MedalBundle = { Product = "MedalBundle", Name = "Medal Bundle", Robux = 59, Medals = 50, Order = 1 },
+	MedalBundleMega = { Product = "MedalBundleMega", Name = "Mega Medal Bundle", Robux = 199, Medals = 180, Order = 2 },
+	MedalBundleSuper = { Product = "MedalBundleSuper", Name = "Super Medal Bundle", Robux = 385, Medals = 360, Order = 3 },
+	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 1600, Order = 4 },
+	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 3800, Order = 5 },
+} :: { [string]: MedalBundle }
+
 return PremiumShopConfig

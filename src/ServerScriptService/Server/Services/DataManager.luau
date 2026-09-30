@@ -51,6 +51,9 @@ local MIRROR_KEYS: { [string]: boolean } = {
 	Currency = true,
 	Settings = true,
 	GamePasses = true,
+	Medals = true,
+	Keys = true,
+	Xp = true,
 }
 
 local function classForValue(value: any): string?

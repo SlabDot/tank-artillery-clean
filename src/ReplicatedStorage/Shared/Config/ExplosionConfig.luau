@@ -1,0 +1,229 @@
+--!strict
+
+export type Tier = "Common" | "Rare" | "Epic" | "Legendary"
+
+export type Palette = {
+	fireball: Color3,
+	hot: Color3,
+	ring: Color3,
+	sparks: { Color3 },
+	smokeDark: Color3,
+	smokeLight: Color3,
+}
+
+export type Explosion = {
+	id: string,
+	name: string,
+	description: string,
+	free: boolean,
+	tier: Tier,
+	-- nil keeps the weapon's own blast colours.
+	palette: Palette?,
+	glyphs: { string },
+	glyphColors: { Color3 },
+}
+
+local ExplosionConfig = {}
+
+ExplosionConfig.Default = "ClassicKaboom"
+
+ExplosionConfig.WeaponBlend = 0.25
+ExplosionConfig.GlyphCount = 6
+ExplosionConfig.GlyphSeconds = 0.9
+ExplosionConfig.GlyphTextSize = 30
+ExplosionConfig.GlyphReach = 1.4
+
+local rgb = Color3.fromRGB
+local RAINBOW = {
+	rgb(255, 80, 80),
+	rgb(255, 170, 60),
+	rgb(255, 230, 70),
+	rgb(110, 220, 100),
+	rgb(80, 170, 255),
+	rgb(180, 110, 255),
+}
+
+ExplosionConfig.Explosions = {
+	{
+		id = "ClassicKaboom",
+		name = "Classic Kaboom",
+		description = "Orange blast, chunky smoke, yellow stars.",
+		free = true,
+		tier = "Common",
+		glyphs = { "★" },
+		glyphColors = { rgb(255, 230, 90) },
+	},
+	{
+		id = "BubbleBurst",
+		name = "Bubble Burst",
+		description = "Blue bubble, rainbow bubbles.",
+		free = true,
+		tier = "Common",
+		palette = {
+			fireball = rgb(90, 170, 255),
+			hot = rgb(200, 235, 255),
+			ring = rgb(120, 200, 255),
+			sparks = RAINBOW,
+			smokeDark = rgb(150, 200, 240),
+			smokeLight = rgb(220, 240, 255),
+		},
+		glyphs = { "○" },
+		glyphColors = RAINBOW,
+	},
+	{
+		id = "SlimeSplash",
+		name = "Slime Splash",
+		description = "Lime green blobs.",
+		free = true,
+		tier = "Common",
+		palette = {
+			fireball = rgb(140, 230, 40),
+			hot = rgb(220, 255, 120),
+			ring = rgb(170, 255, 70),
+			sparks = { rgb(120, 220, 40), rgb(80, 190, 30), rgb(200, 255, 90) },
+			smokeDark = rgb(70, 120, 40),
+			smokeLight = rgb(150, 200, 100),
+		},
+		glyphs = { "●" },
+		glyphColors = { rgb(140, 230, 40), rgb(90, 200, 30) },
+	},
+	{
+		id = "FrostyFizzle",
+		name = "Frosty Fizzle",
+		description = "Ice shell, snowflakes, blue sparkles.",
+		free = true,
+		tier = "Common",
+		palette = {
+			fireball = rgb(140, 210, 255),
+			hot = rgb(235, 250, 255),
+			ring = rgb(180, 230, 255),
+			sparks = { rgb(200, 240, 255), rgb(120, 190, 255), rgb(255, 255, 255) },
+			smokeDark = rgb(170, 200, 230),
+			smokeLight = rgb(235, 245, 255),
+		},
+		glyphs = { "❄", "✦" },
+		glyphColors = { rgb(255, 255, 255), rgb(150, 210, 255) },
+	},
+	{
+		id = "PetalPop",
+		name = "Petal Pop",
+		description = "Flower burst, colorful petals.",
+		free = true,
+		tier = "Common",
+		palette = {
+			fireball = rgb(255, 120, 180),
+			hot = rgb(255, 220, 235),
+			ring = rgb(255, 160, 210),
+			sparks = { rgb(255, 120, 180), rgb(255, 210, 80), rgb(180, 120, 255), rgb(255, 140, 90) },
+			smokeDark = rgb(230, 170, 200),
+			smokeLight = rgb(255, 230, 240),
+		},
+		glyphs = { "✿", "❀" },
+		glyphColors = { rgb(255, 120, 180), rgb(255, 210, 80), rgb(180, 120, 255) },
+	},
+	{
+		id = "PartyPoof",
+		name = "Party Poof",
+		description = "Confetti and balloons.",
+		free = true,
+		tier = "Common",
+		palette = {
+			fireball = rgb(255, 180, 60),
+			hot = rgb(255, 245, 200),
+			ring = rgb(255, 90, 160),
+			sparks = RAINBOW,
+			smokeDark = rgb(220, 200, 230),
+			smokeLight = rgb(255, 245, 250),
+		},
+		glyphs = { "🎉", "🎈" },
+		glyphColors = { rgb(255, 255, 255) },
+	},
+	{
+		id = "GalaxyGulp",
+		name = "Galaxy Gulp",
+		description = "Purple portal that swallows the blast into a galaxy.",
+		free = false,
+		tier = "Epic",
+		palette = {
+			fireball = rgb(130, 60, 220),
+			hot = rgb(220, 170, 255),
+			ring = rgb(170, 90, 255),
+			sparks = { rgb(90, 60, 200), rgb(200, 120, 255), rgb(255, 255, 255), rgb(80, 200, 255) },
+			smokeDark = rgb(40, 20, 70),
+			smokeLight = rgb(110, 70, 160),
+		},
+		glyphs = { "✦", "★" },
+		glyphColors = { rgb(255, 255, 255), rgb(200, 150, 255), rgb(120, 210, 255) },
+	},
+	{
+		id = "DragonHiccup",
+		name = "Dragon Hiccup",
+		description = "Rainbow fireball, golden sparks.",
+		free = false,
+		tier = "Legendary",
+		palette = {
+			fireball = rgb(255, 90, 40),
+			hot = rgb(255, 230, 120),
+			ring = rgb(255, 200, 60),
+			sparks = { rgb(255, 210, 60), rgb(255, 170, 40), rgb(255, 80, 80), rgb(180, 110, 255) },
+			smokeDark = rgb(90, 60, 50),
+			smokeLight = rgb(170, 140, 120),
+		},
+		glyphs = { "✦" },
+		glyphColors = { rgb(255, 215, 80), rgb(255, 240, 160) },
+	},
+	{
+		id = "JackpotJamboree",
+		name = "Jackpot Jamboree",
+		description = "Gold coins, stars and confetti.",
+		free = false,
+		tier = "Epic",
+		palette = {
+			fireball = rgb(255, 200, 40),
+			hot = rgb(255, 250, 190),
+			ring = rgb(255, 215, 60),
+			sparks = { rgb(255, 210, 50), rgb(240, 170, 30), rgb(255, 245, 160) },
+			smokeDark = rgb(200, 170, 90),
+			smokeLight = rgb(250, 235, 190),
+		},
+		glyphs = { "💰", "⭐", "🎉" },
+		glyphColors = { rgb(255, 255, 255) },
+	},
+	{
+		id = "RoyalCatastrophe",
+		name = "Royal Catastrophe",
+		description = "Pink-and-gold burst with paw prints and crowns.",
+		free = false,
+		tier = "Legendary",
+		palette = {
+			fireball = rgb(255, 120, 190),
+			hot = rgb(255, 225, 130),
+			ring = rgb(255, 200, 80),
+			sparks = { rgb(255, 130, 200), rgb(255, 210, 80), rgb(255, 255, 255) },
+			smokeDark = rgb(200, 130, 170),
+			smokeLight = rgb(255, 220, 240),
+		},
+		glyphs = { "👑", "🐾" },
+		glyphColors = { rgb(255, 255, 255) },
+	},
+} :: { Explosion }
+
+local byId: { [string]: Explosion } = {}
+for _, explosion in ExplosionConfig.Explosions do
+	byId[explosion.id] = explosion
+end
+
+function ExplosionConfig.Get(id: any): Explosion?
+	return if type(id) == "string" then byId[id] else nil
+end
+
+function ExplosionConfig.Exists(id: any): boolean
+	return ExplosionConfig.Get(id) ~= nil
+end
+
+function ExplosionConfig.IsFree(id: any): boolean
+	local explosion = ExplosionConfig.Get(id)
+	return explosion ~= nil and explosion.free
+end
+
+return ExplosionConfig

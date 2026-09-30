@@ -5,9 +5,12 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local Wallet = require(ReplicatedStorage.Shared.Util.Wallet)
+local LockerGrid = require(script.Parent:WaitForChild("LockerGrid"))
 
 local ClassSnapshot = Packet("ClassSnapshot")
 local EquipClass = Packet("EquipClass")
@@ -15,6 +18,17 @@ local UnlockClass = Packet("UnlockClass")
 local ClassResult = Packet("ClassResult")
 local RankSnapshot = Packet("RankSnapshot")
 local RequestProgressionData = Packet("RequestProgressionData")
+local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
+local RequestCosmetics = Packet("RequestCosmetics")
+local EquipLoadout = Packet("EquipLoadout")
+
+local PANEL_SIZE = Vector2.new(600, 470)
+local CONTENT_TOP = 46
+local TABS = {
+	{ id = "Classes", label = "Tanks" },
+	{ id = "Skins", label = "Skins" },
+	{ id = "Explosions", label = "Blasts" },
+}
 
 local Colors = UiTheme.Colors
 
@@ -24,6 +38,8 @@ local janitor = Janitor.new()
 local list: ScrollingFrame? = nil
 local rankLabel: TextLabel? = nil
 local classData: { [string]: any }? = nil
+local views: { [string]: GuiObject } = {}
+local cosmetics: { [string]: any } = {}
 
 local function levelText(class: { [string]: any }): string
 	local text = `Level {class.level or 1}`
@@ -82,8 +98,99 @@ local function render()
 	end
 end
 
+local function ownedRows(rows: any): { [string]: { owned: boolean, equipped: boolean } }
+	local byId = {}
+	if type(rows) ~= "table" then
+		return byId
+	end
+	for _, row in rows do
+		if type(row) == "table" and type(row.id) == "string" then
+			byId[row.id] = { owned = row.owned == true, equipped = row.equipped == true }
+		end
+	end
+	return byId
+end
+
+local function stateOf(rows: { [string]: any }, id: string, free: boolean, default: string)
+	local row = rows[id]
+	if row then
+		return row.owned, row.equipped
+	end
+	return free, id == default
+end
+
+local function skinEntries(): { LockerGrid.Entry }
+	local rows = ownedRows(cosmetics.skins)
+	local entries = {}
+	for _, skin in SkinConfig.Skins do
+		local owned, equipped = stateOf(rows, skin.id, skin.free, SkinConfig.Default)
+		table.insert(entries, {
+			id = skin.id,
+			name = skin.name,
+			description = skin.description,
+			tier = skin.tier,
+			tierColor = SkinConfig.TierColors[skin.tier],
+			free = skin.free,
+			owned = owned,
+			equipped = equipped,
+			preview = LockerGrid.SkinPreview(skin.scheme),
+		})
+	end
+	return entries
+end
+
+local function explosionEntries(): { LockerGrid.Entry }
+	local rows = ownedRows(cosmetics.explosions)
+	local entries = {}
+	for _, explosion in ExplosionConfig.Explosions do
+		local owned, equipped = stateOf(rows, explosion.id, explosion.free, ExplosionConfig.Default)
+		table.insert(entries, {
+			id = explosion.id,
+			name = explosion.name,
+			description = explosion.description,
+			tier = explosion.tier,
+			tierColor = SkinConfig.TierColors[explosion.tier],
+			free = explosion.free,
+			owned = owned,
+			equipped = equipped,
+			preview = LockerGrid.BlastPreview(explosion),
+		})
+	end
+	return entries
+end
+
+local function lockerActions(kind: string): LockerGrid.Actions
+	return {
+		equip = function(id: string)
+			EquipLoadout:Fire({ kind = kind, id = id })
+		end,
+		shop = function()
+			Loader.LobbyController:OpenPanel("Shop")
+		end,
+	}
+end
+
+local function renderLocker()
+	local skins, explosions = views.Skins, views.Explosions
+	if skins and skins:IsA("ScrollingFrame") then
+		LockerGrid.Render(skins, skinEntries(), lockerActions("Skin"))
+	end
+	if explosions and explosions:IsA("ScrollingFrame") then
+		LockerGrid.Render(explosions, explosionEntries(), lockerActions("Explosion"))
+	end
+end
+
+local function showView(id: string)
+	for viewId, view in views do
+		view.Visible = viewId == id
+	end
+end
+
 local function build(body: Frame)
-	rankLabel = UiTheme.Label(body, {
+	local tabs = UiTheme.Tabs(body, showView)
+	local classes = UiTheme.Frame(body, UDim2.new(1, 0, 1, -CONTENT_TOP), UDim2.fromOffset(0, CONTENT_TOP), nil, "Classes")
+	classes.BackgroundTransparency = 1
+	rankLabel = UiTheme.Label(classes, {
 		name = "Rank",
 		size = UDim2.new(1, 0, 0, 24),
 		textSize = 15,
@@ -91,8 +198,15 @@ local function build(body: Frame)
 		color = Colors.Muted,
 		align = Enum.TextXAlignment.Left,
 	})
-	list = UiTheme.List(body, 8, UDim2.fromOffset(0, 30), UDim2.new(1, 0, 1, -30))
+	list = UiTheme.List(classes, 8, UDim2.fromOffset(0, 30), UDim2.new(1, 0, 1, -30))
+	views.Classes = classes
+	local lockerSize = UDim2.new(1, 0, 1, -CONTENT_TOP)
+	views.Skins = LockerGrid.Build(body, UDim2.fromOffset(0, CONTENT_TOP), lockerSize)
+	views.Explosions = LockerGrid.Build(body, UDim2.fromOffset(0, CONTENT_TOP), lockerSize)
+	tabs.Set(TABS, "Classes")
+	showView("Classes")
 	render()
+	renderLocker()
 end
 
 function TanksPanelController:Init() end
@@ -118,6 +232,12 @@ function TanksPanelController:Start()
 		end
 		Loader.NotificationController:Show(tostring(data.reason or "That didn't work"), "error")
 	end))
+	janitor:Add(CosmeticsSnapshot.OnClientEvent:Connect(function(data: any)
+		if type(data) == "table" then
+			cosmetics = data
+			renderLocker()
+		end
+	end))
 	Wallet.OnChanged(function()
 		render()
 	end)
@@ -127,12 +247,15 @@ function TanksPanelController:Start()
 		title = "Tanks",
 		icon = "🛡",
 		order = 1,
+		size = PANEL_SIZE,
 		build = build,
 		onOpen = function()
 			RequestProgressionData:Fire({})
+			RequestCosmetics:Fire({})
 		end,
 	})
 	RequestProgressionData:Fire({})
+	RequestCosmetics:Fire({})
 end
 
 return TanksPanelController

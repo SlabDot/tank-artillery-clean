@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -7,6 +8,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local TankModel = require(script.Parent.Parent:WaitForChild("TankModel"))
+local TankPaint = require(script.Parent.Parent:WaitForChild("TankPaint"))
 
 type TankView = ArenaContext.TankView
 
@@ -25,10 +27,12 @@ local EDGE_ARROW_INSET = 16
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
 local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
+local SKIN_CHECK_SECONDS = 1
 
 local TankViews = {}
 
 local tagLayout = { width = 0, viewport = Vector2.zero }
+local skins = { shown = {} :: { [number]: string }, checkedAt = 0 }
 
 local function isMe(tank: TankView): boolean
 	return tank.userId == ArenaContext.player.UserId
@@ -262,6 +266,26 @@ local function updateArrows()
 	end
 end
 
+-- A skin attribute can land after the tank was built (slow data load); a player who left keeps the last look.
+local function refreshSkins()
+	local now = os.clock()
+	if now - skins.checkedAt < SKIN_CHECK_SECONDS then
+		return
+	end
+	skins.checkedAt = now
+	for _, tank in ArenaContext.tankOrder do
+		local model = tank.model
+		if not model or not Players:GetPlayerByUserId(tank.userId) then
+			continue
+		end
+		local skinId = TankPaint.SkinIdOf(tank.userId)
+		if skins.shown[tank.userId] ~= skinId then
+			skins.shown[tank.userId] = skinId
+			TankModel.ApplyScheme(model, TankPaint.SchemeOf(skinId))
+		end
+	end
+end
+
 function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 	local folder = ArenaContext.MakeFolder("Tanks", container)
 	for index, row in rows do
@@ -271,7 +295,9 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		end
 		ArenaContext.tanks[tank.userId] = tank
 		table.insert(ArenaContext.tankOrder, tank)
-		local model = TankModel.Build(tank.color, folder, `Tank_{tank.userId}`)
+		local skinId = TankPaint.SkinIdOf(tank.userId)
+		skins.shown[tank.userId] = skinId
+		local model = TankModel.Build(tank.color, folder, `Tank_{tank.userId}`, TankPaint.SchemeOf(skinId))
 		tank.model = model
 		buildTag(tank, model.hull)
 		placeTank(tank)
@@ -333,6 +359,7 @@ function TankViews.Animate(dt: number)
 			marker.Position = UDim2.fromOffset(0, -bob * 10)
 		end
 	end
+	refreshSkins()
 end
 
 function TankViews.UpdateOverlays()
@@ -342,6 +369,7 @@ end
 
 function TankViews.Reset()
 	tagLayout.width = 0
+	table.clear(skins.shown)
 end
 
 return TankViews

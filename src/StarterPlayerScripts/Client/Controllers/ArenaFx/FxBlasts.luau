@@ -6,6 +6,7 @@ local FxArena = require(script.Parent.FxArena)
 local FxBits = require(script.Parent.FxBits)
 local FxBursts = require(script.Parent.FxBursts)
 local FxCamera = require(script.Parent.FxCamera)
+local FxExplosionStyle = require(script.Parent.FxExplosionStyle)
 local FxLabels = require(script.Parent.FxLabels)
 local FxPartPool = require(script.Parent.FxPartPool)
 
@@ -37,26 +38,26 @@ function FxBlasts.GlowBall(position: Vector3, diameter: number, color: Color3, l
 	return ball
 end
 
-local function flashLight(flash: Part, radius: number, delay: number)
+local function flashLight(flash: Part, radius: number, delay: number, hot: Color3)
 	if FxArena.quality.low then
 		return
 	end
 	local light = Instance.new("PointLight")
-	light.Color = BLAST.FireballHot
+	light.Color = hot
 	light.Range = math.min(MAX_LIGHT_RANGE, radius * BLAST.LightRangePerRadius)
 	light.Brightness = BLAST.LightBrightness
 	light.Parent = flash
 	FxArena.Tween(light, BLAST.LightSeconds, { Brightness = 0 }, QUAD, OUT, delay)
 end
 
-local function puffs(position: Vector3, radius: number, color: Color3, delay: number)
+local function puffs(position: Vector3, radius: number, color: Color3, delay: number, hot: Color3)
 	local rng = FxArena.rng
 	for index = 1, FxArena.Count(BLAST.FireballPuffs) do
 		local offset =
 			Vector3.new(rng:NextNumber(-0.5, 0.5) * radius, rng:NextNumber(-0.2, 0.6) * radius, rng:NextNumber(-1, 1))
 		local puffDelay = delay + index * 0.04
 		local seconds = BLAST.FireballSeconds * rng:NextNumber(0.8, 1.2)
-		local tint = color:Lerp(BLAST.FireballHot, rng:NextNumber())
+		local tint = color:Lerp(hot, rng:NextNumber())
 		local puff = FxBlasts.GlowBall(position + offset, radius * 0.25, tint, puffDelay + seconds + 0.1)
 		if puff then
 			puff.Transparency = 0.1
@@ -66,12 +67,13 @@ local function puffs(position: Vector3, radius: number, color: Color3, delay: nu
 	end
 end
 
-local function fireball(position: Vector3, radius: number, color: Color3, delay: number)
+local function fireball(position: Vector3, radius: number, color: Color3, delay: number, hot: Color3?)
+	local glow = hot or BLAST.FireballHot
 	local flash = FxBlasts.GlowBall(position, radius * BLAST.FlashScale * 0.5, WHITE, delay + BLAST.LightSeconds + 0.1)
 	if flash then
 		local goal = { Size = Vector3.one * radius * BLAST.FlashScale, Transparency = 1 }
 		FxArena.Tween(flash, BLAST.FlashSeconds, goal, QUAD, OUT, delay)
-		flashLight(flash, radius, delay)
+		flashLight(flash, radius, delay, glow)
 	end
 
 	local ball = FxBlasts.GlowBall(position, radius * 0.4, color, delay + BLAST.FireballSeconds + 0.1)
@@ -86,12 +88,12 @@ local function fireball(position: Vector3, radius: number, color: Color3, delay:
 		local goal = { Size = Vector3.one * radius * 1.2, Transparency = 1 }
 		FxArena.Tween(core, BLAST.FireballSeconds * 0.6, goal, QUAD, OUT, delay)
 	end
-	puffs(position, radius, color, delay)
+	puffs(position, radius, color, delay, glow)
 end
 
-local function smoke(position: Vector3, scale: number, count: number)
+local function smoke(position: Vector3, scale: number, count: number, tint: ColorSequence?)
 	FxBursts.Emit(position, count, {
-		color = ColorSequence.new(SMOKE_DARK, SMOKE_LIGHT),
+		color = tint or ColorSequence.new(SMOKE_DARK, SMOKE_LIGHT),
 		size = FxArena.Fade(3 * scale, 9 * scale),
 		transparency = FxArena.Fade(0.4, 1),
 		lifetime = NumberRange.new(BLAST.SmokeLife * 0.6, BLAST.SmokeLife),
@@ -133,7 +135,7 @@ local function chunks(position: Vector3, radius: number, crater: number)
 	end
 end
 
-local function embers(position: Vector3)
+local function embers(position: Vector3, colors: { Color3 }?)
 	local rng = FxArena.rng
 	for _ = 1, FxArena.Count(BLAST.EmberCount) do
 		local theta = math.rad(rng:NextNumber(20, 160))
@@ -142,7 +144,7 @@ local function embers(position: Vector3)
 			position = position,
 			velocity = Vector3.new(math.cos(theta) * speed, math.sin(theta) * speed, rng:NextNumber(-2, 2)),
 			size = Vector3.one * rng:NextNumber(0.25, 0.45),
-			color = BLAST.EmberColor:Lerp(BLAST.FireballHot, rng:NextNumber()),
+			color = if colors then FxArena.Pick(colors) else BLAST.EmberColor:Lerp(BLAST.FireballHot, rng:NextNumber()),
 			life = rng:NextNumber(0.6, 1.1),
 			gravity = 35,
 			neon = true,
@@ -181,11 +183,12 @@ end
 
 function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, style: FxArena.Style, delay: number)
 	local position = FxArena.World(x, y, 0)
-	fireball(position, radius, style.color, delay)
+	local look = FxExplosionStyle.For(FxArena.lastShooter, style.color, BLAST.FireballHot)
+	fireball(position, radius, look.color, delay, look.hot)
 	FxLabels.Ring(position, {
 		from = radius * 0.4,
 		to = radius * 3.6,
-		color = style.color,
+		color = look.ring,
 		seconds = BLAST.RingSeconds,
 		thickness = BLAST.RingStroke,
 		delay = delay,
@@ -199,10 +202,11 @@ function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, st
 		delay = delay,
 	})
 	chunks(position, radius, crater)
-	embers(position)
+	embers(position, look.sparks)
 	local scale = radius / 12
 	dust(position, scale)
-	smoke(position, scale, BLAST.SmokePuffs)
+	smoke(position, scale, BLAST.SmokePuffs, look.smoke)
+	FxExplosionStyle.Glyphs(position, radius, look, delay)
 end
 
 function FxBlasts.KillBoom(spot: FxArena.TankSpot)

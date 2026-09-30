@@ -8,6 +8,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local ShopConfig = require(ReplicatedStorage.Shared.Config.ShopConfig)
@@ -26,6 +27,7 @@ local ShopService = {}
 local log = Log.new("ShopService")
 local entries: { [string]: ShopConfig.Entry } = {}
 local lastAction: { [Player]: number } = {}
+local snapshotQueued: { [Player]: boolean } = {}
 
 for _, category in ShopConfig.Categories do
 	for _, entry in category.entries do
@@ -169,7 +171,18 @@ function ShopService:SendSnapshot(player: Player)
 		end
 		table.insert(categories, { id = category.id, name = category.name, order = category.order, entries = rows })
 	end
-	ShopSnapshot:FireClient(player, { categories = categories })
+	local ownedSkins = {}
+	if type(data.OwnedSkins) == "table" then
+		for skinId, owned in data.OwnedSkins do
+			if owned == true then
+				ownedSkins[skinId] = true
+			end
+		end
+	end
+	ShopSnapshot:FireClient(player, {
+		categories = categories,
+		premium = { paidRandomAllowed = RandomItemPolicy.IsAllowed(player), ownedSkins = ownedSkins },
+	})
 end
 
 function ShopService:Init() end
@@ -198,8 +211,27 @@ function ShopService:Start()
 		ShopResult:FireClient(player, { entryId = data.cosmeticId, ok = ok, reason = reason })
 	end)
 
+	-- Deferred and coalesced: Changed fires inside receipt grants, which must not yield, and a
+	-- 100-crate purchase changes OwnedSkins many times in one go.
+	Loader.DataManager.Changed:Connect(function(player: Player, path: string)
+		if snapshotQueued[player] or string.split(path, ".")[1] ~= "OwnedSkins" then
+			return
+		end
+		snapshotQueued[player] = true
+		task.defer(function()
+			snapshotQueued[player] = nil
+			if player.Parent then
+				self:SendSnapshot(player)
+			end
+		end)
+	end)
+	PlayerProfile.OnLoaded(function(player)
+		RandomItemPolicy.IsAllowed(player)
+	end)
+
 	Players.PlayerRemoving:Connect(function(player)
 		lastAction[player] = nil
+		snapshotQueued[player] = nil
 	end)
 end
 

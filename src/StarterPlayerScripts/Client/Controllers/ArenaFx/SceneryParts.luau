@@ -120,6 +120,32 @@ function SceneryParts.Gradient(part: BasePart, face: Enum.NormalId, keys: { Colo
 	gui.Parent = part
 end
 
+-- Unlit flat art over the camera-facing side, so its colours match the uploaded image.
+function SceneryParts.Art(part: BasePart, image: string)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Art"
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(1024, math.max(1, math.round(1024 * part.Size.Y / part.Size.X)))
+	gui.LightInfluence = 0
+	-- Draws over a gradient SurfaceGui already on the same face (the sky sheet).
+	gui.ZOffset = 1
+
+	local label = Instance.new("ImageLabel")
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Size = UDim2.fromScale(1, 1)
+	label.Image = image
+	label.Parent = gui
+	gui.Parent = part
+end
+
+function SceneryParts.Image(name: string, size: Vector2, image: string, cframe: CFrame, parent: Instance): Part
+	local part = SceneryParts.Part(name, Vector3.new(size.X, size.Y, 0.2), WHITE, cframe, parent, { transparency = 1 })
+	SceneryParts.Art(part, image)
+	return part
+end
+
 function SceneryParts.Jitter(color: Color3, rng: Random, amount: number): Color3
 	local shift = rng:NextNumber(-amount, amount)
 	return Color3.new(

@@ -30,6 +30,9 @@ end
 
 local function buildBack(context: SceneryContext.Context, folder: Folder)
 	local rng, theme = context.rng, context.theme
+	if #theme.decor == 0 then
+		return
+	end
 	local placed: { number } = {}
 	local tries = 0
 	while #placed < DECOR.BackCount and tries < DECOR.BackCount * PLACE_TRIES_PER_ITEM do
@@ -70,6 +73,9 @@ function SceneryDecor.Build(context: SceneryContext.Context, terrainHeights: Ter
 	heights = terrainHeights
 	local folder = SceneryParts.Folder("Decor", context.root)
 	buildBack(context, SceneryParts.Folder("Back", folder))
+	if context.theme.cap then
+		return
+	end
 	local front = SceneryParts.Folder("Front", folder)
 	local flowers = context.theme.flowers
 	for _ = 1, FxQuality.Count(context.quality, DECOR.FrontCount) do

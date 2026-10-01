@@ -55,7 +55,7 @@ local function animate(dt: number)
 	ScenerySky.Step(clock)
 	SceneryClouds.Step(dt, drift)
 	SceneryCritters.Step(clock, dt, drift)
-	SceneryBackdrop.Step(clock, dt)
+	SceneryBackdrop.Step(clock, dt, drift)
 	SceneryUnderground.Step(clock)
 	FxMover.Flush()
 end
@@ -123,7 +123,7 @@ local function build(data: { [string]: any })
 	}
 	SceneryLighting.Apply(theme, context.quality, janitor)
 	ScenerySky.Build(context)
-	SceneryBackdrop.Build(context)
+	SceneryBackdrop.Build(context, heights)
 	SceneryRidges.Build(context)
 	if theme.clouds then
 		SceneryClouds.Build(context)
@@ -162,6 +162,7 @@ local function onBlast(data: any)
 		end
 	end
 	SceneryDecor.Prune(first, last)
+	SceneryBackdrop.Settle(heights)
 end
 
 local function onTurn(data: any)

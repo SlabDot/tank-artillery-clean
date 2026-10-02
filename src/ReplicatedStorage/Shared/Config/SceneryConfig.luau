@@ -18,8 +18,15 @@ export type Theme = {
 	fringe: Color3?,
 	-- A painted grass strip (SceneryConfig.GrassCaps) laid along the surface instead of flat grass colour.
 	cap: string?,
-	-- Colour of freshly dug ground; the top soil stripe when absent.
+	-- A vector ground (SceneryConfig.VectorGrounds): the mesh ground drawn from flat-coloured shapes, no images.
+	vector: string?,
+	-- A painted dirt image (SceneryConfig.DirtArts) shown through the ground below the surface.
+	dirt: string?,
+	-- Colour of freshly dug ground; the top soil stripe when absent. When set, upper soil stripes dug through
+	-- also turn this colour, so a crater shows plain dirt instead of the stripes.
 	dug: Color3?,
+	-- Thin outline along dug ground; a lighter `dug` when absent.
+	dugEdge: Color3?,
 	ridges: { Color3 },
 	ridgeLayers: { number },
 	ridgeScale: number,
@@ -514,9 +521,12 @@ SceneryConfig.Themes = {
 		grassEdge = rgb(176, 236, 20),
 		grass = rgb(120, 194, 8),
 		cap = "MeadowGrassCap",
-		dug = rgb(165, 82, 38),
-		soil = { layer(112, 56, 30, 0.6), layer(186, 93, 38, 10), layer(150, 74, 34, 0) },
-		rock = { layer(130, 64, 32, 12), layer(160, 82, 38, 3), layer(116, 58, 30, 22), layer(98, 50, 28, 0) },
+		vector = "Meadow",
+		dirt = "MeadowDirt",
+		dug = rgb(178, 94, 44),
+		dugEdge = rgb(120, 58, 28),
+		soil = { layer(112, 56, 30, 0.6), layer(178, 94, 44, 0) },
+		rock = { layer(134, 66, 37, 0) },
 		buried = { "stone", "stone", "stone", "stone", "root", "root" },
 		buriedColors = { rgb(214, 160, 110), rgb(190, 136, 96) },
 		glow = rgb(255, 220, 120),
@@ -731,10 +741,121 @@ SceneryConfig.LayerSets = {
 -- Painted grass strips, straightened from the art and made to tile. SurfaceRow is the pixel row where the ground
 -- surface sits (tufts stick up above it); Height is the strip's height in studs, which also sets how long one
 -- repeat of the texture is along the ground.
-export type GrassCap = { Pixels: Vector2, SurfaceRow: number, Height: number }
+-- Beam is the same strip turned on its side, as a Beam draws its texture's rows along its length. Ends are rounded
+-- pieces laid where the grass meets dug ground, so it rolls off the rim instead of stopping square.
+-- A strip the mesh ground draws along the surface: Images are used chunk by chunk in turn, each one chunk
+-- (Ground.Mesh.ChunkStuds) long; SurfaceRow and Rows are pixel rows (ground surface, image height); Height is
+-- the strip's height in studs.
+export type SurfaceStrip = { Images: { string }, SurfaceRow: number, Rows: number, Height: number }
+export type GrassCap = {
+	Pixels: Vector2,
+	SurfaceRow: number,
+	Height: number,
+	Beam: string,
+	-- Mesh ground art.
+	Mesh: SurfaceStrip,
+	Ends: { Left: string, Right: string, Pixels: Vector2 }?,
+}
 SceneryConfig.GrassCaps = {
-	MeadowGrassCap = { Pixels = Vector2.new(905, 72), SurfaceRow = 14, Height = 4.4 },
+	MeadowGrassCap = {
+		Pixels = Vector2.new(905, 72),
+		SurfaceRow = 14,
+		-- 60 studs per repeat of the 905 x 72 strip, one mesh chunk.
+		Height = 60 * 72 / 905,
+		Beam = "MeadowGrassBeam",
+		-- Drawn for the mesh ground at 1024 x 176 per 30 studs: crisp at any zoom, tiles seamlessly.
+		Mesh = { Images = { "MeadowGrassHD" }, SurfaceRow = 40, Rows = 176, Height = 30 * 176 / 1024 },
+		Ends = { Left = "MeadowGrassCapEndL", Right = "MeadowGrassCapEndR", Pixels = Vector2.new(80, 72) },
+	},
 } :: { [string]: GrassCap }
+
+-- A tiling dirt image laid on the ground's own faces as a Texture pinned to the world: TileStuds wide (it repeats
+-- sideways) and tall, with its top row at world height Top. Strata in it stay at fixed heights as craters cut in.
+-- Mesh ground uses sharper art: Upper covers Top down to Split and Lower covers Split down to the bottom, both
+-- repeating every Period studs.
+export type DirtArt = {
+	Image: string,
+	TileStuds: Vector2,
+	Top: number,
+	Mesh: { Upper: string, Lower: string, Split: number, Period: number, Crust: SurfaceStrip },
+}
+SceneryConfig.DirtArts = {
+	MeadowDirt = {
+		Image = "MeadowDirtTile",
+		TileStuds = Vector2.new(120, 140),
+		Top = 100,
+		Mesh = {
+			Upper = "MeadowDirtUpper",
+			Lower = "MeadowDirtLower",
+			Split = 30,
+			Period = 60,
+			-- Scorched crust that lines dug ground, drawn at 1024 x 112 per 30 studs like the grass.
+			Crust = { Images = { "MeadowCrust" }, SurfaceRow = 18, Rows = 112, Height = 30 * 112 / 1024 },
+		},
+	},
+} :: { [string]: DirtArt }
+
+-- Ground drawn as flat-coloured geometry, so it stays sharp at any zoom. Depths are studs into the ground along
+-- its normal (negative is above the surface); strata are fixed-height wavy bands, each Base studs up with waves of
+-- { period, amplitude, phase }.
+export type VectorGround = {
+	Bottom: number,
+	Dirt: Color3,
+	Strata: { { Color: Color3, Base: number, Waves: { { number } } } },
+	Grass: {
+		Highlight: Color3,
+		Body: Color3,
+		Shade: Color3,
+		Scallop: Color3,
+		Rim: Color3,
+		Lift: number,
+		HighlightDepth: number,
+		BodyDepth: number,
+		Depth: number,
+		ScallopRadius: NumberRange,
+		ScallopSpacing: NumberRange,
+		RimWidth: number,
+	},
+	Tufts: { Light: Color3, Dark: Color3, Spacing: NumberRange, Height: NumberRange, Blades: NumberRange },
+	Crust: { Burnt: Color3, Scorched: Color3, BurntDepth: number, Depth: number },
+}
+SceneryConfig.VectorGrounds = {
+	Meadow = {
+		Bottom = -60,
+		Dirt = Color3.fromRGB(178, 94, 44),
+		Strata = {
+			{ Color = Color3.fromRGB(141, 70, 40), Base = 26, Waves = { { 60, 2.6, 0.4 }, { 30, 1.2, 2.1 }, { 15, 0.4, 1 } } },
+			{ Color = Color3.fromRGB(128, 63, 36), Base = 8, Waves = { { 60, 2, 2.6 }, { 30, 0.9, 0.3 }, { 20, 0.35, 1.7 } } },
+		},
+		Grass = {
+			Highlight = Color3.fromRGB(186, 240, 24),
+			Body = Color3.fromRGB(122, 196, 10),
+			Shade = Color3.fromRGB(98, 170, 16),
+			Scallop = Color3.fromRGB(74, 146, 18),
+			Rim = Color3.fromRGB(112, 56, 30),
+			Lift = 0.06,
+			HighlightDepth = 0.38,
+			BodyDepth = 1.3,
+			Depth = 1.95,
+			ScallopRadius = NumberRange.new(0.45, 0.72),
+			ScallopSpacing = NumberRange.new(1.05, 1.4),
+			RimWidth = 0.16,
+		},
+		Tufts = {
+			Light = Color3.fromRGB(132, 208, 30),
+			Dark = Color3.fromRGB(92, 170, 20),
+			Spacing = NumberRange.new(1.8, 3.6),
+			Height = NumberRange.new(0.5, 0.95),
+			Blades = NumberRange.new(3, 5),
+		},
+		Crust = {
+			Burnt = Color3.fromRGB(70, 40, 26),
+			Scorched = Color3.fromRGB(120, 64, 34),
+			BurntDepth = 0.4,
+			Depth = 1.05,
+		},
+	},
+} :: { [string]: VectorGround }
 
 -- Counts are the full-detail values; touch screens and low graphics scale them by Quality.
 SceneryConfig.Quality = {
@@ -840,6 +961,15 @@ SceneryConfig.Scenery = {
 		SurfaceStride = 3,
 		SoilStride = 3,
 		-- Scalloped edge under the grass for themes with a `fringe` colour.
+		-- Vector mesh ground (Arena/GroundMesh) for themes with `vector`, when the engine allows editable meshes.
+		Mesh = {
+			Enabled = true,
+			-- Grass thins out and the crater crust thins in over this many studs past dug ground.
+			Spill = 2.5,
+			-- Ground must drop at least this far in one blast to lose its grass; a crater's softened rim only
+			-- sinks a little and keeps it.
+			DigDepth = 0.4,
+		},
 		FringeSpacing = 1.1,
 		FringeSize = 2.1,
 		-- Drawn points per terrain column: the surface is a smooth curve through the column heights.

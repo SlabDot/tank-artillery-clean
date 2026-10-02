@@ -34,6 +34,8 @@ local FxArena = {
 	quality = { low = false, countScale = 1 } :: FxQuality.Profile,
 	folders = nil :: Folders?,
 	grassColor = FX.Debris.Colors[#FX.Debris.Colors],
+	-- Painted-grass maps skip blast scorch tiles, which read as black blocks against the art.
+	scorches = true,
 }
 
 function FxArena.World(x: number, y: number, z: number): Vector3

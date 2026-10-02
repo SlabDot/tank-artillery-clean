@@ -81,6 +81,7 @@ local function clear()
 	FxArena.slowUntil = 0
 	FxArena.lastShooter = 0
 	FxArena.grassColor = FX.Debris.Colors[#FX.Debris.Colors]
+	FxArena.scorches = true
 	table.clear(FxArena.tankSpots)
 	table.clear(FxArena.heights)
 	resetHelpers(nil)
@@ -154,7 +155,9 @@ local function build(data: { [string]: any })
 		FxArena.wind = data.wind
 	end
 	if type(data.seed) == "number" then
-		FxArena.grassColor = SceneryConfig.MapForSeed(data.seed).grass
+		local theme = SceneryConfig.MapForSeed(data.seed)
+		FxArena.grassColor = theme.grass
+		FxArena.scorches = theme.cap == nil
 	end
 
 	local folders = makeFolders()
@@ -261,7 +264,9 @@ local function onBlast(data: any)
 	local style = if type(data.weaponId) == "string" then FxArena.StyleOf(data.weaponId) else lastStyle
 	FxBlasts.Blast(x, y, radius, crater, style, hitstop)
 	FxWeapons.Blast(data, style)
-	FxScorches.Lay(x, crater)
+	if FxArena.scorches then
+		FxScorches.Lay(x, crater)
+	end
 	FxCamera.Shake(radius * CAMERA.ShakePerRadius * (if hitstop > 0 then CAMERA.ShakeBigBonus else 1))
 
 	if hitstop > 0 then

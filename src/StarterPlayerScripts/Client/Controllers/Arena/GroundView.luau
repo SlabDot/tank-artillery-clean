@@ -6,6 +6,8 @@ local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
+local GroundMesh = require(script.Parent:WaitForChild("GroundMesh"))
+local Log = require(ReplicatedStorage.Shared.Util.Log)
 
 local GROUND = SceneryConfig.Scenery.Ground
 local SAG_ALLOWANCE = GROUND.GrassBand / 2
@@ -21,6 +23,7 @@ local ROCK_DEPTH = 320
 local FRINGE_Z = GROUND_FRONT_Z + 0.05
 local CAP_Z = GROUND_FRONT_Z + 0.1
 local CAP_OVERLAP = 0.12
+local BEAM_SEGMENTS = 2
 local FACE_CAMERA = CFrame.Angles(0, math.pi / 2, 0)
 
 type Piece = { body: Part?, slope: WedgePart?, color: Color3 }
@@ -30,19 +33,33 @@ type Layer = {
 	z: number,
 	stride: number,
 	dug: Color3?,
+	textured: boolean,
 	folder: Folder,
 	pieces: { Piece },
 }
-type Band = { name: string, offset: number, color: Color3, dug: Color3?, stride: number, toFloor: boolean }
+type Band = {
+	name: string,
+	offset: number,
+	color: Color3,
+	dug: Color3?,
+	stride: number,
+	toFloor: boolean,
+	textured: boolean,
+}
 type Scallop = { part: Part, x: number }
-type Cap = { part: Part, gui: SurfaceGui, label: ImageLabel }
+type Card = { part: Part, gui: SurfaceGui, label: ImageLabel }
+type Cap = { beam: Beam, tip: Card? }
 
 local GroundView = {}
+
+local log = Log.new("GroundView")
 
 local layers: { Layer } = {}
 local scallops: { Scallop } = {}
 local caps: { Cap } = {}
 local capSpec: SceneryConfig.GrassCap? = nil
+local capPoints: { Attachment } = {}
+local dirtSpec: SceneryConfig.DirtArt? = nil
 
 local function lastColumnPoint(): number
 	return ArenaConfig.Columns + 2
@@ -181,6 +198,29 @@ local function slopeFor(piece: Piece, layer: Layer, index: number): WedgePart
 	return created
 end
 
+-- Lays the dirt image on a face, offset so the texture is pinned to the world: every piece shows its own patch
+-- of one continuous painting, and the wedges' triangle faces clip it to the slope.
+local function paintDirt(part: BasePart, face: Enum.NormalId, left: number, top: number)
+	local spec = dirtSpec
+	if not spec then
+		return
+	end
+	local texture = part:FindFirstChild("Dirt") :: Texture?
+	if not texture then
+		local created = Instance.new("Texture")
+		created.Name = "Dirt"
+		created.Texture = ImagesConfig.Backdrop(spec.Image)
+		created.StudsPerTileU = spec.TileStuds.X
+		created.StudsPerTileV = spec.TileStuds.Y
+		created.Parent = part
+		texture = created
+	end
+	local dirt = texture :: Texture
+	dirt.Face = face
+	dirt.OffsetStudsU = left % spec.TileStuds.X
+	dirt.OffsetStudsV = (spec.Top - top) % spec.TileStuds.Y
+end
+
 -- Parts are only created once a span first needs them, so flat spans get no wedge. Pieces overlap their
 -- neighbours by a hair so no background shows through rounding cracks. A body only reaches into the next
 -- span where that span's surface stays above it, so the overlap never pokes out.
@@ -200,6 +240,9 @@ local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, l
 		body.Transparency = 0
 		body.Size = Vector3.new(width, low - bottom, GROUND_SHEET)
 		body.Position = origin + Vector3.new(a.X - left + width / 2, (low + bottom) / 2, layer.z)
+		if layer.textured then
+			paintDirt(body, Enum.NormalId.Back, a.X - left, low)
+		end
 	elseif piece.body then
 		piece.body.Transparency = 1
 	end
@@ -214,6 +257,11 @@ local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, l
 		slope.Size = Vector3.new(GROUND_SHEET, rise, run)
 		slope.CFrame =
 			CFrame.fromMatrix(origin + Vector3.new((a.X + b.X) / 2, base + rise / 2, layer.z), depthAxis, Vector3.yAxis)
+		if layer.textured then
+			-- Local +X is the depth axis, so the triangle face toward the camera is Left or Right with it.
+			local face = if b.Y > a.Y then Enum.NormalId.Left else Enum.NormalId.Right
+			paintDirt(slope, face, a.X, high)
+		end
 	elseif piece.slope then
 		piece.slope.Transparency = 1
 	end
@@ -254,11 +302,20 @@ end
 
 -- Flat, full-width strata under the playfield. Ground can never be dug below ArenaConfig.MinHeight,
 -- so nothing here ever needs repainting.
-local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum })
+local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum }, start: number)
 	local folder = ArenaContext.MakeFolder("Bedrock", ground)
 	local origin = ArenaContext.origin
 	local width = Terrain.Width()
-	local top = 0
+	local top = start
+	local spec = dirtSpec
+	if spec then
+		local depth = spec.TileStuds.Y - spec.Top
+		local slab = ArenaContext.MakePart(Vector3.new(width, depth, GROUND_SHEET), rock[1].color, folder)
+		slab.Name = "PaintedDirt"
+		slab.Position = origin + Vector3.new(width / 2, -depth / 2, GROUND_FRONT_Z)
+		paintDirt(slab, Enum.NormalId.Back, 0, 0)
+		top = -depth
+	end
 	for index, stratum in rock do
 		local height = if index < #rock then stratum.thickness else ROCK_DEPTH + top
 		local slab = ArenaContext.MakePart(Vector3.new(width, height, GROUND_SHEET), stratum.color, folder)
@@ -271,22 +328,27 @@ end
 local function bandsFor(theme: SceneryConfig.Theme): { Band }
 	local soil = theme.soil
 	local topSoil = theme.dug or soil[1].color
+	local textured = theme.dirt ~= nil
+	-- Under painted grass the flat bands are dirt, so nothing green peeks out where the strip rounds off a rim.
+	local hidden = if theme.cap then topSoil else nil
 	local bands: { Band } = {
 		{
 			name = "GrassEdge",
 			offset = 0,
-			color = theme.grassEdge,
-			dug = topSoil:Lerp(WHITE, GROUND.DugEdgeLighten),
+			color = hidden or theme.grassEdge,
+			dug = theme.dugEdge or topSoil:Lerp(WHITE, GROUND.DugEdgeLighten),
 			stride = GROUND.SurfaceStride,
 			toFloor = false,
+			textured = false,
 		},
 		{
 			name = "Grass",
 			offset = GROUND.EdgeBand,
-			color = theme.grass,
-			dug = topSoil:Lerp(WHITE, GROUND.DugGrassLighten),
+			color = hidden or theme.grass,
+			dug = theme.dug or topSoil:Lerp(WHITE, GROUND.DugGrassLighten),
 			stride = GROUND.SurfaceStride,
 			toFloor = true,
+			textured = textured,
 		},
 	}
 	local offset = GROUND.EdgeBand + GROUND.GrassBand
@@ -294,9 +356,11 @@ local function bandsFor(theme: SceneryConfig.Theme): { Band }
 		table.insert(bands, {
 			name = `Soil_{index}`,
 			offset = offset,
-			color = stratum.color,
+			color = if hidden and index < #soil then hidden else stratum.color,
+			dug = if theme.dug and index < #soil then theme.dug else nil,
 			stride = GROUND.SoilStride,
 			toFloor = index == #soil,
+			textured = textured,
 		})
 		offset += stratum.thickness
 	end
@@ -322,8 +386,95 @@ local function buildFringe(ground: Folder, color: Color3)
 	end
 end
 
--- One card of the painted grass strip per drawn grass span, tilted to the span. The texture is picked by x, so
--- neighbouring cards always continue it, and a dug span drops its grass.
+local function makeCard(name: string, image: string, parent: Instance): Card
+	local part = ArenaContext.MakePart(Vector3.one, WHITE, parent)
+	part.Name = name
+	part.Transparency = 1
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.LightInfluence = 0
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(64, 64)
+	local label = Instance.new("ImageLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Image = image
+	label.Parent = gui
+	gui.Parent = part
+	return { part = part, gui = gui, label = label }
+end
+
+local function placeCard(card: Card, middle: Vector2, along: Vector2, size: Vector2, z: number)
+	card.part.Size = Vector3.new(size.X, size.Y, 0.05)
+	card.part.CFrame = CFrame.fromMatrix(
+		ArenaContext.origin + Vector3.new(middle.X, middle.Y, z),
+		Vector3.new(along.X, along.Y, 0),
+		Vector3.new(-along.Y, along.X, 0)
+	)
+end
+
+local function grassGone(index: number): boolean
+	local layer = layers[1]
+	local piece = layer and layer.pieces[index]
+	return piece ~= nil and layer.dug ~= nil and piece.color == layer.dug
+end
+
+-- The last grass span before dug ground gets a rounded end piece laid back over its neighbours, so the grass
+-- rolls off the rim; the span's own square card is hidden under it.
+local function paintTip(
+	cap: Cap,
+	spec: SceneryConfig.GrassCap,
+	side: string?,
+	a: Vector2,
+	b: Vector2,
+	along: Vector2
+)
+	local ends = spec.Ends
+	if not side or not ends then
+		if cap.tip then
+			cap.tip.gui.Enabled = false
+		end
+		return
+	end
+	local image = ImagesConfig.Backdrop(if side == "Right" then ends.Right else ends.Left)
+	local tip = cap.tip or makeCard("CapEnd", image, (cap.beam.Parent :: Instance).Parent :: Instance)
+	cap.tip = tip
+	tip.label.Image = image
+	local height = spec.Height
+	local length = height * ends.Pixels.X / ends.Pixels.Y
+	local above = spec.SurfaceRow / spec.Pixels.Y * height
+	local up = Vector2.new(-along.Y, along.X)
+	local anchor = if side == "Right" then b + along * CAP_OVERLAP else a - along * CAP_OVERLAP
+	local inward = if side == "Right" then -along else along
+	local middle = anchor + inward * (length / 2) + up * (above - height / 2)
+	placeCard(tip, middle, along, Vector2.new(length, height), CAP_Z + 0.02)
+	tip.gui.Enabled = true
+end
+
+local function capPoint(layer: Layer, index: number): Vector2
+	return layerPoint(layer, math.clamp(index, 1, pointCount(layer)))
+end
+
+-- Each surface point carries an attachment set below the surface by the strip's offset, aimed along the ground.
+-- Neighbouring beams share these, so the ribbon bends smoothly from one span into the next.
+local function placeCapPoint(index: number)
+	local spec, layer, attachment = capSpec, layers[1], capPoints[index]
+	if not spec or not layer or not attachment then
+		return
+	end
+	local here = capPoint(layer, index)
+	local direction = capPoint(layer, index + 1) - capPoint(layer, index - 1)
+	local along = if direction.Magnitude > 1e-6 then direction.Unit else Vector2.xAxis
+	local up = Vector2.new(-along.Y, along.X)
+	local height = spec.Height
+	local centre = here + up * (spec.SurfaceRow / spec.Pixels.Y * height - height / 2)
+	attachment.WorldPosition = ArenaContext.origin + Vector3.new(centre.X, centre.Y, CAP_Z)
+	attachment.WorldAxis = Vector3.new(along.X, along.Y, 0)
+	attachment.WorldSecondaryAxis = Vector3.new(up.X, up.Y, 0)
+end
+
+-- One beam of the painted grass per drawn span. Its texture repeat is stretched by the span's slope and offset by
+-- x, so the strip lines up with its neighbours however the ground tilts or gets dug.
 local function paintCap(index: number)
 	local spec, cap, layer = capSpec, caps[index], layers[1]
 	if not spec or not cap or not layer or index >= pointCount(layer) then
@@ -332,29 +483,24 @@ local function paintCap(index: number)
 	local a, b = layerPoint(layer, index), layerPoint(layer, index + 1)
 	local span = b - a
 	local length = span.Magnitude
-	if length < 1e-3 then
-		cap.gui.Enabled = false
+	if length < 1e-3 or span.X < 1e-3 or grassGone(index) then
+		cap.beam.Enabled = false
+		paintTip(cap, spec, nil, a, b, Vector2.xAxis)
 		return
 	end
-	local along = span / length
-	local up = Vector2.new(-along.Y, along.X)
-	local height = spec.Height
-	local above = spec.SurfaceRow / spec.Pixels.Y * height
-	local middle = (a + b) / 2 + up * (above - height / 2)
-	cap.part.Size = Vector3.new(length + CAP_OVERLAP * 2, height, 0.05)
-	cap.part.CFrame = CFrame.fromMatrix(
-		ArenaContext.origin + Vector3.new(middle.X, middle.Y, CAP_Z),
-		Vector3.new(along.X, along.Y, 0),
-		Vector3.new(up.X, up.Y, 0)
-	)
-	local repeatLength = spec.Pixels.X / spec.Pixels.Y * height
-	local startX = a.X - CAP_OVERLAP * along.X
-	local pixels = (span.X + CAP_OVERLAP * 2 * along.X) / repeatLength * spec.Pixels.X
-	local offset = math.min(startX % repeatLength / repeatLength * spec.Pixels.X, spec.Pixels.X - pixels)
-	cap.label.ImageRectOffset = Vector2.new(offset, 0)
-	cap.label.ImageRectSize = Vector2.new(pixels, spec.Pixels.Y)
-	local piece = layer.pieces[index]
-	cap.gui.Enabled = not (piece and layer.dug and piece.color == layer.dug)
+	local repeatLength = spec.Pixels.X / spec.Pixels.Y * spec.Height
+	local beam = cap.beam
+	beam.CurveSize0 = length / 3
+	beam.CurveSize1 = length / 3
+	beam.TextureLength = repeatLength * length / span.X
+	beam:SetTextureOffset(a.X / repeatLength % 1)
+	local last = pointCount(layer) - 1
+	local side = if index < last and grassGone(index + 1)
+		then "Right"
+		elseif index > 1 and grassGone(index - 1) then "Left"
+		else nil
+	beam.Enabled = side == nil
+	paintTip(cap, spec, side, a, b, span / length)
 end
 
 local function buildCaps(ground: Folder, name: string)
@@ -365,23 +511,32 @@ local function buildCaps(ground: Folder, name: string)
 	end
 	capSpec = spec
 	local folder = ArenaContext.MakeFolder("Cap", ground)
-	local image = ImagesConfig.Backdrop(name)
+	local holder = ArenaContext.MakePart(Vector3.one, WHITE, folder)
+	holder.Name = "CapPoints"
+	holder.Transparency = 1
+	holder.Position = ArenaContext.origin
+	for index = 1, pointCount(layer) do
+		local attachment = Instance.new("Attachment")
+		attachment.Parent = holder
+		capPoints[index] = attachment
+		placeCapPoint(index)
+	end
+	local image = ImagesConfig.Backdrop(spec.Beam)
 	for index = 1, pointCount(layer) - 1 do
-		local part = ArenaContext.MakePart(Vector3.one, WHITE, folder)
-		part.Name = "Cap"
-		part.Transparency = 1
-		local gui = Instance.new("SurfaceGui")
-		gui.Face = Enum.NormalId.Back
-		gui.LightInfluence = 0
-		gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-		gui.CanvasSize = Vector2.new(64, 64)
-		local label = Instance.new("ImageLabel")
-		label.BackgroundTransparency = 1
-		label.Size = UDim2.fromScale(1, 1)
-		label.Image = image
-		label.Parent = gui
-		gui.Parent = part
-		caps[index] = { part = part, gui = gui, label = label }
+		local beam = Instance.new("Beam")
+		beam.Attachment0 = capPoints[index]
+		beam.Attachment1 = capPoints[index + 1]
+		beam.Texture = image
+		beam.TextureMode = Enum.TextureMode.Wrap
+		beam.TextureSpeed = 0
+		beam.Width0 = spec.Height
+		beam.Width1 = spec.Height
+		beam.FaceCamera = true
+		beam.LightInfluence = 0
+		beam.Segments = BEAM_SEGMENTS
+		beam.Transparency = NumberSequence.new(0)
+		beam.Parent = holder
+		caps[index] = { beam = beam }
 		paintCap(index)
 	end
 end
@@ -391,8 +546,23 @@ end
 -- The grass reaches down to y = 0 because the coarse soil in front of it may sit a little lower than its line.
 function GroundView.Build(container: Instance, seed: number)
 	local theme = SceneryConfig.MapForSeed(seed)
-	local bands = bandsFor(theme)
 	local ground = ArenaContext.MakeFolder("Ground", container)
+	log:Info(
+		"building %s ground (vector %s, mesh wanted %s)",
+		theme.name,
+		tostring(theme.vector),
+		tostring(GroundMesh.Wanted(theme))
+	)
+	if GroundMesh.Wanted(theme) then
+		local built, reason = GroundMesh.Build(ground, theme)
+		if built then
+			buildBedrock(ground, theme.rock, GroundMesh.Bottom(theme))
+			return
+		end
+		log:Warn("mesh ground unavailable, drawing parts instead: %s", tostring(reason))
+	end
+	dirtSpec = if theme.dirt then SceneryConfig.DirtArts[theme.dirt] else nil
+	local bands = bandsFor(theme)
 	for order, band in bands do
 		local following = bands[order + 1]
 		local layer: Layer = {
@@ -401,6 +571,7 @@ function GroundView.Build(container: Instance, seed: number)
 			z = GROUND_FRONT_Z - (#bands - order) * LAYER_STEP,
 			stride = band.stride,
 			dug = band.dug,
+			textured = band.textured and dirtSpec ~= nil,
 			folder = ArenaContext.MakeFolder(band.name, ground),
 			pieces = {},
 		}
@@ -412,7 +583,8 @@ function GroundView.Build(container: Instance, seed: number)
 			paintSegment(layer, index)
 		end
 	end
-	buildBedrock(ground, theme.rock)
+	buildBedrock(ground, theme.rock, 0)
+	log:Info("part ground built: %d bands, painted grass %s", #layers, tostring(theme.cap ~= nil))
 	if theme.fringe then
 		buildFringe(ground, theme.fringe)
 	end
@@ -424,6 +596,10 @@ end
 -- A column's height also moves the curve's tangents at its neighbours, so one more column segment
 -- each side is repainted.
 function GroundView.Dig(first: number, last: number)
+	if GroundMesh.Active() then
+		GroundMesh.Dig(first, last)
+		return
+	end
 	local dugFirst, dugLast = (first - 1) * SMOOTHING + 1, (last + 1) * SMOOTHING
 	local paintFirst, paintLast = math.max(1, (first - 2) * SMOOTHING + 1), (last + 2) * SMOOTHING
 	for _, layer in layers do
@@ -438,7 +614,11 @@ function GroundView.Dig(first: number, last: number)
 	local top = layers[1]
 	if top and capSpec then
 		local reach = top.stride + 1
-		for index = segmentOf(top, paintFirst) - reach, segmentOf(top, paintLast) + reach do
+		local lo, hi = segmentOf(top, paintFirst) - reach, segmentOf(top, paintLast) + reach
+		for index = lo, hi + 1 do
+			placeCapPoint(index)
+		end
+		for index = lo, hi do
 			paintCap(index)
 		end
 	end
@@ -456,10 +636,13 @@ function GroundView.Dig(first: number, last: number)
 end
 
 function GroundView.Reset()
+	GroundMesh.Reset()
 	table.clear(layers)
 	table.clear(scallops)
 	table.clear(caps)
+	table.clear(capPoints)
 	capSpec = nil
+	dirtSpec = nil
 end
 
 return GroundView

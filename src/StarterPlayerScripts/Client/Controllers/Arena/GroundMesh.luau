@@ -1,0 +1,390 @@
+--!strict
+local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local Log = require(ReplicatedStorage.Shared.Util.Log)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
+
+local MESH = SceneryConfig.Scenery.Ground.Mesh
+local GROUND_Z = 4.7
+local NORMAL_RUN = 0.5
+local BOUNDS_TOP = ArenaConfig.MaxHeight + 8
+local BOUNDS_PAD = 4
+local FAN_SEGMENTS = 10
+local TUFT_SINK = 0.12
+local DECOR_REACH = 1
+local DECOR_SEED = 4117
+local FRONT = Vector3.new(0, 0, 1)
+-- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
+local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
+
+-- The engine caps one editable mesh at 20,000 triangles, so the ground is three meshes: dirt with the crater
+-- crust, grass with its tufts, and the scallops under the grass.
+type Fan = { x: number, radius: number, centre: number, ring: { number } }
+type Blade = { lean: number, height: number, width: number, corners: { number } }
+type Tuft = { x: number, blades: { Blade } }
+
+local GroundMesh = {}
+
+local log = Log.new("GroundMesh")
+local style: SceneryConfig.VectorGround? = nil
+local meshes: { [string]: EditableMesh } = {}
+local xs: { number } = {}
+local dirtRows: { { number } } = {}
+local crustRows: { { number } } = {}
+local grassRows: { { number } } = {}
+local rims: { Fan } = {}
+local scallops: { Fan } = {}
+local tufts: { Tuft } = {}
+local dug: { [number]: boolean } = {}
+local seen: { number } = {}
+local centre = Vector2.zero
+
+local function surface(x: number): Vector2
+	return Vector2.new(x, Terrain.HeightAt(ArenaContext.heights, x))
+end
+
+local function normalAt(x: number): Vector2
+	local direction = surface(x + NORMAL_RUN) - surface(x - NORMAL_RUN)
+	local along = if direction.Magnitude > 1e-6 then direction.Unit else Vector2.xAxis
+	return Vector2.new(-along.Y, along.X)
+end
+
+local function dugAt(x: number): boolean
+	return dug[Terrain.ColumnOf(x)] == true
+end
+
+-- How near a spot is to dug ground: 1 on it, easing to 0 at MESH.Spill studs away. Grass thins out and the crater
+-- crust thins in by it, so a crater's edge is a soft taper rather than a cut.
+local function heatAt(x: number): number
+	if dugAt(x) then
+		return 1
+	end
+	local nearest = math.huge
+	for column = Terrain.ColumnOf(x - MESH.Spill), Terrain.ColumnOf(x + MESH.Spill) do
+		if dug[column] then
+			nearest = math.min(nearest, math.abs(Terrain.ColumnCenter(column) - x))
+		end
+	end
+	if nearest == math.huge then
+		return 0
+	end
+	local t = math.clamp(1 - nearest / MESH.Spill, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function grassAt(x: number): number
+	return if dugAt(x) then 0 else 1 - heatAt(x)
+end
+
+local function stratumAt(stratum: { Base: number, Waves: { { number } } }, x: number): number
+	local y = stratum.Base
+	for _, wave in stratum.Waves do
+		y += wave[2] * math.sin(x / wave[1] * math.pi * 2 + wave[3])
+	end
+	return y
+end
+
+local function toLocal(at: Vector2, layer: number): Vector3
+	return Vector3.new(at.X - centre.X, at.Y - centre.Y, layer)
+end
+
+-- Corners go counter-clockwise as seen by the camera, the winding the engine treats as the front.
+local function addTriangle(m: EditableMesh, a: number, b: number, c: number, color: number, normal: number)
+	local face = m:AddTriangle(a, b, c)
+	m:SetFaceColors(face, { color, color, color })
+	m:SetFaceNormals(face, { normal, normal, normal })
+end
+
+local function addVertices(m: EditableMesh, count: number): { number }
+	local ids = table.create(count, 0)
+	for index = 1, count do
+		ids[index] = m:AddVertex(Vector3.zero)
+	end
+	return ids
+end
+
+-- A row is one vertex per sample along a boundary; a band is the quads between two rows.
+local function addBand(m: EditableMesh, top: { number }, under: { number }, color: number, normal: number)
+	for index = 1, #top - 1 do
+		addTriangle(m, top[index], under[index], top[index + 1], color, normal)
+		addTriangle(m, top[index + 1], under[index], under[index + 1], color, normal)
+	end
+end
+
+local function addFan(m: EditableMesh, x: number, radius: number, color: number, normal: number): Fan
+	local fan: Fan = { x = x, radius = radius, centre = m:AddVertex(Vector3.zero), ring = addVertices(m, FAN_SEGMENTS) }
+	for index = 1, FAN_SEGMENTS do
+		addTriangle(m, fan.centre, fan.ring[index], fan.ring[index % FAN_SEGMENTS + 1], color, normal)
+	end
+	return fan
+end
+
+local function setVertex(m: EditableMesh, id: number, at: Vector2, layer: number)
+	m:SetPosition(id, toLocal(at, layer))
+end
+
+-- Scallops hang from the bottom of the grass; they shrink with the grass near craters and vanish on dug ground.
+local function placeFan(fan: Fan, extra: number, layer: number)
+	local spec = (style :: SceneryConfig.VectorGround).Grass
+	local g = grassAt(fan.x)
+	local p, n = surface(fan.x), normalAt(fan.x)
+	local hub = p - n * spec.Depth * g
+	local radius = (fan.radius + extra) * g
+	local m = meshes.Scallops
+	setVertex(m, fan.centre, hub, layer)
+	for index, id in fan.ring do
+		local angle = (index - 1) / FAN_SEGMENTS * math.pi * 2
+		setVertex(m, id, hub + Vector2.new(math.cos(angle), math.sin(angle)) * radius, layer)
+	end
+end
+
+local function placeTuft(tuft: Tuft)
+	local g = grassAt(tuft.x)
+	local p, n = surface(tuft.x), normalAt(tuft.x)
+	local along = Vector2.new(n.Y, -n.X)
+	local base = p - n * TUFT_SINK
+	for _, blade in tuft.blades do
+		local lean = n * math.cos(blade.lean) + along * math.sin(blade.lean)
+		local foot = base + along * math.sin(blade.lean) * blade.width
+		setVertex(meshes.Grass, blade.corners[1], foot - along * blade.width * g, DEPTH.tuft)
+		setVertex(meshes.Grass, blade.corners[2], foot + along * blade.width * g, DEPTH.tuft)
+		setVertex(meshes.Grass, blade.corners[3], foot + lean * blade.height * g, DEPTH.tuft)
+	end
+end
+
+-- Moves every vertex whose sample, scallop or tuft lies between lowX and highX to fit the current ground.
+local function place(lowX: number, highX: number)
+	local spec = style :: SceneryConfig.VectorGround
+	local grass, crust = spec.Grass, spec.Crust
+	local dirtMesh, grassMesh = meshes.Dirt, meshes.Grass
+	for index, x in xs do
+		if x >= lowX and x <= highX then
+			local p, n = surface(x), normalAt(x)
+			setVertex(dirtMesh, dirtRows[1][index], p, DEPTH.dirt)
+			for depth, stratum in spec.Strata do
+				local floor = Vector2.new(x, math.min(p.Y, stratumAt(stratum, x)))
+				setVertex(dirtMesh, dirtRows[depth + 1][index], floor, DEPTH.dirt)
+			end
+			setVertex(dirtMesh, dirtRows[#dirtRows][index], Vector2.new(x, spec.Bottom), DEPTH.dirt)
+
+			local heat = heatAt(x)
+			setVertex(dirtMesh, crustRows[1][index], p + n * grass.Lift * heat, DEPTH.crust)
+			setVertex(dirtMesh, crustRows[2][index], p - n * crust.BurntDepth * heat, DEPTH.crust)
+			setVertex(dirtMesh, crustRows[3][index], p - n * crust.Depth * heat, DEPTH.crust)
+
+			local g = grassAt(x)
+			setVertex(grassMesh, grassRows[1][index], p + n * grass.Lift * g, DEPTH.grass)
+			setVertex(grassMesh, grassRows[2][index], p - n * grass.HighlightDepth * g, DEPTH.grass)
+			setVertex(grassMesh, grassRows[3][index], p - n * grass.BodyDepth * g, DEPTH.grass)
+			setVertex(grassMesh, grassRows[4][index], p - n * grass.Depth * g, DEPTH.grass)
+		end
+	end
+	for _, fan in rims do
+		if fan.x >= lowX - DECOR_REACH and fan.x <= highX + DECOR_REACH then
+			placeFan(fan, grass.RimWidth, DEPTH.rim)
+		end
+	end
+	for _, fan in scallops do
+		if fan.x >= lowX - DECOR_REACH and fan.x <= highX + DECOR_REACH then
+			placeFan(fan, 0, DEPTH.scallop)
+		end
+	end
+	for _, tuft in tufts do
+		if tuft.x >= lowX - DECOR_REACH and tuft.x <= highX + DECOR_REACH then
+			placeTuft(tuft)
+		end
+	end
+end
+
+-- Pins a mesh's bounds, and so its part's size and place, however the ground changes; every mesh pins the same
+-- box so their parts line up.
+local function pin(m: EditableMesh, spec: SceneryConfig.VectorGround)
+	local width = Terrain.Width()
+	local low = m:AddVertex(toLocal(Vector2.new(-BOUNDS_PAD, spec.Bottom), 0))
+	local high = m:AddVertex(toLocal(Vector2.new(width + BOUNDS_PAD, BOUNDS_TOP), DEPTH.tuft))
+	m:AddTriangle(low, high, high)
+end
+
+local function build(spec: SceneryConfig.VectorGround)
+	local width = Terrain.Width()
+	xs = { 0 }
+	for column = 1, ArenaConfig.Columns do
+		table.insert(xs, Terrain.ColumnCenter(column))
+	end
+	table.insert(xs, width)
+
+	local dirtMesh, grassMesh, fanMesh = meshes.Dirt, meshes.Grass, meshes.Scallops
+	for _, m in meshes do
+		pin(m, spec)
+	end
+	local function color(m: EditableMesh, c: Color3): number
+		return m:AddColor(c, 1)
+	end
+
+	local dirtNormal = dirtMesh:AddNormal(FRONT)
+	dirtRows = {}
+	for _ = 1, #spec.Strata + 2 do
+		table.insert(dirtRows, addVertices(dirtMesh, #xs))
+	end
+	addBand(dirtMesh, dirtRows[1], dirtRows[2], color(dirtMesh, spec.Dirt), dirtNormal)
+	for depth, stratum in spec.Strata do
+		addBand(dirtMesh, dirtRows[depth + 1], dirtRows[depth + 2], color(dirtMesh, stratum.Color), dirtNormal)
+	end
+	crustRows = { addVertices(dirtMesh, #xs), addVertices(dirtMesh, #xs), addVertices(dirtMesh, #xs) }
+	addBand(dirtMesh, crustRows[1], crustRows[2], color(dirtMesh, spec.Crust.Burnt), dirtNormal)
+	addBand(dirtMesh, crustRows[2], crustRows[3], color(dirtMesh, spec.Crust.Scorched), dirtNormal)
+
+	local grass = spec.Grass
+	local grassNormal = grassMesh:AddNormal(FRONT)
+	grassRows = {}
+	for _ = 1, 4 do
+		table.insert(grassRows, addVertices(grassMesh, #xs))
+	end
+	addBand(grassMesh, grassRows[1], grassRows[2], color(grassMesh, grass.Highlight), grassNormal)
+	addBand(grassMesh, grassRows[2], grassRows[3], color(grassMesh, grass.Body), grassNormal)
+	addBand(grassMesh, grassRows[3], grassRows[4], color(grassMesh, grass.Shade), grassNormal)
+
+	-- Decoration is laid out from a fixed seed so every client draws the same scallops and tufts.
+	local rng = Random.new(DECOR_SEED)
+	local fanNormal = fanMesh:AddNormal(FRONT)
+	local rimColor, scallopColor = color(fanMesh, grass.Rim), color(fanMesh, grass.Scallop)
+	rims, scallops = {}, {}
+	local x = 0
+	while x < width do
+		local radius = rng:NextNumber(grass.ScallopRadius.Min, grass.ScallopRadius.Max)
+		table.insert(rims, addFan(fanMesh, x, radius, rimColor, fanNormal))
+		table.insert(scallops, addFan(fanMesh, x, radius, scallopColor, fanNormal))
+		x += radius * rng:NextNumber(grass.ScallopSpacing.Min, grass.ScallopSpacing.Max)
+	end
+
+	local tuftSpec = spec.Tufts
+	local light, dark = color(grassMesh, tuftSpec.Light), color(grassMesh, tuftSpec.Dark)
+	tufts = {}
+	x = rng:NextNumber(0, tuftSpec.Spacing.Max)
+	while x < width do
+		local tuft: Tuft = { x = x, blades = {} }
+		local count = rng:NextInteger(math.floor(tuftSpec.Blades.Min), math.floor(tuftSpec.Blades.Max))
+		local height = rng:NextNumber(tuftSpec.Height.Min, tuftSpec.Height.Max)
+		for blade = 1, count do
+			local corners = addVertices(grassMesh, 3)
+			addTriangle(grassMesh, corners[1], corners[2], corners[3], if blade % 2 == 0 then dark else light, grassNormal)
+			table.insert(tuft.blades, {
+				lean = (blade - (count + 1) / 2) / count * 1.3,
+				height = height * rng:NextNumber(0.75, 1.05),
+				width = height * 0.16,
+				corners = corners,
+			})
+		end
+		table.insert(tufts, tuft)
+		x += rng:NextNumber(tuftSpec.Spacing.Min, tuftSpec.Spacing.Max)
+	end
+	place(-math.huge, math.huge)
+end
+
+function GroundMesh.Wanted(theme: SceneryConfig.Theme): boolean
+	return MESH.Enabled and theme.vector ~= nil and SceneryConfig.VectorGrounds[theme.vector] ~= nil
+end
+
+function GroundMesh.Bottom(theme: SceneryConfig.Theme): number
+	return SceneryConfig.VectorGrounds[theme.vector :: string].Bottom
+end
+
+-- Builds the ground as one flat-coloured mesh. Returns false and why, leaving nothing behind, when the engine
+-- refuses an editable mesh (a published game without the Mesh & Image APIs, or no memory budget left), so the
+-- caller can build the part ground instead.
+function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boolean, string?)
+	GroundMesh.Reset()
+	local spec = SceneryConfig.VectorGrounds[theme.vector or ""]
+	if not spec then
+		return false, "theme has no vector ground"
+	end
+	for _, name in { "Dirt", "Scallops", "Grass" } do
+		local ok, created = pcall(function()
+			return AssetService:CreateEditableMesh()
+		end)
+		if not ok or not created then
+			GroundMesh.Reset()
+			return false, `editable mesh {name} refused: {tostring(created)}`
+		end
+		meshes[name] = created
+	end
+	style = spec
+	centre = Vector2.new(Terrain.Width() / 2, (spec.Bottom + BOUNDS_TOP) / 2)
+	seen = table.clone(ArenaContext.heights)
+	build(spec)
+	log:Info("built vector ground: %d samples, %d scallops, %d tufts", #xs, #scallops, #tufts)
+	local folder = Instance.new("Folder")
+	folder.Name = "GroundMesh"
+	folder.Parent = container
+	for name, m in meshes do
+		task.spawn(function()
+			local made, part = pcall(function()
+				return AssetService:CreateMeshPartAsync(Content.fromObject(m))
+			end)
+			if not made or not part then
+				log:Warn("ground mesh part %s failed: %s", name, tostring(part))
+				return
+			end
+			if not folder.Parent then
+				part:Destroy()
+				return
+			end
+			part.Name = name
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+			part.Material = Enum.Material.SmoothPlastic
+			part.Color = Color3.new(1, 1, 1)
+			part.Position = ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + part.Size.Z / 2)
+			part.Parent = folder
+			log:Info("ground mesh part %s shown (size %s)", name, tostring(part.Size))
+		end)
+	end
+	return true, nil
+end
+
+-- Columns first..last changed. Those that dropped by at least DigDepth lose their grass; everything within the
+-- spill of them moves to fit the new ground. The part made from the mesh shows the change in place.
+function GroundMesh.Dig(first: number, last: number)
+	if not meshes.Dirt then
+		return
+	end
+	local heights = ArenaContext.heights
+	for column = first, last do
+		local now = heights[column]
+		if (seen[column] or now) - now >= MESH.DigDepth then
+			dug[column] = true
+		end
+		seen[column] = now
+	end
+	local width = ArenaConfig.ColumnWidth
+	local started = os.clock()
+	place((first - 1) * width - MESH.Spill - NORMAL_RUN, last * width + MESH.Spill + NORMAL_RUN)
+	log:Info("dig columns %d-%d in %.2f ms", first, last, (os.clock() - started) * 1000)
+end
+
+function GroundMesh.Active(): boolean
+	return meshes.Dirt ~= nil
+end
+
+function GroundMesh.Reset()
+	for _, m in meshes do
+		m:Destroy()
+	end
+	table.clear(meshes)
+	style = nil
+	table.clear(xs)
+	table.clear(rims)
+	table.clear(scallops)
+	table.clear(tufts)
+	table.clear(dug)
+	table.clear(seen)
+end
+
+return GroundMesh

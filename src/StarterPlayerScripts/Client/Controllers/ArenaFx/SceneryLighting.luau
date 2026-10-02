@@ -7,6 +7,7 @@ local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local FxQuality = require(script.Parent.FxQuality)
 
 local LIGHTING = SceneryConfig.Scenery.Lighting
+local ART = LIGHTING.Art
 local WHITE = Color3.new(1, 1, 1)
 local NO_FOG = 100000
 
@@ -39,18 +40,34 @@ end
 function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Profile, janitor: typeof(Janitor.new()))
 	janitor:Add(snapshot())
 
-	Lighting.Ambient = theme.ambient
-	Lighting.OutdoorAmbient = theme.ambient
-	Lighting.Brightness = LIGHTING.Brightness
+	local art = theme.backdrop == "layers" or theme.backdrop == "sprites"
+	-- The place's own grade (saturation/contrast) would push the art's colours, and depth of field blurs
+	-- the far backdrop layers; both are switched off for the match and restored after.
+	for _, effect in Lighting:GetChildren() do
+		local mute = effect:IsA("DepthOfFieldEffect") or (art and effect:IsA("ColorCorrectionEffect"))
+		if mute and (effect :: PostEffect).Enabled then
+			local post = effect :: PostEffect
+			post.Enabled = false
+			janitor:Add(function()
+				if post.Parent then
+					post.Enabled = true
+				end
+			end)
+		end
+	end
+	local ambient = if art then ART.Ambient else theme.ambient
+	Lighting.Ambient = ambient
+	Lighting.OutdoorAmbient = ambient
+	Lighting.Brightness = if art then ART.Brightness else LIGHTING.Brightness
 	Lighting.ClockTime = LIGHTING.ClockTime
 	Lighting.FogEnd = NO_FOG
 
 	local fancy = not quality.low
 	local grade = Instance.new("ColorCorrectionEffect")
 	grade.Name = "ArenaColorGrade"
-	grade.Saturation = LIGHTING.Saturation
-	grade.Contrast = LIGHTING.Contrast
-	grade.TintColor = theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
+	grade.Saturation = if art then ART.Saturation else LIGHTING.Saturation
+	grade.Contrast = if art then ART.Contrast else LIGHTING.Contrast
+	grade.TintColor = if art then WHITE else theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
 	grade.Enabled = fancy
 	grade.Parent = Lighting
 	janitor:Add(grade, "Destroy")

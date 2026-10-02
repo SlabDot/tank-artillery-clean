@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local FxMover = require(script.Parent.FxMover)
 local FxQuality = require(script.Parent.FxQuality)
@@ -46,6 +47,10 @@ local function buildBackdrop(context: SceneryContext.Context, folder: Folder)
 		ColorSequenceKeypoint.new(0.8, theme.skyBottom),
 		ColorSequenceKeypoint.new(1, theme.skyBottom:Lerp(theme.sun, SKY.GlowBlend)),
 	})
+	local set = SceneryConfig.LayerSets[theme.layers or ""]
+	if set then
+		SceneryParts.Art(part, ImagesConfig.Backdrop(set.Sky))
+	end
 	backdrop = part
 	backdropZ = position.Z
 end

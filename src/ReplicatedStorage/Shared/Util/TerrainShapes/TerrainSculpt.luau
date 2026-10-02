@@ -4,7 +4,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 
 export type Heights = { number }
-export type Point = { x: number, h: number }
 export type Span = { lo: number, hi: number }
 
 local TerrainSculpt = {}
@@ -13,74 +12,56 @@ local function columnX(column: number): number
 	return (column - 0.5) * ArenaConfig.ColumnWidth
 end
 
+local function smoothstep(t: number): number
+	local clamped = math.clamp(t, 0, 1)
+	return clamped * clamped * (3 - 2 * clamped)
+end
+
 function TerrainSculpt.Flat(level: number): Heights
 	return table.create(ArenaConfig.Columns, level)
 end
 
-function TerrainSculpt.HeightNear(heights: Heights, x: number): number
-	return heights[math.clamp(math.floor(x / ArenaConfig.ColumnWidth) + 1, 1, ArenaConfig.Columns)]
-end
-
-function TerrainSculpt.Polyline(points: { Point }): Heights
-	table.sort(points, function(a: Point, b: Point): boolean
-		return a.x < b.x
-	end)
-	local heights = table.create(ArenaConfig.Columns, 0)
-	local segment = 1
-	for column = 1, ArenaConfig.Columns do
-		local x = columnX(column)
-		while segment < #points - 1 and x > points[segment + 1].x do
-			segment += 1
-		end
-		local a = points[segment]
-		local b = points[math.min(segment + 1, #points)]
-		local t = if b.x > a.x then math.clamp((x - a.x) / (b.x - a.x), 0, 1) else 0
-		heights[column] = a.h + (b.h - a.h) * t
-	end
-	return heights
-end
-
--- A flat top from left to right with straight flanks; left == right gives a sharp peak.
-function TerrainSculpt.Raise(
+-- Adds a raised-cosine bump (negative height digs a dip). Its sides never get steeper than `maxSlope`:
+-- a bump that would be too narrow for its height is widened instead, so nothing reads as a spike.
+function TerrainSculpt.Hill(
 	heights: Heights,
-	left: number,
-	right: number,
-	top: number,
-	slopeL: number,
-	slopeR: number
+	center: number,
+	halfWidth: number,
+	height: number,
+	maxSlope: number
 )
+	local reach = math.max(halfWidth, math.pi * math.abs(height) / (2 * maxSlope))
 	for column = 1, ArenaConfig.Columns do
-		local x = columnX(column)
-		local drop = if x < left then (left - x) * slopeL elseif x > right then (x - right) * slopeR else 0
-		heights[column] = math.max(heights[column], top - drop)
-	end
-end
-
-function TerrainSculpt.Lower(
-	heights: Heights,
-	left: number,
-	right: number,
-	floor: number,
-	slopeL: number,
-	slopeR: number
-)
-	for column = 1, ArenaConfig.Columns do
-		local x = columnX(column)
-		local rise = if x < left then (left - x) * slopeL elseif x > right then (x - right) * slopeR else 0
-		heights[column] = math.min(heights[column], floor + rise)
-	end
-end
-
-function TerrainSculpt.Bowl(heights: Heights, center: number, radius: number, depth: number)
-	for column = 1, ArenaConfig.Columns do
-		local t = (columnX(column) - center) / radius
+		local t = (columnX(column) - center) / reach
 		if math.abs(t) < 1 then
-			heights[column] -= depth * math.sqrt(1 - t * t)
+			heights[column] += height * (0.5 + 0.5 * math.cos(math.pi * t))
 		end
 	end
 end
 
--- Value noise joined by straight lines: faceted like rock rather than smooth like a sine.
+-- Lifts everything between `left` and `right` by `height`, easing in and out over `shoulder` studs each side.
+function TerrainSculpt.Plateau(heights: Heights, left: number, right: number, height: number, shoulder: number)
+	for column = 1, ArenaConfig.Columns do
+		local x = columnX(column)
+		local rise = math.min(smoothstep((x - left + shoulder) / shoulder), smoothstep((right + shoulder - x) / shoulder))
+		heights[column] += height * rise
+	end
+end
+
+-- Eases from `low` at `from` to `high` at `to`; flat beyond both ends.
+function TerrainSculpt.Ramp(heights: Heights, from: number, to: number, low: number, high: number)
+	for column = 1, ArenaConfig.Columns do
+		heights[column] += low + (high - low) * smoothstep((columnX(column) - from) / (to - from))
+	end
+end
+
+function TerrainSculpt.Waves(heights: Heights, amplitude: number, wavelength: number, phase: number)
+	for column = 1, ArenaConfig.Columns do
+		heights[column] += amplitude * math.sin(columnX(column) / wavelength * math.pi * 2 + phase)
+	end
+end
+
+-- Value noise eased between knots, so it rolls gently instead of kinking.
 function TerrainSculpt.Noise(heights: Heights, rng: Random, amplitude: number, spacing: number)
 	local width = ArenaConfig.Columns * ArenaConfig.ColumnWidth
 	local knots = table.create(math.ceil(width / spacing) + 2, 0)
@@ -90,17 +71,8 @@ function TerrainSculpt.Noise(heights: Heights, rng: Random, amplitude: number, s
 	for column = 1, ArenaConfig.Columns do
 		local position = columnX(column) / spacing + 1
 		local index = math.floor(position)
-		local t = position - index
+		local t = smoothstep(position - index)
 		heights[column] += knots[index] + (knots[index + 1] - knots[index]) * t
-	end
-end
-
--- Snaps height to steps; the top `riser` fraction of each step becomes a steep straight riser.
-function TerrainSculpt.Terrace(heights: Heights, step: number, riser: number)
-	for column = 1, ArenaConfig.Columns do
-		local scaled = heights[column] / step
-		local level = math.floor(scaled)
-		heights[column] = (level + math.clamp((scaled - level - (1 - riser)) / riser, 0, 1)) * step
 	end
 end
 
@@ -117,10 +89,44 @@ function TerrainSculpt.Clamp(heights: Heights, low: number, high: number)
 	end
 end
 
--- Each pad becomes a straight line fitted to the ground under it (tilt capped), then blends back out.
-function TerrainSculpt.FlattenPads(heights: Heights, pads: { Span }, blend: number, maxTilt: number)
+local function heightAt(heights: Heights, x: number): number
+	local position = math.clamp(x / ArenaConfig.ColumnWidth + 0.5, 1, #heights)
+	local left = math.floor(position)
+	local right = math.min(left + 1, #heights)
+	return heights[left] + (heights[right] - heights[left]) * (position - left)
+end
+
+-- Widens a pad's blend on one side until easing from the pad edge to the ground there stays under maxSlope,
+-- so a pad cut into a hillside slopes back up instead of leaving a cliff. Never reaches past `limit`.
+local function blendWidth(
+	original: Heights,
+	edge: number,
+	direction: number,
+	level: number,
+	minimum: number,
+	limit: number,
+	maxSlope: number
+): number
+	local width = minimum
+	for _ = 1, 8 do
+		local drop = math.abs(heightAt(original, edge + direction * width) - level)
+		local needed = math.min(drop * 1.5 / maxSlope, limit)
+		if needed <= width then
+			break
+		end
+		width = needed
+	end
+	return math.max(minimum, math.min(width, limit))
+end
+
+-- Each pad becomes a straight line fitted to the ground under it (tilt capped), then eases back out.
+function TerrainSculpt.FlattenPads(heights: Heights, pads: { Span }, blend: number, maxTilt: number, maxSlope: number)
 	local original = table.clone(heights)
-	for _, pad in pads do
+	local width = ArenaConfig.Columns * ArenaConfig.ColumnWidth
+	for index, pad in pads do
+		local before, after = pads[index - 1], pads[index + 1]
+		local roomLeft = if before then (pad.lo - before.hi) / 2 else pad.lo
+		local roomRight = if after then (after.lo - pad.hi) / 2 else width - pad.hi
 		local n, sumX, sumY, sumXX, sumXY = 0, 0, 0, 0, 0
 		for column = 1, ArenaConfig.Columns do
 			local x = columnX(column)
@@ -138,12 +144,19 @@ function TerrainSculpt.FlattenPads(heights: Heights, pads: { Span }, blend: numb
 			local variance = sumXX / n - meanX * meanX
 			local tilt = if variance > 1e-6 then (sumXY / n - meanX * meanY) / variance else 0
 			tilt = math.clamp(tilt, -maxTilt, maxTilt)
+			local leftLevel = meanY + tilt * (pad.lo - meanX)
+			local rightLevel = meanY + tilt * (pad.hi - meanX)
+			local leftBlend = blendWidth(original, pad.lo, -1, leftLevel, blend, math.max(blend, roomLeft), maxSlope)
+			local rightBlend = blendWidth(original, pad.hi, 1, rightLevel, blend, math.max(blend, roomRight), maxSlope)
 			for column = 1, ArenaConfig.Columns do
 				local x = columnX(column)
-				local outside = math.max(pad.lo - x, x - pad.hi, 0)
-				if outside < blend then
-					local level = meanY + tilt * (math.clamp(x, pad.lo, pad.hi) - meanX)
-					heights[column] = level + (original[column] - level) * (outside / blend)
+				local level = meanY + tilt * (math.clamp(x, pad.lo, pad.hi) - meanX)
+				if x < pad.lo and pad.lo - x < leftBlend then
+					heights[column] = level + (original[column] - level) * smoothstep((pad.lo - x) / leftBlend)
+				elseif x > pad.hi and x - pad.hi < rightBlend then
+					heights[column] = level + (original[column] - level) * smoothstep((x - pad.hi) / rightBlend)
+				elseif x >= pad.lo and x <= pad.hi then
+					heights[column] = level
 				end
 			end
 		end

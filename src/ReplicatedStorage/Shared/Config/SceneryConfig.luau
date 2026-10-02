@@ -14,6 +14,19 @@ export type Theme = {
 	critters: boolean,
 	cloud: Color3,
 	backdrop: string,
+	layers: string?,
+	fringe: Color3?,
+	-- A painted grass strip (SceneryConfig.GrassCaps) laid along the surface instead of flat grass colour.
+	cap: string?,
+	-- A vector ground (SceneryConfig.VectorGrounds): the mesh ground drawn from flat-coloured shapes, no images.
+	vector: string?,
+	-- A painted dirt image (SceneryConfig.DirtArts) shown through the ground below the surface.
+	dirt: string?,
+	-- Colour of freshly dug ground; the top soil stripe when absent. When set, upper soil stripes dug through
+	-- also turn this colour, so a crater shows plain dirt instead of the stripes.
+	dug: Color3?,
+	-- Thin outline along dug ground; a lighter `dug` when absent.
+	dugEdge: Color3?,
 	ridges: { Color3 },
 	ridgeLayers: { number },
 	ridgeScale: number,
@@ -120,29 +133,29 @@ SceneryConfig.Themes = {
 	},
 	{
 		name = "Tropical Tumble",
-		skyTop = rgb(40, 150, 230),
-		skyMid = rgb(100, 200, 245),
-		skyBottom = rgb(222, 246, 250),
-		orb = "sun",
-		sun = rgb(255, 240, 170),
+		skyTop = rgb(49, 200, 252),
+		skyMid = rgb(49, 200, 252),
+		skyBottom = rgb(49, 200, 252),
+		orb = "none",
+		sun = rgb(249, 247, 174),
 		stars = false,
-		clouds = true,
+		clouds = false,
 		critters = true,
 		cloud = rgb(255, 255, 255),
-		backdrop = "ocean",
+		backdrop = "sprites",
 		ridges = { rgb(90, 190, 150), rgb(70, 170, 120), rgb(56, 156, 104) },
-		ridgeLayers = { 3 },
+		ridgeLayers = {},
 		ridgeScale = 0.45,
-		accent = rgb(24, 190, 206),
+		accent = rgb(16, 215, 242),
 		accentLight = rgb(170, 245, 240),
-		grassEdge = rgb(120, 230, 110),
-		grass = rgb(30, 170, 90),
-		soil = { layer(242, 206, 122, 3.2), layer(246, 172, 140, 3), layer(226, 128, 120, 0) },
-		rock = { layer(214, 112, 110, 12), layer(240, 150, 130, 6), layer(196, 96, 100, 20), layer(170, 80, 90, 0) },
+		grassEdge = rgb(158, 231, 30),
+		grass = rgb(31, 165, 10),
+		soil = { layer(252, 203, 72, 9), layer(251, 180, 46, 0) },
+		rock = { layer(230, 150, 40, 12), layer(251, 180, 46, 4), layer(212, 128, 34, 20), layer(186, 108, 30, 0) },
 		buried = { "shell", "shell", "shell", "pocket", "pocket", "stone" },
 		buriedColors = { rgb(255, 236, 220), rgb(255, 190, 200), rgb(250, 220, 160) },
 		glow = rgb(40, 220, 210),
-		decor = { "palm", "palm", "palm", "plant", "rock" },
+		decor = { "plant", "plant", "rock" },
 		leaf = { rgb(40, 170, 80), rgb(70, 196, 90), rgb(30, 150, 90) },
 		trunk = rgb(170, 120, 70),
 		boulder = rgb(200, 180, 150),
@@ -347,13 +360,502 @@ SceneryConfig.Themes = {
 		ambient = rgb(150, 145, 175),
 		tint = rgb(236, 230, 255),
 	},
+	{
+		name = "Misty Peaks",
+		skyTop = rgb(63, 222, 236),
+		skyMid = rgb(192, 223, 201),
+		skyBottom = rgb(255, 235, 210),
+		orb = "none",
+		sun = rgb(255, 240, 200),
+		stars = false,
+		clouds = false,
+		critters = true,
+		cloud = rgb(220, 250, 240),
+		backdrop = "layers",
+		layers = "MistyPeaks",
+		ridges = { rgb(140, 120, 150), rgb(110, 80, 110), rgb(86, 58, 80) },
+		ridgeLayers = {},
+		ridgeScale = 1,
+		accent = rgb(86, 58, 80),
+		accentLight = rgb(108, 174, 190),
+		grassEdge = rgb(120, 200, 170),
+		grass = rgb(43, 110, 96),
+		soil = { layer(106, 72, 88, 4), layer(86, 58, 80, 3), layer(64, 44, 72, 0) },
+		rock = { layer(47, 38, 72, 12), layer(74, 52, 82, 4), layer(40, 30, 60, 22), layer(30, 24, 48, 0) },
+		buried = { "stone", "stone", "stone", "crystal", "crystal" },
+		buriedColors = { rgb(140, 120, 150), rgb(120, 100, 130) },
+		glow = rgb(108, 220, 220),
+		decor = { "pine", "pine", "pine", "rock" },
+		leaf = { rgb(43, 110, 96), rgb(60, 130, 110), rgb(36, 90, 84) },
+		trunk = rgb(90, 60, 60),
+		boulder = rgb(120, 100, 120),
+		flowers = {},
+		post = rgb(86, 58, 80),
+		lamp = rgb(255, 230, 180),
+		ambient = rgb(150, 150, 160),
+		tint = rgb(250, 248, 245),
+	},
+	{
+		name = "Cloud Ridge",
+		skyTop = rgb(83, 188, 198),
+		skyMid = rgb(134, 166, 165),
+		skyBottom = rgb(194, 192, 188),
+		orb = "none",
+		sun = rgb(255, 240, 210),
+		stars = false,
+		clouds = false,
+		critters = false,
+		cloud = rgb(220, 245, 245),
+		backdrop = "layers",
+		layers = "CloudRidge",
+		ridges = { rgb(150, 120, 130), rgb(120, 100, 113), rgb(96, 73, 87) },
+		ridgeLayers = {},
+		ridgeScale = 1,
+		accent = rgb(96, 73, 87),
+		accentLight = rgb(150, 210, 210),
+		grassEdge = rgb(90, 160, 110),
+		grass = rgb(40, 77, 60),
+		soil = { layer(119, 100, 113, 4), layer(96, 73, 87, 3), layer(78, 58, 74, 0) },
+		rock = { layer(64, 48, 62, 12), layer(96, 73, 87, 4), layer(52, 40, 54, 22), layer(40, 30, 42, 0) },
+		buried = { "stone", "stone", "stone", "root", "root" },
+		buriedColors = { rgb(150, 130, 140), rgb(130, 110, 122) },
+		glow = rgb(150, 230, 220),
+		decor = { "pine", "pine", "pine", "rock" },
+		leaf = { rgb(40, 77, 60), rgb(56, 100, 70), rgb(30, 60, 46) },
+		trunk = rgb(110, 70, 60),
+		boulder = rgb(130, 110, 122),
+		flowers = {},
+		post = rgb(96, 73, 87),
+		lamp = rgb(255, 230, 180),
+		ambient = rgb(150, 150, 155),
+		tint = rgb(250, 248, 245),
+	},
+	{
+		name = "Moonlit Pines",
+		skyTop = rgb(18, 39, 59),
+		skyMid = rgb(30, 55, 75),
+		skyBottom = rgb(60, 90, 100),
+		orb = "none",
+		sun = rgb(200, 230, 220),
+		stars = false,
+		clouds = false,
+		critters = false,
+		cloud = rgb(120, 160, 160),
+		backdrop = "layers",
+		layers = "MoonlitPines",
+		ridges = { rgb(30, 79, 106), rgb(31, 48, 81), rgb(23, 22, 45) },
+		ridgeLayers = {},
+		ridgeScale = 1,
+		accent = rgb(31, 48, 81),
+		accentLight = rgb(108, 148, 150),
+		grassEdge = rgb(60, 140, 190),
+		grass = rgb(31, 60, 100),
+		soil = { layer(36, 34, 66, 4), layer(28, 26, 54, 3), layer(22, 20, 44, 0) },
+		rock = { layer(18, 18, 38, 12), layer(30, 40, 70, 4), layer(14, 14, 30, 22), layer(10, 10, 22, 0) },
+		buried = { "fleck", "fleck", "fleck", "stone", "stone" },
+		buriedColors = { rgb(200, 230, 255), rgb(150, 190, 230) },
+		glow = rgb(140, 230, 220),
+		decor = { "pine", "pine", "pine", "plant" },
+		leaf = { rgb(30, 34, 60), rgb(40, 40, 80), rgb(26, 30, 52) },
+		trunk = rgb(30, 26, 44),
+		boulder = rgb(50, 60, 90),
+		flowers = {},
+		post = rgb(40, 40, 70),
+		lamp = rgb(160, 240, 230),
+		ambient = rgb(120, 125, 150),
+		tint = rgb(225, 232, 250),
+	},
+	{
+		name = "Twilight Falls",
+		skyTop = rgb(145, 134, 161),
+		skyMid = rgb(135, 176, 173),
+		skyBottom = rgb(135, 176, 173),
+		orb = "none",
+		sun = rgb(220, 240, 230),
+		stars = false,
+		clouds = false,
+		critters = false,
+		cloud = rgb(200, 210, 220),
+		backdrop = "layers",
+		layers = "TwilightFalls",
+		ridges = { rgb(102, 112, 157), rgb(80, 60, 110), rgb(62, 39, 74) },
+		ridgeLayers = {},
+		ridgeScale = 1,
+		accent = rgb(62, 39, 74),
+		accentLight = rgb(96, 180, 211),
+		grassEdge = rgb(96, 200, 220),
+		grass = rgb(20, 110, 160),
+		soil = { layer(36, 75, 119, 4), layer(62, 50, 100, 3), layer(62, 39, 74, 0) },
+		rock = { layer(50, 32, 64, 12), layer(80, 56, 110, 4), layer(40, 26, 54, 22), layer(30, 20, 42, 0) },
+		buried = { "pocket", "pocket", "stone", "stone", "crystal" },
+		buriedColors = { rgb(102, 112, 157), rgb(130, 100, 150) },
+		glow = rgb(96, 220, 240),
+		decor = { "tree", "tree", "rock", "plant" },
+		leaf = { rgb(30, 34, 60), rgb(44, 44, 80), rgb(60, 50, 90) },
+		trunk = rgb(40, 30, 50),
+		boulder = rgb(100, 80, 130),
+		flowers = { rgb(170, 120, 150) },
+		post = rgb(62, 39, 74),
+		lamp = rgb(150, 240, 255),
+		ambient = rgb(140, 140, 160),
+		tint = rgb(240, 238, 250),
+	},
+	{
+		name = "Sunny Meadow",
+		skyTop = rgb(65, 203, 253),
+		skyMid = rgb(102, 215, 252),
+		skyBottom = rgb(142, 229, 254),
+		orb = "none",
+		sun = rgb(255, 244, 200),
+		stars = false,
+		clouds = false,
+		critters = true,
+		cloud = rgb(255, 255, 255),
+		backdrop = "layers",
+		layers = "SunnyMeadow",
+		ridges = { rgb(70, 190, 230), rgb(110, 190, 90), rgb(80, 160, 90) },
+		ridgeLayers = {},
+		ridgeScale = 1,
+		accent = rgb(80, 160, 90),
+		accentLight = rgb(140, 210, 80),
+		grassEdge = rgb(176, 236, 20),
+		grass = rgb(120, 194, 8),
+		cap = "MeadowGrassCap",
+		vector = "Meadow",
+		dirt = "MeadowDirt",
+		dug = rgb(178, 94, 44),
+		dugEdge = rgb(120, 58, 28),
+		soil = { layer(112, 56, 30, 0.6), layer(178, 94, 44, 0) },
+		rock = { layer(134, 66, 37, 0) },
+		buried = { "stone", "stone", "stone", "stone", "root", "root" },
+		buriedColors = { rgb(214, 160, 110), rgb(190, 136, 96) },
+		glow = rgb(255, 220, 120),
+		decor = {},
+		leaf = { rgb(90, 180, 40), rgb(120, 200, 50), rgb(70, 150, 40) },
+		trunk = rgb(120, 70, 40),
+		boulder = rgb(160, 150, 140),
+		flowers = { rgb(255, 230, 90), rgb(255, 255, 255) },
+		post = rgb(120, 70, 40),
+		lamp = rgb(255, 220, 130),
+		ambient = rgb(150, 150, 160),
+		tint = rgb(255, 248, 235),
+	},
 } :: { Theme }
 
--- A uniform pick: every map has the same chance. Ground, scenery and effects must all use this.
-function SceneryConfig.MapForSeed(seed: number): Theme
-	local themes = SceneryConfig.Themes
-	return themes[math.floor(seed) % #themes + 1]
+-- The maps matches are played on, by theme name. Themes left out stay defined but are never picked.
+SceneryConfig.Rotation = {
+	"Tropical Tumble",
+	"Misty Peaks",
+	"Cloud Ridge",
+	"Moonlit Pines",
+	"Twilight Falls",
+	"Sunny Meadow",
+}
+
+-- For playtesting one map: when set to a theme name, every match uses it. Set to nil before publishing.
+SceneryConfig.TestMap = "Sunny Meadow" :: string?
+
+local rotation: { Theme } = {}
+local testMap = SceneryConfig.TestMap
+local names = if testMap then { testMap } else SceneryConfig.Rotation
+for _, name in names do
+	for _, theme in SceneryConfig.Themes do
+		if theme.name == name then
+			table.insert(rotation, theme)
+		end
+	end
 end
+if #rotation == 0 then
+	rotation = SceneryConfig.Themes
+end
+
+-- A uniform pick over the rotation: every map in it has the same chance. Ground, scenery and effects must all
+-- use this.
+function SceneryConfig.MapForSeed(seed: number): Theme
+	return rotation[math.floor(seed) % #rotation + 1]
+end
+
+export type Cutout = { Image: string, X: number, Width: number, Aspect: number }
+-- Image clouds that drift with the wind and wrap; Width and Height are at the frame plane, scaled with depth.
+export type CloudDrift = {
+	Images: { { Image: string, Aspect: number } },
+	Count: number,
+	DepthMin: number,
+	DepthMax: number,
+	HeightMin: number,
+	HeightMax: number,
+	WidthMin: number,
+	WidthMax: number,
+	SpeedMin: number,
+	SpeedMax: number,
+}
+-- Image props scattered on the ground behind the tanks; a crater under one removes it.
+export type PropScatter = {
+	Images: { { Image: string, Aspect: number, Width: number } },
+	Count: number,
+	MinGap: number,
+	ScaleMin: number,
+	ScaleMax: number,
+	ZMin: number,
+	ZMax: number,
+}
+export type LayerSet = {
+	Sky: string,
+	Source: Vector2?,
+	-- Moves the whole frame up (+) or down (-) in studs at the frame plane; clouds keep their own heights.
+	Offset: number?,
+	Layers: { { Image: string, Depth: number, Rect: { number } } },
+	Cutouts: { Cutout }?,
+	Clouds: CloudDrift?,
+	Props: PropScatter?,
+}
+
+-- Parallax art for the "layers" backdrop, listed far to near. Rect is each image tile's place in its source
+-- frame (Source, default 1920x1080); Depth is studs behind the playfield. Tiles stay at most 1024 pixels on a
+-- side because Roblox shrinks bigger uploads, which blurs the art once the camera zooms in on a tank.
+SceneryConfig.LayerSets = {
+	MistyPeaks = {
+		Sky = "MistyPeaksSky",
+		Layers = {
+			{ Image = "MistyPeaksClouds1T1", Depth = 700, Rect = { 0, 42, 960, 292 } },
+			{ Image = "MistyPeaksClouds1T2", Depth = 700, Rect = { 960, 42, 1920, 292 } },
+			{ Image = "MistyPeaksClouds2T1", Depth = 640, Rect = { 41, 56, 960, 558 } },
+			{ Image = "MistyPeaksClouds2T2", Depth = 640, Rect = { 960, 56, 1879, 558 } },
+			{ Image = "MistyPeaksRocks1T1", Depth = 560, Rect = { 0, 444, 960, 1080 } },
+			{ Image = "MistyPeaksRocks1T2", Depth = 560, Rect = { 960, 444, 1920, 1080 } },
+			{ Image = "MistyPeaksClouds3", Depth = 470, Rect = { 899, 504, 1176, 579 } },
+			{ Image = "MistyPeaksRocks2T1", Depth = 380, Rect = { 0, 301, 960, 1080 } },
+			{ Image = "MistyPeaksRocks2T2", Depth = 380, Rect = { 960, 301, 1920, 1080 } },
+			{ Image = "MistyPeaksClouds4", Depth = 360, Rect = { 1417, 335, 1759, 428 } },
+		},
+	},
+	CloudRidge = {
+		Sky = "CloudRidgeSky",
+		Layers = {
+			{ Image = "CloudRidgeClouds1T1", Depth = 700, Rect = { 80, 63, 596, 252 } },
+			{ Image = "CloudRidgeClouds1T2", Depth = 700, Rect = { 596, 63, 1112, 252 } },
+			{ Image = "CloudRidgeClouds2T1", Depth = 650, Rect = { 0, 157, 960, 505 } },
+			{ Image = "CloudRidgeClouds2T2", Depth = 650, Rect = { 960, 157, 1920, 505 } },
+			{ Image = "CloudRidgeClouds3T1", Depth = 600, Rect = { 142, 211, 894, 700 } },
+			{ Image = "CloudRidgeClouds3T2", Depth = 600, Rect = { 894, 211, 1646, 700 } },
+			{ Image = "CloudRidgeBirds", Depth = 560, Rect = { 807, 342, 964, 550 } },
+			{ Image = "CloudRidgeRocks3T1", Depth = 520, Rect = { 0, 760, 960, 1080 } },
+			{ Image = "CloudRidgeRocks3T2", Depth = 520, Rect = { 960, 760, 1920, 1080 } },
+			{ Image = "CloudRidgeRocks2T1", Depth = 420, Rect = { 0, 643, 960, 1080 } },
+			{ Image = "CloudRidgeRocks2T2", Depth = 420, Rect = { 960, 643, 1920, 1080 } },
+			{ Image = "CloudRidgeRocks1T1", Depth = 320, Rect = { 0, 746, 960, 1080 } },
+			{ Image = "CloudRidgeRocks1T2", Depth = 320, Rect = { 960, 746, 1920, 1080 } },
+			{ Image = "CloudRidgePinesT1", Depth = 220, Rect = { 198, 930, 1012, 1080 } },
+			{ Image = "CloudRidgePinesT2", Depth = 220, Rect = { 1012, 930, 1825, 1080 } },
+		},
+	},
+	MoonlitPines = {
+		Sky = "MoonlitPinesSky",
+		Layers = {
+			{ Image = "MoonlitPinesClouds1T1", Depth = 700, Rect = { 206, 113, 1034, 555 } },
+			{ Image = "MoonlitPinesClouds1T2", Depth = 700, Rect = { 1034, 113, 1862, 555 } },
+			{ Image = "MoonlitPinesRocksT1", Depth = 600, Rect = { 0, 406, 960, 1080 } },
+			{ Image = "MoonlitPinesRocksT2", Depth = 600, Rect = { 960, 406, 1920, 1080 } },
+			{ Image = "MoonlitPinesClouds2", Depth = 560, Rect = { 1019, 456, 1469, 577 } },
+			{ Image = "MoonlitPinesGround1T1", Depth = 420, Rect = { 0, 360, 960, 1080 } },
+			{ Image = "MoonlitPinesGround1T2", Depth = 420, Rect = { 960, 360, 1920, 1080 } },
+			{ Image = "MoonlitPinesGround2T1", Depth = 300, Rect = { 0, 47, 960, 563 } },
+			{ Image = "MoonlitPinesGround2T2", Depth = 300, Rect = { 960, 47, 1920, 563 } },
+			{ Image = "MoonlitPinesGround2T3", Depth = 300, Rect = { 0, 563, 960, 1080 } },
+			{ Image = "MoonlitPinesGround2T4", Depth = 300, Rect = { 960, 563, 1920, 1080 } },
+			{ Image = "MoonlitPinesGround3T1", Depth = 200, Rect = { 0, 118, 960, 1080 } },
+			{ Image = "MoonlitPinesGround3T2", Depth = 200, Rect = { 960, 118, 1920, 1080 } },
+			{ Image = "MoonlitPinesPlant", Depth = 140, Rect = { 48, 1001, 280, 1080 } },
+		},
+	},
+	TwilightFalls = {
+		Sky = "TwilightFallsSky",
+		Layers = {
+			{ Image = "TwilightFallsClouds1T1", Depth = 700, Rect = { 43, 89, 969, 366 } },
+			{ Image = "TwilightFallsClouds1T2", Depth = 700, Rect = { 969, 89, 1896, 366 } },
+			{ Image = "TwilightFallsRocksT1", Depth = 520, Rect = { 0, 214, 960, 1080 } },
+			{ Image = "TwilightFallsRocksT2", Depth = 520, Rect = { 960, 214, 1920, 1080 } },
+			{ Image = "TwilightFallsClouds2", Depth = 480, Rect = { 508, 440, 1428, 560 } },
+			{ Image = "TwilightFallsGroundT1", Depth = 260, Rect = { 0, 158, 960, 1080 } },
+			{ Image = "TwilightFallsGroundT2", Depth = 260, Rect = { 960, 158, 1920, 1080 } },
+		},
+	},
+	SunnyMeadow = {
+		Sky = "SunnyMeadowSky",
+		Source = Vector2.new(3344, 1882),
+		Offset = -45,
+		Layers = {
+			{ Image = "Meadow2xFarHillsT1", Depth = 950, Rect = { 81, 605, 877, 1023 } },
+			{ Image = "Meadow2xFarHillsT2", Depth = 950, Rect = { 877, 605, 1673, 1023 } },
+			{ Image = "Meadow2xFarHillsT3", Depth = 950, Rect = { 1673, 605, 2469, 1023 } },
+			{ Image = "Meadow2xFarHillsT4", Depth = 950, Rect = { 2469, 605, 3265, 1023 } },
+			{ Image = "Meadow2xHillsT1", Depth = 700, Rect = { 0, 789, 836, 1335 } },
+			{ Image = "Meadow2xHillsT2", Depth = 700, Rect = { 836, 789, 1672, 1335 } },
+			{ Image = "Meadow2xHillsT3", Depth = 700, Rect = { 1672, 789, 2508, 1335 } },
+			{ Image = "Meadow2xHillsT4", Depth = 700, Rect = { 2508, 789, 3344, 1335 } },
+			{ Image = "Meadow2xHillsT5", Depth = 700, Rect = { 0, 1335, 836, 1882 } },
+			{ Image = "Meadow2xHillsT6", Depth = 700, Rect = { 836, 1335, 1672, 1882 } },
+			{ Image = "Meadow2xHillsT7", Depth = 700, Rect = { 1672, 1335, 2508, 1882 } },
+			{ Image = "Meadow2xHillsT8", Depth = 700, Rect = { 2508, 1335, 3344, 1882 } },
+		},
+		Cutouts = {
+			{ Image = "Meadow2xTreesLeft", X = 13, Width = 26, Aspect = 478 / 416 },
+			{ Image = "Meadow2xTreesRight", X = 466, Width = 28, Aspect = 506 / 372 },
+		},
+		Props = {
+			Images = {
+				{ Image = "MeadowTreeC", Aspect = 332 / 334, Width = 20 },
+				{ Image = "MeadowTreeCM", Aspect = 332 / 334, Width = 20 },
+				{ Image = "MeadowTreeB", Aspect = 200 / 168, Width = 12 },
+				{ Image = "MeadowTreeBM", Aspect = 200 / 168, Width = 12 },
+				{ Image = "MeadowTreeD", Aspect = 214 / 186, Width = 13 },
+				{ Image = "MeadowTreeDM", Aspect = 214 / 186, Width = 13 },
+			},
+			Count = 12,
+			MinGap = 24,
+			ScaleMin = 0.8,
+			ScaleMax = 1.25,
+			ZMin = -3.8,
+			ZMax = -1.8,
+		},
+		Clouds = {
+			Images = {
+				{ Image = "Meadow2xCloud1", Aspect = 1022 / 354 },
+				{ Image = "Meadow2xCloud2", Aspect = 1022 / 496 },
+				{ Image = "Meadow2xCloud3", Aspect = 1024 / 486 },
+				{ Image = "Meadow2xCloud4", Aspect = 1024 / 486 },
+			},
+			Count = 8,
+			DepthMin = 450,
+			DepthMax = 680,
+			HeightMin = 105,
+			HeightMax = 150,
+			WidthMin = 50,
+			WidthMax = 85,
+			SpeedMin = 1.5,
+			SpeedMax = 4,
+		},
+	},
+} :: { [string]: LayerSet }
+
+-- Painted grass strips, straightened from the art and made to tile. SurfaceRow is the pixel row where the ground
+-- surface sits (tufts stick up above it); Height is the strip's height in studs, which also sets how long one
+-- repeat of the texture is along the ground.
+-- Beam is the same strip turned on its side, as a Beam draws its texture's rows along its length. Ends are rounded
+-- pieces laid where the grass meets dug ground, so it rolls off the rim instead of stopping square.
+-- A strip the mesh ground draws along the surface: Images are used chunk by chunk in turn, each one chunk
+-- (Ground.Mesh.ChunkStuds) long; SurfaceRow and Rows are pixel rows (ground surface, image height); Height is
+-- the strip's height in studs.
+export type SurfaceStrip = { Images: { string }, SurfaceRow: number, Rows: number, Height: number }
+export type GrassCap = {
+	Pixels: Vector2,
+	SurfaceRow: number,
+	Height: number,
+	Beam: string,
+	-- Mesh ground art.
+	Mesh: SurfaceStrip,
+	Ends: { Left: string, Right: string, Pixels: Vector2 }?,
+}
+SceneryConfig.GrassCaps = {
+	MeadowGrassCap = {
+		Pixels = Vector2.new(905, 72),
+		SurfaceRow = 14,
+		-- 60 studs per repeat of the 905 x 72 strip, one mesh chunk.
+		Height = 60 * 72 / 905,
+		Beam = "MeadowGrassBeam",
+		-- Drawn for the mesh ground at 1024 x 176 per 30 studs: crisp at any zoom, tiles seamlessly.
+		Mesh = { Images = { "MeadowGrassHD" }, SurfaceRow = 40, Rows = 176, Height = 30 * 176 / 1024 },
+		Ends = { Left = "MeadowGrassCapEndL", Right = "MeadowGrassCapEndR", Pixels = Vector2.new(80, 72) },
+	},
+} :: { [string]: GrassCap }
+
+-- A tiling dirt image laid on the ground's own faces as a Texture pinned to the world: TileStuds wide (it repeats
+-- sideways) and tall, with its top row at world height Top. Strata in it stay at fixed heights as craters cut in.
+-- Mesh ground uses sharper art: Upper covers Top down to Split and Lower covers Split down to the bottom, both
+-- repeating every Period studs.
+export type DirtArt = {
+	Image: string,
+	TileStuds: Vector2,
+	Top: number,
+	Mesh: { Upper: string, Lower: string, Split: number, Period: number, Crust: SurfaceStrip },
+}
+SceneryConfig.DirtArts = {
+	MeadowDirt = {
+		Image = "MeadowDirtTile",
+		TileStuds = Vector2.new(120, 140),
+		Top = 100,
+		Mesh = {
+			Upper = "MeadowDirtUpper",
+			Lower = "MeadowDirtLower",
+			Split = 30,
+			Period = 60,
+			-- Scorched crust that lines dug ground, drawn at 1024 x 112 per 30 studs like the grass.
+			Crust = { Images = { "MeadowCrust" }, SurfaceRow = 18, Rows = 112, Height = 30 * 112 / 1024 },
+		},
+	},
+} :: { [string]: DirtArt }
+
+-- Ground drawn as flat-coloured geometry, so it stays sharp at any zoom. Depths are studs into the ground along
+-- its normal (negative is above the surface); strata are fixed-height wavy bands, each Base studs up with waves of
+-- { period, amplitude, phase }.
+export type VectorGround = {
+	Bottom: number,
+	Dirt: Color3,
+	Strata: { { Color: Color3, Base: number, Waves: { { number } } } },
+	Grass: {
+		Highlight: Color3,
+		Body: Color3,
+		Shade: Color3,
+		Scallop: Color3,
+		Rim: Color3,
+		Lift: number,
+		HighlightDepth: number,
+		BodyDepth: number,
+		Depth: number,
+		ScallopRadius: NumberRange,
+		ScallopSpacing: NumberRange,
+		RimWidth: number,
+	},
+	Tufts: { Light: Color3, Dark: Color3, Spacing: NumberRange, Height: NumberRange, Blades: NumberRange },
+	Crust: { Burnt: Color3, Scorched: Color3, BurntDepth: number, Depth: number },
+}
+SceneryConfig.VectorGrounds = {
+	Meadow = {
+		Bottom = -60,
+		Dirt = Color3.fromRGB(178, 94, 44),
+		Strata = {
+			{ Color = Color3.fromRGB(141, 70, 40), Base = 26, Waves = { { 60, 2.6, 0.4 }, { 30, 1.2, 2.1 }, { 15, 0.4, 1 } } },
+			{ Color = Color3.fromRGB(128, 63, 36), Base = 8, Waves = { { 60, 2, 2.6 }, { 30, 0.9, 0.3 }, { 20, 0.35, 1.7 } } },
+		},
+		Grass = {
+			Highlight = Color3.fromRGB(186, 240, 24),
+			Body = Color3.fromRGB(122, 196, 10),
+			Shade = Color3.fromRGB(98, 170, 16),
+			Scallop = Color3.fromRGB(74, 146, 18),
+			Rim = Color3.fromRGB(112, 56, 30),
+			Lift = 0.06,
+			HighlightDepth = 0.38,
+			BodyDepth = 1.3,
+			Depth = 1.95,
+			ScallopRadius = NumberRange.new(0.45, 0.72),
+			ScallopSpacing = NumberRange.new(1.05, 1.4),
+			RimWidth = 0.16,
+		},
+		Tufts = {
+			Light = Color3.fromRGB(132, 208, 30),
+			Dark = Color3.fromRGB(92, 170, 20),
+			Spacing = NumberRange.new(1.8, 3.6),
+			Height = NumberRange.new(0.5, 0.95),
+			Blades = NumberRange.new(3, 5),
+		},
+		Crust = {
+			Burnt = Color3.fromRGB(70, 40, 26),
+			Scorched = Color3.fromRGB(120, 64, 34),
+			BurntDepth = 0.4,
+			Depth = 1.05,
+		},
+	},
+} :: { [string]: VectorGround }
 
 -- Counts are the full-detail values; touch screens and low graphics scale them by Quality.
 SceneryConfig.Quality = {
@@ -367,8 +869,9 @@ SceneryConfig.Scenery = {
 	AnimateRate = 20,
 	Overhang = 260,
 	Sky = {
-		Depth = 160,
-		Size = Vector3.new(1700, 1300, 2),
+		-- Behind the deepest LayerSets layer; it follows the camera, so its size only has to fill the view.
+		Depth = 1200,
+		Size = Vector3.new(2048, 1500, 2),
 		GlowBlend = 0.35,
 	},
 	Sun = {
@@ -451,11 +954,28 @@ SceneryConfig.Scenery = {
 		EdgeMargin = 6,
 	},
 	Ground = {
-		EdgeBand = 0.6,
-		GrassBand = 2,
-		SoilStride = 2,
-		DugEdgeLighten = 0.3,
-		DugGrassLighten = 0.12,
+		EdgeBand = 0.8,
+		GrassBand = 2.2,
+		-- Columns per drawn span. Columns are 0.5 studs, so the ground is drawn every 1.5 studs while the
+		-- simulation keeps the full detail; about 2,600 ground parts.
+		SurfaceStride = 3,
+		SoilStride = 3,
+		-- Scalloped edge under the grass for themes with a `fringe` colour.
+		-- Vector mesh ground (Arena/GroundMesh) for themes with `vector`, when the engine allows editable meshes.
+		Mesh = {
+			Enabled = true,
+			-- Grass thins out and the crater crust thins in over this many studs past dug ground.
+			Spill = 2.5,
+			-- Ground must drop at least this far in one blast to lose its grass; a crater's softened rim only
+			-- sinks a little and keeps it.
+			DigDepth = 0.4,
+		},
+		FringeSpacing = 1.1,
+		FringeSize = 2.1,
+		-- Drawn points per terrain column: the surface is a smooth curve through the column heights.
+		Smoothing = 1,
+		DugEdgeLighten = 0.15,
+		DugGrassLighten = 0.06,
 	},
 	Underground = {
 		Count = 36,
@@ -481,6 +1001,37 @@ SceneryConfig.Scenery = {
 		Islands = 2,
 		BoatSpeed = 2,
 	},
+	-- The "sprites" backdrop: uploaded flat art (ImagesConfig.Backdrops) instead of part-built scenery.
+	Sprites = {
+		Sea = {
+			Tiles = {
+				{ Image = "SeaT1", Rect = { 0, 0, 960, 720 } },
+				{ Image = "SeaT2", Rect = { 960, 0, 1920, 720 } },
+			},
+			Source = Vector2.new(1920, 720),
+			Depth = 118,
+			Width = 620,
+			-- Fraction of the image, from its top, where the sea meets the sky; it lands on Horizon.
+			HorizonAt = 417 / 720,
+			Horizon = 62,
+			Bottom = -160,
+		},
+		Cutouts = {
+			{ Image = "PalmsLeft", X = 12, Width = 20, Aspect = 205 / 349 },
+			{ Image = "PalmsRight", X = 468, Width = 19, Aspect = 199 / 281 },
+		} :: { Cutout },
+		CutoutZ = -4.5,
+		CutoutSink = 1,
+	},
+	-- How a LayerSets frame is laid out. A layer Depth studs back is scaled about PivotY by
+	-- (EyeDistance + Depth) / EyeDistance, so at the widest zoom every layer lines up as the source frame.
+	Layered = {
+		FrameWidth = 560,
+		FrameAspect = 16 / 9,
+		FrameBottom = -60,
+		PivotY = 60,
+		EyeDistance = 765,
+	},
 	Islands = {
 		Count = 5,
 		HeightMin = 95,
@@ -499,6 +1050,14 @@ SceneryConfig.Scenery = {
 		TextSize = 30,
 	},
 	Lighting = {
+		-- Image-backdrop maps: an even, nearly unshaded light and no colour grade, so 3D parts show the
+		-- colours picked from the art and the art itself is not tinted.
+		Art = {
+			Ambient = Color3.fromRGB(205, 205, 205),
+			Brightness = 0.9,
+			Saturation = 0,
+			Contrast = 0,
+		},
 		ClockTime = 14,
 		Brightness = 2,
 		Saturation = 0.15,

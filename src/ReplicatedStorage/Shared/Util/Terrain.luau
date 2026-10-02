@@ -107,7 +107,8 @@ function Terrain.Generate(seed: number): Heights
 		heights,
 		pads :: { TerrainSculpt.Span },
 		ArenaConfig.SpawnPadBlend,
-		ArenaConfig.SpawnPadMaxTilt
+		ArenaConfig.SpawnPadMaxTilt,
+		ArenaConfig.HillMaxSlope
 	)
 	TerrainSculpt.Despike(heights, ArenaConfig.NeedleStep)
 	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
@@ -122,6 +123,31 @@ function Terrain.HeightAt(heights: Heights, x: number): number
 	local right = math.clamp(left + 1, 1, columns)
 	local t = math.clamp(position - left, 0, 1)
 	return heights[left] + (heights[right] - heights[left]) * t
+end
+
+-- Rounds the convex rim a carve leaves: each column may only drop toward the mean of its neighbours, so
+-- sheer crater walls ease into bowl shoulders while the crater floor and untouched ground stay put.
+local function softenRim(heights: Heights, first: number, last: number): (number, number)
+	local reach = math.max(1, math.round(ArenaConfig.CraterSoften / ArenaConfig.ColumnWidth))
+	local lo, hi = math.max(1, first - reach * 2), math.min(#heights, last + reach * 2)
+	local changedLo, changedHi = first, last
+	for _ = 1, ArenaConfig.CraterSoftenPasses do
+		local before = table.clone(heights)
+		for column = lo, hi do
+			local sum, count = 0, 0
+			for near = math.max(1, column - reach), math.min(#heights, column + reach) do
+				sum += before[near]
+				count += 1
+			end
+			local mean = sum / count
+			if mean < before[column] - 1e-6 then
+				heights[column] = clampHeight(mean)
+				changedLo = math.min(changedLo, column)
+				changedHi = math.max(changedHi, column)
+			end
+		end
+	end
+	return changedLo, changedHi
 end
 
 -- Removes a circle of ground. Columns the circle passes through lose the chord under it; a
@@ -152,6 +178,9 @@ function Terrain.Carve(heights: Heights, cx: number, cy: number, radius: number)
 				last = column
 			end
 		end
+	end
+	if first and last then
+		return softenRim(heights, first, last)
 	end
 	return first, last
 end

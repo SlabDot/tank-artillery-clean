@@ -4,8 +4,8 @@ local ArenaConfig = {}
 
 -- The arena is a strip of terrain columns in the X/Y plane at Z = 0. All positions in the
 -- simulation are arena-local studs: x runs 0 -> Width from the left edge, y is height above FloorY.
-ArenaConfig.Columns = 160
-ArenaConfig.ColumnWidth = 3
+ArenaConfig.Columns = 960
+ArenaConfig.ColumnWidth = 0.5
 ArenaConfig.Depth = 10
 ArenaConfig.MinHeight = 6
 ArenaConfig.MaxHeight = 110
@@ -14,28 +14,30 @@ ArenaConfig.TerrainFloor = 14
 ArenaConfig.TerrainCeiling = 92
 -- One landform is picked per match by weight. The array order is part of the seed -> map mapping.
 ArenaConfig.Landforms = {
-	{ id = "Peaks", weight = 12 },
-	{ id = "Mesa", weight = 10 },
-	{ id = "Canyon", weight = 9 },
-	{ id = "Terraces", weight = 9 },
-	{ id = "TwinSpires", weight = 7 },
+	{ id = "RollingHills", weight = 14 },
 	{ id = "BigHill", weight = 10 },
+	{ id = "TwinHills", weight = 10 },
 	{ id = "Valley", weight = 9 },
-	{ id = "RollingRidge", weight = 12 },
-	{ id = "CraterBowl", weight = 8 },
-	{ id = "Sawtooth", weight = 6 },
-	{ id = "Cliffside", weight = 8 },
+	{ id = "Plateau", weight = 8 },
+	{ id = "Dunes", weight = 8 },
+	{ id = "Slope", weight = 8 },
+	{ id = "Bowl", weight = 7 },
 }
-ArenaConfig.Roughness = 1.2
-ArenaConfig.RoughnessSpacing = 7.5
+-- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.
+ArenaConfig.HillMaxSlope = 1.3
+ArenaConfig.Roughness = 0.8
+ArenaConfig.RoughnessSpacing = 24
 -- Ground around every possible spawn is levelled so each seat starts on fair, drivable footing.
 ArenaConfig.SpawnPadHalfWidth = 11
-ArenaConfig.SpawnPadBlend = 5
+ArenaConfig.SpawnPadBlend = 8
 ArenaConfig.SpawnPadMaxTilt = 0.25
 -- A lone column may stand at most this far above (or below) both neighbours, so no glitchy needles.
-ArenaConfig.NeedleStep = 12
+ArenaConfig.NeedleStep = 2
 -- Spawns are spread over this fraction of the width, in seat order, then shuffled per round.
 ArenaConfig.SpawnInset = 0.08
+-- Crater rims are smoothed over this many studs each side, this many times, so craters read as round bowls.
+ArenaConfig.CraterSoften = 2.5
+ArenaConfig.CraterSoftenPasses = 2
 
 ArenaConfig.Gravity = 60
 ArenaConfig.SpeedPerPower = 1.6

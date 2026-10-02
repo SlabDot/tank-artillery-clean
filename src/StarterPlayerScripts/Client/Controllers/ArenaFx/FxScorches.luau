@@ -11,6 +11,7 @@ local SCORCH = SceneryConfig.Fx.Scorch
 local LIFT = 0.1
 local OVERHANG = 0.8
 local FADE_STEP_SECONDS = 0.1
+local MARK_WIDTH = 1.5
 local SMOOTH = Enum.Material.SmoothPlastic
 
 type Scorch = { part: Part, born: number, base: number }
@@ -51,9 +52,11 @@ function FxScorches.Lay(x: number, crater: number)
 		return
 	end
 	local heights = FxArena.heights
-	local width = ArenaConfig.ColumnWidth
+	-- One mark per ~1.5 studs however fine the columns are, so a blast lays a handful of parts.
+	local stride = math.max(1, math.round(MARK_WIDTH / ArenaConfig.ColumnWidth))
+	local width = stride * ArenaConfig.ColumnWidth
 	local now = os.clock()
-	for column = Terrain.ColumnOf(x - crater), Terrain.ColumnOf(x + crater) do
+	for column = Terrain.ColumnOf(x - crater), Terrain.ColumnOf(x + crater), stride do
 		local center = Terrain.ColumnCenter(column)
 		local closeness = 1 - math.abs(center - x) / (crater + width)
 		if closeness > 0 and type(heights[column]) == "number" then

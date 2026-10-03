@@ -1,16 +1,19 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWidgets = require(script.Parent.HudWidgets)
 
-local SLOT_COUNT = 4
--- The slot art is red on the left and blue on the right, so team 2 (red) takes the left pair.
-local TEAM_SLOTS: { [number]: { number } } = { [2] = { 1, 2 }, [1] = { 3, 4 } }
-local FREE_SLOTS = { 1, 3, 2, 4 }
+local PER_SIDE = 5
+-- Cards keep their authored size up to this many a side, then shrink so a 5v5 header still fits.
+local FULL_SIZE_PER_SIDE = 2
+local SIDES = { "Left", "Right" }
+-- The slot art is red on the left and blue on the right, so team 2 (red) takes the left side.
+local TEAM_SIDE: { [number]: string } = { [2] = "Left", [1] = "Right" }
 local DEAD_TRANSPARENCY = 0.5
 
 local Colors = UiTheme.Colors
@@ -18,7 +21,7 @@ local Palette = HudStyle.Palette
 
 local HudPlayers = {}
 
-local slots: { HudTypes.Slot } = {}
+local slots: { [string]: HudTypes.Slot } = {}
 local slotOf: { [number]: HudTypes.Slot } = {}
 local layoutKey = ""
 local teamMode = false
@@ -27,8 +30,8 @@ local function meterAt(root: Instance, bar: string): HudTypes.Meter?
 	return HudWidgets.Meter(HudWidgets.Find(root, `{bar}/Fill`), HudWidgets.Find(root, `{bar}/Fill/Value`))
 end
 
-local function bindSlot(header: Instance, index: number): HudTypes.Slot?
-	local root = HudWidgets.Find(header, `Slot{index}`)
+local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
+	local root = HudWidgets.Find(header, slotName)
 	if not root then
 		return nil
 	end
@@ -41,8 +44,22 @@ local function bindSlot(header: Instance, index: number): HudTypes.Slot?
 		return nil
 	end
 	root.Visible = false
+	local hit: TextButton = UiTheme.New("TextButton", {
+		Name = "OpenStats",
+		Text = "",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = root.ZIndex + 5,
+	}, root)
+	hit.Activated:Connect(function()
+		local stats = Loader.MatchStatsController
+		if stats then
+			stats:Toggle()
+		end
+	end)
 	return {
 		root = root,
+		size = root.Size,
 		portrait = portrait,
 		portraitImage = portrait.Image,
 		headshot = headshot,
@@ -56,34 +73,44 @@ local function bindSlot(header: Instance, index: number): HudTypes.Slot?
 end
 
 function HudPlayers.Bind(header: Instance)
-	for index = 1, SLOT_COUNT do
-		local slot = bindSlot(header, index)
-		if slot then
-			slots[index] = slot
+	for _, side in SIDES do
+		for index = 1, PER_SIDE do
+			local name = `{side}{index}`
+			slots[name] = bindSlot(header, name)
 		end
 	end
 end
 
-local function assign(rows: { HudTypes.TankRow }): { [number]: HudTypes.TankRow }
-	local placed: { [number]: HudTypes.TankRow } = {}
+local function assign(rows: { HudTypes.TankRow }): ({ [string]: HudTypes.TankRow }, number)
+	local placed: { [string]: HudTypes.TankRow } = {}
+	local used: { [string]: number } = { Left = 0, Right = 0 }
+	local function place(row: HudTypes.TankRow, side: string)
+		if used[side] < PER_SIDE then
+			used[side] += 1
+			placed[`{side}{used[side]}`] = row
+		end
+	end
 	local spare: { HudTypes.TankRow } = {}
-	local used: { [number]: number } = {}
 	for _, row in rows do
-		local wanted = TEAM_SLOTS[row.team]
-		local nth = (used[row.team] or 0) + 1
-		if teamMode and wanted and wanted[nth] then
-			used[row.team] = nth
-			placed[wanted[nth]] = row
+		local side = if teamMode then TEAM_SIDE[row.team] else nil
+		if side then
+			place(row, side)
 		else
 			table.insert(spare, row)
 		end
 	end
-	for _, index in FREE_SLOTS do
-		if not placed[index] and #spare > 0 then
-			placed[index] = table.remove(spare, 1) :: HudTypes.TankRow
-		end
+	for _, row in spare do
+		place(row, if used.Left <= used.Right then "Left" else "Right")
 	end
-	return placed
+	return placed, math.max(used.Left, used.Right)
+end
+
+local function fitCards(perSide: number)
+	local shrink = math.min(1, FULL_SIZE_PER_SIDE / math.max(1, perSide))
+	for _, slot in slots do
+		local size = slot.size
+		slot.root.Size = UDim2.new(size.X.Scale, size.X.Offset, size.Y.Scale * shrink, size.Y.Offset)
+	end
 end
 
 local function rowsKey(rows: { HudTypes.TankRow }): string
@@ -116,8 +143,10 @@ function HudPlayers.Sync(rows: { HudTypes.TankRow })
 	for _, row in rows do
 		teamMode = teamMode or row.team > 0
 	end
-	for index, row in assign(rows) do
-		local slot = slots[index]
+	local placed, perSide = assign(rows)
+	fitCards(perSide)
+	for slotName, row in placed do
+		local slot = slots[slotName]
 		if not slot then
 			continue
 		end

@@ -44,6 +44,7 @@ export type Meter = { mask: UIGradient, value: TextLabel }
 
 export type Slot = {
 	root: ImageLabel,
+	size: UDim2,
 	portrait: ImageLabel,
 	portraitImage: string,
 	headshot: ImageLabel,

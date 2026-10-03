@@ -1,0 +1,283 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
+local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
+local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+
+local QueueState = Packet("QueueState")
+local RequestQueue = Packet("RequestQueue")
+local JoinQueue = Packet("JoinQueue")
+local LeaveQueue = Packet("LeaveQueue")
+local RoundState = Packet("RoundState")
+
+local MODES_GUI = "QueueGameModes"
+local SEARCH_GUI = "QueueSearching"
+local PANEL_NAME = "GameModes"
+-- Modes the designed screen has a card for, by card name.
+local CARD_MODES: { [string]: RoundConfig.ModeId } = {
+	Mode_Duel = "Duel",
+	Mode_Beginner = "Beginner",
+	Mode_Teams = "Teams",
+	Mode_Teams3 = "Teams3",
+	Mode_Teams4 = "Teams4",
+	Mode_Teams5 = "Teams5",
+}
+local LOCKED_TRANSPARENCY = 0.55
+local POP_SECONDS = 0.25
+local REPAINT_SECONDS = 0.25
+
+type Card = { root: ImageLabel, check: GuiObject?, pop: UIScale }
+
+local QueueController = {}
+
+local janitor = Janitor.new()
+local modesRoot: GuiObject? = nil
+local modesPop: UIScale? = nil
+local selectedLabel: TextLabel? = nil
+local cards: { [RoundConfig.ModeId]: Card } = {}
+local searchRoot: GuiObject? = nil
+local searchMode: TextLabel? = nil
+local searchTime: TextLabel? = nil
+local searchTitle: TextLabel? = nil
+local selected: RoundConfig.ModeId = "Duel"
+local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max = 0, startsIn = nil :: number?, since = 0 }
+local allowed: { [string]: boolean } = {}
+local inMatch = false
+
+local function child(parent: Instance?, name: string): any
+	return parent and parent:FindFirstChild(name)
+end
+
+local function paintCards()
+	for mode, card in cards do
+		local open = allowed[mode] ~= false
+		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
+		if card.check then
+			card.check.Visible = mode == selected
+		end
+		UiTheme.Tween(card.pop, POP_SECONDS, { Scale = if mode == selected then 1.04 else 1 })
+	end
+	if selectedLabel then
+		selectedLabel.Text = `SELECTED: {string.upper(GameModes.Name(selected))}`
+	end
+end
+
+local function formatClock(seconds: number): string
+	local whole = math.max(0, math.floor(seconds))
+	return string.format("%02d:%02d", whole // 60, whole % 60)
+end
+
+local function paintSearch()
+	local root = searchRoot
+	if not root then
+		return
+	end
+	root.Visible = queue.inQueue and not inMatch
+	if not root.Visible then
+		return
+	end
+	if searchMode then
+		searchMode.Text = `{string.upper(GameModes.Name(queue.mode))}  ·  {queue.size}/{queue.max}`
+	end
+	local startsIn = queue.startsIn
+	if searchTitle then
+		searchTitle.Text = if startsIn then "MATCH FOUND" else "SEARCHING FOR PLAYERS"
+	end
+	if searchTime then
+		searchTime.Text = if startsIn then formatClock(startsIn - (os.clock() - queue.since)) else formatClock(os.clock() - queue.since)
+	end
+end
+
+function QueueController:GetMode(): string
+	return selected
+end
+
+function QueueController:OpenModes()
+	local lobby = Loader.LobbyController
+	if lobby then
+		lobby:OpenDesigned(PANEL_NAME)
+	else
+		LobbyPanels.Open(PANEL_NAME)
+	end
+end
+
+local function openModes()
+	local root = modesRoot
+	if not root or inMatch then
+		return
+	end
+	paintCards()
+	root.Visible = true
+	if modesPop then
+		modesPop.Scale = 0.85
+		UiTheme.Tween(modesPop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+	end
+	RequestQueue:Fire({})
+end
+
+local function closeModes()
+	if modesRoot then
+		modesRoot.Visible = false
+	end
+end
+
+local function play()
+	if allowed[selected] == false then
+		return
+	end
+	if queue.inQueue then
+		LeaveQueue:Fire({})
+	end
+	JoinQueue:Fire({ mode = selected })
+	LobbyPanels.Close(PANEL_NAME)
+end
+
+local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate: GuiObject?)
+	if not card:IsA("ImageLabel") then
+		return
+	end
+	local check = card:FindFirstChild("check_icon") :: GuiObject?
+	if not check and checkTemplate then
+		check = checkTemplate:Clone()
+		check.Parent = card
+	end
+	local hit: TextButton = UiTheme.New("TextButton", {
+		Name = "Pick",
+		Text = "",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = card.ZIndex + 5,
+	}, card)
+	janitor:Add(hit.Activated:Connect(function()
+		if allowed[mode] == false then
+			return
+		end
+		selected = mode
+		paintCards()
+	end), "Disconnect")
+	cards[mode] = { root = card, check = check, pop = UiTheme.New("UIScale", { Name = "Selected" }, card) }
+end
+
+local function bindModes(playerGui: Instance)
+	local gui = playerGui:WaitForChild(MODES_GUI, 10)
+	local root = child(gui, "Game_Modes")
+	local background = child(root, "background")
+	if not root or not background then
+		warn(`[QueueController] {MODES_GUI}/Game_Modes/background is missing`)
+		return
+	end
+	root.Visible = false
+	modesRoot = root
+	modesPop = UiTheme.New("UIScale", { Name = "Pop" }, root)
+	selectedLabel = child(background, "selected_text")
+	local duel = child(child(background, "first_row"), "Mode_Duel")
+	local checkTemplate = child(duel, "check_icon")
+	for _, container in { child(background, "first_row"), child(background, "second_row"), background } do
+		for name, mode in CARD_MODES do
+			local card = child(container, name)
+			if card and not cards[mode] then
+				bindCard(card, mode, checkTemplate)
+			end
+		end
+	end
+	local close = child(background, "close")
+	if close then
+		janitor:Add(close.Activated:Connect(function()
+			LobbyPanels.Close(PANEL_NAME)
+		end), "Disconnect")
+	end
+	local playButton = child(child(background, "button_background"), "play_button")
+	if playButton then
+		janitor:Add(playButton.Activated:Connect(play), "Disconnect")
+	end
+	LobbyPanels.Register(PANEL_NAME, { open = openModes, close = closeModes })
+end
+
+local function bindSearch(playerGui: Instance)
+	local gui = playerGui:WaitForChild(SEARCH_GUI, 10)
+	local root = child(gui, "Searching_For_Players")
+	local background = child(root, "Background")
+	if not root or not background then
+		warn(`[QueueController] {SEARCH_GUI}/Searching_For_Players/Background is missing`)
+		return
+	end
+	root.Visible = false
+	searchRoot = root
+	searchMode = child(background, "duel_label")
+	searchTime = child(background, "Time")
+	searchTitle = child(background, "Title")
+	local close = child(background, "Close_button")
+	if close then
+		janitor:Add(close.Activated:Connect(function()
+			LeaveQueue:Fire({})
+		end), "Disconnect")
+	end
+end
+
+local function applyQueue(data: any)
+	if type(data) ~= "table" then
+		return
+	end
+	local wasQueued = queue.inQueue
+	queue.inQueue = data.inQueue == true
+	queue.mode = GameModes.Parse(data.mode) or RoundConfig.DefaultMode
+	queue.size = if type(data.size) == "number" then data.size else 0
+	queue.max = if type(data.max) == "number" then data.max else 0
+	queue.startsIn = if type(data.startsIn) == "number" then data.startsIn else nil
+	if queue.inQueue and (not wasQueued or queue.startsIn) then
+		queue.since = os.clock()
+	end
+	if type(data.allowed) == "table" then
+		for mode, ok in data.allowed do
+			allowed[mode] = ok == true
+		end
+	end
+	if queue.inQueue and CARD_MODES[`Mode_{queue.mode}`] ~= nil then
+		selected = queue.mode
+	end
+	paintCards()
+	paintSearch()
+end
+
+function QueueController:Init() end
+
+function QueueController:Start()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	bindModes(playerGui)
+	bindSearch(playerGui)
+
+	janitor:Add(QueueState.OnClientEvent:Connect(applyQueue), "Disconnect")
+	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" then
+			return
+		end
+		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		if inMatch then
+			LobbyPanels.Close(PANEL_NAME)
+		end
+		paintSearch()
+	end), "Disconnect")
+
+	local nextPaint = 0
+	janitor:Add(RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		if not queue.inQueue or now < nextPaint then
+			return
+		end
+		nextPaint = now + REPAINT_SECONDS
+		paintSearch()
+	end), "Disconnect")
+
+	RequestQueue:Fire({})
+end
+
+return QueueController

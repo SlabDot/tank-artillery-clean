@@ -9,6 +9,8 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
+local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
@@ -28,6 +30,11 @@ type MatchPlayer = {
 	team: number,
 }
 
+type MatchBot = {
+	userId: number,
+	status: PlayerStatus,
+}
+
 local RoundService = {}
 
 local log = Log.new("RoundService")
@@ -38,11 +45,15 @@ local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local matchPlayers: { [Player]: MatchPlayer } = {}
 local lobbyCooldown: TimerKit.Timer? = nil
 local practice = false
+local bot: MatchBot? = nil
 
 local function statusList(): { { userId: number, status: PlayerStatus, team: number } }
 	local list: { { userId: number, status: PlayerStatus, team: number } } = {}
 	for player, entry in matchPlayers do
 		table.insert(list, { userId = player.UserId, status = entry.status, team = entry.team })
+	end
+	if bot then
+		table.insert(list, { userId = bot.userId, status = bot.status, team = 0 })
 	end
 	return list
 end
@@ -69,7 +80,7 @@ local function setPhase(next: RoundConfig.Phase, duration: number)
 	log:Info("phase -> %s (%ds)", next, duration)
 end
 
-local function countStatus(status: PlayerStatus): number
+local function countHumans(status: PlayerStatus): number
 	local n = 0
 	for _, entry in matchPlayers do
 		if entry.status == status then
@@ -77,6 +88,22 @@ local function countStatus(status: PlayerStatus): number
 		end
 	end
 	return n
+end
+
+local function countStatus(status: PlayerStatus): number
+	return countHumans(status) + (if bot and bot.status == status then 1 else 0)
+end
+
+-- The bot never fires TankDestroyed (listeners treat its victim as a Player), so its death is read off the arena.
+local function syncBot()
+	if not bot or bot.status ~= "Alive" then
+		return
+	end
+	local tank = Loader.ArenaService:BotTank()
+	if not tank or not tank.alive then
+		bot.status = "Dead"
+		broadcastState()
+	end
 end
 
 local function setStatus(player: Player, status: PlayerStatus)
@@ -163,6 +190,10 @@ function RoundService:GetStatus(player: Player): PlayerStatus?
 	return if entry then entry.status else nil
 end
 
+function RoundService:HasBot(): boolean
+	return bot ~= nil
+end
+
 function RoundService:GetPlayers(): { Player }
 	local list = {}
 	for player in matchPlayers do
@@ -205,13 +236,21 @@ function RoundService:Drop(player: Player): boolean
 	return true
 end
 
-function RoundService:StartRound(party: { Player }, countdownSeconds: number?, startMode: RoundConfig.ModeId?): boolean
+function RoundService:StartRound(
+	party: { Player },
+	countdownSeconds: number?,
+	startMode: RoundConfig.ModeId?,
+	withBot: boolean?
+): boolean
 	if not self:CanStart() then
 		return false
 	end
 
 	local nextMode = startMode or RoundConfig.DefaultMode
 	local modeConfig = RoundConfig.Modes[nextMode]
+	if withBot and modeConfig.teamSize > 0 then
+		return false
+	end
 
 	local players = {}
 	for _, player in party do
@@ -219,16 +258,20 @@ function RoundService:StartRound(party: { Player }, countdownSeconds: number?, s
 			table.insert(players, player)
 		end
 	end
-	local practiceRound = #players == 1 and nextMode == RoundConfig.DefaultMode and RoundConfig.Party.AllowSolo
+	local tankCount = #players + (if withBot then 1 else 0)
+	local practiceRound = not withBot
+		and #players == 1
+		and nextMode == RoundConfig.DefaultMode
+		and RoundConfig.Party.AllowSolo
 	local minimum = if practiceRound then 1 else math.max(MIN_TANKS, modeConfig.minPlayers)
-	if #players < minimum or #players > modeConfig.maxPlayers then
+	if #players < 1 or tankCount < minimum or tankCount > modeConfig.maxPlayers then
 		return false
 	end
 	practice = practiceRound
 
 	local teams = if modeConfig.teamSize > 0 then assignTeams(players, modeConfig.teamSize) else nil
 	matchId += 1
-	if not Loader.ArenaService:Build(players, matchId, nextMode, teams) then
+	if not Loader.ArenaService:Build(players, matchId, nextMode, teams, withBot) then
 		log:Warn("arena failed to build; the round will not start")
 		return false
 	end
@@ -238,6 +281,7 @@ function RoundService:StartRound(party: { Player }, countdownSeconds: number?, s
 	for _, player in players do
 		matchPlayers[player] = { player = player, status = "Alive", team = if teams then teams[player] else 0 }
 	end
+	bot = if withBot then { userId = BotConfig.UserId, status = "Alive" } else nil
 
 	Loader.MatchmakingService:SetOpen(false)
 	setPhase("Countdown", math.max(0, countdownSeconds or RoundConfig.Phases.Countdown))
@@ -246,6 +290,7 @@ end
 
 function RoundService:_cancelCountdown()
 	table.clear(matchPlayers)
+	bot = nil
 	Loader.ArenaService:Teardown()
 	lobbyCooldown = TimerKit.Start(0)
 	setPhase("Lobby", 0)
@@ -267,9 +312,18 @@ function RoundService:EndRound(outcome: GameEvents.RoundOutcome, winner: Player?
 	end
 
 	setPhase("Ending", RoundConfig.Phases.Ending)
+	local winnerUserId = if winner then winner.UserId else nil
+	-- A duel against the bot is practice: nobody is reported as the winner to rewards, quests or streaks,
+	-- and the result screen still names who actually won.
+	if bot then
+		if outcome == "Won" and winner == nil and bot.status == "Alive" then
+			winnerUserId = bot.userId
+		end
+		winner = nil
+	end
 	for player, entry in matchPlayers do
 		if player.Parent then
-			local teamWon = if mode == "Teams"
+			local teamWon = if GameModes.IsTeams(mode)
 				then winnerTeam ~= nil and entry.team == winnerTeam and entry.status ~= "Left"
 				else nil
 			local payout = Loader.RewardService:Settle(player, outcome, winner, teamWon)
@@ -279,18 +333,20 @@ function RoundService:EndRound(outcome: GameEvents.RoundOutcome, winner: Player?
 				mode = mode,
 				winnerTeam = winnerTeam,
 				team = entry.team,
-				winnerUserId = if winner then winner.UserId else nil,
+				winnerUserId = winnerUserId,
 				matchId = matchId,
 				currency = payout.currency,
 				xp = payout.xp,
 				damage = payout.damage,
 				kills = payout.kills,
+				accountXp = payout.accountXp,
+				totalXp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0,
 			})
 		end
 	end
 
 	GameEvents.RoundEnded:Fire(matchId, outcome, winner)
-	if mode == "Teams" then
+	if GameModes.IsTeams(mode) then
 		GameEvents.TeamRoundEnded:Fire(matchId, winnerTeam)
 	end
 	log:Info("match %d ended: %s", matchId, outcome)
@@ -298,6 +354,7 @@ end
 
 function RoundService:_returnToLobby()
 	table.clear(matchPlayers)
+	bot = nil
 	Loader.ArenaService:Teardown()
 	lobbyCooldown = TimerKit.Start(RoundConfig.Phases.LobbyCooldown)
 	setPhase("Lobby", RoundConfig.Phases.LobbyCooldown)
@@ -305,8 +362,13 @@ function RoundService:_returnToLobby()
 end
 
 function RoundService:_tick()
+	syncBot()
 	if phase == "Countdown" then
-		if countStatus("Alive") < (if practice then 1 else MIN_TANKS) or (mode == "Teams" and #aliveTeams() < 2) then
+		if
+			countHumans("Alive") == 0
+			or countStatus("Alive") < (if practice then 1 else MIN_TANKS)
+			or (GameModes.IsTeams(mode) and #aliveTeams() < 2)
+		then
 			self:_cancelCountdown()
 		elseif TimerKit.IsDone(phaseTimer) then
 			self:_beginActive()
@@ -316,7 +378,7 @@ function RoundService:_tick()
 
 	if phase == "Active" then
 		local alive = countStatus("Alive")
-		if mode == "Teams" then
+		if GameModes.IsTeams(mode) then
 			local teams = aliveTeams()
 			if #teams >= 2 then
 				return

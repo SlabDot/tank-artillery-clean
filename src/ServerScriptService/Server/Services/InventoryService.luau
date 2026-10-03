@@ -104,6 +104,18 @@ function InventoryService:AddMedals(player: Player, amount: number): boolean
 	return amount > 0 and Loader.DataManager:AdjustValue(player, "Medals", amount) ~= nil
 end
 
+function InventoryService:Medals(player: Player): number
+	return tonumber(Loader.DataManager:GetValue(player, "Medals")) or 0
+end
+
+-- All or nothing: false (and nothing taken) when the balance is short.
+function InventoryService:TakeMedals(player: Player, amount: number): boolean
+	if amount <= 0 or self:Medals(player) < amount then
+		return false
+	end
+	return Loader.DataManager:SetValue(player, "Medals", self:Medals(player) - amount) ~= nil
+end
+
 function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, source: string): boolean
 	local amount = math.floor(tonumber(grant.amount) or 0)
 	if amount <= 0 then

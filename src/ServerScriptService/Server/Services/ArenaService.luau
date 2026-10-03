@@ -9,11 +9,15 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
+local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 
 local ArenaState = Packet("ArenaState")
@@ -30,7 +34,9 @@ local SLOPE_LOOKAHEAD = 2
 local EDGE_MARGIN = 6
 
 export type Tank = {
-	player: Player,
+	player: Player?,
+	bot: boolean,
+	name: string,
 	userId: number,
 	team: number,
 	classId: string,
@@ -47,6 +53,7 @@ export type Tank = {
 	moveSpeed: number,
 	damageMul: number,
 	blastMul: number,
+	weaponLevels: { [string]: number },
 	alive: boolean,
 	ammo: { [string]: number },
 	unlocked: { [string]: boolean },
@@ -73,7 +80,7 @@ local function view(tank: Tank): { [string]: any }
 	return {
 		userId = tank.userId,
 		team = tank.team,
-		name = tank.player.DisplayName,
+		name = tank.name,
 		classId = tank.classId,
 		x = tank.x,
 		y = tank.y,
@@ -142,15 +149,28 @@ local function spawnPositions(count: number, shuffled: boolean): { number }
 	return slots
 end
 
-local function newTank(player: Player, x: number, team: number): Tank
-	local ClassService = Loader.ClassService
+local function savedWeaponLevels(player: Player): { [string]: number }
+	local saved = Loader.DataManager:GetValue(player, "WeaponLevels")
+	local levels = {}
+	if type(saved) == "table" then
+		for id, level in saved do
+			if type(id) == "string" and type(level) == "number" then
+				levels[id] = math.clamp(math.floor(level), 1, WeaponUpgradeConfig.MaxLevel)
+			end
+		end
+	end
+	return levels
+end
+
+local function newTank(player: Player?, x: number, team: number): Tank
+	local ClassService = if player then Loader.ClassService else nil
 	local perk = function(name: string): number
 		return if ClassService then ClassService:Perk(player, name) else (if string.sub(name, -3) == "Mul" then 1 else 0)
 	end
 
 	local maxHealth = math.floor(TankConfig.MaxHealth * perk("HealthMul"))
 	local maxFuel = TankConfig.Fuel * perk("FuelMul")
-	local level = Arsenal.Level(player)
+	local level = if player then Arsenal.Level(player) else BotConfig.Level
 	local unlocked: { [string]: boolean } = {}
 	for _, id in Arsenal.Unlocked(level) do
 		unlocked[id] = true
@@ -158,7 +178,9 @@ local function newTank(player: Player, x: number, team: number): Tank
 
 	return {
 		player = player,
-		userId = player.UserId,
+		bot = player == nil,
+		name = if player then player.DisplayName else BotConfig.Name,
+		userId = if player then player.UserId else BotConfig.UserId,
 		team = team,
 		classId = if ClassService then ClassService:Equipped(player) else "Standard",
 		x = x,
@@ -174,6 +196,7 @@ local function newTank(player: Player, x: number, team: number): Tank
 		moveSpeed = TankConfig.MoveSpeed * perk("MoveSpeedMul"),
 		damageMul = perk("DamageMul"),
 		blastMul = perk("BlastRadiusMul"),
+		weaponLevels = if player then savedWeaponLevels(player) else {},
 		alive = true,
 		ammo = Arsenal.Ammo(level, perk("AmmoAdd")),
 		unlocked = unlocked,
@@ -230,6 +253,15 @@ function ArenaService:TankOf(player: Player): Tank?
 	return tankOf[player]
 end
 
+function ArenaService:BotTank(): Tank?
+	for _, tank in tanks do
+		if tank.bot then
+			return tank
+		end
+	end
+	return nil
+end
+
 function ArenaService:Views(): { { [string]: any } }
 	return views()
 end
@@ -246,25 +278,31 @@ function ArenaService:Build(
 	players: { Player },
 	matchId: number,
 	buildMode: RoundConfig.ModeId?,
-	teamOf: { [Player]: number }?
+	teamOf: { [Player]: number }?,
+	withBot: boolean?
 ): boolean
 	self:Teardown()
 	if #players < 1 then
 		return false
 	end
+	local tankCount = #players + (if withBot then 1 else 0)
 
 	seed = math.random(1, 2 ^ 30)
-	heights = Terrain.Generate(seed)
+	heights = Terrain.Generate(seed, tankCount)
 	origin = Maps.Origin("Arena") or DEFAULT_ORIGIN
 
 	mode = buildMode or RoundConfig.DefaultMode
-	local teams = if mode == "Teams" and teamOf then teamOf else {}
-	local seating = if mode == "Teams" and teamOf then teamSeating(players, teamOf) else players
-	local slots = spawnPositions(#seating, mode ~= "Teams")
+	local teamMode = GameModes.IsTeams(mode)
+	local teams = if teamMode and teamOf then teamOf else {}
+	local seating = if teamMode and teamOf then teamSeating(players, teamOf) else players
+	local slots = spawnPositions(tankCount, not teamMode)
 	for index, player in seating do
 		local tank = newTank(player, slots[index], teams[player] or 0)
 		table.insert(tanks, tank)
 		tankOf[player] = tank
+	end
+	if withBot then
+		table.insert(tanks, newTank(nil, slots[tankCount], 0))
 	end
 	built = true
 
@@ -283,11 +321,10 @@ function ArenaService:Teardown()
 	mode = RoundConfig.DefaultMode
 end
 
-function ArenaService:SetActive(player: Player?)
+function ArenaService:SetActive(tank: Tank?)
 	if activeTank then
 		activeTank.moveDir = 0
 	end
-	local tank = if player then tankOf[player] else nil
 	activeTank = if tank and tank.alive then tank else nil
 	if activeTank then
 		activeTank.fuel = activeTank.maxFuel
@@ -297,6 +334,18 @@ end
 
 function ArenaService:SendTank(tank: Tank)
 	TankUpdate:Fire(view(tank))
+end
+
+-- Adds match-only ammo (and unlocks the weapon for this match) and tells clients. False if the player has no tank.
+function ArenaService:GrantAmmo(player: Player, weaponId: string, count: number): boolean
+	local tank = tankOf[player]
+	if not tank or not WeaponConfig.Weapons[weaponId] or count <= 0 then
+		return false
+	end
+	tank.unlocked[weaponId] = true
+	tank.ammo[weaponId] = (tank.ammo[weaponId] or 0) + count
+	TankUpdate:Fire(view(tank))
+	return true
 end
 
 function ArenaService:Remove(player: Player)

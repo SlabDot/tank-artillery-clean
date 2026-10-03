@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 local SfxDebugOverlay = require(script.Parent:WaitForChild("SfxDebugOverlay"))
 local SfxThrottle = require(script.Parent:WaitForChild("SfxThrottle"))
 
@@ -55,6 +56,7 @@ local SFXController = {}
 
 local soundEffects: Instance? = nil
 local sfxValue: BoolValue? = nil
+local volumeValues: { [string]: NumberValue } = {}
 local warned: { [string]: boolean } = {}
 -- Every clip routes through this group so muting SFX also silences clips already playing (looped ones included).
 local sfxGroup: SoundGroup? = nil
@@ -112,7 +114,7 @@ function SFXController:GetGroup(): SoundGroup?
 		sfxGroup = g
 	end
 	-- The group can be created after the toggle already resolved to OFF.
-	sfxGroup.Volume = self:SfxEnabled() and 1 or 0
+	sfxGroup.Volume = self:SfxEnabled() and self:SfxVolume() or 0
 	return sfxGroup
 end
 
@@ -336,6 +338,14 @@ function SFXController:SfxEnabled(): boolean
 	return not sfxValue or sfxValue.Value == true
 end
 
+function SFXController:SfxVolume(): number
+	local function fraction(key: string): number
+		local value = volumeValues[key]
+		return SettingsConfig.VolumeFraction(key, value and value.Value)
+	end
+	return fraction("MasterVolume") * fraction("SfxVolume")
+end
+
 function SFXController:_ensureOverlay(): ScreenGui?
 	if overlay and overlay.Parent then
 		return overlay
@@ -419,17 +429,21 @@ function SFXController:Start()
 		local playerData = ClientReady.GetPlayerData()
 		local settingsFolder = playerData and playerData:WaitForChild("Settings", 10)
 		local value = settingsFolder and settingsFolder:WaitForChild("SFX", 10)
+		local function apply()
+			self:GetGroup()
+		end
 		if value and value:IsA("BoolValue") then
 			sfxValue = value
-			local function apply()
-				local g = self:GetGroup()
-				if g then
-					g.Volume = value.Value and 1 or 0
-				end
-			end
-			apply()
 			value:GetPropertyChangedSignal("Value"):Connect(apply)
 		end
+		for _, key in { "MasterVolume", "SfxVolume" } do
+			local volume = settingsFolder and settingsFolder:FindFirstChild(key)
+			if volume and volume:IsA("NumberValue") then
+				volumeValues[key] = volume
+				volume:GetPropertyChangedSignal("Value"):Connect(apply)
+			end
+		end
+		apply()
 	end)
 
 	-- Studio only: never expose the overlay in a live server.

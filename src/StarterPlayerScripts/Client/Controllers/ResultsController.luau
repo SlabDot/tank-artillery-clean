@@ -10,6 +10,9 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local QuipConfig = require(ReplicatedStorage.Shared.Config.QuipConfig)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -38,6 +41,15 @@ local POP_SECONDS = 0.35
 local AWARD_ROW_HEIGHT = 28
 local AWARDS_HEIGHT = AWARD_ROW_HEIGHT * QuipConfig.Awards.Max
 local AWARDS_SHIFT = AWARDS_HEIGHT + 8
+-- The authored XP bar masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
+local MASK_EDGE = 0.496
+local XP_BAR = "ProgressBar/barbkg"
+local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } = {
+	Won = { gui = "MatchRoundWon", root = "Round_Won", level = { "Background", "level_icon", "Number_label" } },
+	Lost = { gui = "MatchRoundLost", root = "Round_Lost", level = { "Background", "level_image", "number_text" } },
+}
+
+type Splash = { root: GuiObject, pop: UIScale, level: TextLabel?, mask: UIGradient?, xpText: TextLabel? }
 
 local ResultsController = {}
 
@@ -51,9 +63,11 @@ local timerLabel: TextLabel? = nil
 local playAgain: TextButton? = nil
 local statValues: { [string]: TextLabel } = {}
 local awardRows: { { title: TextLabel, winner: TextLabel } } = {}
+local splashes: { [string]: Splash } = {}
+local splashToken = 0
 
 local endingTimer: TimerKit.Timer? = nil
-local resultMode = "FFA"
+local resultMode: string = RoundConfig.DefaultMode
 local wantsQueue = false
 local queued = false
 local queueSize = 0
@@ -74,10 +88,11 @@ local function resultKey(data: { [string]: any }): string
 end
 
 local function modeText(data: { [string]: any }): string
-	if data.mode ~= "Teams" then
-		return "Free-for-all"
+	local name = GameModes.Name(data.mode)
+	if not GameModes.IsTeams(data.mode) then
+		return name
 	end
-	return if type(data.team) == "number" and data.team > 0 then `2v2 · Team {data.team}` else "2v2 Teams"
+	return if type(data.team) == "number" and data.team > 0 then `{name} · Team {data.team}` else name
 end
 
 local function paintPlayAgain()
@@ -128,7 +143,7 @@ local function show(data: { [string]: any })
 	if quoteLabel and result then
 		quoteLabel.Text = result.quote
 	end
-	resultMode = if data.mode == "Teams" then "Teams" else "FFA"
+	resultMode = GameModes.Parse(data.mode) or RoundConfig.DefaultMode
 	if modeLabel then
 		modeLabel.Text = modeText(data)
 	end
@@ -154,10 +169,104 @@ local function show(data: { [string]: any })
 	end
 end
 
+local function hideSplashes()
+	splashToken += 1
+	for _, splash in splashes do
+		splash.root.Visible = false
+	end
+end
+
 local function hide()
+	hideSplashes()
 	if root then
 		root.Visible = false
 	end
+end
+
+local function childAt(parent: Instance, names: { string }): Instance?
+	local node: Instance? = parent
+	for _, name in names do
+		node = node and node:FindFirstChild(name)
+	end
+	return node
+end
+
+local function bindSplash(playerGui: Instance, key: string, spec: { gui: string, root: string, level: { string } })
+	local gui = playerGui:WaitForChild(spec.gui, 10)
+	local frame = gui and gui:FindFirstChild(spec.root)
+	if not frame or not frame:IsA("GuiObject") then
+		warn(`[ResultsController] {spec.gui}/{spec.root} is missing`)
+		return
+	end
+	frame.Visible = false
+	local level = childAt(frame, spec.level)
+	local bar = childAt(frame, { "Background", XP_BAR, "BarMoving" })
+	local xpText = bar and bar:FindFirstChild("xp_text")
+	splashes[key] = {
+		root = frame,
+		pop = UiTheme.New("UIScale", { Name = "Pop" }, frame),
+		level = if level and level:IsA("TextLabel") then level else nil,
+		mask = bar and bar:FindFirstChildOfClass("UIGradient"),
+		xpText = if xpText and xpText:IsA("TextLabel") then xpText else nil,
+	}
+end
+
+local function fillTo(mask: UIGradient, fraction: number, seconds: number): Tween
+	return UiTheme.Tween(mask, seconds, { Offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0) })
+end
+
+local function playXp(splash: Splash, data: { [string]: any }, token: number)
+	local total = if type(data.totalXp) == "number" then data.totalXp else 0
+	local gained = if type(data.accountXp) == "number" then data.accountXp else 0
+	local beforeLevel, beforeIn, beforeNeed = PlayerLevel.FromXp(total - gained)
+	local afterLevel, afterIn, afterNeed = PlayerLevel.FromXp(total)
+	local level, mask = splash.level, splash.mask
+	if level then
+		level.Text = tostring(beforeLevel)
+	end
+	if splash.xpText then
+		splash.xpText.Text = `+{Format.Comma(gained)} XP`
+	end
+	if not mask then
+		return
+	end
+	local seconds = ResultsConfig.Splash.FillSeconds
+	mask.Offset = Vector2.new(beforeIn / math.max(1, beforeNeed) - MASK_EDGE, 0)
+	if afterLevel == beforeLevel then
+		fillTo(mask, afterIn / math.max(1, afterNeed), seconds)
+		return
+	end
+	fillTo(mask, 1, seconds / 2).Completed:Once(function()
+		if splashToken ~= token then
+			return
+		end
+		if level then
+			level.Text = tostring(afterLevel)
+		end
+		mask.Offset = Vector2.new(-MASK_EDGE, 0)
+		fillTo(mask, afterIn / math.max(1, afterNeed), seconds / 2)
+	end)
+end
+
+local function showSplash(key: string, data: { [string]: any }): boolean
+	local splash = splashes[key]
+	if not splash then
+		return false
+	end
+	hideSplashes()
+	local token = splashToken
+	splash.root.Visible = true
+	splash.pop.Scale = 0.6
+	UiTheme.Tween(splash.pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+	playXp(splash, data, token)
+	task.delay(ResultsConfig.Splash.Seconds, function()
+		if splashToken ~= token then
+			return
+		end
+		splash.root.Visible = false
+		show(data)
+	end)
+	return true
 end
 
 local function buildStat(parent: Frame, stat: { key: string, label: string, icon: string }, index: number)
@@ -307,9 +416,13 @@ function ResultsController:Init() end
 
 function ResultsController:Start()
 	build()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	for key, spec in SPLASHES do
+		bindSplash(playerGui, key, spec)
+	end
 
 	janitor:Add(RoundResult.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" then
+		if type(data) == "table" and not showSplash(resultKey(data), data) then
 			show(data)
 		end
 	end))

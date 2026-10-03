@@ -67,7 +67,7 @@ Packet("RequestProgressionData", Packet.Any) -- client -> server {} replies Clas
 
 Packet("QuestSnapshot", Packet.Any) -- server -> client { board, complete, quests = { { id, text, progress, target, claimable, rewards } } }
 Packet("RequestQuestData", Packet.Any) -- client -> server {}
-Packet("ClaimQuest", Packet.Any) -- client -> server { id }
+Packet("ClaimQuest", Packet.Any) -- client -> server { board, questId }
 
 Packet("PromptProduct", Packet.Any) -- client -> server { key }
 Packet("PromptGamepass", Packet.Any) -- client -> server { key }
@@ -95,5 +95,31 @@ Packet("RequestCosmetics", Packet.Any) -- client -> server {}
 Packet("EquipLoadout", Packet.Any) -- client -> server { kind = "Skin" | "Explosion", id }
 Packet("ArsenalSnapshot", Packet.Any) -- server -> client { level, xp, unlocked = { weaponId } }
 Packet("RequestArsenal", Packet.Any) -- client -> server {}
+Packet("MatchStats", Packet.Any) -- server -> all { mode, rows = { { userId, name, team, damage, kills, deaths, assists, ping } } }
+Packet("RequestMatchStats", Packet.Any) -- client -> server {}
+Packet("QuestState", Packet.Any) -- server -> client { boards = { [board] = { quests, resetsAt? } }, skipCost, completeAllCost }
+Packet("RequestQuests", Packet.Any) -- client -> server {}
+Packet("SkipQuest", Packet.Any) -- client -> server { board, questId }
+Packet("CompleteAllQuests", Packet.Any) -- client -> server { board }
+Packet("WinStreakBoard", Packet.Any) -- server -> client { rows = { { rank, userId, name, streak } }, mine, best }
+Packet("RequestWinStreaks", Packet.Any) -- client -> server {}
+Packet("SendSticker", Packet.Any) -- client -> server { id }
+Packet("StickerShown", Packet.Any) -- server -> all { userId, id }
+Packet("SetSettingValue", Packet.Any) -- client -> server { key, value }
+Packet("PlayerStats", Packet.Any) -- server -> client { name, level, stats = { ... }, playtime, topWeapons = { { id, uses } } }
+Packet("RequestPlayerStats", Packet.Any) -- client -> server {}
+Packet("WeaponLevels", Packet.Any) -- server -> client { levels = { [weaponId] = level } }
+Packet("UpgradeWeapon", Packet.Any) -- client -> server { weaponId }
+Packet("UpgradeResult", Packet.Any) -- server -> client { ok, weaponId, level?, reason? }
+Packet("PartyState", Packet.Any) -- server -> client { leaderId?, members = { { userId, name } }, invites = { { userId, name } } }
+Packet("PartyInvite", Packet.Any) -- client -> server { userId }
+Packet("PartyRespond", Packet.Any) -- client -> server { leaderId, accept }
+Packet("PartyLeave", Packet.Any) -- client -> server {}
+Packet("DraftOffer", Packet.Any) -- server -> client { choices = { weaponId }, rerollCost, allCost, endsAt, picked? }
+Packet("DraftPick", Packet.Any) -- client -> server { weaponId }
+Packet("DraftReroll", Packet.Any) -- client -> server {}
+Packet("DraftTakeAll", Packet.Any) -- client -> server {}
+Packet("StartPractice", Packet.Any) -- client -> server { kind = "Solo" | "Bot" }
+Packet("RequestPartyState", Packet.Any) -- client -> server {}
 
 return {}

@@ -29,6 +29,12 @@ ResultsConfig.Results = {
 	},
 } :: { [string]: Result }
 
+-- The authored Round Won / Round Lost screen shows first, filling the account XP bar, before the result card.
+ResultsConfig.Splash = {
+	Seconds = 3,
+	FillSeconds = 1.2,
+}
+
 ResultsConfig.Timer = {
 	Text = "Returning in %d seconds...",
 	Done = "Returning to the lobby...",

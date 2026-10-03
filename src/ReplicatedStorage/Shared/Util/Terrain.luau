@@ -2,7 +2,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TerrainProfiles = require(ReplicatedStorage.Shared.Util.TerrainShapes.TerrainProfiles)
 local TerrainSculpt = require(ReplicatedStorage.Shared.Util.TerrainShapes.TerrainSculpt)
 
@@ -10,8 +9,9 @@ export type Heights = { number }
 
 local Terrain = {}
 
-local pads: { TerrainSculpt.Span }?
-local gaps: { TerrainSculpt.Span }?
+type Layout = { pads: { TerrainSculpt.Span }, gaps: { TerrainSculpt.Span } }
+
+local layouts: { [number]: Layout } = {}
 
 local function clampHeight(height: number): number
 	return math.clamp(height, ArenaConfig.MinHeight, ArenaConfig.MaxHeight)
@@ -41,12 +41,11 @@ function Terrain.SpawnSlots(count: number): { number }
 	return slots
 end
 
-local function buildPadsAndGaps()
+-- Pads are flattened only where this match's tanks will sit, so small matches keep their hills.
+local function buildPadsAndGaps(tankCount: number): Layout
 	local spans: { TerrainSculpt.Span } = {}
-	for count = 1, RoundConfig.Party.MaxPlayers do
-		for _, x in Terrain.SpawnSlots(count) do
-			table.insert(spans, { lo = x - ArenaConfig.SpawnPadHalfWidth, hi = x + ArenaConfig.SpawnPadHalfWidth })
-		end
+	for _, x in Terrain.SpawnSlots(tankCount) do
+		table.insert(spans, { lo = x - ArenaConfig.SpawnPadHalfWidth, hi = x + ArenaConfig.SpawnPadHalfWidth })
 	end
 	table.sort(spans, function(a, b)
 		return a.lo < b.lo
@@ -69,7 +68,7 @@ local function buildPadsAndGaps()
 		cursor = pad.hi
 	end
 	table.insert(found, { lo = cursor, hi = Terrain.Width() })
-	pads, gaps = merged, found
+	return { pads = merged, gaps = found }
 end
 
 local function pickLandform(rng: Random): string
@@ -91,13 +90,15 @@ function Terrain.Landform(seed: number): string
 	return pickLandform(Random.new(seed))
 end
 
-function Terrain.Generate(seed: number): Heights
-	if not pads then
-		buildPadsAndGaps()
+function Terrain.Generate(seed: number, tankCount: number): Heights
+	local layout = layouts[tankCount]
+	if not layout then
+		layout = buildPadsAndGaps(tankCount)
+		layouts[tankCount] = layout
 	end
 	local rng = Random.new(seed)
 	local profile = TerrainProfiles[pickLandform(rng)]
-	local heights = profile({ rng = rng, width = Terrain.Width(), gaps = gaps :: { TerrainSculpt.Span } })
+	local heights = profile({ rng = rng, width = Terrain.Width(), gaps = layout.gaps })
 	if rng:NextNumber() < 0.5 then
 		TerrainSculpt.Mirror(heights)
 	end
@@ -105,7 +106,7 @@ function Terrain.Generate(seed: number): Heights
 	TerrainSculpt.Noise(heights, rng, ArenaConfig.Roughness, ArenaConfig.RoughnessSpacing)
 	TerrainSculpt.FlattenPads(
 		heights,
-		pads :: { TerrainSculpt.Span },
+		layout.pads,
 		ArenaConfig.SpawnPadBlend,
 		ArenaConfig.SpawnPadMaxTilt,
 		ArenaConfig.HillMaxSlope

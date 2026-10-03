@@ -61,6 +61,14 @@ return {
 	-- os.time() until which match coin payouts are doubled by a playtime gift.
 	CoinBoostUntil = 0,
 
+	-- { [weaponId] = upgrade level }; a missing weapon is level 1 (WeaponUpgradeConfig).
+	WeaponLevels = {},
+	-- { [weaponId] = shots fired }, for the stats panel's most used weapons.
+	WeaponUses = {},
+	-- Consecutive won rounds (reset by a loss or draw) and the best run ever.
+	WinStreak = 0,
+	BestWinStreak = 0,
+
 	-- Cached only; RankService recomputes the points from its sources on load.
 	RankPoints = 0,
 

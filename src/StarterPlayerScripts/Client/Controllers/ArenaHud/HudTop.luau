@@ -95,20 +95,20 @@ local function resolveActive(view: HudTypes.View, who: string): number?
 	return nil
 end
 
-local function readBanner(banner: string): (string, string, number?)
+local function readBanner(banner: string): (string, string, number?, boolean)
 	local who, seconds = string.match(banner, "^(.-) · (%d+)s$")
 	if who and seconds then
-		return who, string.upper(who), tonumber(seconds)
+		return who, string.upper(who), tonumber(seconds), true
 	end
 	local countdown = string.match(banner, "^Starting in (%d+)$")
 	if countdown then
-		return banner, "GET READY", tonumber(countdown)
+		return banner, "GET READY", tonumber(countdown), false
 	end
-	return banner, string.upper(banner), nil
+	return banner, string.upper(banner), nil, false
 end
 
 function HudTop.PaintTurn(view: HudTypes.View)
-	local who, title, count = readBanner(view.banner)
+	local who, title, count, isTurn = readBanner(view.banner)
 	if changed("who", who) or changed("myTurnWho", view.myTurn) then
 		HudState.activeUserId = resolveActive(view, who)
 	end
@@ -118,7 +118,7 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	if ui.timeText then
 		HudWidgets.SetText(ui.timeText, if count then string.format("%02d:%02d", count // 60, count % 60) else NO_TIME)
 	end
-	local urgent = count ~= nil and (count <= Timing.UrgentSeconds or view.turnFraction < Timing.UrgentFraction)
+	local urgent = isTurn and count ~= nil and (count <= Timing.UrgentSeconds or view.turnFraction < Timing.UrgentFraction)
 	if changed("urgent", urgent) then
 		setUrgent(urgent)
 	end

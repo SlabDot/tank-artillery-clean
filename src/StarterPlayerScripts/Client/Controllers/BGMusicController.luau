@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 
 local BGMusicController = {}
 
@@ -48,14 +49,40 @@ function BGMusicController:Start()
 	end
 
 	local musicValue: BoolValue? = nil
+	local settingsFolder: Instance? = nil
 	do
 		-- Event-driven, no 30s give-up: a slow load binds the toggle late, not never.
 		local playerData = ClientReady.GetPlayerData()
-		local settingsFolder = playerData and playerData:WaitForChild("Settings", 10)
+		settingsFolder = playerData and playerData:WaitForChild("Settings", 10)
 		local value = settingsFolder and settingsFolder:WaitForChild("Music", 10)
 		if value and value:IsA("BoolValue") then
 			musicValue = value
 		end
+	end
+
+	local musicGroup = Instance.new("SoundGroup")
+	musicGroup.Name = "MusicGroup"
+	musicGroup.Parent = SoundService
+	for _, song in songs do
+		song.SoundGroup = musicGroup
+	end
+	do
+		local volumes: { [string]: NumberValue } = {}
+		local function applyVolume()
+			local function fraction(key: string): number
+				local value = volumes[key]
+				return SettingsConfig.VolumeFraction(key, value and value.Value)
+			end
+			musicGroup.Volume = fraction("MasterVolume") * fraction("MusicVolume")
+		end
+		for _, key in { "MasterVolume", "MusicVolume" } do
+			local value = settingsFolder and settingsFolder:FindFirstChild(key)
+			if value and value:IsA("NumberValue") then
+				volumes[key] = value
+				value:GetPropertyChangedSignal("Value"):Connect(applyVolume)
+			end
+		end
+		applyVolume()
 	end
 
 	local function musicOn(): boolean
@@ -68,6 +95,7 @@ function BGMusicController:Start()
 		ocean.SoundId = "rbxassetid://78025480791776"
 		ocean.Looped = true
 		ocean.Volume = 0.18
+		ocean.SoundGroup = musicGroup
 		ocean.Parent = SoundService
 		ocean:Play()
 		local function applyOcean()

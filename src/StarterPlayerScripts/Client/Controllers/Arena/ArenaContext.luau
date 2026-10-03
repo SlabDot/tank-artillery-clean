@@ -10,6 +10,9 @@ local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local TankModel = require(script.Parent.Parent:WaitForChild("TankModel"))
 
+-- The arena camera narrows the view to 20 degrees; the lobby goes back to the Roblox default.
+local LOBBY_FOV = 70
+
 local BASE_VIEW_WIDTH = 150
 
 export type TankView = {
@@ -140,6 +143,7 @@ function ArenaContext.Clear()
 	local camera = Workspace.CurrentCamera
 	if camera then
 		camera.CameraType = Enum.CameraType.Custom
+		camera.FieldOfView = LOBBY_FOV
 	end
 end
 

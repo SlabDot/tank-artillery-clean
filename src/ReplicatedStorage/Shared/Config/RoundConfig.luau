@@ -1,27 +1,34 @@
 --!strict
 
 export type Phase = "Lobby" | "Countdown" | "Active" | "Ending"
-export type ModeId = "FFA" | "Teams"
+export type ModeId = "FFA" | "Duel" | "Beginner" | "Teams" | "Teams3" | "Teams4" | "Teams5"
 export type Mode = {
 	id: ModeId,
 	name: string,
 	minPlayers: number,
 	maxPlayers: number,
 	teamSize: number,
+	maxLevel: number?,
 }
 
 local RoundConfig = {}
 
 RoundConfig.Modes = {
 	FFA = { id = "FFA", name = "Free for all", minPlayers = 2, maxPlayers = 4, teamSize = 0 },
+	Duel = { id = "Duel", name = "1v1", minPlayers = 2, maxPlayers = 2, teamSize = 0 },
+	-- A 2v2 queue only players at or below maxLevel can join.
+	Beginner = { id = "Beginner", name = "Beginner 2v2", minPlayers = 4, maxPlayers = 4, teamSize = 2, maxLevel = 10 },
 	Teams = { id = "Teams", name = "2v2", minPlayers = 4, maxPlayers = 4, teamSize = 2 },
+	Teams3 = { id = "Teams3", name = "3v3", minPlayers = 6, maxPlayers = 6, teamSize = 3 },
+	Teams4 = { id = "Teams4", name = "4v4", minPlayers = 8, maxPlayers = 8, teamSize = 4 },
+	Teams5 = { id = "Teams5", name = "5v5", minPlayers = 10, maxPlayers = 10, teamSize = 5 },
 } :: { [ModeId]: Mode }
-RoundConfig.ModeOrder = { "FFA", "Teams" } :: { ModeId }
+RoundConfig.ModeOrder = { "FFA", "Duel", "Beginner", "Teams", "Teams3", "Teams4", "Teams5" } :: { ModeId }
 RoundConfig.DefaultMode = "FFA" :: ModeId
 
 RoundConfig.Party = {
 	MinPlayers = 2,
-	MaxPlayers = 4,
+	MaxPlayers = 10,
 	-- Seconds the queue waits for MaxPlayers once MinPlayers are ready before starting anyway.
 	FillSeconds = 20,
 	AllowSolo = true,

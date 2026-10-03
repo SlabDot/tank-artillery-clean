@@ -8,7 +8,9 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
@@ -16,6 +18,7 @@ local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
 local JoinQueue = Packet("JoinQueue")
 local LeaveQueue = Packet("LeaveQueue")
+local StartPractice = Packet("StartPractice")
 
 local TICK_SECONDS = 0.5
 local ZONE_TAG = "TankZone"
@@ -43,27 +46,68 @@ local function resetQueues()
 end
 
 local function parseMode(data: any): RoundConfig.ModeId
-	if type(data) == "table" and type(data.mode) == "string" then
-		for _, id in RoundConfig.ModeOrder do
-			if id == data.mode then
-				return id
+	return (if type(data) == "table" then GameModes.Parse(data.mode) else nil) or RoundConfig.DefaultMode
+end
+
+local function canJoin(player: Player, mode: RoundConfig.ModeId): boolean
+	local maxLevel = RoundConfig.Modes[mode].maxLevel
+	if not maxLevel then
+		return true
+	end
+	local xp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0
+	return (PlayerLevel.FromXp(xp)) <= maxLevel
+end
+
+local function groupOf(player: Player): { Player }
+	local PartyService = Loader.PartyService
+	return if PartyService then PartyService:GetGroup(player) else { player }
+end
+
+-- Party members must share a team, so whole parties are packed into teams largest first.
+local function seatTeams(players: { Player }, teamSize: number): ({ Player }, boolean)
+	local groups: { { Player } } = {}
+	local seen: { [Player]: boolean } = {}
+	for _, player in players do
+		if not seen[player] then
+			local group = {}
+			for _, member in groupOf(player) do
+				if table.find(players, member) and not seen[member] then
+					seen[member] = true
+					table.insert(group, member)
+				end
 			end
+			table.insert(groups, group)
 		end
 	end
-	return RoundConfig.DefaultMode
+	table.sort(groups, function(a, b)
+		return #a > #b
+	end)
+	local teams: { { Player } } = { {}, {} }
+	for _, group in groups do
+		local target = if #teams[1] + #group <= teamSize and #teams[1] <= #teams[2] then teams[1] else teams[2]
+		if #target + #group > teamSize then
+			target = if target == teams[1] then teams[2] else teams[1]
+		end
+		table.move(group, 1, #group, #target + 1, target)
+	end
+	local seating = table.clone(teams[1])
+	table.move(teams[2], 1, #teams[2], #seating + 1, seating)
+	return seating, #teams[1] <= teamSize and #teams[2] <= teamSize
 end
 
 local function snapshotFor(player: Player): { [string]: any }
 	local mode = queueMode[player] or lastMode[player] or RoundConfig.DefaultMode
 	local config = RoundConfig.Modes[mode]
 	local timer = fillTimers[mode] or (if mode == RoundConfig.DefaultMode then soloTimer else nil)
-	local sizes = {}
+	local sizes, allowed = {}, {}
 	for _, id in RoundConfig.ModeOrder do
 		sizes[id] = #queues[id]
+		allowed[id] = canJoin(player, id)
 	end
 	return {
 		mode = mode,
 		sizes = sizes,
+		allowed = allowed,
 		inQueue = queueMode[player] ~= nil,
 		size = sizes[mode],
 		needed = config.minPlayers,
@@ -159,31 +203,66 @@ function MatchmakingService:QueueSize(mode: RoundConfig.ModeId?): number
 	return #queues[mode or RoundConfig.DefaultMode]
 end
 
+-- A party queues as one: only its leader may queue it, and every member must be allowed in the mode.
 function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): boolean
 	local target = mode or RoundConfig.DefaultMode
-	if not open or queueMode[player] == target then
+	local group = groupOf(player)
+	if not open or group[1] ~= player or queueMode[player] == target then
 		return false
 	end
-	if #queues[target] >= RoundConfig.Modes[target].maxPlayers then
+	for _, member in group do
+		if not canJoin(member, target) then
+			return false
+		end
+	end
+	local config = RoundConfig.Modes[target]
+	local seats = if config.teamSize > 0 then config.teamSize else config.maxPlayers
+	if #group > seats or #queues[target] + #group > config.maxPlayers then
 		return false
+	end
+	if config.teamSize > 0 then
+		local trial = table.clone(queues[target])
+		table.move(group, 1, #group, #trial + 1, trial)
+		local _, fits = seatTeams(trial, config.teamSize)
+		if not fits then
+			return false
+		end
 	end
 
-	detach(player)
-	queueMode[player] = target
-	lastMode[player] = target
-	table.insert(queues[target], player)
+	for _, member in group do
+		detach(member)
+		queueMode[member] = target
+		lastMode[member] = target
+		table.insert(queues[target], member)
+	end
 	refreshTimers(target)
 	broadcast()
 	return true
 end
 
 function MatchmakingService:Remove(player: Player): boolean
-	zoneJoined[player] = nil
-	if not detach(player) then
+	local removed = false
+	for _, member in groupOf(player) do
+		zoneJoined[member] = nil
+		removed = detach(member) ~= nil or removed
+	end
+	if not removed then
 		return false
 	end
 	broadcast()
 	return true
+end
+
+-- Drops any queued party whose membership changed since it queued.
+function MatchmakingService:_checkParties()
+	for player, mode in table.clone(queueMode) do
+		for _, member in groupOf(player) do
+			if queueMode[member] ~= mode then
+				self:Remove(player)
+				break
+			end
+		end
+	end
 end
 
 -- Closed while a round is running or ending; RoundService reopens it after the lobby cooldown.
@@ -225,7 +304,9 @@ function MatchmakingService:TakeReadyParty(): ({ Player }?, RoundConfig.ModeId?)
 		end
 
 		if ready then
-			local party = table.clone(queues[mode])
+			local party = if config.teamSize > 0
+				then (seatTeams(queues[mode], config.teamSize))
+				else table.clone(queues[mode])
 			resetQueues()
 			table.clear(queueMode)
 			table.clear(zoneJoined)
@@ -252,6 +333,23 @@ function MatchmakingService:_syncQueueZones()
 	end
 end
 
+-- Training Camp (solo) and Practice Duels (against a bot) skip the queue when no round is running.
+function MatchmakingService:StartPractice(player: Player, kind: any): boolean
+	local RoundService = Loader.RoundService
+	if not open or queueMode[player] or #groupOf(player) > 1 or not RoundService or not RoundService:CanStart() then
+		return false
+	end
+	if kind == "Bot" then
+		local BotService = Loader.BotService
+		return BotService ~= nil and BotService:StartDuel(player)
+	end
+	if kind ~= "Solo" then
+		return false
+	end
+	log:Info("starting a training round for %s", player.Name)
+	return RoundService:StartRound({ player }, nil, RoundConfig.DefaultMode)
+end
+
 function MatchmakingService:Init()
 	resetQueues()
 end
@@ -265,11 +363,22 @@ function MatchmakingService:Start()
 		self:Add(player, parseMode(data))
 	end)
 
+	StartPractice.OnServerEvent:Connect(function(player: Player, data: any)
+		self:StartPractice(player, if type(data) == "table" then data.kind else nil)
+	end)
+
 	LeaveQueue.OnServerEvent:Connect(function(player)
 		if self:Remove(player) then
 			optedOut[player] = true
 		end
 	end)
+
+	local PartyService = Loader.PartyService
+	if PartyService then
+		PartyService.Changed:Connect(function()
+			self:_checkParties()
+		end)
+	end
 
 	Players.PlayerRemoving:Connect(function(player)
 		self:Remove(player)

@@ -21,6 +21,7 @@ local HudWeapons = {}
 
 local ui: {
 	root: GuiObject?,
+	dismiss: GuiButton?,
 	list: ScrollingFrame?,
 	rowTemplate: Frame?,
 	tileTemplate: ImageLabel?,
@@ -48,6 +49,9 @@ function HudWeapons.SetGridOpen(open: boolean)
 	local root, list = ui.root, ui.list
 	if root then
 		root.Visible = open
+	end
+	if ui.dismiss then
+		ui.dismiss.Visible = open
 	end
 	if open and list then
 		list.CanvasPosition = Vector2.zero
@@ -134,16 +138,19 @@ function HudWeapons.Bind(gui: Instance)
 	if layout then
 		fitRowGap(list, layout)
 	end
+	-- Sits beside the root, not in it: the root's UIListLayout would stack it above the tiles.
 	local dismiss: TextButton = UiTheme.New("TextButton", {
 		Name = "Dismiss",
 		Text = "",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = 0,
-	}, root)
+		Visible = false,
+		ZIndex = root.ZIndex - 1,
+	}, gui)
 	dismiss.Activated:Connect(function()
 		HudWeapons.SetGridOpen(false)
 	end)
+	ui.dismiss = dismiss
 	for _, id in ArenaArsenal.Ordered() do
 		tiles[id] = makeTile(ui.tileTemplate :: ImageLabel, id)
 	end

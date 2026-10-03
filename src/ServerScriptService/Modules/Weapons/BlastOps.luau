@@ -33,7 +33,7 @@ export type Blast = {
 export type Pull = { x: number, radius: number, distance: number }
 
 -- Structural view of both ArenaService tanks and planner copies.
-export type TankLike = { userId: number, x: number, y: number, health: number, alive: boolean }
+export type TankLike = { userId: number, x: number, y: number, health: number, armor: number, alive: boolean }
 
 export type Hit = { tank: TankLike, damage: number, killed: boolean }
 
@@ -182,8 +182,11 @@ function BlastOps.Apply(
 		local peak = if tank.alive then peakFor(blast, tank) else nil
 		if peak and peak > 0 then
 			local amount = math.max(1, math.floor(peak * damageMul + 0.5))
-			amount = math.min(amount, tank.health)
-			tank.health -= amount
+			local absorbed = math.min(amount, tank.armor)
+			local wounds = math.min(amount - absorbed, tank.health)
+			tank.armor -= absorbed
+			tank.health -= wounds
+			amount = absorbed + wounds
 			local killed = tank.health <= 0
 			if killed then
 				tank.alive = false

@@ -85,6 +85,8 @@ local function refreshHud()
 		canFire = myTurn and mine ~= nil and mine.alive and not context.waitingForShot,
 		health = if mine then mine.health else 0,
 		maxHealth = if mine then mine.maxHealth else 1,
+		armor = if mine then mine.armor else 0,
+		maxArmor = if mine then mine.maxArmor else 0,
 		fuel = if mine then mine.fuel else 0,
 		maxFuel = if mine then mine.maxFuel else 1,
 		angle = context.angle,

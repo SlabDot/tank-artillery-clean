@@ -3,6 +3,8 @@
 local TankConfig = {}
 
 TankConfig.MaxHealth = 100
+-- Soaks damage before health does and never regenerates during a match.
+TankConfig.MaxArmor = 50
 TankConfig.HitRadius = 4
 TankConfig.BodySize = Vector3.new(8, 3, 5)
 TankConfig.BarrelLength = 6

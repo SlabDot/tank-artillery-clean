@@ -194,6 +194,8 @@ local function readRow(row: any, index: number): TankView?
 		power = row.power,
 		health = row.health,
 		maxHealth = row.maxHealth,
+		armor = if type(row.armor) == "number" then row.armor else 0,
+		maxArmor = if type(row.maxArmor) == "number" then row.maxArmor else 0,
 		fuel = row.fuel,
 		maxFuel = row.maxFuel,
 		alive = row.alive == true,
@@ -318,7 +320,7 @@ function TankViews.Merge(data: any)
 		return
 	end
 	local fromOther = data.userId ~= ArenaContext.player.UserId
-	for _, key in { "x", "y", "health", "maxHealth", "fuel", "maxFuel" } do
+	for _, key in { "x", "y", "health", "maxHealth", "armor", "maxArmor", "fuel", "maxFuel" } do
 		if type(data[key]) == "number" then
 			(tank :: any)[key] = data[key]
 		end

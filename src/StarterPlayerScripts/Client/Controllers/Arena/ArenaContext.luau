@@ -21,6 +21,8 @@ export type TankView = {
 	power: number,
 	health: number,
 	maxHealth: number,
+	armor: number,
+	maxArmor: number,
 	fuel: number,
 	maxFuel: number,
 	alive: boolean,

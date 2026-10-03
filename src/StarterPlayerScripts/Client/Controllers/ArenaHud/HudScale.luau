@@ -5,16 +5,15 @@ local Workspace = game:GetService("Workspace")
 
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudStyle = require(script.Parent.HudStyle)
-local HudTypes = require(script.Parent.HudTypes)
 
 local View = HudStyle.View
 local EDGE = HudStyle.Edge
 
 local HudScale = {}
 
-local scaled: { [UIScale]: HudTypes.ScaleKind } = {}
+local scaled: { UIScale } = {}
 
-local function viewScales(): (number, number, number)
+local function viewScale(): number
 	local camera = Workspace.CurrentCamera
 	local view = if camera then camera.ViewportSize else Vector2.new(View.ReferenceWidth, View.ReferenceHeight)
 	local base = math.clamp(
@@ -25,32 +24,21 @@ local function viewScales(): (number, number, number)
 	if UserInputService.TouchEnabled then
 		base = math.max(base, View.TouchMinScale)
 	end
-	local top = math.min(base, (view.X - EDGE) / HudStyle.Top.RowWidth)
-	local dockWidth = (view.X - EDGE * 2) / HudStyle.Dock.Width
-	local dock = math.min(base, dockWidth, view.Y * View.DockMaxHeight / HudStyle.Dock.TotalHeight)
-	return math.min(base, (view.X - EDGE * 2) / HudStyle.Top.CalloutSize.X), top, dock
+	return math.min(base, (view.X - EDGE * 2) / HudStyle.Overlay.WidestPanel)
 end
 
 local function applyScales()
-	local base, top, dock = viewScales()
-	for scale, kind in scaled do
-		scale.Scale = if kind == "dock" then dock elseif kind == "top" then top else base
+	local value = viewScale()
+	for _, scale in scaled do
+		scale.Scale = value
 	end
 end
 
-function HudScale.Holder(
-	parent: Instance,
-	name: string,
-	size: Vector2,
-	position: UDim2,
-	anchor: Vector2,
-	kind: HudTypes.ScaleKind
-): Frame
+function HudScale.Holder(parent: Instance, name: string, size: Vector2, position: UDim2, anchor: Vector2): Frame
 	local frame = UiTheme.Frame(parent, UDim2.fromOffset(size.X, size.Y), position, nil, name)
 	frame.AnchorPoint = anchor
 	frame.BackgroundTransparency = 1
-	local scale = UiTheme.New("UIScale", { Name = "ViewScale" }, frame)
-	scaled[scale] = kind
+	table.insert(scaled, UiTheme.New("UIScale", { Name = "ViewScale" }, frame))
 	return frame
 end
 

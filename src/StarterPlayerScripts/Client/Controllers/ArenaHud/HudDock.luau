@@ -1,311 +1,199 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
-local HudScale = require(script.Parent.HudScale)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWeapons = require(script.Parent.HudWeapons)
 local HudWidgets = require(script.Parent.HudWidgets)
 
-local Colors = UiTheme.Colors
+-- The designer's name contains a slash, so it can't go through HudWidgets.Find.
+local FUEL_GAUGE = "ProgressBar/barbkg"
+
 local Palette = HudStyle.Palette
-local Radius = HudStyle.Radius
-local Dock = HudStyle.Dock
 local changed = HudState.Changed
 
 local HudDock = {}
 
 local ui: {
-	healthText: TextLabel?,
-	healthBar: UiTheme.Bar?,
-	healthFlash: Frame?,
+	health: HudTypes.Meter?,
+	armor: HudTypes.Meter?,
+	fuelLeft: UIGradient?,
+	fuelRight: UIGradient?,
+	fuelLevel: NumberValue?,
 	fuelText: TextLabel?,
-	fuelBar: UiTheme.Bar?,
-	powerDial: HudTypes.Dial?,
-	angleDial: HudTypes.Dial?,
-	fireBtn: HudTypes.Btn?,
-	fireGlow: Frame?,
+	powerText: TextLabel?,
+	angleText: TextLabel?,
+	fireButton: ImageButton?,
+	fireText: TextLabel?,
+	firePulse: UIScale?,
 	fireTween: Tween?,
 } = {}
+local fireReady = false
 
-local function buildMove(parent: Frame, x: number)
-	local frame = HudWidgets.Cell(parent, "Move", x, Dock.MoveWidth, "MOVE")
-	HudWidgets.HoldButton(frame, HudWidgets.ArrowSpec("Left", "◀", true), "move", -1)
-	HudWidgets.HoldButton(frame, HudWidgets.ArrowSpec("Right", "▶", false), "move", 1)
-	local value = UiTheme.Label(frame, {
-		name = "Fuel",
-		size = UDim2.new(1, -Dock.CenterX * 2, 0, 30),
-		position = UDim2.fromOffset(Dock.CenterX, Dock.ContentY + 8),
-		textSize = 26,
-		font = UiTheme.TitleFont,
-		color = Palette.Fuel,
-	})
-	HudWidgets.TextStroke(value, 1, 0.6)
-	ui.fuelText = value
-	local caption = UiTheme.Label(frame, {
-		text = "FUEL",
-		size = UDim2.new(1, -Dock.CenterX * 2, 0, 12),
-		position = UDim2.fromOffset(Dock.CenterX, Dock.ContentY + 40),
-		textSize = 10,
-		font = Enum.Font.GothamBlack,
-		color = Colors.Muted,
-	})
-	table.insert(HudState.dimmables, value)
-	table.insert(HudState.dimmables, caption)
-	ui.fuelBar = HudWidgets.FootBar(frame, Palette.Fuel)
+local function arcMask(gauge: Instance, half: string): UIGradient?
+	local arc = HudWidgets.Find(gauge, `{half}/Arc`)
+	return arc and arc:FindFirstChildOfClass("UIGradient")
 end
 
-local function buildDial(
-	parent: Frame,
-	x: number,
-	name: string,
-	key: string,
-	color: Color3,
-	labels: { string },
-	leftStep: number
-): HudTypes.Dial
-	local frame = HudWidgets.Cell(parent, name, x, Dock.DialWidth, string.upper(name))
-	HudWidgets.HoldButton(frame, HudWidgets.ArrowSpec("Less", labels[1], true), key, leftStep)
-	HudWidgets.HoldButton(frame, HudWidgets.ArrowSpec("More", labels[2], false), key, -leftStep)
-	local value = UiTheme.Label(frame, {
-		name = "Value",
-		size = UDim2.new(1, -Dock.CenterX * 2, 0, 36),
-		position = UDim2.fromOffset(Dock.CenterX, Dock.ContentY + 12),
-		font = UiTheme.TitleFont,
-		color = color,
-	})
-	HudWidgets.FitText(value, 30)
-	HudWidgets.TextStroke(value, 1, 0.6)
-	table.insert(HudState.dimmables, value)
-	return { value = value, bar = HudWidgets.FootBar(frame, color) }
-end
-
-local function buildFire(parent: Frame, x: number)
-	local glow = UiTheme.Frame(
-		parent,
-		UDim2.fromOffset(Dock.FireWidth + 10, Dock.CellHeight + 10),
-		UDim2.fromOffset(x + Dock.FireWidth / 2, Dock.Pad + Dock.CellHeight / 2),
-		Palette.FireGlow,
-		"FireGlow"
-	)
-	glow.AnchorPoint = Vector2.new(0.5, 0.5)
-	glow.BackgroundTransparency = 1
-	UiTheme.Corner(glow, Radius.Panel)
-	ui.fireGlow = glow
-	local btn = HudWidgets.MakeButton(parent, {
-		name = "Fire",
-		text = "FIRE!",
-		color = Palette.Fire,
-		size = UDim2.fromOffset(Dock.FireWidth, Dock.CellHeight),
-		position = UDim2.fromOffset(x, Dock.Pad),
-		textSize = 36,
-		font = UiTheme.TitleFont,
-	})
-	btn.button.ZIndex = 2
-	HudWidgets.TextStroke(btn.label, 2, 0.35)
-	if HudState.keyboard then
-		btn.label.Position = UDim2.fromOffset(0, -6)
-		local key = UiTheme.Label(btn.button, {
-			text = "SPACE",
-			size = UDim2.new(1, 0, 0, 12),
-			position = UDim2.new(0, 0, 1, -20),
-			textSize = 10,
-			font = Enum.Font.GothamBlack,
-			color = Palette.White,
-		})
-		key.TextTransparency = 0.35
-		key.ZIndex = 2
+-- Each half of the drained arc is masked by a hard-edged gradient pivoting on the gauge centre: Rotation
+-- (level - 180) keeps the side clockwise of the level, so the dark covers from the fuel level to the F end.
+local function setFuelArc(fraction: number)
+	local left, right = ui.fuelLeft, ui.fuelRight
+	if not left or not right then
+		return
 	end
-	HudWidgets.OnClick(btn, function()
+	local arc = HudStyle.FuelArc
+	local level = arc.From + (arc.To - arc.From) * math.clamp(fraction, 0, 1)
+	left.Rotation = math.min(level, 0) - 180
+	right.Rotation = math.max(level, 0) - 180
+end
+
+local function bindFuel(battle: Instance)
+	ui.fuelText = HudWidgets.Find(battle, "fuel_number")
+	local gauge = battle:FindFirstChild(FUEL_GAUGE)
+	if not gauge then
+		warn(`[ArenaHudController] MatchHud is missing the fuel gauge {FUEL_GAUGE}`)
+		return
+	end
+	ui.fuelLeft = arcMask(gauge, "DrainLeft")
+	ui.fuelRight = arcMask(gauge, "DrainRight")
+	local level = Instance.new("NumberValue")
+	level.Value = 1
+	level.Changed:Connect(setFuelArc)
+	ui.fuelLevel = level
+	setFuelArc(1)
+end
+
+local function bindDial(panel: Instance?, key: string, leftStep: number): TextLabel?
+	if not panel then
+		return nil
+	end
+	HudWidgets.BindHold(HudWidgets.Find(panel, "left_button"), key, leftStep)
+	HudWidgets.BindHold(HudWidgets.Find(panel, "right_button"), key, -leftStep)
+	local value = HudWidgets.Find(panel, "number_background/number_Text")
+	if value then
+		table.insert(HudState.dimmables, value)
+	end
+	return value
+end
+
+local function bindFire(battle: Instance)
+	local button = HudWidgets.Find(battle, "fire_button_background/fire_button")
+	if not button then
+		return
+	end
+	ui.fireButton = button
+	ui.fireText = HudWidgets.Find(button, "button_text")
+	ui.firePulse = Instance.new("UIScale")
+	ui.firePulse.Parent = button
+	HudWidgets.PressFeedback(button)
+	button.Activated:Connect(function()
 		local current = HudState.handlers
-		if current then
+		if fireReady and current then
 			current.fire()
 		end
 	end)
-	ui.fireBtn = btn
 end
 
-local function buildHealthTab(parent: Frame)
-	local tab = HudWidgets.Panel(
-		parent,
-		"HealthTab",
-		UDim2.fromOffset(Dock.HealthTabWidth, Dock.TabHeight + Dock.TabOverlap),
-		UDim2.fromOffset(18, 0),
-		Palette.Panel,
-		Radius.Cell
-	)
-	tab.ZIndex = 2
-	UiTheme.Label(tab, {
-		text = "♥",
-		size = UDim2.fromOffset(18, Dock.TabHeight),
-		position = UDim2.fromOffset(10, 0),
-		textSize = 18,
-		color = Palette.HealthLow,
-	})
-	local number = UiTheme.Label(tab, {
-		size = UDim2.fromOffset(44, Dock.TabHeight),
-		position = UDim2.fromOffset(32, 0),
-		textSize = 19,
-		font = UiTheme.TitleFont,
-		align = Enum.TextXAlignment.Left,
-	})
-	HudWidgets.TextStroke(number, 1, 0.6)
-	ui.healthText = number
-	local barSize = UDim2.fromOffset(Dock.HealthTabWidth - 90, 10)
-	local bar = UiTheme.Bar(tab, Palette.Health, barSize, UDim2.fromOffset(78, 8))
-	bar.label.Visible = false
-	ui.healthBar = bar
-	local flash = UiTheme.Frame(tab, UDim2.fromScale(1, 1), nil, Palette.HealthLow, "Flash")
-	flash.BackgroundTransparency = 1
-	UiTheme.Corner(flash, Radius.Cell)
-	ui.healthFlash = flash
-end
-
-local function buildKeyHints(parent: Frame)
-	local hints = HudWidgets.Panel(
-		parent,
-		"KeyHints",
-		UDim2.fromOffset(Dock.HintTabWidth, Dock.TabHeight + Dock.TabOverlap),
-		UDim2.new(1, -18, 0, 0),
-		Palette.Panel,
-		Radius.Cell
-	)
-	hints.AnchorPoint = Vector2.new(1, 0)
-	hints.ZIndex = 2
-	local label = UiTheme.Label(hints, {
-		text = HudStyle.KeyHints,
-		size = UDim2.new(1, -16, 0, Dock.TabHeight - 8),
-		position = UDim2.fromOffset(8, 4),
-		font = UiTheme.BodyFont,
-		color = Colors.Muted,
-	})
-	HudWidgets.FitText(label, 11)
-end
-
-function HudDock.Build(host: Frame)
-	local frame = HudScale.Holder(
-		host,
-		"Dock",
-		Vector2.new(Dock.Width, Dock.TotalHeight),
-		UDim2.new(0.5, 0, 1, -HudStyle.Edge),
-		Vector2.new(0.5, 1),
-		"dock"
-	)
-	frame.ZIndex = 6
-	HudState.dockRoot = frame
-	buildHealthTab(frame)
-	if HudState.keyboard then
-		buildKeyHints(frame)
-	end
-	local panelSize = UDim2.fromOffset(Dock.Width, Dock.Height)
-	local panelPosition = UDim2.fromOffset(0, Dock.TabHeight)
-	HudWidgets.Shadow(frame, panelSize, panelPosition, Radius.Panel)
-	local body = HudWidgets.Panel(frame, "Panel", panelSize, panelPosition, Palette.Panel, Radius.Panel)
-	body.ZIndex = 3
-	HudWidgets.Gloss(body, Radius.Panel)
-
-	local x = Dock.Pad
-	buildMove(body, x)
-	x += Dock.MoveWidth + Dock.CellGap
-	HudWeapons.BuildCell(body, x)
-	x += Dock.WeaponWidth + Dock.CellGap
-	ui.powerDial = buildDial(body, x, "Power", "power", Palette.Power, { "−", "+" }, -1)
-	x += Dock.DialWidth + Dock.CellGap
-	ui.angleDial = buildDial(body, x, "Angle", "angle", Palette.Angle, { "◀", "▶" }, 1)
-	x += Dock.DialWidth + Dock.CellGap
-	buildFire(body, x)
-
-	HudWeapons.BuildGrid(frame)
-	HudWeapons.BuildBlurb(frame)
-end
-
-local function setFireGlow(on: boolean)
-	if ui.fireTween then
-		ui.fireTween:Cancel()
-		ui.fireTween = nil
-	end
-	local glow = ui.fireGlow
-	if not glow then
+local function bindLeave(battle: Instance)
+	local button = HudWidgets.Find(battle, "close")
+	if not button then
 		return
 	end
-	glow.BackgroundTransparency = if on then 0.8 else 1
-	glow.Size = UDim2.fromOffset(Dock.FireWidth + 10, Dock.CellHeight + 10)
-	if on then
-		ui.fireTween = HudWidgets.Pulse(glow, 0.7, {
-			BackgroundTransparency = 0.35,
-			Size = UDim2.fromOffset(Dock.FireWidth + 18, Dock.CellHeight + 16),
-		})
-	end
+	HudWidgets.PressFeedback(button)
+	button.Activated:Connect(function()
+		local current = HudState.handlers
+		if current then
+			current.leave()
+		end
+	end)
 end
 
-local function paintDial(dial: HudTypes.Dial?, key: string, value: number, low: number, high: number, suffix: string)
-	if not dial then
+function HudDock.Bind(battle: Instance)
+	HudState.dockRoot = battle :: GuiObject
+	ui.health = HudWidgets.Meter(HudWidgets.Find(battle, "health_bar"), HudWidgets.Find(battle, "health_number"))
+	ui.armor = HudWidgets.Meter(HudWidgets.Find(battle, "armor_bar"), HudWidgets.Find(battle, "armor_number"))
+	bindFuel(battle)
+	ui.powerText = bindDial(HudWidgets.Find(battle, "power_background"), "power", -1)
+	ui.angleText = bindDial(HudWidgets.Find(battle, "angle_background"), "angle", 1)
+	bindFire(battle)
+	bindLeave(battle)
+	HudWeapons.BindButtons(HudWidgets.Find(battle, "weapon_button"), HudWidgets.Find(battle, "inventory_button"))
+end
+
+local function paintMeter(meter: HudTypes.Meter?, value: number, maxValue: number)
+	if not meter then
 		return
 	end
-	local rounded = math.floor(value + 0.5)
-	if not changed(key, rounded) then
-		return
-	end
-	dial.value.Text = `{rounded}{suffix}`
-	UiTheme.SetBar(dial.bar, (value - low) / math.max(1, high - low))
+	HudWidgets.SetFill(meter.mask, if maxValue > 0 then value / maxValue else 0)
+	HudWidgets.SetText(meter.value, `{math.max(0, math.ceil(value))}/{math.ceil(maxValue)}`)
 end
 
 function HudDock.PaintVitals(view: HudTypes.View)
-	local health = math.ceil(view.health)
-	local previous = HudState.cache.health
-	if changed("health", health) then
-		local fraction = view.health / math.max(1, view.maxHealth)
-		local color = HudWidgets.HealthColor(fraction)
-		if ui.healthBar then
-			ui.healthBar.fill.BackgroundColor3 = color
-			UiTheme.SetBar(ui.healthBar, fraction)
-		end
-		if ui.healthText then
-			ui.healthText.Text = tostring(health)
-			ui.healthText.TextColor3 = color
-		end
-		local flash = ui.healthFlash
-		if flash and type(previous) == "number" and health < previous then
-			flash.BackgroundTransparency = 0.35
-			UiTheme.Tween(flash, 0.6, { BackgroundTransparency = 1 })
-		end
+	if changed("health", `{math.ceil(view.health)}/{view.maxHealth}`) then
+		paintMeter(ui.health, view.health, view.maxHealth)
+	end
+	local armor, maxArmor = view.armor or 0, view.maxArmor or 0
+	if changed("armor", `{math.ceil(armor)}/{maxArmor}`) then
+		paintMeter(ui.armor, armor, maxArmor)
 	end
 	local fuel = math.ceil(view.fuel)
 	if changed("fuel", fuel) then
 		if ui.fuelText then
 			ui.fuelText.Text = tostring(fuel)
 		end
-		if ui.fuelBar then
-			UiTheme.SetBar(ui.fuelBar, view.fuel / math.max(1, view.maxFuel))
+		if ui.fuelLevel then
+			UiTheme.Tween(ui.fuelLevel, HudStyle.Timing.FillSeconds, { Value = view.fuel / math.max(1, view.maxFuel) })
 		end
 	end
 end
 
 function HudDock.PaintDials(view: HudTypes.View)
-	paintDial(ui.powerDial, "power", view.power, TankConfig.PowerMin, TankConfig.PowerMax, "")
-	paintDial(ui.angleDial, "angle", view.angle, TankConfig.AngleMin, TankConfig.AngleMax, "°")
+	local power, angle = math.floor(view.power + 0.5), math.floor(view.angle + 0.5)
+	if ui.powerText and changed("power", power) then
+		ui.powerText.Text = tostring(power)
+	end
+	if ui.angleText and changed("angle", angle) then
+		ui.angleText.Text = tostring(angle)
+	end
+end
+
+local function setFirePulse(on: boolean)
+	if ui.fireTween then
+		ui.fireTween:Cancel()
+		ui.fireTween = nil
+	end
+	local pulse = ui.firePulse
+	if not pulse then
+		return
+	end
+	pulse.Scale = 1
+	if on then
+		ui.fireTween = HudWidgets.Pulse(pulse, 0.7, { Scale = HudStyle.Timing.FireReadyScale })
+	end
 end
 
 function HudDock.PaintFire(view: HudTypes.View)
-	local btn = ui.fireBtn
-	if not btn then
-		return
-	end
 	local ready = view.canFire and HudWeapons.HasAmmo(view.weaponId)
-	local state = if ready then "FIRE!" elseif view.canFire then "EMPTY" else "WAIT"
+	local state = if ready then "FIRE" elseif view.canFire then "EMPTY" else "WAIT"
 	if not changed("fire", state) then
 		return
 	end
-	btn.label.Text = state
-	HudWidgets.SetEnabled(btn, ready)
-	setFireGlow(ready)
+	fireReady = ready
+	if ui.fireText then
+		ui.fireText.Text = state
+	end
+	if ui.fireButton then
+		ui.fireButton.ImageColor3 = if ready then Palette.White else Palette.DimImage
+	end
+	setFirePulse(ready)
 end
 
 function HudDock.Reset()
-	setFireGlow(false)
+	fireReady = false
+	setFirePulse(false)
 end
 
 return HudDock

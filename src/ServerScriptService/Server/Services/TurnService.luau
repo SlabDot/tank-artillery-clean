@@ -157,6 +157,7 @@ local function simTanks(): { PlanCore.SimTank }
 			x = tank.x,
 			y = tank.y,
 			health = tank.health,
+			armor = tank.armor,
 			alive = tank.alive,
 		})
 	end

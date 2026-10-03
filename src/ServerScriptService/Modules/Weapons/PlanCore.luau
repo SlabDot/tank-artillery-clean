@@ -12,7 +12,8 @@ local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4
 local MAX_EVENTS = 400
 
-export type SimTank = { userId: number, team: number, x: number, y: number, health: number, alive: boolean }
+export type SimTank =
+	{ userId: number, team: number, x: number, y: number, health: number, armor: number, alive: boolean }
 
 export type Projectile = { samples: { { number } }, flightSeconds: number, delay: number, kind: string }
 

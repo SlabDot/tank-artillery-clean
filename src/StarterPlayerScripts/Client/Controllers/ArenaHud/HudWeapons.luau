@@ -4,31 +4,35 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("ArenaArsenal"))
+local HudScale = require(script.Parent.HudScale)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWidgets = require(script.Parent.HudWidgets)
 
+local TILES_PER_ROW = 6
+
 local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
 local Radius = HudStyle.Radius
-local Dock = HudStyle.Dock
-local Grid = HudStyle.Grid
+local Inventory = HudStyle.Inventory
 
 local HudWeapons = {}
 
 local ui: {
-	grid: Frame?,
-	dismiss: TextButton?,
-	name: HudTypes.Btn?,
-	stats: TextLabel?,
-	caret: TextLabel?,
-	rarity: TextLabel?,
+	root: GuiObject?,
+	list: ScrollingFrame?,
+	rowTemplate: Frame?,
+	tileTemplate: ImageLabel?,
+	button: GuiButton?,
+	name: TextLabel?,
+	nameColor: Color3?,
 	blurbCard: Frame?,
 	blurbLabel: TextLabel?,
 } = {}
 local tiles: { [string]: HudTypes.Tile } = {}
-local sections: { [string]: Frame } = {}
+local rows: { Frame } = {}
+local layoutKey = ""
 local blurbToken = 0
 local shownUnlocks = -1
 
@@ -36,15 +40,22 @@ function HudWeapons.HasAmmo(id: string): boolean
 	return ArenaArsenal.HasAmmo(id, HudState.lastAmmo)
 end
 
+function HudWeapons.IsOpen(): boolean
+	return ui.root ~= nil and ui.root.Visible
+end
+
 function HudWeapons.SetGridOpen(open: boolean)
-	if ui.grid then
-		ui.grid.Visible = open
+	local root, list = ui.root, ui.list
+	if root then
+		root.Visible = open
 	end
-	if ui.dismiss then
-		ui.dismiss.Visible = open
+	if open and list then
+		list.CanvasPosition = Vector2.zero
 	end
-	if ui.caret then
-		ui.caret.Text = if open then "▾" else "▴"
+	HudState.bottomCover = if open then list else nil
+	local dock = HudState.dockRoot
+	if dock then
+		dock.Visible = not open and HudState.cache.presence == "play"
 	end
 	if open and ui.blurbCard then
 		ui.blurbCard.Visible = false
@@ -59,179 +70,106 @@ local function pickWeapon(id: string)
 	HudWeapons.SetGridOpen(false)
 end
 
-local function cycleWeapon(step: number)
-	local id = ArenaArsenal.Cycle(HudState.selectedWeapon, step, HudState.lastAmmo)
-	if id then
-		pickWeapon(id)
+local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
+	local weapon = WeaponConfig.Weapons[id]
+	local root = template:Clone()
+	root.Name = id
+	root.ImageColor3 = ArenaArsenal.RarityColor(id)
+	local name = root:FindFirstChild("name_label")
+	local count = root:FindFirstChild("number_label")
+	if not name or not count or not name:IsA("TextLabel") or not count:IsA("TextLabel") then
+		root:Destroy()
+		return nil
 	end
-end
-
-local function damageText(weapon: WeaponConfig.Weapon): string
-	return `DMG {weapon.damage}–{weapon.maxDamage}`
-end
-
-function HudWeapons.BuildDismiss(host: Frame)
-	local button: TextButton = UiTheme.New("TextButton", {
-		Name = "Dismiss",
+	name.Text = string.upper(weapon.name)
+	name.TextScaled = true
+	local hit: TextButton = UiTheme.New("TextButton", {
+		Name = "Hit",
 		Text = "",
 		BackgroundTransparency = 1,
-		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
-		Visible = false,
-		ZIndex = 5,
-	}, host)
-	button.Activated:Connect(function()
-		HudWeapons.SetGridOpen(false)
-	end)
-	ui.dismiss = button
-end
-
-local function buildTile(body: Frame, index: number, id: string)
-	local weapon = WeaponConfig.Weapons[id]
-	local btn = HudWidgets.MakeButton(body, {
-		name = id,
-		text = weapon.name,
-		color = Palette.Cell,
-		textSize = 15,
-		font = UiTheme.TitleFont,
-	})
-	btn.button.LayoutOrder = index
-	btn.label.Size = UDim2.new(1, -52, 0, 22)
-	btn.label.Position = UDim2.fromOffset(Grid.RarityStripe + 8, 6)
-	btn.label.TextXAlignment = Enum.TextXAlignment.Left
-	btn.label.TextTruncate = Enum.TextTruncate.AtEnd
-	local stripe = UiTheme.Frame(
-		btn.button,
-		UDim2.new(0, Grid.RarityStripe, 1, -12),
-		UDim2.fromOffset(4, 6),
-		ArenaArsenal.RarityColor(id),
-		"Rarity"
-	)
-	stripe.ZIndex = 2
-	UiTheme.Corner(stripe, Radius.Round)
-	local ammo = UiTheme.Label(btn.button, {
-		size = UDim2.fromOffset(44, 22),
-		position = UDim2.new(1, -8, 0, 6),
-		anchor = Vector2.new(1, 0),
-		textSize = 14,
-		font = UiTheme.TitleFont,
-		color = Colors.Accent,
-		align = Enum.TextXAlignment.Right,
-	})
-	ammo.ZIndex = 2
-	local stats = UiTheme.Label(btn.button, {
-		text = damageText(weapon),
-		size = UDim2.new(1, -16 - Grid.RarityStripe, 0, 14),
-		position = UDim2.fromOffset(Grid.RarityStripe + 8, 32),
-		textSize = 11,
-		font = UiTheme.BodyFont,
-		color = Colors.Muted,
-		align = Enum.TextXAlignment.Left,
-	})
-	stats.ZIndex = 2
-	HudWidgets.OnClick(btn, function()
+		ZIndex = root.ZIndex + 2,
+	}, root)
+	hit.Activated:Connect(function()
 		if HudWeapons.HasAmmo(id) then
 			pickWeapon(id)
 		end
 	end)
-	tiles[id] = { btn = btn, ammo = ammo }
+	HudWidgets.PressFeedback(hit)
+	return { root = root, name = name, count = count, pop = UiTheme.New("UIScale", { Name = "Selected" }, root) }
 end
 
-local function buildSection(list: ScrollingFrame, order: number, info: WeaponConfig.RarityInfo): Frame
-	local section = UiTheme.Frame(list, UDim2.fromScale(1, 0), nil, nil, info.id)
-	section.BackgroundTransparency = 1
-	section.AutomaticSize = Enum.AutomaticSize.Y
-	section.LayoutOrder = order
-	UiTheme.New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, section)
-	local title = UiTheme.Label(section, {
-		text = string.upper(info.name),
-		size = UDim2.new(1, 0, 0, Grid.SectionTitle),
-		textSize = 12,
-		font = Enum.Font.GothamBlack,
-		color = info.color,
-		align = Enum.TextXAlignment.Left,
-	})
-	title.LayoutOrder = 1
-	local body = UiTheme.Frame(section, UDim2.fromScale(1, 0), nil, nil, "Tiles")
-	body.BackgroundTransparency = 1
-	body.AutomaticSize = Enum.AutomaticSize.Y
-	body.LayoutOrder = 2
-	UiTheme.New("UIGridLayout", {
-		CellSize = UDim2.fromOffset(Grid.TileSize.X, Grid.TileSize.Y),
-		CellPadding = UDim2.fromOffset(Grid.Gap, Grid.Gap),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, body)
-	sections[info.id] = section
-	return body
-end
-
-local function buildList(frame: Frame): ScrollingFrame
-	local list: ScrollingFrame = UiTheme.New("ScrollingFrame", {
-		Name = "Weapons",
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Size = UDim2.new(1, -Grid.Pad * 2, 1, -Grid.Pad * 2 - Grid.Title),
-		Position = UDim2.fromOffset(Grid.Pad, Grid.Pad + Grid.Title),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = Grid.ScrollBar,
-		ScrollBarImageColor3 = Colors.Muted,
-		ZIndex = 10,
-	}, frame)
-	UiTheme.New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, list)
-	return list
-end
-
-function HudWeapons.BuildGrid(parent: Frame)
-	local width = Grid.Columns * Grid.TileSize.X + (Grid.Columns - 1) * Grid.Gap + Grid.Pad * 2 + Grid.ScrollBar + 4
-	local frame = HudWidgets.Panel(
-		parent,
-		"WeaponGrid",
-		UDim2.fromOffset(width, Grid.Height),
-		UDim2.fromOffset(Dock.WeaponCenterX, Dock.TabHeight - 6),
-		Palette.Panel,
-		Radius.Panel
-	)
-	frame.AnchorPoint = Vector2.new(0.5, 1)
-	frame.Visible = false
-	frame.ZIndex = 10
-	UiTheme.Label(frame, {
-		text = "CHOOSE WEAPON",
-		size = UDim2.new(1, -Grid.Pad * 2, 0, Grid.Title),
-		position = UDim2.fromOffset(Grid.Pad, Grid.Pad - 4),
-		textSize = 12,
-		font = Enum.Font.GothamBlack,
-		color = Colors.Muted,
-		align = Enum.TextXAlignment.Left,
-	})
-	local list = buildList(frame)
-	local bodies: { [string]: Frame } = {}
-	for order, info in WeaponConfig.Rarities do
-		bodies[info.id] = buildSection(list, order, info)
+local function fitRowGap(list: ScrollingFrame, layout: UIListLayout)
+	-- A scale padding would grow with the automatic canvas, so it is pinned to the visible height instead.
+	local function apply()
+		layout.Padding = UDim.new(0, math.floor(list.AbsoluteSize.Y * Inventory.RowGap))
 	end
-	for index, id in ArenaArsenal.Ordered() do
-		local body = bodies[WeaponConfig.Weapons[id].rarity]
-		if body then
-			buildTile(body, index, id)
+	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(apply)
+	apply()
+end
+
+function HudWeapons.Bind(gui: Instance)
+	local root = HudWidgets.Find(gui, "Weapons_Bottom_frame")
+	local list = root and HudWidgets.Find(root, "Weapons")
+	local firstRow = list and HudWidgets.Find(list, "First_Row")
+	local tile = firstRow and HudWidgets.Find(firstRow, "Weapon_label")
+	if not root or not list or not firstRow or not tile or not list:IsA("ScrollingFrame") then
+		return
+	end
+	ui.root, ui.list = root, list
+	ui.tileTemplate = tile:Clone()
+	local rowTemplate = firstRow:Clone()
+	for _, child in rowTemplate:GetChildren() do
+		if child.Name == "Weapon_label" then
+			child:Destroy()
 		end
 	end
-	ui.grid = frame
+	ui.rowTemplate = rowTemplate
+	for _, child in list:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local layout = list:FindFirstChildOfClass("UIListLayout")
+	if layout then
+		fitRowGap(list, layout)
+	end
+	local dismiss: TextButton = UiTheme.New("TextButton", {
+		Name = "Dismiss",
+		Text = "",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 0,
+	}, root)
+	dismiss.Activated:Connect(function()
+		HudWeapons.SetGridOpen(false)
+	end)
+	for _, id in ArenaArsenal.Ordered() do
+		tiles[id] = makeTile(ui.tileTemplate :: ImageLabel, id)
+	end
+	root.Visible = false
 end
 
-function HudWeapons.BuildBlurb(parent: Frame)
-	local card = HudWidgets.Panel(
-		parent,
-		"Blurb",
-		UDim2.fromOffset(Dock.WeaponWidth + 40, 0),
-		UDim2.fromOffset(Dock.WeaponCenterX, Dock.TabHeight - 6),
-		Palette.Panel,
-		Radius.Cell
-	)
+local function placeAbove(holder: GuiObject)
+	local button, host, battle = ui.button, HudState.root, HudState.dockRoot
+	if not button or not host or not battle then
+		return
+	end
+	local half = holder.AbsoluteSize.X / 2
+	local x = button.AbsolutePosition.X + button.AbsoluteSize.X / 2 - host.AbsolutePosition.X
+	x = math.clamp(x, half + HudStyle.Edge, math.max(half + HudStyle.Edge, host.AbsoluteSize.X - half - HudStyle.Edge))
+	local y = battle.AbsolutePosition.Y - host.AbsolutePosition.Y - HudStyle.Overlay.AboveDock
+	holder.Position = UDim2.fromOffset(x, y)
+end
+
+function HudWeapons.BuildBlurb(host: Frame)
+	local size = Vector2.new(HudStyle.Overlay.BlurbWidth, 0)
+	local holder = HudScale.Holder(host, "Blurb", size, UDim2.new(), Vector2.new(0.5, 1))
+	holder.Visible = false
+	local card = HudWidgets.Panel(holder, "Card", UDim2.fromScale(1, 0), nil, Palette.Panel, Radius.Cell)
 	card.AnchorPoint = Vector2.new(0.5, 1)
+	card.Position = UDim2.fromScale(0.5, 1)
 	card.AutomaticSize = Enum.AutomaticSize.Y
-	card.Visible = false
-	card.ZIndex = 9
 	UiTheme.Padding(card, 10)
 	local label = UiTheme.Label(card, {
 		size = UDim2.fromScale(1, 0),
@@ -242,81 +180,39 @@ function HudWeapons.BuildBlurb(parent: Frame)
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.RichText = true
 	ui.blurbLabel = label
-	ui.blurbCard = card
+	ui.blurbCard = holder
 end
 
-local function buildNameButton(frame: Frame)
-	local name = HudWidgets.MakeButton(frame, {
-		name = "WeaponName",
-		text = "",
-		color = Colors.Ink,
-		size = UDim2.new(1, -Dock.CenterX * 2, 0, Dock.ContentHeight),
-		position = UDim2.fromOffset(Dock.CenterX, Dock.ContentY),
-		font = UiTheme.TitleFont,
-	})
-	name.label.Size = UDim2.new(1, -24, 0, 28)
-	name.label.Position = UDim2.fromOffset(12, 6)
-	HudWidgets.FitText(name.label, 22)
-	HudWidgets.OnClick(name, function()
-		HudWeapons.SetGridOpen(not (ui.grid and ui.grid.Visible))
+local function bindToggle(button: GuiButton)
+	HudWidgets.PressFeedback(button)
+	button.Activated:Connect(function()
+		HudWeapons.SetGridOpen(not HudWeapons.IsOpen())
 	end)
-	ui.name = name
-	local stats = UiTheme.Label(name.button, {
-		size = UDim2.new(1, -12, 0, 14),
-		position = UDim2.fromOffset(6, 38),
-		textSize = 11,
-		font = UiTheme.BodyFont,
-		color = Colors.Muted,
-	})
-	stats.ZIndex = 2
-	ui.stats = stats
-	local caret = UiTheme.Label(name.button, {
-		text = "▴",
-		size = UDim2.fromOffset(14, 14),
-		position = UDim2.new(1, -4, 0, 3),
-		anchor = Vector2.new(1, 0),
-		textSize = 11,
-		color = Colors.Muted,
-	})
-	caret.ZIndex = 2
-	ui.caret = caret
 end
 
-local function buildRarityTag(frame: Frame)
-	local tag = UiTheme.Label(frame, {
-		name = "Rarity",
-		size = UDim2.new(1, -Dock.CenterX * 2, 0, Dock.FootHeight + 6),
-		position = UDim2.fromOffset(Dock.CenterX, Dock.FootY - 3),
-		textSize = 10,
-		font = Enum.Font.GothamBlack,
-		color = Colors.Muted,
-	})
-	ui.rarity = tag
-end
-
-function HudWeapons.BuildCell(parent: Frame, x: number)
-	local frame = HudWidgets.Cell(parent, "Weapon", x, Dock.WeaponWidth, "WEAPON")
-	local prev = HudWidgets.MakeButton(frame, HudWidgets.ArrowSpec("PrevWeapon", "◀", true))
-	HudWidgets.OnClick(prev, function()
-		cycleWeapon(-1)
-	end)
-	local nextBtn = HudWidgets.MakeButton(frame, HudWidgets.ArrowSpec("NextWeapon", "▶", false))
-	HudWidgets.OnClick(nextBtn, function()
-		cycleWeapon(1)
-	end)
-	buildNameButton(frame)
-	buildRarityTag(frame)
+function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiButton?)
+	if weaponButton then
+		ui.button = weaponButton
+		local name = HudWidgets.Find(weaponButton, "weapon_text_1")
+		ui.name = name
+		ui.nameColor = name and name.TextColor3
+		bindToggle(weaponButton)
+	end
+	if inventoryButton then
+		bindToggle(inventoryButton)
+	end
 end
 
 local function showBlurb(id: string)
 	local card, label = ui.blurbCard, ui.blurbLabel
 	local weapon = WeaponConfig.Weapons[id]
-	if not card or not label or not weapon or (ui.grid and ui.grid.Visible) then
+	if not card or not label or not weapon or HudWeapons.IsOpen() then
 		return
 	end
 	blurbToken += 1
 	local token = blurbToken
 	label.Text = `<b>{weapon.name}</b>  {weapon.blurb}`
+	placeAbove(card)
 	card.Visible = true
 	task.delay(HudStyle.Timing.BlurbSeconds, function()
 		if blurbToken == token then
@@ -326,10 +222,7 @@ local function showBlurb(id: string)
 end
 
 local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
-	if weapon.ammo == nil then
-		return "∞"
-	end
-	return if ammo > 0 then `x{ammo}` else "EMPTY"
+	return if weapon.ammo == nil then "∞" else tostring(ammo)
 end
 
 -- Mirrors the server's ammo table exactly: a missing key means the weapon did not come to this match.
@@ -350,25 +243,64 @@ local function ammoChanged(ammo: { [string]: number }): boolean
 	return dirty
 end
 
-local function paintTiles(weaponId: string)
-	local shown: { [string]: boolean } = {}
-	for id, tile in tiles do
-		local available = ArenaArsenal.IsAvailable(id, HudState.lastAmmo)
-		tile.btn.button.Visible = available
-		if available then
-			shown[WeaponConfig.Weapons[id].rarity] = true
-		end
-		local selected = id == weaponId
-		local stocked = HudWeapons.HasAmmo(id)
-		tile.ammo.Text = ammoText(WeaponConfig.Weapons[id], HudState.lastAmmo[id] or 0)
-		tile.ammo.TextColor3 = if stocked then Colors.Accent else Colors.Bad
-		HudWidgets.SetEnabled(tile.btn, stocked, if selected then Colors.PanelLight else Palette.Cell)
-		tile.btn.stroke.Color = if selected then Colors.Accent else Palette.Black
-		tile.btn.stroke.Thickness = if selected then 2.5 else 1.5
-		tile.btn.stroke.Transparency = if selected then 0 else 0.45
+local function rowAt(index: number): Frame?
+	local existing = rows[index]
+	if existing then
+		return existing
 	end
-	for rarity, section in sections do
-		section.Visible = shown[rarity] == true
+	local template, list = ui.rowTemplate, ui.list
+	if not template or not list then
+		return nil
+	end
+	local row = template:Clone()
+	row.Name = `Row{index}`
+	row.LayoutOrder = index
+	row.Parent = list
+	rows[index] = row
+	return row
+end
+
+local function layoutTiles(available: { string })
+	local key = table.concat(available, ",")
+	if key == layoutKey then
+		return
+	end
+	layoutKey = key
+	for _, tile in tiles do
+		tile.root.Parent = nil
+	end
+	for index, id in available do
+		local tile = tiles[id]
+		local row = rowAt(math.ceil(index / TILES_PER_ROW))
+		if tile and row then
+			tile.root.LayoutOrder = index
+			tile.root.Parent = row
+		end
+	end
+	for index = #rows, math.ceil(#available / TILES_PER_ROW) + 1, -1 do
+		rows[index]:Destroy()
+		rows[index] = nil
+	end
+end
+
+local function paintTiles(weaponId: string)
+	local available = {}
+	for _, id in ArenaArsenal.Ordered() do
+		if tiles[id] and ArenaArsenal.IsAvailable(id, HudState.lastAmmo) then
+			table.insert(available, id)
+		end
+	end
+	layoutTiles(available)
+	for _, id in available do
+		local tile = tiles[id]
+		local stocked = HudWeapons.HasAmmo(id)
+		local fade = if stocked then 0 else Inventory.EmptyFade
+		tile.count.Text = ammoText(WeaponConfig.Weapons[id], HudState.lastAmmo[id] or 0)
+		tile.root.ImageTransparency = fade
+		tile.name.TextTransparency = fade
+		tile.count.TextTransparency = fade
+		tile.name.TextColor3 = if id == weaponId then Colors.Accent else Palette.White
+		tile.pop.Scale = if id == weaponId then Inventory.SelectedScale else 1
 	end
 end
 
@@ -382,24 +314,26 @@ function HudWeapons.Paint(view: HudTypes.View)
 	if not weapon then
 		return
 	end
-	local available = HudWeapons.HasAmmo(weapon.id)
-	if ui.name then
-		HudWidgets.SetText(ui.name.label, weapon.name)
-		ui.name.label.TextColor3 = if available then Colors.Text else Colors.Bad
-	end
-	if ui.stats then
-		local ammo = ammoText(weapon, HudState.lastAmmo[weapon.id] or 0)
-		ui.stats.Text = `{ammo}  ·  {damageText(weapon)}`
-		ui.stats.TextColor3 = if available then Colors.Muted else Colors.Bad
-	end
-	if ui.rarity then
-		ui.rarity.Text = string.upper(weapon.rarity)
-		ui.rarity.TextColor3 = ArenaArsenal.RarityColor(weapon.id)
+	local name = ui.name
+	if name then
+		HudWidgets.SetText(name, string.upper(weapon.name))
+		name.TextColor3 = if HudWeapons.HasAmmo(weapon.id) then ui.nameColor or Colors.Text else Colors.Bad
 	end
 	paintTiles(view.weaponId)
 	if weapon.id ~= HudState.shownWeapon then
 		HudState.shownWeapon = weapon.id
 		showBlurb(weapon.id)
+	end
+end
+
+function HudWeapons.Reset()
+	layoutKey = ""
+	for _, tile in tiles do
+		tile.root.Parent = nil
+	end
+	for index = #rows, 1, -1 do
+		rows[index]:Destroy()
+		rows[index] = nil
 	end
 end
 

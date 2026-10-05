@@ -1,12 +1,15 @@
 --!strict
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
 local HudFolder = script.Parent:WaitForChild("ArenaHud")
 local HudDock = require(HudFolder:WaitForChild("HudDock"))
+local HudFx = require(HudFolder:WaitForChild("HudFx"))
 local HudPlayers = require(HudFolder:WaitForChild("HudPlayers"))
 local HudScale = require(HudFolder:WaitForChild("HudScale"))
 local HudState = require(HudFolder:WaitForChild("HudState"))
@@ -15,9 +18,22 @@ local HudTop = require(HudFolder:WaitForChild("HudTop"))
 local HudTypes = require(HudFolder:WaitForChild("HudTypes"))
 local HudWeapons = require(HudFolder:WaitForChild("HudWeapons"))
 local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local MATCH_GUI = "MatchHud"
 local INVENTORY_GUI = "MatchWeaponGrid"
+-- Loaded while the player is still in the lobby, so match screens never appear with their art missing.
+local PRELOAD_GUIS = {
+	"MatchHud",
+	"MatchWeaponGrid",
+	"MatchVersus",
+	"MatchRoundWon",
+	"MatchRoundLost",
+	"MatchWeaponDraft",
+	"MatchScoreboard",
+	"MatchStickers",
+	"MatchTeamHeader",
+}
 local MATCH_ROOT = "HUD_1"
 
 export type TankRow = HudTypes.TankRow
@@ -27,6 +43,7 @@ export type Handlers = HudTypes.Handlers
 local ArenaHudController = {}
 
 local janitor = Janitor.new()
+local entrance: { { frame: GuiObject, from: UDim2, delay: number } } = {}
 
 local function paintPresence(view: View)
 	local playing = view.participant and view.alive
@@ -67,6 +84,9 @@ function ArenaHudController:SetVisible(visible: boolean)
 		HudState.matchRoot.Visible = visible
 	end
 	if visible then
+		for _, part in entrance do
+			HudFx.SlideIn(part.frame, part.from, part.delay)
+		end
 		return
 	end
 	HudState.Reset()
@@ -97,8 +117,7 @@ function ArenaHudController:Update(view: View)
 end
 
 local function bindMatchHud(): boolean
-	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-	local gui = playerGui:WaitForChild(MATCH_GUI)
+	local gui = ClientReady.WaitForGui(MATCH_GUI)
 	local root = HudWidgets.Find(gui, MATCH_ROOT)
 	local header = HudWidgets.Find(gui, `{MATCH_ROOT}/Container_Up/match_header`)
 	local battle = HudWidgets.Find(gui, `{MATCH_ROOT}/Container_Bottom/Battle_HUD`)
@@ -107,11 +126,50 @@ local function bindMatchHud(): boolean
 	end
 	root.Visible = false
 	HudState.matchRoot = root
+	local motion = HudStyle.Motion
+	for _, part in {
+		{ name = "Container_Up", from = UDim2.fromOffset(0, -motion.EnterDrop), delay = 0, away = UDim2.fromScale(0, -0.5) },
+		{
+			name = "Button_Container",
+			from = UDim2.fromOffset(0, -motion.EnterDrop),
+			delay = motion.EnterDelay,
+			away = UDim2.fromScale(0, -0.5),
+		},
+		{
+			name = "Container_Bottom",
+			from = UDim2.fromOffset(0, motion.EnterRise),
+			delay = motion.EnterDelay,
+			away = UDim2.fromScale(0, 0.5),
+		},
+	} do
+		local frame = root:FindFirstChild(part.name)
+		if frame and frame:IsA("GuiObject") then
+			HudFx.Remember(frame)
+			table.insert(entrance, { frame = frame, from = part.from, delay = part.delay })
+			UiFocus.RegisterHud(frame, part.away)
+		end
+	end
 	HudTop.Bind(header)
 	HudPlayers.Bind(header)
 	HudDock.Bind(battle)
-	HudWeapons.Bind(playerGui:WaitForChild(INVENTORY_GUI))
+	HudWeapons.Bind(ClientReady.WaitForGui(INVENTORY_GUI))
 	return true
+end
+
+local function preload(playerGui: Instance)
+	local guis = {}
+	for _, name in PRELOAD_GUIS do
+		local gui = playerGui:FindFirstChild(name)
+		if gui then
+			table.insert(guis, gui)
+		end
+	end
+	local ok, err = pcall(function()
+		ContentProvider:PreloadAsync(guis)
+	end)
+	if not ok then
+		warn(`[ArenaHudController] preload failed: {err}`)
+	end
 end
 
 function ArenaHudController:Init() end
@@ -130,6 +188,7 @@ function ArenaHudController:Start()
 	HudWeapons.BuildBlurb(host)
 
 	HudScale.Watch(janitor)
+	task.spawn(preload, Players.LocalPlayer:WaitForChild("PlayerGui"))
 end
 
 return ArenaHudController

@@ -7,6 +7,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
@@ -167,8 +168,8 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	cards[mode] = { root = card, check = check, pop = UiTheme.New("UIScale", { Name = "Selected" }, card) }
 end
 
-local function bindModes(playerGui: Instance)
-	local gui = playerGui:WaitForChild(MODES_GUI, 10)
+local function bindModes()
+	local gui = ClientReady.WaitForGui(MODES_GUI)
 	local root = child(gui, "Game_Modes")
 	local background = child(root, "background")
 	if not root or not background then
@@ -202,8 +203,8 @@ local function bindModes(playerGui: Instance)
 	LobbyPanels.Register(PANEL_NAME, { open = openModes, close = closeModes })
 end
 
-local function bindSearch(playerGui: Instance)
-	local gui = playerGui:WaitForChild(SEARCH_GUI, 10)
+local function bindSearch()
+	local gui = ClientReady.WaitForGui(SEARCH_GUI)
 	local root = child(gui, "Searching_For_Players")
 	local background = child(root, "Background")
 	if not root or not background then
@@ -251,9 +252,8 @@ end
 function QueueController:Init() end
 
 function QueueController:Start()
-	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-	bindModes(playerGui)
-	bindSearch(playerGui)
+	bindModes()
+	bindSearch()
 
 	janitor:Add(QueueState.OnClientEvent:Connect(applyQueue), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)

@@ -513,21 +513,21 @@ function QuipController:Init() end
 function QuipController:Start()
 	buildFeed()
 
-	janitor:Add(ArenaState.OnClientEvent:Connect(onArena))
-	janitor:Add(TurnState.OnClientEvent:Connect(onTurn))
-	janitor:Add(TankUpdate.OnClientEvent:Connect(onTankUpdate))
-	janitor:Add(BlastResolved.OnClientEvent:Connect(onBlast))
+	janitor:Add(ArenaState.OnClientEvent:Connect(onArena), "Disconnect")
+	janitor:Add(TurnState.OnClientEvent:Connect(onTurn), "Disconnect")
+	janitor:Add(TankUpdate.OnClientEvent:Connect(onTankUpdate), "Disconnect")
+	janitor:Add(BlastResolved.OnClientEvent:Connect(onBlast), "Disconnect")
 	janitor:Add(ShotFired.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and type(data.userId) == "number" then
 			pendingShooter = data.userId
 			activeUserId = nil
 		end
-	end))
+	end), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and (data.phase == "Lobby" or data.phase == "Countdown") then
 			clearAll()
 		end
-	end))
+	end), "Disconnect")
 end
 
 return QuipController

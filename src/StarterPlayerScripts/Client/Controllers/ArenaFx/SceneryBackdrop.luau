@@ -284,7 +284,8 @@ local function buildCutouts(
 		local size = Vector2.new(spec.Width, spec.Width / spec.Aspect)
 		local image = ImagesConfig.Backdrop(spec.Image)
 		local part = SceneryParts.Image(spec.Image, size, image, CFrame.new(context.origin), folder)
-		local cutout: Cutout = { part = part, x = spec.X, halfWidth = size.X / 2, height = size.Y }
+		local x = if spec.X < 0 then context.width + spec.X else spec.X
+		local cutout: Cutout = { part = part, x = x, halfWidth = size.X / 2, height = size.Y }
 		settleCutout(heights, cutout)
 		table.insert(cutouts, cutout)
 	end

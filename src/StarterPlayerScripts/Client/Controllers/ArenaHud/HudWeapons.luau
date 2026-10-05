@@ -1,9 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("ArenaArsenal"))
+local HudFx = require(script.Parent.HudFx)
 local HudScale = require(script.Parent.HudScale)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
@@ -16,11 +20,13 @@ local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
 local Radius = HudStyle.Radius
 local Inventory = HudStyle.Inventory
+local Motion = HudStyle.Motion
 
 local HudWeapons = {}
 
 local ui: {
 	root: GuiObject?,
+	rootHome: UDim2?,
 	dismiss: GuiButton?,
 	list: ScrollingFrame?,
 	rowTemplate: Frame?,
@@ -28,12 +34,15 @@ local ui: {
 	button: GuiButton?,
 	name: TextLabel?,
 	nameColor: Color3?,
+	level: TextLabel?,
 	blurbCard: Frame?,
 	blurbLabel: TextLabel?,
 } = {}
 local tiles: { [string]: HudTypes.Tile } = {}
 local rows: { Frame } = {}
 local layoutKey = ""
+local shownOrder: { string } = {}
+local gridOpen = false
 local blurbToken = 0
 local shownUnlocks = -1
 
@@ -42,13 +51,44 @@ function HudWeapons.HasAmmo(id: string): boolean
 end
 
 function HudWeapons.IsOpen(): boolean
-	return ui.root ~= nil and ui.root.Visible
+	return gridOpen
+end
+
+-- The tiles sit at the bottom of a full-screen frame, so the frame is lifted until they clear the bottom bar.
+local function liftAboveDock(root: GuiObject)
+	local authored, dock = ui.rootHome, HudState.dockRoot
+	if not authored or not dock then
+		return
+	end
+	root.Position = authored
+	local overlap = root.AbsolutePosition.Y + root.AbsoluteSize.Y - dock.AbsolutePosition.Y
+	HudFx.SetHome(root, authored - UDim2.fromOffset(0, math.max(0, overlap) + Inventory.DockGap))
+end
+
+local function animateOpen(root: GuiObject)
+	liftAboveDock(root)
+	HudFx.SlideIn(root, UDim2.fromOffset(0, Motion.InventoryRise), 0)
+	for index, id in shownOrder do
+		local tile = tiles[id]
+		if tile then
+			HudFx.Pop(tile.root, Motion.TilePop, index * Motion.StaggerSeconds)
+		end
+	end
 end
 
 function HudWeapons.SetGridOpen(open: boolean)
 	local root, list = ui.root, ui.list
-	if root then
-		root.Visible = open
+	local wasOpen = gridOpen
+	gridOpen = open
+	if root and open and not wasOpen then
+		root.Visible = true
+		animateOpen(root)
+	elseif root and not open and wasOpen then
+		HudFx.SlideOut(root, UDim2.fromOffset(0, Motion.InventoryRise), function()
+			if not gridOpen then
+				root.Visible = false
+			end
+		end)
 	end
 	if ui.dismiss then
 		ui.dismiss.Visible = open
@@ -57,10 +97,6 @@ function HudWeapons.SetGridOpen(open: boolean)
 		list.CanvasPosition = Vector2.zero
 	end
 	HudState.bottomCover = if open then list else nil
-	local dock = HudState.dockRoot
-	if dock then
-		dock.Visible = not open and HudState.cache.presence == "play"
-	end
 	if open and ui.blurbCard then
 		ui.blurbCard.Visible = false
 	end
@@ -99,7 +135,7 @@ local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 			pickWeapon(id)
 		end
 	end)
-	HudWidgets.PressFeedback(hit)
+	HudWidgets.PressFeedback(hit, root)
 	return { root = root, name = name, count = count, pop = UiTheme.New("UIScale", { Name = "Selected" }, root) }
 end
 
@@ -121,6 +157,7 @@ function HudWeapons.Bind(gui: Instance)
 		return
 	end
 	ui.root, ui.list = root, list
+	ui.rootHome = root.Position
 	ui.tileTemplate = tile:Clone()
 	local rowTemplate = firstRow:Clone()
 	for _, child in rowTemplate:GetChildren() do
@@ -193,7 +230,11 @@ end
 local function bindToggle(button: GuiButton)
 	HudWidgets.PressFeedback(button)
 	button.Activated:Connect(function()
-		HudWeapons.SetGridOpen(not HudWeapons.IsOpen())
+		local open = not HudWeapons.IsOpen()
+		if open then
+			Sfx.Play("Weapon_Select")
+		end
+		HudWeapons.SetGridOpen(open)
 	end)
 end
 
@@ -203,6 +244,7 @@ function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiBu
 		local name = HudWidgets.Find(weaponButton, "weapon_text_1")
 		ui.name = name
 		ui.nameColor = name and name.TextColor3
+		ui.level = HudWidgets.Find(weaponButton, "weapon_text_2")
 		bindToggle(weaponButton)
 	end
 	if inventoryButton then
@@ -273,6 +315,7 @@ local function layoutTiles(available: { string })
 		return
 	end
 	layoutKey = key
+	shownOrder = table.clone(available)
 	for _, tile in tiles do
 		tile.root.Parent = nil
 	end
@@ -326,8 +369,16 @@ function HudWeapons.Paint(view: HudTypes.View)
 		HudWidgets.SetText(name, string.upper(weapon.name))
 		name.TextColor3 = if HudWeapons.HasAmmo(weapon.id) then ui.nameColor or Colors.Text else Colors.Bad
 	end
+	if ui.level then
+		local levels = Loader.WeaponLevelsController
+		local level = if levels then levels:GetLevel(weapon.id) else 1
+		HudWidgets.SetText(ui.level, `LVL {level}/{WeaponUpgradeConfig.MaxLevel}`)
+	end
 	paintTiles(view.weaponId)
 	if weapon.id ~= HudState.shownWeapon then
+		if HudState.shownWeapon ~= "" and ui.button then
+			HudFx.Punch(ui.button, Motion.WeaponPunch)
+		end
 		HudState.shownWeapon = weapon.id
 		showBlurb(weapon.id)
 	end

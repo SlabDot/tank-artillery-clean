@@ -7,12 +7,14 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local QuipConfig = require(ReplicatedStorage.Shared.Config.QuipConfig)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -35,6 +37,10 @@ local STATS = {
 	{ key = "xp", label = "Tank XP", icon = "⭐" },
 	{ key = "damage", label = "Damage", icon = "💥" },
 	{ key = "kills", label = "Kills", icon = "🎯" },
+}
+local RESULT_SOUNDS: { [string]: string } = {
+	Won = "Match_Win",
+	Lost = "Match_Lose",
 }
 local REPAINT_SECONDS = 0.25
 local POP_SECONDS = 0.35
@@ -161,6 +167,10 @@ local function show(data: { [string]: any })
 
 	if not frame.Visible then
 		frame.Visible = true
+		local sound = RESULT_SOUNDS[key]
+		if sound then
+			Sfx.Play(sound)
+		end
 		if pop then
 			pop.Scale = 0.8
 			UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -191,8 +201,8 @@ local function childAt(parent: Instance, names: { string }): Instance?
 	return node
 end
 
-local function bindSplash(playerGui: Instance, key: string, spec: { gui: string, root: string, level: { string } })
-	local gui = playerGui:WaitForChild(spec.gui, 10)
+local function bindSplash(key: string, spec: { gui: string, root: string, level: { string } })
+	local gui = ClientReady.WaitForGui(spec.gui)
 	local frame = gui and gui:FindFirstChild(spec.root)
 	if not frame or not frame:IsA("GuiObject") then
 		warn(`[ResultsController] {spec.gui}/{spec.root} is missing`)
@@ -416,16 +426,15 @@ function ResultsController:Init() end
 
 function ResultsController:Start()
 	build()
-	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	for key, spec in SPLASHES do
-		bindSplash(playerGui, key, spec)
+		bindSplash(key, spec)
 	end
 
 	janitor:Add(RoundResult.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and not showSplash(resultKey(data), data) then
 			show(data)
 		end
-	end))
+	end), "Disconnect")
 
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
@@ -440,7 +449,7 @@ function ResultsController:Start()
 		end
 		endingTimer = nil
 		hide()
-	end))
+	end), "Disconnect")
 
 	janitor:Add(QueueState.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
@@ -454,7 +463,7 @@ function ResultsController:Start()
 			JoinQueue:Fire({ mode = resultMode })
 		end
 		paintPlayAgain()
-	end))
+	end), "Disconnect")
 
 	local nextTick = 0
 	janitor:Add(RunService.Heartbeat:Connect(function()

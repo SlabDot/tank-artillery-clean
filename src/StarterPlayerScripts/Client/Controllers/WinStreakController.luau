@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WinStreakConfig = require(ReplicatedStorage.Shared.Config.WinStreakConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
@@ -96,7 +97,7 @@ local function close()
 end
 
 local function bind(): boolean
-	local gui = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(GUI_NAME, 10)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	local scrolling = background and background:FindFirstChild("players_scrolling")

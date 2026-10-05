@@ -228,21 +228,21 @@ function ShopPanelController:Start()
 			shopData = data
 			render()
 		end
-	end))
+	end), "Disconnect")
 	janitor:Add(InventoryUpdate.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" then
 			inventory = data
 			inventoryAt = os.clock()
 			render()
 		end
-	end))
+	end), "Disconnect")
 	janitor:Add(DailyRewardUpdate.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or not daily then
 			return
 		end
 		dailyWaiting = data.canClaim ~= true
 		daily.Update(data)
-	end))
+	end), "Disconnect")
 	janitor:Add(ShopResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
@@ -252,7 +252,7 @@ function ShopPanelController:Start()
 		else
 			Loader.NotificationController:Show(ShopText.Reason(data.reason), "error")
 		end
-	end))
+	end), "Disconnect")
 	Wallet.OnChanged(function()
 		render()
 	end)

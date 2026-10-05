@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local HudFx = require(script.Parent.HudFx)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
@@ -69,6 +70,7 @@ local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
 		pop = UiTheme.New("UIScale", { Name = "ActivePop" }, root),
 		userId = nil,
 		painted = "",
+		lastTotal = -1,
 	}
 end
 
@@ -128,7 +130,9 @@ function HudPlayers.Clear()
 		slot.root.Visible = false
 		slot.userId = nil
 		slot.painted = ""
+		slot.lastTotal = -1
 		slot.pop.Scale = 1
+		slot.root.Rotation = 0
 	end
 end
 
@@ -160,7 +164,7 @@ end
 
 local function paintMeter(meter: HudTypes.Meter, value: number, maxValue: number)
 	HudWidgets.SetFill(meter.mask, if maxValue > 0 then value / maxValue else 0)
-	HudWidgets.SetText(meter.value, tostring(math.max(0, math.ceil(value))))
+	HudFx.CountTo(meter.value, math.max(0, math.ceil(value)), tostring)
 end
 
 local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boolean, me: boolean)
@@ -169,6 +173,12 @@ local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boo
 	paintMeter(slot.armor, if row.alive then row.armor or 0 else 0, row.maxArmor or 0)
 	slot.name.Text = if row.alive then row.name else `✖ {row.name}`
 	slot.name.TextColor3 = if not teamMode then row.color elseif me then Colors.Accent else Palette.White
+	local total = health + (if row.alive then row.armor or 0 else 0)
+	if slot.lastTotal >= 0 and total < slot.lastTotal then
+		HudFx.Wiggle(slot.root, HudStyle.Motion.CardWiggle)
+		HudFx.Flash(slot.name, Palette.HealthLow, slot.name.TextColor3)
+	end
+	slot.lastTotal = total
 	local fade = if row.alive then 0 else DEAD_TRANSPARENCY
 	slot.root.ImageTransparency = fade
 	slot.portrait.ImageTransparency = fade

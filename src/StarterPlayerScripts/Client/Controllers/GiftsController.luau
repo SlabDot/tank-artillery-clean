@@ -118,14 +118,14 @@ function GiftsController:Start()
 		giftAt = os.clock()
 		asked = false
 		paint()
-	end))
+	end), "Disconnect")
 	janitor:Add(InventoryUpdate.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" then
 			boostLeft = tonumber(data.coinBoostLeft) or 0
 			boostAt = os.clock()
 			paint()
 		end
-	end))
+	end), "Disconnect")
 	local running = true
 	janitor:Add(function()
 		running = false

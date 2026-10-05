@@ -149,7 +149,7 @@ function NotificationController:Start()
 		if type(data) == "table" and type(data.text) == "string" then
 			self:Show(data.text, if type(data.kind) == "string" then data.kind else nil)
 		end
-	end))
+	end), "Disconnect")
 end
 
 return NotificationController

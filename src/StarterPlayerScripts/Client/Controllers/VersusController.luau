@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -62,7 +63,7 @@ local function onRoundState(data: any)
 end
 
 local function bind(): boolean
-	local gui = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(GUI_NAME, 10)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local logo = frame and frame:FindFirstChild("tank_vs_tank_icon")
 	local left = frame and frame:FindFirstChild("left_image")

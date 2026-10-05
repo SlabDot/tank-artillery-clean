@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
@@ -17,9 +18,11 @@ local RoundState = Packet("RoundState")
 
 local GUI_NAME = "MatchStickers"
 local ROOT_NAME = "Stickers"
-local HUD_PATH = { "MatchHud", "HUD_1", "Container_Bottom", "Battle_HUD", "icon_button" }
+local HUD_PATH = { "HUD_1", "Container_Bottom", "Battle_HUD", "icon_button" }
 local WAIT_SECONDS = 10
 local PANEL_POP_SECONDS = 0.25
+local BUTTON_POP_FROM = 0.5
+local BUTTON_POP_STAGGER = 0.03
 local POP = StickerConfig.Pop
 
 type Button = { button: GuiButton, icon: ImageLabel? }
@@ -33,6 +36,7 @@ local panelScale: UIScale? = nil
 local volumeButton: GuiButton? = nil
 local buttons: { Button } = {}
 local images: { [string]: string } = {}
+local sounds: { [string]: string? } = {}
 local inMatch = false
 local muted = false
 local readyAt = 0
@@ -82,6 +86,17 @@ function StickerController:Open()
 	if panelScale then
 		panelScale.Scale = 0.85
 		UiTheme.Tween(panelScale, PANEL_POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+	end
+	for index, entry in buttons do
+		local pop = entry.button:FindFirstChild("Pop") :: UIScale?
+		if not pop then
+			pop = UiTheme.New("UIScale", { Name = "Pop" }, entry.button)
+		end
+		local scale = pop :: UIScale
+		scale.Scale = BUTTON_POP_FROM
+		task.delay(index * BUTTON_POP_STAGGER, function()
+			UiTheme.Tween(scale, PANEL_POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		end)
 	end
 end
 
@@ -156,6 +171,8 @@ local function buildGrid(scrolling: ScrollingFrame): boolean
 		if iconLabel then
 			iconLabel.Image = sticker.image
 		end
+		-- The authored button ships with Active off, which stops Activated from firing.
+		button.Active = true
 		button.Parent = row
 		table.insert(buttons, { button = button, icon = iconLabel })
 		janitor:Add(button.Activated:Connect(function()
@@ -178,7 +195,7 @@ end
 
 local function bind(): boolean
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-	local gui = playerGui:WaitForChild(GUI_NAME, WAIT_SECONDS)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("stickers_background")
 	local scrolling = background and background:FindFirstChild("stickers_scrolling")
@@ -209,7 +226,7 @@ local function bind(): boolean
 end
 
 local function bindHudButton()
-	local found = waitPath(Players.LocalPlayer:WaitForChild("PlayerGui"), HUD_PATH)
+	local found = waitPath(ClientReady.WaitForGui("MatchHud"), HUD_PATH)
 	if not found or not found:IsA("GuiButton") then
 		warn("[StickerController] MatchHud sticker icon_button not found")
 		return
@@ -267,13 +284,14 @@ local function showSticker(data: any)
 		end
 	end)
 	if not muted then
-		Sfx.Play(POP.Sound)
+		Sfx.Play(sounds[data.id] or POP.Sound)
 	end
 end
 
 function StickerController:Init()
 	for _, sticker in StickerConfig.List do
 		images[sticker.id] = sticker.image
+		sounds[sticker.id] = sticker.sound
 	end
 end
 

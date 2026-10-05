@@ -184,7 +184,7 @@ end
 function RewardRevealController:Init() end
 
 function RewardRevealController:Start()
-	janitor:Add(CrateResult.OnClientEvent:Connect(onResult))
+	janitor:Add(CrateResult.OnClientEvent:Connect(onResult), "Disconnect")
 end
 
 return RewardRevealController

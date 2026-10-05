@@ -24,6 +24,8 @@ local OVERLAY_REFRESH_SECONDS = 0.2
 local CLEANUP_SECONDS = 10
 local WORLD_ROLLOFF_MIN = 10
 local WORLD_ROLLOFF_MAX = 70
+-- The place file may author SoundService.SoundEffects; when it doesn't, the DEFINED clips are built locally.
+local SOUND_FOLDER_WAIT = 5
 
 -- "npc" cues: any lower and the 3D falloff makes them inaudible at normal camera range.
 local SOURCE_VOLUME_SCALE: { [string]: number } = {
@@ -48,6 +50,26 @@ local DEFINED: { [string]: string } = {
 	Chaching = "129022784031041",
 	MoneyLand = "74054153559436",
 	Impact = "124623492043035",
+	Tank_Shot = "98838885221462",
+	Explosion = "137394388266558",
+	Tank_Kill = "73769357795201",
+	Tank_Moving = "118441034306739",
+	Angle_Adjust = "107204590001406",
+	Health_Gain = "76236799758814",
+	Weapon_Select = "88809127510330",
+	Weapon_ConfirmedSelected = "117635669646572",
+	Match_Win = "79941156481977",
+	Match_Lose = "120165053094763",
+	Sticker_EvilLaugh = "70727546055076",
+	Sticker_Angry = "71826219525600",
+	Sticker_HeartKiss = "92093682947551",
+	Sticker_SkullBruh = "137309426153775",
+	Sticker_LoudLaugh = "91870570813739",
+	Sticker_Sunglasses = "98823270258937",
+	Sticker_Crying = "94781271290632",
+	Sticker_Sleepy = "105961832672397",
+	Sticker_Clown = "92958467708960",
+	Sticker_Shocked = "82532129109207",
 }
 
 local player = Players.LocalPlayer
@@ -306,6 +328,24 @@ function SFXController:PlayAt(soundName: string, where: (BasePart | Model | Vect
 	end
 end
 
+-- A looping copy the caller owns and must Destroy; the SFX group still mutes it mid-play.
+function SFXController:PlayLoop(soundName: string): Sound?
+	if sfxValue and not sfxValue.Value then
+		return nil
+	end
+	local sound = findSound(soundName)
+	if not sound or not soundEffects then
+		warnMissing(soundName)
+		return nil
+	end
+	local clone = sound:Clone()
+	clone.Looped = true
+	routeToGroup(clone)
+	clone.Parent = soundEffects
+	clone:Play()
+	return clone
+end
+
 function SFXController:SetMusic(name: string?)
 	currentMusic = name
 end
@@ -407,17 +447,19 @@ end
 function SFXController:Init() end
 
 function SFXController:Start()
-	soundEffects = SoundService:WaitForChild("SoundEffects", 30)
-	if not soundEffects then
-		warn("[SFXController] SoundService.SoundEffects not found")
-	else
-		for name, id in pairs(DEFINED) do
-			if not soundEffects:FindFirstChild(name, true) then
-				local s = Instance.new("Sound")
-				s.Name = name
-				s.SoundId = "rbxassetid://" .. id
-				s.Parent = soundEffects
-			end
+	local folder = SoundService:WaitForChild("SoundEffects", SOUND_FOLDER_WAIT)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "SoundEffects"
+		folder.Parent = SoundService
+	end
+	soundEffects = folder
+	for name, id in pairs(DEFINED) do
+		if not folder:FindFirstChild(name, true) then
+			local s = Instance.new("Sound")
+			s.Name = name
+			s.SoundId = "rbxassetid://" .. id
+			s.Parent = folder
 		end
 	end
 

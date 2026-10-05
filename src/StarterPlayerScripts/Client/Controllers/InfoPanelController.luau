@@ -79,7 +79,7 @@ function InfoPanelController:Start()
 		if type(data) == "table" and type(data.FriendCount) == "number" then
 			paintBoost(data.FriendCount)
 		end
-	end))
+	end), "Disconnect")
 
 	Loader.LobbyController:RegisterPanel({
 		id = "Info",

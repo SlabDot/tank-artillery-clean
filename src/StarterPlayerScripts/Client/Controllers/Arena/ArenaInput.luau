@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local ArenaArsenal = require(script.Parent:WaitForChild("ArenaArsenal"))
 local ArenaCamera = require(script.Parent:WaitForChild("ArenaCamera"))
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
@@ -44,6 +45,9 @@ local function sendAim(force: boolean?)
 end
 
 local function setAim(angle: number, power: number, force: boolean?)
+	if math.floor(angle) ~= math.floor(ArenaContext.angle) then
+		Sfx.Play("Angle_Adjust")
+	end
 	local mine = ArenaContext.MyTank()
 	ArenaContext.angle, ArenaContext.power = angle, power
 	if mine then
@@ -67,8 +71,9 @@ end
 
 local function cycleWeapon(step: number)
 	local id = ArenaArsenal.Cycle(ArenaContext.weaponId, step, myAmmo())
-	if id then
+	if id and id ~= ArenaContext.weaponId then
 		ArenaContext.weaponId = id
+		Sfx.Play("Weapon_ConfirmedSelected")
 	end
 end
 
@@ -218,6 +223,7 @@ ArenaInput.Fire = fire
 function ArenaInput.SelectWeapon(id: string)
 	if ArenaArsenal.IsAvailable(id, myAmmo()) then
 		ArenaContext.weaponId = id
+		Sfx.Play("Weapon_ConfirmedSelected")
 	end
 end
 

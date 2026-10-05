@@ -54,6 +54,7 @@ export type Slot = {
 	pop: UIScale,
 	userId: number?,
 	painted: string,
+	lastTotal: number,
 }
 
 export type Tile = { root: ImageLabel, name: TextLabel, count: TextLabel, pop: UIScale }

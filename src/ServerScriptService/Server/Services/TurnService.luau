@@ -343,7 +343,8 @@ local function tick()
 	if player then
 		local idle = (idleTurns[player] or 0) + 1
 		idleTurns[player] = idle
-		if idle >= RoundConfig.Turn.MaxIdleTurns then
+		local studio = Loader.StudioTestService
+		if idle >= RoundConfig.Turn.MaxIdleTurns and not (studio and studio:NeverDropIdle()) then
 			log:Info("%s dropped after %d idle turns", player.Name, idle)
 			Loader.RoundService:Drop(player)
 		end

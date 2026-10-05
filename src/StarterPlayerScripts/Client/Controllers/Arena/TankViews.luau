@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
@@ -28,11 +29,15 @@ local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
 local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
 local SKIN_CHECK_SECONDS = 1
+local DRIVE_SOUND_STUDS = 0.05
+-- Move updates arrive in bursts; without a hold the engine loop stutters between them.
+local DRIVE_SOUND_HOLD = 0.3
 
 local TankViews = {}
 
 local tagLayout = { width = 0, viewport = Vector2.zero }
 local skins = { shown = {} :: { [number]: string }, checkedAt = 0 }
+local engine = { sound = nil :: Sound?, lastDriving = 0 }
 
 local function isMe(tank: TankView): boolean
 	return tank.userId == ArenaContext.player.UserId
@@ -207,6 +212,19 @@ local function readRow(row: any, index: number): TankView?
 	}
 end
 
+local function setEngine(driving: boolean)
+	local now = os.clock()
+	if driving then
+		engine.lastDriving = now
+		if not engine.sound then
+			engine.sound = Sfx.PlayLoop("Tank_Moving")
+		end
+	elseif engine.sound and now - engine.lastDriving >= DRIVE_SOUND_HOLD then
+		engine.sound:Destroy()
+		engine.sound = nil
+	end
+end
+
 local function updateTags()
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -344,7 +362,9 @@ function TankViews.Animate(dt: number)
 	local bob = math.abs(math.sin(os.clock() * 5)) * MARKER_BOB
 	local current = ArenaContext.turn
 	local activeId = if current and not ArenaContext.shotActive then current.userId else nil
+	local driving = false
 	for _, tank in ArenaContext.tankOrder do
+		driving = driving or (tank.alive and math.abs(tank.x - tank.displayX) > DRIVE_SOUND_STUDS)
 		tank.displayX += (tank.x - tank.displayX) * glide
 		tank.displayY += (tank.y - tank.displayY) * glide
 		placeTank(tank)
@@ -361,6 +381,7 @@ function TankViews.Animate(dt: number)
 			marker.Position = UDim2.fromOffset(0, -bob * 10)
 		end
 	end
+	setEngine(driving)
 	refreshSkins()
 end
 
@@ -370,6 +391,8 @@ function TankViews.UpdateOverlays()
 end
 
 function TankViews.Reset()
+	engine.lastDriving = 0
+	setEngine(false)
 	tagLayout.width = 0
 	table.clear(skins.shown)
 end

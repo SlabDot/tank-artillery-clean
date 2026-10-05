@@ -4,7 +4,7 @@ local ArenaConfig = {}
 
 -- The arena is a strip of terrain columns in the X/Y plane at Z = 0. All positions in the
 -- simulation are arena-local studs: x runs 0 -> Width from the left edge, y is height above FloorY.
-ArenaConfig.Columns = 960
+ArenaConfig.Columns = 480
 ArenaConfig.ColumnWidth = 0.5
 ArenaConfig.Depth = 10
 ArenaConfig.MinHeight = 6
@@ -40,7 +40,7 @@ ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2
 
 ArenaConfig.Gravity = 60
-ArenaConfig.SpeedPerPower = 1.6
+ArenaConfig.SpeedPerPower = 1.13
 ArenaConfig.SimStep = 1 / 60
 ArenaConfig.MaxFlightSeconds = 14
 -- Samples sent to clients are this many sim steps apart.

@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local HudFx = require(script.Parent.HudFx)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
@@ -12,6 +13,7 @@ local HudWidgets = require(script.Parent.HudWidgets)
 local FUEL_GAUGE = "ProgressBar/barbkg"
 
 local Palette = HudStyle.Palette
+local Motion = HudStyle.Motion
 local changed = HudState.Changed
 
 local HudDock = {}
@@ -92,6 +94,7 @@ local function bindFire(battle: Instance)
 	button.Activated:Connect(function()
 		local current = HudState.handlers
 		if fireReady and current then
+			HudFx.Punch(button, Motion.FirePunch)
 			current.fire()
 		end
 	end)
@@ -120,29 +123,47 @@ function HudDock.Bind(battle: Instance)
 	ui.angleText = bindDial(HudWidgets.Find(battle, "angle_background"), "angle", 1)
 	bindFire(battle)
 	bindLeave(battle)
+	-- Opened elsewhere (stickers by StickerController; settings has no in-match panel yet), so these only get hover.
+	local hud = battle:FindFirstAncestor("HUD_1")
+	for _, button in { battle:FindFirstChild("icon_button"), hud and hud:FindFirstChild("settings_button", true) } do
+		if button and button:IsA("GuiButton") then
+			HudFx.Hover(button)
+		end
+	end
 	HudWeapons.BindButtons(HudWidgets.Find(battle, "weapon_button"), HudWidgets.Find(battle, "inventory_button"))
 end
 
-local function paintMeter(meter: HudTypes.Meter?, value: number, maxValue: number)
+local function paintMeter(meter: HudTypes.Meter?, key: string, value: number, maxValue: number)
 	if not meter then
 		return
 	end
+	local shown = math.max(0, math.ceil(value))
+	local previous = HudState.cache[key]
+	if not changed(key, shown) and not changed(`{key}Max`, maxValue) then
+		return
+	end
 	HudWidgets.SetFill(meter.mask, if maxValue > 0 then value / maxValue else 0)
-	HudWidgets.SetText(meter.value, `{math.max(0, math.ceil(value))}/{math.ceil(maxValue)}`)
+	local cap = math.ceil(maxValue)
+	HudFx.CountTo(meter.value, shown, function(current: number): string
+		return `{current}/{cap}`
+	end)
+	if type(previous) == "number" and shown < previous then
+		HudFx.Flash(meter.value, Palette.HealthLow)
+		-- The bar sits in a UIListLayout, which owns its Position, so the layout's frame is what shakes.
+		local container = HudState.dockRoot and HudState.dockRoot.Parent
+		if container and container:IsA("GuiObject") then
+			HudFx.Shake(container, Motion.HitShake)
+		end
+	end
 end
 
 function HudDock.PaintVitals(view: HudTypes.View)
-	if changed("health", `{math.ceil(view.health)}/{view.maxHealth}`) then
-		paintMeter(ui.health, view.health, view.maxHealth)
-	end
-	local armor, maxArmor = view.armor or 0, view.maxArmor or 0
-	if changed("armor", `{math.ceil(armor)}/{maxArmor}`) then
-		paintMeter(ui.armor, armor, maxArmor)
-	end
+	paintMeter(ui.health, "health", view.health, view.maxHealth)
+	paintMeter(ui.armor, "armor", view.armor or 0, view.maxArmor or 0)
 	local fuel = math.ceil(view.fuel)
 	if changed("fuel", fuel) then
 		if ui.fuelText then
-			ui.fuelText.Text = tostring(fuel)
+			HudFx.CountTo(ui.fuelText, fuel, tostring)
 		end
 		if ui.fuelLevel then
 			UiTheme.Tween(ui.fuelLevel, HudStyle.Timing.FillSeconds, { Value = view.fuel / math.max(1, view.maxFuel) })

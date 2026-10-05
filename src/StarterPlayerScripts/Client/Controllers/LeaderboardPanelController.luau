@@ -93,7 +93,7 @@ function LeaderboardPanelController:Start()
 		if data.category == selected then
 			render()
 		end
-	end))
+	end), "Disconnect")
 
 	Loader.LobbyController:RegisterPanel({
 		id = "Leaderboards",

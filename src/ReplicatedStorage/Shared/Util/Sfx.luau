@@ -51,4 +51,18 @@ function Sfx.PlayAt(name: string, where: any, volume: number?)
 	end
 end
 
+--[[
+	Start a looping sound the caller owns. Destroy the returned Sound to stop it.
+]]
+function Sfx.PlayLoop(name: string): Sound?
+	local SFXController = Loader.SFXController
+	if not (SFXController and typeof(SFXController.PlayLoop) == "function") then
+		return nil
+	end
+	local ok, sound = pcall(function()
+		return SFXController:PlayLoop(name)
+	end)
+	return if ok then sound else nil
+end
+
 return Sfx

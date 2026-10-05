@@ -6,10 +6,12 @@ local UserInputService = game:GetService("UserInputService")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
@@ -139,8 +141,9 @@ function MatchStatsController:IsOpen(): boolean
 end
 
 function MatchStatsController:Close()
-	if root then
+	if root and root.Visible then
 		root.Visible = false
+		UiFocus.Unfocus("MatchStats")
 	end
 end
 
@@ -151,6 +154,7 @@ function MatchStatsController:Open()
 	end
 	paint()
 	frame.Visible = true
+	UiFocus.Focus("MatchStats")
 	if pop then
 		pop.Scale = 0.85
 		UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -167,7 +171,7 @@ function MatchStatsController:Toggle()
 end
 
 local function bind(): boolean
-	local gui = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(GUI_NAME, 10)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	local scrolling = background and background:FindFirstChild("players_scrolling")

@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local HudFx = require(script.Parent.HudFx)
 local HudScale = require(script.Parent.HudScale)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
@@ -23,8 +24,8 @@ local ui: {
 	timeText: TextLabel?,
 	timeColor: Color3?,
 	turnText: TextLabel?,
+	timerBox: GuiObject?,
 	timerPulse: UIScale?,
-	timerTween: Tween?,
 	spectate: Frame?,
 	spectateLabel: TextLabel?,
 } = {}
@@ -37,6 +38,7 @@ function HudTop.Bind(header: Instance)
 	ui.timeText = HudWidgets.Find(timeLabel, "time_text")
 	ui.turnText = HudWidgets.Find(timeLabel, "turn_text")
 	ui.timeColor = ui.timeText and ui.timeText.TextColor3
+	ui.timerBox = timeLabel
 	ui.timerPulse = UiTheme.New("UIScale", { Name = "Pulse" }, timeLabel)
 end
 
@@ -55,7 +57,7 @@ end
 
 local function bounceTimer()
 	local scale = ui.timerPulse
-	if not scale or ui.timerTween then
+	if not scale then
 		return
 	end
 	scale.Scale = Timing.TurnBounceScale
@@ -63,19 +65,20 @@ local function bounceTimer()
 end
 
 local function setUrgent(urgent: boolean)
-	if ui.timerTween then
-		ui.timerTween:Cancel()
-		ui.timerTween = nil
-	end
-	local scale, text = ui.timerPulse, ui.timeText
-	if scale then
-		scale.Scale = 1
-		if urgent then
-			ui.timerTween = HudWidgets.Pulse(scale, 0.35, { Scale = 1.1 })
-		end
-	end
+	local text = ui.timeText
 	if text and ui.timeColor then
 		text.TextColor3 = if urgent then Palette.HealthLow else ui.timeColor
+	end
+end
+
+-- One sharp pop of the number per second in the last seconds, plus a jolt of the box near zero.
+local function tick(count: number)
+	local motion = HudStyle.Motion
+	if ui.timeText then
+		HudFx.Punch(ui.timeText, motion.TickPunch)
+	end
+	if ui.timerBox and count <= motion.TickJoltFrom then
+		HudFx.Wiggle(ui.timerBox, motion.TickJolt)
 	end
 end
 
@@ -118,9 +121,12 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	if ui.timeText then
 		HudWidgets.SetText(ui.timeText, if count then string.format("%02d:%02d", count // 60, count % 60) else NO_TIME)
 	end
-	local urgent = isTurn and count ~= nil and (count <= Timing.UrgentSeconds or view.turnFraction < Timing.UrgentFraction)
+	local urgent = isTurn and count ~= nil and count <= Timing.UrgentSeconds
 	if changed("urgent", urgent) then
 		setUrgent(urgent)
+	end
+	if urgent and count and changed("tick", count) then
+		tick(count)
 	end
 	if changed("myTurn", view.myTurn) and view.myTurn and view.alive then
 		bounceTimer()

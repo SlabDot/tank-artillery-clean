@@ -575,6 +575,7 @@ function SceneryConfig.MapForSeed(seed: number): Theme
 	return rotation[math.floor(seed) % #rotation + 1]
 end
 
+-- A negative X is measured back from the right edge of the map.
 export type Cutout = { Image: string, X: number, Width: number, Aspect: number }
 -- Image clouds that drift with the wind and wrap; Width and Height are at the frame plane, scaled with depth.
 export type CloudDrift = {
@@ -700,7 +701,7 @@ SceneryConfig.LayerSets = {
 		},
 		Cutouts = {
 			{ Image = "Meadow2xTreesLeft", X = 13, Width = 26, Aspect = 478 / 416 },
-			{ Image = "Meadow2xTreesRight", X = 466, Width = 28, Aspect = 506 / 372 },
+			{ Image = "Meadow2xTreesRight", X = -14, Width = 28, Aspect = 506 / 372 },
 		},
 		Props = {
 			Images = {
@@ -1018,7 +1019,7 @@ SceneryConfig.Scenery = {
 		},
 		Cutouts = {
 			{ Image = "PalmsLeft", X = 12, Width = 20, Aspect = 205 / 349 },
-			{ Image = "PalmsRight", X = 468, Width = 19, Aspect = 199 / 281 },
+			{ Image = "PalmsRight", X = -12, Width = 19, Aspect = 199 / 281 },
 		} :: { Cutout },
 		CutoutZ = -4.5,
 		CutoutSink = 1,
@@ -1026,11 +1027,11 @@ SceneryConfig.Scenery = {
 	-- How a LayerSets frame is laid out. A layer Depth studs back is scaled about PivotY by
 	-- (EyeDistance + Depth) / EyeDistance, so at the widest zoom every layer lines up as the source frame.
 	Layered = {
-		FrameWidth = 560,
+		FrameWidth = 280,
 		FrameAspect = 16 / 9,
-		FrameBottom = -60,
-		PivotY = 60,
-		EyeDistance = 765,
+		FrameBottom = -30,
+		PivotY = 30,
+		EyeDistance = 383,
 	},
 	Islands = {
 		Count = 5,

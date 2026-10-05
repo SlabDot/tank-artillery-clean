@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
+local HudFx = require(script.Parent.HudFx)
 local HudTypes = require(script.Parent.HudTypes)
 
 local Palette = HudStyle.Palette
@@ -68,8 +69,9 @@ function HudWidgets.SetFill(mask: UIGradient, fraction: number)
 	UiTheme.Tween(mask, Timing.FillSeconds, { Offset = offset })
 end
 
-function HudWidgets.PressFeedback(button: GuiButton)
-	local press = UiTheme.New("UIScale", { Name = "Press" }, button)
+function HudWidgets.PressFeedback(button: GuiButton, target: GuiObject?)
+	HudFx.Hover(button, target)
+	local press = UiTheme.New("UIScale", { Name = "Press" }, target or button)
 	button.MouseButton1Down:Connect(function()
 		UiTheme.Tween(press, Timing.PressTime, { Scale = Timing.PressScale })
 	end)

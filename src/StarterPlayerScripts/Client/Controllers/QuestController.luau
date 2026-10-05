@@ -6,6 +6,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Signal = require(ReplicatedStorage.Packages.Signal)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local PullRetry = require(ReplicatedStorage.Shared.Util.PullRetry)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
@@ -296,7 +297,7 @@ local function bindTabs(background: Instance)
 end
 
 local function bind(): boolean
-	local gui = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild(GUI_NAME, 10)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	local scroll = background and background:FindFirstChild("quests_scroll")

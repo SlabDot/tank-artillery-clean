@@ -10,6 +10,7 @@ local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
@@ -63,6 +64,7 @@ function LobbyController:ClosePanel()
 	local panel = if id then panels[id] else nil
 	if panel then
 		panel.window.backdrop.Visible = false
+		UiFocus.Unfocus("CodePanel")
 	end
 end
 
@@ -75,6 +77,7 @@ function LobbyController:OpenPanel(id: string)
 	LobbyPanels.Close()
 	openPanelId = id
 	panel.window.backdrop.Visible = true
+	UiFocus.Focus("CodePanel")
 	if panel.spec.onOpen then
 		panel.spec.onOpen()
 	end
@@ -141,6 +144,7 @@ local function buildMenu(host: Frame)
 	column.AnchorPoint = Vector2.new(1, 0.5)
 	column.BackgroundTransparency = 1
 	UiTheme.BindScale(column)
+	UiFocus.RegisterHud(column, UDim2.fromScale(0.3, 0))
 	UiTheme.New("UIListLayout", {
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Padding = UDim.new(0, 6),

@@ -8,6 +8,8 @@ local GAP: { [string]: number } = {
 	Notification = 0.25,
 	-- Short on purpose: one click per input, and swallowing one makes the input feel dropped.
 	ButtonClick = 0.04,
+	-- Spaced into a ratchet tick while the aim sweeps.
+	Angle_Adjust = 0.08,
 }
 
 local DEFAULT_MAX_LIVE = 4

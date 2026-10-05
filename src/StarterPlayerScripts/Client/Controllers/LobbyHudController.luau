@@ -6,11 +6,13 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local RoundState = Packet("RoundState")
 local ClaimQuest = Packet("ClaimQuest")
@@ -277,7 +279,7 @@ function LobbyHudController:Init() end
 
 function LobbyHudController:Start()
 	local player = Players.LocalPlayer
-	local gui = player:WaitForChild("PlayerGui"):WaitForChild(GUI_NAME, 10)
+	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = child(gui, ROOT_NAME)
 	if not frame then
 		warn(`[LobbyHudController] {GUI_NAME}/{ROOT_NAME} is missing`)
@@ -285,6 +287,18 @@ function LobbyHudController:Start()
 	end
 	frame.Visible = true
 	root = frame
+	for name, away in {
+		Container_Up = UDim2.fromScale(0, -0.5),
+		Container_Bottom = UDim2.fromScale(0, 0.5),
+		Button_Container = UDim2.fromScale(0, 0.5),
+		Container_Left = UDim2.fromScale(-0.5, 0),
+		Container_Right = UDim2.fromScale(0.5, 0),
+	} do
+		local part = child(frame, name)
+		if part and part:IsA("GuiObject") then
+			UiFocus.RegisterHud(part, away)
+		end
+	end
 
 	bindMenu(child(frame, "Container_Bottom"))
 	connect(child(child(child(frame, "Button_Container"), "button_background"), "play_button"), function()
@@ -304,11 +318,10 @@ function LobbyHudController:Start()
 		root.Visible = not inMatch
 	end), "Disconnect")
 
-	local data = player:WaitForChild("PlayerData", 30)
-	if data then
+	ClientReady.BindPlayerData(function(data: Folder)
 		bindMedals(child(frame, "Container_Up"), data)
 		bindLevel(child(frame, "Container_Right"), data)
-	end
+	end)
 end
 
 return LobbyHudController

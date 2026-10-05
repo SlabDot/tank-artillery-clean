@@ -8,6 +8,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local ArenaFx = script.Parent:WaitForChild("ArenaFx")
 local FxArena = require(ArenaFx.FxArena)
@@ -206,6 +207,7 @@ local function onShot(data: any)
 	local style = FxArena.StyleOf(data.weaponId)
 	lastStyle = style
 	FxArena.lastShooter = data.userId
+	Sfx.Play("Tank_Shot")
 	for index, row in rows do
 		local delay = if type(row) == "table" and type(row.delay) == "number" then row.delay else 0
 		if delay > 0 then
@@ -268,6 +270,13 @@ local function onBlast(data: any)
 		FxScorches.Lay(x, crater)
 	end
 	FxCamera.Shake(radius * CAMERA.ShakePerRadius * (if hitstop > 0 then CAMERA.ShakeBigBonus else 1))
+	Sfx.Play("Explosion")
+	for _, row in rows do
+		if row.lethal then
+			Sfx.Play("Tank_Kill")
+			break
+		end
+	end
 
 	if hitstop > 0 then
 		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct)

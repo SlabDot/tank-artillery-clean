@@ -130,8 +130,11 @@ function ArenaCamera.Update(dt: number)
 	camera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, distance), center)
 end
 
+-- Every match opens on the whole map; the wheel and pinch still zoom in from there.
 function ArenaCamera.Reset()
 	cameraFocus = nil
+	local widest = maxViewWidth(viewAspect())
+	ArenaContext.zoomGoal, ArenaContext.viewWidth = widest, widest
 end
 
 return ArenaCamera

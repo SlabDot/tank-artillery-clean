@@ -217,7 +217,7 @@ function TanksPanelController:Start()
 			classData = data
 			render()
 		end
-	end))
+	end), "Disconnect")
 	janitor:Add(RankSnapshot.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or type(data.rank) ~= "number" or not rankLabel then
 			return
@@ -225,19 +225,19 @@ function TanksPanelController:Start()
 		rankLabel.Text = if type(data.nextPoints) == "number"
 			then `Rank {data.rank} · {Format.Comma(data.points or 0)}/{Format.Comma(data.nextPoints)} points`
 			else `Rank {data.rank} (max)`
-	end))
+	end), "Disconnect")
 	janitor:Add(ClassResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or data.ok == true then
 			return
 		end
 		Loader.NotificationController:Show(tostring(data.reason or "That didn't work"), "error")
-	end))
+	end), "Disconnect")
 	janitor:Add(CosmeticsSnapshot.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" then
 			cosmetics = data
 			renderLocker()
 		end
-	end))
+	end), "Disconnect")
 	Wallet.OnChanged(function()
 		render()
 	end)

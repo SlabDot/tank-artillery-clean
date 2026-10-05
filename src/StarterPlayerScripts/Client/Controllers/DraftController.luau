@@ -9,6 +9,7 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local DraftConfig = require(ReplicatedStorage.Shared.Config.DraftConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local DraftOffer = Packet("DraftOffer")
 local DraftPick = Packet("DraftPick")
@@ -173,8 +174,9 @@ local function hide()
 	offer = nil
 	busy = false
 	openJanitor:Cleanup()
-	if view then
+	if view and view.root.Visible then
 		view.root.Visible = false
+		UiFocus.Unfocus("Draft")
 	end
 end
 
@@ -188,6 +190,7 @@ local function show()
 		return
 	end
 	v.root.Visible = true
+	UiFocus.Focus("Draft")
 	v.pop.Scale = v.popBase * POP_FROM
 	UiTheme.Tween(v.pop, POP_SECONDS, { Scale = v.popBase }, Enum.EasingStyle.Back)
 	openJanitor:Add(RunService.Heartbeat:Connect(paintTimer))

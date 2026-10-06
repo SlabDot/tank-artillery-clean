@@ -10,6 +10,7 @@ local DraftConfig = require(ReplicatedStorage.Shared.Config.DraftConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local DraftOffer = Packet("DraftOffer")
 local DraftPick = Packet("DraftPick")
@@ -17,13 +18,11 @@ local DraftReroll = Packet("DraftReroll")
 local DraftTakeAll = Packet("DraftTakeAll")
 local RoundState = Packet("RoundState")
 
-local GUI_NAME = "MatchWeaponDraft"
-local ROOT_NAME = "Choose_Weapon"
-local ITEM_NAMES = { "first_item", "second_item", "third_item" }
-local TITLE_TEXT = "YOUR WEAPONS"
-local TAKE_ALL_TEXT = "ALL WEAPONS"
+local GUI_NAME = "MatchWeaponRoll"
+local ROOT_NAME = "Weapon_Rolling"
+local CARD_NAMES = { "card_1", "card_2", "card_3" }
+local TITLE_TEXT = "WEAPON ROLLING"
 local FREE_TEXT = "FREE"
-local REROLL_TEXT = "REROLL"
 local POP_FROM = 0.8
 local POP_SECONDS = 0.3
 local HOVER_SCALE = 1.05
@@ -42,6 +41,7 @@ type View = {
 	reroll: GuiObject?,
 	rerollCost: TextLabel?,
 	all: GuiObject?,
+	allHolder: GuiObject?,
 	allCost: TextLabel?,
 }
 
@@ -131,7 +131,7 @@ local function paintTimer()
 	end
 	shownSeconds = seconds
 	if v.title then
-		v.title.Text = `{TITLE_TEXT} · {seconds}s`
+		v.title.Text = `{TITLE_TEXT}  {seconds}`
 	end
 	if v.reroll then
 		setDimmed(v.reroll, not canReroll(current))
@@ -158,8 +158,8 @@ local function paint()
 		if card.description then
 			card.description.Text = `{DraftConfig.UsesPerCard} shot · {weapon.blurb}`
 		end
-		if card.root:IsA("ImageLabel") or card.root:IsA("ImageButton") then
-			(card.root :: any).ImageColor3 = rarityColor(weapon)
+		if card.title then
+			card.title.TextColor3 = rarityColor(weapon)
 		end
 	end
 	if v.rerollCost then
@@ -168,8 +168,8 @@ local function paint()
 	if v.allCost then
 		v.allCost.Text = if current.allCost > 0 then tostring(current.allCost) else FREE_TEXT
 	end
-	if v.all then
-		v.all.Visible = current.allOpen
+	if v.allHolder then
+		v.allHolder.Visible = current.allOpen
 	end
 	shownSeconds = -1
 	paintTimer()
@@ -198,6 +198,11 @@ local function show()
 	UiFocus.Focus("Draft")
 	v.pop.Scale = v.popBase * POP_FROM
 	UiTheme.Tween(v.pop, POP_SECONDS, { Scale = v.popBase }, Enum.EasingStyle.Back)
+	local cards = {}
+	for _, card in v.cards do
+		table.insert(cards, card.root)
+	end
+	UiMotion.Stagger(cards)
 	openJanitor:Add(RunService.Heartbeat:Connect(paintTimer))
 end
 
@@ -294,40 +299,38 @@ local function bind(gui: Instance)
 	end
 	root.Visible = false
 
-	local selection = root:FindFirstChild("selection_frame")
+	local container = root:FindFirstChild("Cards_container", true)
 	local cards: { Card } = {}
-	for index, name in ITEM_NAMES do
-		local item = guiAt(selection, name)
+	for index, name in CARD_NAMES do
+		local item = guiAt(container, name)
 		if not item then
-			warn(`[DraftController] {ROOT_NAME}/selection_frame/{name} is missing`)
+			warn(`[DraftController] {ROOT_NAME}/Background/Cards_container/{name} is missing`)
 			continue
 		end
 		table.insert(cards, {
 			root = item,
-			title = textAt(item, "item_title"),
-			description = textAt(item, "item_description"),
+			title = textAt(item, "name_text"),
+			description = textAt(item, "description_text"),
 		})
 		makeClickable(item, function()
 			pick(index)
 		end)
 	end
 
-	local buttons = root:FindFirstChild("buttons_background")
-	local rerollButton = guiAt(buttons, "reroll_button")
-	local allButton = guiAt(buttons, "all_button")
+	local buttons = root:FindFirstChild("Buttons_Container")
+	local rerollHolder = guiAt(buttons, "reroll_background")
+	local allHolder = guiAt(buttons, "all_background")
+	local rerollButton = guiAt(rerollHolder, "reroll_button")
+	local allButton = guiAt(allHolder, "all_button")
 	if rerollButton then
-		local label = textAt(rerollButton, "button_name")
-		if label then
-			label.Text = REROLL_TEXT
-		end
 		makeClickable(rerollButton, reroll)
 	end
 	if allButton then
-		local label = textAt(allButton, "button_name")
-		if label then
-			label.Text = TAKE_ALL_TEXT
-		end
 		makeClickable(allButton, takeAll)
+	end
+	local closeButton = root:FindFirstChild("close", true)
+	if closeButton and closeButton:IsA("GuiButton") then
+		guiJanitor:Add(closeButton.Activated:Connect(hide))
 	end
 
 	local pop, popBase = scaleOf(root)
@@ -335,12 +338,13 @@ local function bind(gui: Instance)
 		root = root,
 		pop = pop,
 		popBase = popBase,
-		title = textAt(root, "title"),
+		title = textAt(root, "title_text"),
 		cards = cards,
 		reroll = rerollButton,
-		rerollCost = textAt(rerollButton, "button_number"),
+		rerollCost = textAt(rerollHolder, "cost_text"),
 		all = allButton,
-		allCost = textAt(allButton, "button_number"),
+		allHolder = allHolder,
+		allCost = textAt(allButton, "cost_text"),
 	}
 	if offer then
 		show()

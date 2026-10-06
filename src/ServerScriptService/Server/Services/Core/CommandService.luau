@@ -10,6 +10,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
 local NotifyPacket = Packet("Notify", Packet.Any)
@@ -43,7 +44,7 @@ local function isAdmin(player: Player): boolean
 	return false
 end
 
-local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe)"
+local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -146,6 +147,64 @@ local function doReset(player: Player, args: { string })
 			reply(player, "Reset failed (" .. tostring(why) .. ")", "error")
 		end
 	end)
+end
+
+local function squash(text: string): string
+	return (text:lower():gsub("%W", ""))
+end
+
+local function mapNames(): { string }
+	return if SceneryConfig.TestMap then { SceneryConfig.TestMap } else SceneryConfig.Rotation
+end
+
+local function findMap(query: string): string?
+	local names = mapNames()
+	local index = tonumber(query)
+	if index then
+		return names[index]
+	end
+	local wanted = squash(query)
+	for _, name in names do
+		if squash(name) == wanted then
+			return name
+		end
+	end
+	for _, name in names do
+		if squash(name):sub(1, #wanted) == wanted then
+			return name
+		end
+	end
+	return nil
+end
+
+handlers["maps"] = function(player)
+	local pinned = Loader.ArenaService:PinnedMap()
+	local lines = {}
+	for index, name in mapNames() do
+		table.insert(lines, ("%d. %s%s"):format(index, name, if name == pinned then " (pinned)" else ""))
+	end
+	reply(player, "Maps: " .. table.concat(lines, ", ") .. (if pinned then "" else " - random each round"))
+end
+
+handlers["map"] = function(player, args)
+	local query = table.concat(args, " ")
+	if query == "" then
+		reply(player, "Usage: /map <name|number|random>; /maps lists them", "error")
+		return
+	end
+	local Arena = Loader.ArenaService
+	if squash(query) == "random" then
+		Arena:PinMap(nil)
+		reply(player, "Map back to random from the next round; this one stays", "success")
+		return
+	end
+	local name = findMap(query)
+	if not name then
+		reply(player, "No map matching '" .. query .. "'; /maps lists them", "error")
+		return
+	end
+	Arena:PinMap(name)
+	reply(player, "Now playing " .. name .. " (and every round after); /map random undoes it", "success")
 end
 
 handlers["reset"] = doReset

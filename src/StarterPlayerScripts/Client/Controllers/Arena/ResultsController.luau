@@ -15,6 +15,7 @@ local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -44,6 +45,7 @@ local RESULT_SOUNDS: { [string]: string } = {
 }
 local REPAINT_SECONDS = 0.25
 local POP_SECONDS = 0.35
+local STAT_STAGGER = 0.12
 local AWARD_ROW_HEIGHT = 28
 local AWARDS_HEIGHT = AWARD_ROW_HEIGHT * QuipConfig.Awards.Max
 local AWARDS_SHIFT = AWARDS_HEIGHT + 8
@@ -153,11 +155,15 @@ local function show(data: { [string]: any })
 	if modeLabel then
 		modeLabel.Text = modeText(data)
 	end
-	for _, stat in STATS do
+	local firstShow = not frame.Visible
+	for index, stat in STATS do
 		local label = statValues[stat.key]
 		local value = data[stat.key]
-		if label then
-			label.Text = Format.Comma(if type(value) == "number" then math.floor(value + 0.5) else 0)
+		local amount = if type(value) == "number" then math.floor(value + 0.5) else 0
+		if label and firstShow then
+			UiMotion.CountUp(label, amount, POP_SECONDS + (index - 1) * STAT_STAGGER)
+		elseif label then
+			label.Text = Format.Comma(amount)
 		end
 	end
 	wantsQueue = false

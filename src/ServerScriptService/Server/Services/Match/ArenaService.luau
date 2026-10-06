@@ -8,6 +8,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
@@ -75,6 +76,7 @@ local tanks: { Tank } = {}
 local tankOf: { [Player]: Tank } = {}
 local origin = DEFAULT_ORIGIN
 local seed = 0
+local pinnedMap: string? = nil
 local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local built = false
 local activeTank: Tank? = nil
@@ -297,6 +299,37 @@ function ArenaService:Mode(): RoundConfig.ModeId
 	return mode
 end
 
+-- Clients pick the map from the seed, so pinning a map means nudging the seed until it lands on it.
+local function seedFor(base: number): number
+	if not pinnedMap then
+		return base
+	end
+	for step = 0, #SceneryConfig.Themes do
+		if SceneryConfig.MapForSeed(base + step).name == pinnedMap then
+			return base + step
+		end
+	end
+	return base
+end
+
+-- Mid-round the seed only picks the look (the ground lives in `heights`), so moving it and resending the state
+-- swaps the map in place through the clients' normal resync, craters and all.
+function ArenaService:PinMap(name: string?)
+	pinnedMap = name
+	if not built or not name then
+		return
+	end
+	local moved = seedFor(seed)
+	if moved ~= seed then
+		seed = moved
+		ArenaState:Fire(snapshot(Loader.RoundService:GetMatchId()))
+	end
+end
+
+function ArenaService:PinnedMap(): string?
+	return pinnedMap
+end
+
 function ArenaService:Build(
 	players: { Player },
 	matchId: number,
@@ -310,7 +343,7 @@ function ArenaService:Build(
 	end
 	local tankCount = #players + (if withBot then 1 else 0)
 
-	seed = math.random(1, 2 ^ 30)
+	seed = seedFor(math.random(1, 2 ^ 30))
 	heights = Terrain.Generate(seed, tankCount)
 	origin = Maps.Origin("Arena") or DEFAULT_ORIGIN
 

@@ -3,7 +3,8 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedFirst": {
-      "$path": "src/ReplicatedFirst"
+      "$path": "src/ReplicatedFirst",
+      "$keepUnknowns": true
     },
     "ReplicatedStorage": {
       "$path": "src/ReplicatedStorage",

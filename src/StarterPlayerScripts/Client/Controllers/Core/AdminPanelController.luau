@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
 
@@ -35,6 +36,7 @@ local GREEN = Color3.fromRGB(56, 168, 86)
 local PURPLE = Color3.fromRGB(135, 86, 220)
 local ORANGE = Color3.fromRGB(220, 140, 40)
 local RED = Color3.fromRGB(200, 60, 60)
+local BLUE = Color3.fromRGB(60, 120, 210)
 
 local ITEMS = {
 	{ kind = "header", text = "CURRENCY" },
@@ -46,9 +48,15 @@ local ITEMS = {
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
 	{ kind = "cmd", text = "🔁  Reset Daily Streak",  cmd = "/resetdaily", color = ORANGE },
 
-	{ kind = "header", text = "DANGER" },
-	{ kind = "cmd", text = "♻  RESET DATA (kick)", cmd = "/reset", color = RED, confirm = true },
+	{ kind = "header", text = "MAP" },
+	{ kind = "cmd", text = "📜  List Maps", cmd = "/maps", color = BLUE },
+	{ kind = "cmd", text = "🎲  Random", cmd = "/map random", color = BLUE },
 }
+for _, name in SceneryConfig.Rotation do
+	table.insert(ITEMS, { kind = "cmd", text = "🗺  " .. name, cmd = "/map " .. name, color = BLUE })
+end
+table.insert(ITEMS, { kind = "header", text = "DANGER" })
+table.insert(ITEMS, { kind = "cmd", text = "♻  RESET DATA (kick)", cmd = "/reset", color = RED, confirm = true })
 
 local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")

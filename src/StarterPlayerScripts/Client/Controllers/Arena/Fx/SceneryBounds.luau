@@ -41,6 +41,11 @@ local function buildSide(context: SceneryContext.Context, folder: Folder, side: 
 end
 
 function SceneryBounds.Build(context: SceneryContext.Context)
+	-- The camera stops at the map edges, so on art maps a post only ever shows as a strip down the screen edge.
+	local backdrop = context.theme.backdrop
+	if backdrop == "layers" or backdrop == "sprites" then
+		return
+	end
 	local folder = SceneryParts.Folder("Bounds", context.root)
 	buildSide(context, folder, -1)
 	buildSide(context, folder, 1)

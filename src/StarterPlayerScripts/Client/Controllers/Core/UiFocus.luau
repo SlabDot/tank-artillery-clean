@@ -1,22 +1,29 @@
 --!strict
 -- Big panels "take focus": the world blurs and every registered HUD part slides off screen until the
--- last focused panel closes. Panels call Focus/Unfocus with their own key; HUD controllers register
--- the frames that should move out of the way and the direction they leave in.
+-- last focused panel closes; an invisible catcher closes the panels when the player clicks outside them. Panels call Focus/Unfocus
+-- with their own key; HUD controllers register the frames that should move out of the way.
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local BLUR_SIZE = 18
+-- Above the HUDs (0 to 10), below the panels (20), so clicks outside a panel land on the catcher.
+local SHADE_ORDER = 15
 local IN_SECONDS = 0.3
 local OUT_SECONDS = 0.35
+local ENTER_SECONDS = 0.5
+local ENTER_STAGGER = 0.06
 
 type Part = { frame: GuiObject, home: UDim2, away: UDim2 }
 
 local UiFocus = {}
 
-local holders: { [string]: boolean } = {}
+-- Each holder's value is how it closes when the shade is clicked; `true` means it cannot be dismissed that way.
+local holders: { [string]: (() -> ()) | boolean } = {}
 local parts: { Part } = {}
 local focused = false
 local blur: BlurEffect? = nil
+local shade: Frame? = nil
 
 local function getBlur(): BlurEffect
 	local effect = blur
@@ -35,6 +42,40 @@ local function tween(target: Instance, seconds: number, props: { [string]: any }
 	TweenService:Create(target, TweenInfo.new(seconds, style, Enum.EasingDirection.Out), props):Play()
 end
 
+local function dismiss()
+	for _, close in table.clone(holders) do
+		if type(close) == "function" then
+			close()
+		end
+	end
+end
+
+local function getShade(): Frame
+	local existing = shade
+	if existing and existing.Parent then
+		return existing
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FocusShade"
+	gui.DisplayOrder = SHADE_ORDER
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	local frame = Instance.new("TextButton")
+	frame.Name = "Shade"
+	frame.Text = ""
+	frame.AutoButtonColor = false
+	frame.BorderSizePixel = 0
+	frame.BackgroundTransparency = 1
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.Visible = false
+	frame.Activated:Connect(dismiss)
+	frame.Parent = gui
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	shade = frame :: any
+	return frame :: any
+end
+
+
 local function apply()
 	local want = next(holders) ~= nil
 	if want == focused then
@@ -42,6 +83,7 @@ local function apply()
 	end
 	focused = want
 	tween(getBlur(), IN_SECONDS, { Size = if want then BLUR_SIZE else 0 }, Enum.EasingStyle.Quad)
+	getShade().Visible = want
 	for _, part in parts do
 		if want then
 			tween(part.frame, IN_SECONDS, { Position = part.home + part.away }, Enum.EasingStyle.Quad)
@@ -56,8 +98,9 @@ function UiFocus.RegisterHud(frame: GuiObject, away: UDim2)
 	table.insert(parts, { frame = frame, home = frame.Position, away = away })
 end
 
-function UiFocus.Focus(key: string)
-	holders[key] = true
+-- `onDismiss` closes this holder when the player clicks the shade outside the panel.
+function UiFocus.Focus(key: string, onDismiss: (() -> ())?)
+	holders[key] = onDismiss or true
 	apply()
 end
 
@@ -65,6 +108,21 @@ end
 function UiFocus.Unfocus(key: string)
 	holders[key] = nil
 	task.defer(apply)
+end
+
+-- Slides every registered HUD part in from where it hides, one after another (the lobby coming back).
+function UiFocus.SlideIn()
+	if focused then
+		return
+	end
+	for index, part in parts do
+		part.frame.Position = part.home + part.away
+		task.delay((index - 1) * ENTER_STAGGER, function()
+			if not focused then
+				tween(part.frame, ENTER_SECONDS, { Position = part.home }, Enum.EasingStyle.Back)
+			end
+		end)
+	end
 end
 
 function UiFocus.IsFocused(): boolean

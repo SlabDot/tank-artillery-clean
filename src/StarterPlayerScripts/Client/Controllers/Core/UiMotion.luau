@@ -1,0 +1,275 @@
+--!strict
+-- Shared motion for authored UI: panels pop in and out, buttons give hover and press feedback,
+-- and lists stagger in. Scale is used rather than Size or Position on list items, because
+-- UIListLayout and UIAspectRatioConstraint own those.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Format = require(ReplicatedStorage.Shared.Util.Format)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+
+local OPEN_SECONDS = 0.32
+local CLOSE_SECONDS = 0.16
+local OPEN_FROM = 0.86
+local CLOSE_TO = 0.92
+local SLIDE = UDim2.fromScale(0, 0.025)
+local HOVER_SCALE = 1.05
+local PRESS_SCALE = 0.93
+local FEEDBACK_SECONDS = 0.1
+local STAGGER_STEP = 0.03
+local STAGGER_FROM = 0.9
+local STAGGER_SECONDS = 0.22
+-- Past this many items the rest appear at once, so a long list never takes seconds to settle.
+local STAGGER_LIMIT = 14
+local POP_SECONDS = 0.35
+local BREATHE_SCALE = 1.045
+local BREATHE_SECONDS = 0.9
+local COUNT_SECONDS = 0.8
+local SHAKE_ANGLES = { -4, 4, -3, 2, 0 }
+local SHAKE_STEP = 0.05
+local BOUND_ATTRIBUTE = "UiMotion"
+
+type Panel = { scale: UIScale, base: number, home: UDim2, token: number }
+
+local UiMotion = {}
+
+local panels: { [GuiObject]: Panel } = setmetatable({} :: any, { __mode = "k" })
+
+local function tween(
+	target: Instance,
+	seconds: number,
+	props: { [string]: any },
+	style: Enum.EasingStyle?,
+	direction: Enum.EasingDirection?
+)
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
+	TweenService:Create(target, info, props):Play()
+end
+
+local function scaleOf(frame: GuiObject): UIScale
+	local existing = frame:FindFirstChildOfClass("UIScale")
+	if existing then
+		return existing
+	end
+	local scale = Instance.new("UIScale")
+	scale.Name = "Motion"
+	scale.Parent = frame
+	return scale
+end
+
+local function panelOf(frame: GuiObject): Panel
+	local panel = panels[frame]
+	if not panel then
+		local scale = scaleOf(frame)
+		panel = { scale = scale, base = if scale.Scale > 0 then scale.Scale else 1, home = frame.Position, token = 0 }
+		panels[frame] = panel
+	end
+	return panel :: Panel
+end
+
+function UiMotion.Open(frame: GuiObject)
+	local panel = panelOf(frame)
+	panel.token += 1
+	panel.scale.Scale = panel.base * OPEN_FROM
+	frame.Position = panel.home + SLIDE
+	frame.Visible = true
+	Sfx.Play("UI_Open")
+	tween(panel.scale, OPEN_SECONDS, { Scale = panel.base }, Enum.EasingStyle.Back)
+	tween(frame, OPEN_SECONDS, { Position = panel.home }, Enum.EasingStyle.Quint)
+end
+
+-- Plays the close and then calls `done`, which hides the panel. A reopen during the close cancels it.
+function UiMotion.Close(frame: GuiObject, done: () -> ())
+	if not frame.Visible then
+		done()
+		return
+	end
+	local panel = panelOf(frame)
+	panel.token += 1
+	local token = panel.token
+	Sfx.Play("UI_Close")
+	tween(panel.scale, CLOSE_SECONDS, { Scale = panel.base * CLOSE_TO }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(frame, CLOSE_SECONDS, { Position = panel.home + SLIDE }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.delay(CLOSE_SECONDS, function()
+		if panel.token ~= token then
+			return
+		end
+		done()
+		panel.scale.Scale = panel.base
+		frame.Position = panel.home
+	end)
+end
+
+-- Hover grows the button a little and a press squashes it. Buttons that already carry a UIScale are
+-- animated by their own controller and are left alone.
+function UiMotion.Button(button: GuiButton)
+	if button:GetAttribute(BOUND_ATTRIBUTE) or button:FindFirstChildOfClass("UIScale") then
+		return
+	end
+	button:SetAttribute(BOUND_ATTRIBUTE, true)
+	local scale = Instance.new("UIScale")
+	scale.Name = "Press"
+	scale.Parent = button
+	local hovered, pressed = false, false
+	local function settle()
+		local target = if pressed then PRESS_SCALE elseif hovered then HOVER_SCALE else 1
+		tween(scale, FEEDBACK_SECONDS, { Scale = target }, if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back)
+	end
+	button.MouseEnter:Connect(function()
+		hovered = true
+		Sfx.Play("UI_Hover")
+		settle()
+	end)
+	button.MouseLeave:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end)
+	button.MouseButton1Down:Connect(function()
+		pressed = true
+		settle()
+	end)
+	button.MouseButton1Up:Connect(function()
+		pressed = false
+		settle()
+	end)
+end
+
+-- The same feedback for a clickable frame that is not a GuiButton (a settings row, a card).
+function UiMotion.Hoverable(frame: GuiObject, hoverScale: number?, pressScale: number?)
+	if frame:GetAttribute(BOUND_ATTRIBUTE) then
+		return
+	end
+	frame:SetAttribute(BOUND_ATTRIBUTE, true)
+	local scale = scaleOf(frame)
+	local hover, press = hoverScale or HOVER_SCALE, pressScale or PRESS_SCALE
+	local hovered, pressed = false, false
+	local function settle()
+		local target = if pressed then press elseif hovered then hover else 1
+		tween(scale, FEEDBACK_SECONDS, { Scale = target }, if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back)
+	end
+	local function isPress(input: InputObject): boolean
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	end
+	frame.MouseEnter:Connect(function()
+		hovered = true
+		Sfx.Play("UI_Hover")
+		settle()
+	end)
+	frame.MouseLeave:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end)
+	frame.InputBegan:Connect(function(input)
+		if isPress(input) then
+			pressed = true
+			settle()
+		end
+	end)
+	frame.InputEnded:Connect(function(input)
+		if isPress(input) then
+			pressed = false
+			settle()
+		end
+	end)
+end
+
+-- Binds every button under `root`, including ones cloned in later.
+function UiMotion.Buttons(root: Instance)
+	for _, item in root:GetDescendants() do
+		if item:IsA("GuiButton") then
+			UiMotion.Button(item)
+		end
+	end
+	root.DescendantAdded:Connect(function(item)
+		if item:IsA("GuiButton") then
+			UiMotion.Button(item)
+		end
+	end)
+end
+
+-- Pops visible items in one after another, in the order given.
+function UiMotion.Stagger(items: { GuiObject })
+	local index = 0
+	for _, item in items do
+		if not item.Visible then
+			continue
+		end
+		local target = scaleOf(item)
+		target.Scale = STAGGER_FROM
+		local delay = index * STAGGER_STEP
+		index += 1
+		task.delay(delay, function()
+			tween(target, STAGGER_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		end)
+	end
+end
+
+-- Staggers the visible children of a list in layout order (the rows of a scrolling list).
+function UiMotion.StaggerChildren(container: Instance?)
+	if not container then
+		return
+	end
+	local items = {}
+	for _, item in container:GetChildren() do
+		if item:IsA("GuiObject") and item.Visible then
+			table.insert(items, item)
+		end
+	end
+	table.sort(items, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	while #items > STAGGER_LIMIT do
+		table.remove(items)
+	end
+	UiMotion.Stagger(items)
+end
+
+-- A quick bounce to draw the eye to something that just changed (a counter going up).
+function UiMotion.Pop(target: GuiObject, amount: number?)
+	local scale = scaleOf(target)
+	scale.Scale = amount or 1.18
+	tween(scale, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+-- A slow, endless swell for the one thing the player should press next (the Play button).
+function UiMotion.Breathe(target: GuiObject)
+	local scale = scaleOf(target)
+	local info = TweenInfo.new(BREATHE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	TweenService:Create(scale, info, { Scale = BREATHE_SCALE }):Play()
+end
+
+-- A short side-to-side wobble for something that failed. Rotation, because layouts own Position.
+function UiMotion.Shake(target: GuiObject)
+	task.spawn(function()
+		for _, angle in SHAKE_ANGLES do
+			tween(target, SHAKE_STEP, { Rotation = angle })
+			task.wait(SHAKE_STEP)
+		end
+	end)
+end
+
+-- Ticks a number label up from zero to `target`, after `delay` seconds.
+function UiMotion.CountUp(label: TextLabel, target: number, delay: number?)
+	local value = Instance.new("NumberValue")
+	value.Value = 0
+	label.Text = "0"
+	value.Changed:Connect(function(current: number)
+		label.Text = Format.Comma(math.floor(current + 0.5))
+	end)
+	task.delay(delay or 0, function()
+		local info = TweenInfo.new(COUNT_SECONDS, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+		local count = TweenService:Create(value, info, { Value = target })
+		count.Completed:Once(function()
+			label.Text = Format.Comma(target)
+			value:Destroy()
+		end)
+		count:Play()
+	end)
+end
+
+-- Moves a bar mask (UIGradient Offset) smoothly instead of snapping.
+function UiMotion.Fill(mask: UIGradient, offset: Vector2, seconds: number?)
+	tween(mask, seconds or 0.2, { Offset = offset })
+end
+
+return UiMotion

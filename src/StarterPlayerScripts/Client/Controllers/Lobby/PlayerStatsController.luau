@@ -206,6 +206,9 @@ function PlayerStatsController:Start()
 		return
 	end
 	LobbyPanels.Register(PANEL_NAME, {
+		root = function()
+			return root
+		end,
 		open = function()
 			self:Open()
 		end,

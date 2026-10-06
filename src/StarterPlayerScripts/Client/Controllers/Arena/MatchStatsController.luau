@@ -12,6 +12,7 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
@@ -45,6 +46,7 @@ local rowTemplate: GuiObject? = nil
 local rows: { [number]: Row } = {}
 local latest: { [string]: any }? = nil
 local inMatch = false
+local closing = false
 
 local function label(parent: Instance, name: string): TextLabel?
 	local found = parent:FindFirstChild(name)
@@ -141,20 +143,29 @@ function MatchStatsController:IsOpen(): boolean
 end
 
 function MatchStatsController:Close()
-	if root and root.Visible then
-		root.Visible = false
+	local frame = root
+	if frame and frame.Visible and not closing then
+		closing = true
 		UiFocus.Unfocus("MatchStats")
+		UiMotion.Close(frame, function()
+			closing = false
+			frame.Visible = false
+		end)
 	end
 end
 
 function MatchStatsController:Open()
 	local frame = root
-	if not frame or not inMatch or frame.Visible then
+	if not frame or not inMatch or (frame.Visible and not closing) then
 		return
 	end
+	closing = false
 	paint()
 	frame.Visible = true
-	UiFocus.Focus("MatchStats")
+	UiMotion.StaggerChildren(list)
+	UiFocus.Focus("MatchStats", function()
+		MatchStatsController:Close()
+	end)
 	if pop then
 		pop.Scale = 0.85
 		UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -163,7 +174,7 @@ function MatchStatsController:Open()
 end
 
 function MatchStatsController:Toggle()
-	if self:IsOpen() then
+	if self:IsOpen() and not closing then
 		self:Close()
 	else
 		self:Open()

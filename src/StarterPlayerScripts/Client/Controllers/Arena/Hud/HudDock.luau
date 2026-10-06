@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudFx = require(script.Parent.HudFx)
 local HudState = require(script.Parent.HudState)
@@ -123,12 +124,21 @@ function HudDock.Bind(battle: Instance)
 	ui.angleText = bindDial(HudWidgets.Find(battle, "angle_background"), "angle", 1)
 	bindFire(battle)
 	bindLeave(battle)
-	-- Opened elsewhere (stickers by StickerController; settings has no in-match panel yet), so these only get hover.
+	-- Stickers are opened by StickerController, so the sticker button only gets hover here.
+	local stickers = battle:FindFirstChild("icon_button")
+	if stickers and stickers:IsA("GuiButton") then
+		HudFx.Hover(stickers)
+	end
 	local hud = battle:FindFirstAncestor("HUD_1")
-	for _, button in { battle:FindFirstChild("icon_button"), hud and hud:FindFirstChild("settings_button", true) } do
-		if button and button:IsA("GuiButton") then
-			HudFx.Hover(button)
-		end
+	local settings = hud and hud:FindFirstChild("settings_button", true)
+	if settings and settings:IsA("GuiButton") then
+		HudFx.Hover(settings)
+		settings.Activated:Connect(function()
+			local controller = Loader.SettingsController
+			if controller then
+				controller:Open()
+			end
+		end)
 	end
 	HudWeapons.BindButtons(HudWidgets.Find(battle, "weapon_button"), HudWidgets.Find(battle, "inventory_button"))
 end

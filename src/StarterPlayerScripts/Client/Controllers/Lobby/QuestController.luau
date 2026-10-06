@@ -11,6 +11,7 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local PullRetry = require(ReplicatedStorage.Shared.Util.PullRetry)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local QuestStatePacket = Packet("QuestState")
 local RequestQuests = Packet("RequestQuests")
@@ -245,6 +246,23 @@ function QuestController:GetState(): QuestState?
 	return latest
 end
 
+-- A finished quest is waiting to be claimed on any board (the lobby HUD shows a dot on TASKS).
+function QuestController:HasClaimable(): boolean
+	local state = self:GetState()
+	local boards = if state then (state :: any).boards else nil
+	if type(boards) ~= "table" then
+		return false
+	end
+	for _, board in boards do
+		for _, quest in (if type(board) == "table" and type(board.quests) == "table" then board.quests else {}) do
+			if type(quest) == "table" and quest.complete and not quest.claimed then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function QuestController:IsOpen(): boolean
 	return root ~= nil and root.Visible
 end
@@ -271,6 +289,7 @@ function QuestController:Open()
 		pop.Scale = 0.85
 		UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
 	end
+	UiMotion.StaggerChildren(list)
 end
 
 function QuestController:Close()
@@ -368,6 +387,9 @@ function QuestController:Start()
 		return
 	end
 	LobbyPanels.Register(PANEL_NAME, {
+		root = function()
+			return root
+		end,
 		open = function()
 			self:Open()
 		end,

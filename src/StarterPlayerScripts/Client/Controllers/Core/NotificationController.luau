@@ -7,6 +7,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
 
 local Notify = Packet("Notify")
 
@@ -16,6 +17,7 @@ local DISPLAY_ORDER = 100
 local HOLD_SECONDS = 2.2
 local FADE_SECONDS = 0.35
 local MAX_VISIBLE = 3
+local ENTER_FROM = 0.7
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
 local KIND_COLORS: { [string]: Color3 } = {
 	error = Colors.Bad,
@@ -118,6 +120,10 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 
 	local toasts = if bottom then live.bottom else live.top
 	local toast = makeToast(container, tostring(text), kind)
+	UiMotion.Pop(toast, ENTER_FROM)
+	if kind == "error" then
+		UiMotion.Shake(toast)
+	end
 	table.insert(toasts, toast)
 	while #toasts > MAX_VISIBLE do
 		fadeOut(table.remove(toasts, 1) :: Frame)

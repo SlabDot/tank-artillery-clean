@@ -2,6 +2,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 require(ReplicatedStorage.Shared.PacketSync)
@@ -12,6 +13,7 @@ local ClientSettings = require(ReplicatedStorage.Shared.Util.ClientSettings)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local ToggleSetting = Packet("ToggleSetting", Packet.Any)
 local SetSettingValue = Packet("SetSettingValue", Packet.Any)
@@ -23,6 +25,11 @@ local ROW_NAME = "setting_frame"
 local BAR_NAME = "ProgressBar/barbkg"
 local MASK_EDGE = 0.496
 local INACTIVE_TAB_DARKEN = 0.35
+local INACTIVE_TAB_SCALE = 0.92
+local TAB_SECONDS = 0.18
+local FILL_SECONDS = 0.22
+local ROW_HOVER = 1.02
+local ROW_PRESS = 0.97
 
 type TabId = "Audio" | "Game" | "Account"
 type Row = {
@@ -47,6 +54,7 @@ local postEffectDefaults: { [Instance]: boolean } = {}
 local uiJanitor = Janitor.new()
 local panelRoot: GuiObject? = nil
 local currentTab: TabId = "Audio"
+local showTab: ((TabId) -> ())? = nil
 
 local appliers: { [string]: (boolean) -> () } = {
 	Graphics = function(high)
@@ -110,9 +118,16 @@ local function ensureMask(fill: Instance?): UIGradient?
 	return created
 end
 
-local function setRow(row: Row, fraction: number, text: string)
-	if row.mask then
-		row.mask.Offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0)
+-- A drag sets the bar directly so it stays under the finger; everything else glides.
+local function setRow(row: Row, fraction: number, text: string, instant: boolean?)
+	local mask = row.mask
+	if mask then
+		local offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0)
+		if instant then
+			mask.Offset = offset
+		else
+			UiMotion.Fill(mask, offset, FILL_SECONDS)
+		end
 	end
 	if row.percent then
 		row.percent.Text = text
@@ -166,9 +181,9 @@ local function bindVolume(
 	local lastSentAt = 0
 	local dragging = false
 
-	local function show(newValue: number)
+	local function show(newValue: number, instant: boolean?)
 		value = newValue
-		setRow(row, (newValue - SettingsConfig.VolumeMin) / span, `{newValue}%`)
+		setRow(row, (newValue - SettingsConfig.VolumeMin) / span, `{newValue}%`, instant)
 	end
 
 	local function send(force: boolean)
@@ -187,7 +202,7 @@ local function bindVolume(
 			return
 		end
 		local fraction = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-		show(SettingsConfig.ClampVolume(SettingsConfig.VolumeMin + fraction * span))
+		show(SettingsConfig.ClampVolume(SettingsConfig.VolumeMin + fraction * span), dragging)
 		send(false)
 	end
 
@@ -197,7 +212,7 @@ local function bindVolume(
 		send(true)
 	end
 
-	show(value)
+	show(value, true)
 	watch(janitor, folder, volume.key, function(mirrored)
 		if type(mirrored) ~= "number" then
 			return
@@ -263,6 +278,7 @@ local function bindToggle(janitor: any, row: Row, setting: SettingsConfig.Settin
 	onClick(janitor, row.frame, function()
 		set(not value)
 	end)
+	UiMotion.Hoverable(row.frame, ROW_HOVER, ROW_PRESS)
 
 	return function()
 		if value ~= setting.default then
@@ -316,6 +332,8 @@ local function bindTabs(
 	local tabButtons: { [TabId]: GuiObject } = {}
 	local baseColors: { [GuiObject]: Color3 } = {}
 
+	local tabScales: { [GuiObject]: UIScale } = {}
+
 	local function selectTab(tab: TabId)
 		currentTab = tab
 		for id, frames in tabRows do
@@ -324,16 +342,25 @@ local function bindTabs(
 			end
 		end
 		for id, button in tabButtons do
+			local active = id == tab
 			local base = baseColors[button]
+			local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quad)
 			if base then
-				(button :: any).ImageColor3 = if id == tab then base else base:Lerp(Color3.new(), INACTIVE_TAB_DARKEN)
+				local color = if active then base else base:Lerp(Color3.new(), INACTIVE_TAB_DARKEN)
+				TweenService:Create(button, info, { ImageColor3 = color }):Play()
+			end
+			local scale = tabScales[button]
+			if scale then
+				TweenService:Create(scale, info, { Scale = if active then 1 else INACTIVE_TAB_SCALE }):Play()
 			end
 		end
 		if resetHolder then
 			resetHolder.Visible = #resets[tab] > 0
 		end
 		scroll.CanvasPosition = Vector2.zero
+		UiMotion.Stagger(tabRows[tab])
 	end
+	showTab = selectTab
 
 	for _, tab in TABS do
 		local button = guiChild(buttonsFrame, tab.button)
@@ -342,6 +369,15 @@ local function bindTabs(
 			if button:IsA("ImageButton") or button:IsA("ImageLabel") then
 				baseColors[button] = (button :: any).ImageColor3
 			end
+			local scale = button:FindFirstChildOfClass("UIScale")
+			if not scale then
+				local created = Instance.new("UIScale")
+				created.Name = "Tab"
+				created.Parent = button
+				uiJanitor:Add(created)
+				scale = created
+			end
+			tabScales[button] = scale :: UIScale
 			onClick(uiJanitor, button, function()
 				selectTab(tab.id)
 			end)
@@ -420,6 +456,9 @@ local function setOpen(open: boolean)
 		gui.Enabled = true
 	end
 	panel.Visible = open
+	if open and showTab then
+		showTab(currentTab)
+	end
 end
 
 function SettingsController:Open()
@@ -438,6 +477,9 @@ function SettingsController:Start()
 	end
 
 	LobbyPanels.Register(PANEL_NAME, {
+		root = function()
+			return panelRoot
+		end,
 		open = function()
 			setOpen(true)
 		end,

@@ -12,6 +12,7 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
@@ -351,6 +352,10 @@ local function selectTab(id: string)
 		tint(tab.button, if tab.id == id then tab.color else tab.color:Lerp(BLACK, TAB_DIM))
 	end
 	render()
+	local layout = grid
+	if layout then
+		UiMotion.StaggerChildren(layout.scroller)
+	end
 end
 
 local function open()
@@ -434,7 +439,13 @@ function WeaponsPanelController:Start()
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
 
-	LobbyPanels.Register(PANEL_NAME, { open = open, close = close })
+	LobbyPanels.Register(PANEL_NAME, {
+		open = open,
+		close = close,
+		root = function()
+			return root
+		end,
+	})
 end
 
 return WeaponsPanelController

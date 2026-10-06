@@ -8,7 +8,6 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local HudFx = require(script.Parent.HudFx)
-local HudScale = require(script.Parent.HudScale)
 local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
@@ -18,7 +17,6 @@ local TILES_PER_ROW = 6
 
 local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
-local Radius = HudStyle.Radius
 local Inventory = HudStyle.Inventory
 local Motion = HudStyle.Motion
 
@@ -35,15 +33,12 @@ local ui: {
 	name: TextLabel?,
 	nameColor: Color3?,
 	level: TextLabel?,
-	blurbCard: Frame?,
-	blurbLabel: TextLabel?,
 } = {}
 local tiles: { [string]: HudTypes.Tile } = {}
 local rows: { Frame } = {}
 local layoutKey = ""
 local shownOrder: { string } = {}
 local gridOpen = false
-local blurbToken = 0
 local shownUnlocks = -1
 
 function HudWeapons.HasAmmo(id: string): boolean
@@ -97,9 +92,6 @@ function HudWeapons.SetGridOpen(open: boolean)
 		list.CanvasPosition = Vector2.zero
 	end
 	HudState.bottomCover = if open then list else nil
-	if open and ui.blurbCard then
-		ui.blurbCard.Visible = false
-	end
 end
 
 local function pickWeapon(id: string)
@@ -194,39 +186,6 @@ function HudWeapons.Bind(gui: Instance)
 	root.Visible = false
 end
 
-local function placeAbove(holder: GuiObject)
-	local button, host, battle = ui.button, HudState.root, HudState.dockRoot
-	if not button or not host or not battle then
-		return
-	end
-	local half = holder.AbsoluteSize.X / 2
-	local x = button.AbsolutePosition.X + button.AbsoluteSize.X / 2 - host.AbsolutePosition.X
-	x = math.clamp(x, half + HudStyle.Edge, math.max(half + HudStyle.Edge, host.AbsoluteSize.X - half - HudStyle.Edge))
-	local y = battle.AbsolutePosition.Y - host.AbsolutePosition.Y - HudStyle.Overlay.AboveDock
-	holder.Position = UDim2.fromOffset(x, y)
-end
-
-function HudWeapons.BuildBlurb(host: Frame)
-	local size = Vector2.new(HudStyle.Overlay.BlurbWidth, 0)
-	local holder = HudScale.Holder(host, "Blurb", size, UDim2.new(), Vector2.new(0.5, 1))
-	holder.Visible = false
-	local card = HudWidgets.Panel(holder, "Card", UDim2.fromScale(1, 0), nil, Palette.Panel, Radius.Cell)
-	card.AnchorPoint = Vector2.new(0.5, 1)
-	card.Position = UDim2.fromScale(0.5, 1)
-	card.AutomaticSize = Enum.AutomaticSize.Y
-	UiTheme.Padding(card, 10)
-	local label = UiTheme.Label(card, {
-		size = UDim2.fromScale(1, 0),
-		textSize = 13,
-		font = UiTheme.BodyFont,
-		wrap = true,
-	})
-	label.AutomaticSize = Enum.AutomaticSize.Y
-	label.RichText = true
-	ui.blurbLabel = label
-	ui.blurbCard = holder
-end
-
 local function bindToggle(button: GuiButton)
 	HudWidgets.PressFeedback(button)
 	button.Activated:Connect(function()
@@ -250,24 +209,6 @@ function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiBu
 	if inventoryButton then
 		bindToggle(inventoryButton)
 	end
-end
-
-local function showBlurb(id: string)
-	local card, label = ui.blurbCard, ui.blurbLabel
-	local weapon = WeaponConfig.Weapons[id]
-	if not card or not label or not weapon or HudWeapons.IsOpen() then
-		return
-	end
-	blurbToken += 1
-	local token = blurbToken
-	label.Text = `<b>{weapon.name}</b>  {weapon.blurb}`
-	placeAbove(card)
-	card.Visible = true
-	task.delay(HudStyle.Timing.BlurbSeconds, function()
-		if blurbToken == token then
-			card.Visible = false
-		end
-	end)
 end
 
 local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
@@ -380,7 +321,6 @@ function HudWeapons.Paint(view: HudTypes.View)
 			HudFx.Punch(ui.button, Motion.WeaponPunch)
 		end
 		HudState.shownWeapon = weapon.id
-		showBlurb(weapon.id)
 	end
 end
 

@@ -20,8 +20,6 @@ local HudStyle = {
 	},
 
 	Overlay = {
-		SpectateSize = Vector2.new(280, 36),
-		BlurbWidth = 300,
 		WidestPanel = 300,
 		AboveDock = 6,
 	},
@@ -34,7 +32,6 @@ local HudStyle = {
 	},
 
 	Timing = {
-		BlurbSeconds = 4,
 		TurnBounceScale = 1.2,
 		TurnBounceSeconds = 0.45,
 		UrgentSeconds = 5,

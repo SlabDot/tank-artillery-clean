@@ -16,6 +16,7 @@ local SceneryLighting = {}
 local function snapshot(): () -> ()
 	local ambient, outdoor = Lighting.Ambient, Lighting.OutdoorAmbient
 	local brightness, clockTime, fogEnd = Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd
+	local exposure = Lighting.ExposureCompensation
 	local atmospheres: { [Atmosphere]: number } = {}
 	for _, child in Lighting:GetChildren() do
 		if child:IsA("Atmosphere") then
@@ -29,6 +30,7 @@ local function snapshot(): () -> ()
 		Lighting.Brightness = brightness
 		Lighting.ClockTime = clockTime
 		Lighting.FogEnd = fogEnd
+		Lighting.ExposureCompensation = exposure
 		for atmosphere, density in atmospheres do
 			if atmosphere.Parent then
 				atmosphere.Density = density
@@ -41,10 +43,11 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	janitor:Add(snapshot())
 
 	local art = theme.backdrop == "layers" or theme.backdrop == "sprites"
-	-- The place's own grade (saturation/contrast) would push the art's colours, and depth of field blurs
-	-- the far backdrop layers; both are switched off for the match and restored after.
+	-- The place's own grade, bloom, sun rays and exposure would wash out the art's colours, and depth of field
+	-- blurs the far backdrop layers; they are switched off for the match and restored after.
 	for _, effect in Lighting:GetChildren() do
-		local mute = effect:IsA("DepthOfFieldEffect") or (art and effect:IsA("ColorCorrectionEffect"))
+		local washes = effect:IsA("ColorCorrectionEffect") or effect:IsA("BloomEffect") or effect:IsA("SunRaysEffect")
+		local mute = effect:IsA("DepthOfFieldEffect") or (art and washes)
 		if mute and (effect :: PostEffect).Enabled then
 			local post = effect :: PostEffect
 			post.Enabled = false
@@ -61,6 +64,9 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	Lighting.Brightness = if art then ART.Brightness else LIGHTING.Brightness
 	Lighting.ClockTime = LIGHTING.ClockTime
 	Lighting.FogEnd = NO_FOG
+	if art then
+		Lighting.ExposureCompensation = 0
+	end
 
 	local fancy = not quality.low
 	local grade = Instance.new("ColorCorrectionEffect")
@@ -77,7 +83,7 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	bloom.Intensity = LIGHTING.BloomIntensity
 	bloom.Size = LIGHTING.BloomSize
 	bloom.Threshold = LIGHTING.BloomThreshold
-	bloom.Enabled = fancy
+	bloom.Enabled = fancy and not art
 	bloom.Parent = Lighting
 	janitor:Add(bloom, "Destroy")
 end

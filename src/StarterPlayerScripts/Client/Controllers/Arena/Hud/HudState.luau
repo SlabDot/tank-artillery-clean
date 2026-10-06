@@ -6,7 +6,7 @@ local HudTypes = require(script.Parent.HudTypes)
 
 local HudState = {
 	handlers = nil :: HudTypes.Handlers?,
-	root = nil :: Frame?,
+	root = nil :: GuiObject?,
 	matchRoot = nil :: GuiObject?,
 	dockRoot = nil :: GuiObject?,
 	bottomCover = nil :: GuiObject?,

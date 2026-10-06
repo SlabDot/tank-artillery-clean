@@ -9,6 +9,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WinStreakConfig = require(ReplicatedStorage.Shared.Config.WinStreakConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local WinStreakBoard = Packet("WinStreakBoard")
 local RequestWinStreaks = Packet("RequestWinStreaks")
@@ -17,6 +18,8 @@ local PANEL_NAME = "WinStreaks"
 local GUI_NAME = "LobbyWinStreaks"
 local ROOT_NAME = "Win_Streaks"
 local ROW_NAME = "player_frame"
+-- Rows that land this soon after opening still cascade in.
+local CASCADE_WINDOW = 1
 local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 
 local WinStreakController = {}
@@ -27,6 +30,7 @@ local root: GuiObject? = nil
 local list: ScrollingFrame? = nil
 local rowTemplate: GuiObject? = nil
 local latest: { [string]: any }? = nil
+local openedAt = 0
 
 local function setText(parent: Instance, name: string, text: string): TextLabel?
 	local found = parent:FindFirstChild(name)
@@ -79,6 +83,9 @@ local function render()
 			makeRow(entry, index)
 		end
 	end
+	if os.clock() - openedAt < CASCADE_WINDOW then
+		UiMotion.StaggerChildren(list)
+	end
 end
 
 local function open()
@@ -87,6 +94,8 @@ local function open()
 		return
 	end
 	frame.Visible = true
+	openedAt = os.clock()
+	UiMotion.StaggerChildren(list)
 	RequestWinStreaks:Fire({})
 end
 
@@ -143,7 +152,13 @@ function WinStreakController:Start()
 		render()
 	end), "Disconnect")
 
-	LobbyPanels.Register(PANEL_NAME, { open = open, close = close })
+	LobbyPanels.Register(PANEL_NAME, {
+		open = open,
+		close = close,
+		root = function()
+			return root
+		end,
+	})
 end
 
 return WinStreakController

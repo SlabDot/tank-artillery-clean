@@ -13,6 +13,11 @@ local RoundState = Packet("RoundState")
 
 local GUI_NAME = "MatchVersus"
 local ROOT_NAME = "Tank_vs_Tank"
+-- Free-for-all opens with the Deathmatch splash instead of the one-on-one Versus art.
+local DEATHMATCH_GUI = "MatchDeathmatch"
+local DEATHMATCH_ROOT = "Deathmatch"
+local DEATHMATCH_MODE = "FFA"
+local DEATHMATCH_FROM = 0.6
 local SLIDE_SECONDS = 0.45
 local LOGO_SECONDS = 0.5
 local LOGO_DELAY = 0.25
@@ -21,6 +26,8 @@ local VersusController = {}
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
+local deathmatch: GuiObject? = nil
+local deathmatchPop: UIScale? = nil
 local logoPop: UIScale? = nil
 local sides: { { image: GuiObject, home: UDim2, from: UDim2 } } = {}
 local shownMatch: number? = nil
@@ -41,9 +48,22 @@ local function play()
 	end)
 end
 
+local function playDeathmatch()
+	local frame, pop = deathmatch, deathmatchPop
+	if not frame or not pop then
+		return
+	end
+	frame.Visible = true
+	pop.Scale = DEATHMATCH_FROM
+	UiTheme.Tween(pop, LOGO_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
 local function hide()
 	if root then
 		root.Visible = false
+	end
+	if deathmatch then
+		deathmatch.Visible = false
 	end
 end
 
@@ -58,7 +78,11 @@ local function onRoundState(data: any)
 	end
 	if data.matchId ~= shownMatch then
 		shownMatch = data.matchId
-		play()
+		if data.mode == DEATHMATCH_MODE and deathmatch then
+			playDeathmatch()
+		else
+			play()
+		end
 	end
 end
 
@@ -75,6 +99,13 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	logoPop = UiTheme.New("UIScale", { Name = "Pop" }, logo)
+	local splashGui = ClientReady.WaitForGui(DEATHMATCH_GUI)
+	local splash = splashGui and splashGui:FindFirstChild(DEATHMATCH_ROOT)
+	if splash and splash:IsA("GuiObject") then
+		splash.Visible = false
+		deathmatch = splash
+		deathmatchPop = UiTheme.New("UIScale", { Name = "Pop" }, splash)
+	end
 	for _, entry in { { left, -1 }, { right, 1 } } do
 		local image = entry[1] :: GuiObject
 		local home = image.Position

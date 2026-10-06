@@ -12,7 +12,9 @@ local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
@@ -35,6 +37,7 @@ local CARD_MODES: { [string]: RoundConfig.ModeId } = {
 local LOCKED_TRANSPARENCY = 0.55
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
+local DOTS_PER_SECOND = 2
 
 type Card = { root: ImageLabel, check: GuiObject?, pop: UIScale }
 
@@ -46,6 +49,9 @@ local modesPop: UIScale? = nil
 local selectedLabel: TextLabel? = nil
 local cards: { [RoundConfig.ModeId]: Card } = {}
 local searchRoot: GuiObject? = nil
+local searchClosing = false
+local shownFound = false
+local shownSize = 0
 local searchMode: TextLabel? = nil
 local searchTime: TextLabel? = nil
 local searchTitle: TextLabel? = nil
@@ -82,16 +88,37 @@ local function paintSearch()
 	if not root then
 		return
 	end
-	root.Visible = queue.inQueue and not inMatch
-	if not root.Visible then
+	local want = queue.inQueue and not inMatch
+	if want and (not root.Visible or searchClosing) then
+		searchClosing = false
+		shownFound, shownSize = false, queue.size
+		UiMotion.Open(root)
+	elseif not want and root.Visible and not searchClosing then
+		searchClosing = true
+		UiMotion.Close(root, function()
+			searchClosing = false
+			root.Visible = false
+		end)
+	end
+	if not want then
 		return
 	end
 	if searchMode then
 		searchMode.Text = `{string.upper(GameModes.Name(queue.mode))}  ·  {queue.size}/{queue.max}`
+		if queue.size > shownSize then
+			UiMotion.Pop(searchMode)
+		end
+		shownSize = queue.size
 	end
 	local startsIn = queue.startsIn
 	if searchTitle then
-		searchTitle.Text = if startsIn then "MATCH FOUND" else "SEARCHING FOR PLAYERS"
+		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
+		searchTitle.Text = if startsIn then "MATCH FOUND" else `SEARCHING FOR PLAYERS{dots}`
+		if startsIn and not shownFound then
+			UiMotion.Pop(searchTitle, 1.35)
+			Sfx.Play("UI_Pop")
+		end
+		shownFound = startsIn ~= nil
 	end
 	if searchTime then
 		searchTime.Text = if startsIn then formatClock(startsIn - (os.clock() - queue.since)) else formatClock(os.clock() - queue.since)
@@ -200,7 +227,13 @@ local function bindModes()
 	if playButton then
 		janitor:Add(playButton.Activated:Connect(play), "Disconnect")
 	end
-	LobbyPanels.Register(PANEL_NAME, { open = openModes, close = closeModes })
+	LobbyPanels.Register(PANEL_NAME, {
+		open = openModes,
+		close = closeModes,
+		root = function()
+			return modesRoot
+		end,
+	})
 end
 
 local function bindSearch()

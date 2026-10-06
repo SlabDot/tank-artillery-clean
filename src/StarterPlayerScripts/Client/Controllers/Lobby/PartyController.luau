@@ -22,7 +22,7 @@ local RoundState = Packet("RoundState")
 local Colors = UiTheme.Colors
 
 local GUI_NAME = "LobbyHud"
-local PANEL_PATH = { "HUD_2", "Container_Left", "party_background" }
+local PANEL_PATH = { "HUD_3", "Container_Right", "party_background" }
 local OVERLAY_NAME = "PartyUi"
 local OVERLAY_ORDER = 25
 local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"

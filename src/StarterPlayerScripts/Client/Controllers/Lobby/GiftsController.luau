@@ -1,129 +1,166 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
 local ClaimPlaytimeReward = Packet("ClaimPlaytimeReward")
 local RequestPlaytimeData = Packet("RequestPlaytimeData")
-local InventoryUpdate = Packet("InventoryUpdate")
 
-local Colors = UiTheme.Colors
+local PANEL_NAME = "TimeRewards"
+local GUI_NAME = "LobbyTimeRewards"
+local ROOT_NAME = "Time_Rewards"
+local DIM = 0.45
+local CLAIM_POP = 1.25
 
-local DISPLAY_ORDER = 5
-local CARD_SIZE = UDim2.fromOffset(230, 96)
+type Gift = { root: GuiObject, button: GuiButton?, buttonText: TextLabel?, timeText: TextLabel? }
 
 local GiftsController = {}
 
 local janitor = Janitor.new()
-local view: { [string]: any }? = nil
-local gift: { [string]: any }? = nil
-local giftAt = os.clock()
-local boostLeft = 0
-local boostAt = os.clock()
+local root: GuiObject? = nil
+local gifts: { Gift } = {}
+local status: { [string]: any }? = nil
+local statusAt = os.clock()
 local asked = false
 
-local function giftSecondsLeft(): number
-	local left = if gift then tonumber(gift.secondsLeft) or 0 else 0
-	return math.max(0, left - (os.clock() - giftAt))
-end
-
-local function build()
-	local gui = janitor:Add(UiTheme.Screen("Gifts", DISPLAY_ORDER, false), "Destroy") :: ScreenGui
-	local card = UiTheme.Card(gui, CARD_SIZE, UDim2.new(1, -12, 0.5, 0), "Gift")
-	card.AnchorPoint = Vector2.new(1, 0.5)
-	card.Visible = false
-	UiTheme.BindScale(card)
-	local title = UiTheme.Label(card, {
-		size = UDim2.new(1, -16, 0, 22),
-		position = UDim2.fromOffset(8, 4),
-		textSize = 16,
-		font = UiTheme.TitleFont,
-		color = Colors.Accent,
-		align = Enum.TextXAlignment.Left,
-	})
-	local detail = UiTheme.Label(card, {
-		size = UDim2.new(1, -16, 0, 20),
-		position = UDim2.fromOffset(8, 26),
-		textSize = 14,
-		font = UiTheme.BodyFont,
-		align = Enum.TextXAlignment.Left,
-	})
-	local button = UiTheme.Button(card, {
-		text = "...",
-		size = UDim2.new(1, -16, 0, 36),
-		position = UDim2.fromOffset(8, 52),
-		textSize = 16,
-		onClick = function()
-			ClaimPlaytimeReward:Fire({})
-		end,
-	})
-	local boost = UiTheme.Label(gui, {
-		size = UDim2.fromOffset(230, 26),
-		position = UDim2.new(1, -12, 0.5, 58),
-		anchor = Vector2.new(1, 0),
-		textSize = 15,
-		color = Colors.Good,
-		align = Enum.TextXAlignment.Right,
-	})
-	UiTheme.BindScale(boost)
-	view = { card = card, title = title, detail = detail, button = button, boost = boost }
+local function secondsLeft(): number
+	local left = if status then tonumber(status.secondsLeft) or 0 else 0
+	return math.max(0, left - (os.clock() - statusAt))
 end
 
 local function paint()
-	local ui = view
-	if not ui then
-		return
+	local data = status
+	local current = if data then tonumber(data.index) or 1 else 1
+	local completed = data ~= nil and data.completed == true
+	local left = secondsLeft()
+	local ready = data ~= nil and (data.canClaim == true or left <= 0) and not completed
+	for index, gift in gifts do
+		local reward = RewardsConfig.Playtime[index]
+		gift.root.Visible = reward ~= nil
+		if not reward then
+			continue
+		end
+		local claimed = completed or index < current
+		local isNext = not completed and index == current
+		if gift.timeText then
+			gift.timeText.Text = if isNext and not ready
+				then Format.Clock(left)
+				else Format.Clock(reward.minutes * 60)
+		end
+		if gift.buttonText then
+			gift.buttonText.Text = if claimed then "CLAIMED" elseif isNext and ready then "CLAIM" else string.upper(reward.text)
+		end
+		local button = gift.button
+		if button then
+			local active = isNext and ready
+			button.AutoButtonColor = active
+			if button:IsA("ImageButton") then
+				button.ImageTransparency = if active then 0 else DIM
+			end
+		end
 	end
-	local LobbyController = Loader.LobbyController
-	local inMatch = LobbyController ~= nil and LobbyController:IsInMatch()
-	local currentBoost = math.max(0, boostLeft - (os.clock() - boostAt))
-	ui.boost.Visible = not inMatch and currentBoost > 0
-	ui.boost.Text = `{RewardsConfig.CoinBoost.Multiplier}x Medals · {Format.Clock(currentBoost)}`
-
-	local data = gift
-	ui.card.Visible = not inMatch and data ~= nil and data.completed ~= true
-	if not data or data.completed == true then
-		return
-	end
-	ui.title.Text = `🎁 Gift {data.index}/{data.count}`
-	ui.detail.Text = tostring(data.text or "")
-	local left = giftSecondsLeft()
-	if data.canClaim == true or left <= 0 then
-		UiTheme.SetButton(ui.button, "Claim!", Colors.Good, true)
-	else
-		UiTheme.SetButton(ui.button, `Ready in {Format.Clock(left)}`, Colors.Neutral, false)
-	end
-	if left <= 0 and data.canClaim ~= true and not asked then
+	if data and not completed and left <= 0 and data.canClaim ~= true and not asked then
 		asked = true
 		RequestPlaytimeData:Fire({})
 	end
 end
 
+-- A gift is waiting to be claimed (the lobby HUD shows a dot on REWARDS).
+function GiftsController:IsReady(): boolean
+	local data = status
+	return data ~= nil and data.completed ~= true and (data.canClaim == true or secondsLeft() <= 0)
+end
+
+local function open()
+	if root then
+		root.Visible = true
+		RequestPlaytimeData:Fire({})
+		paint()
+		local scroll = root:FindFirstChild("ScrollingFrame", true)
+		if scroll then
+			for _, row in scroll:GetChildren() do
+				UiMotion.StaggerChildren(row)
+			end
+		end
+	end
+end
+
+local function close()
+	if root then
+		root.Visible = false
+	end
+end
+
+local function bind(): boolean
+	local gui = ClientReady.WaitForGui(GUI_NAME)
+	local frame = gui and gui:FindFirstChild(ROOT_NAME)
+	local background = frame and frame:FindFirstChild("background")
+	if not frame or not frame:IsA("GuiObject") or not background then
+		warn(`[GiftsController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		return false
+	end
+	frame.Visible = false
+	root = frame
+	for index = 1, #RewardsConfig.Playtime do
+		local card = background:FindFirstChild(`gift_{index}`, true)
+		if not card or not card:IsA("GuiObject") then
+			continue
+		end
+		local button = card:FindFirstChild("claim_button")
+		local timeLabel = card:FindFirstChild("time_label")
+		local entry: Gift = {
+			root = card,
+			button = if button and button:IsA("GuiButton") then button else nil,
+			buttonText = button and button:FindFirstChild("button_text") :: any,
+			timeText = timeLabel and timeLabel:FindFirstChild("time_text") :: any,
+		}
+		gifts[index] = entry
+		if entry.button then
+			janitor:Add(entry.button.Activated:Connect(function()
+				local data = status
+				if data and tonumber(data.index) == index and (data.canClaim == true or secondsLeft() <= 0) then
+					ClaimPlaytimeReward:Fire({})
+				end
+			end), "Disconnect")
+		end
+	end
+	local closeButton = background:FindFirstChild("close")
+	if closeButton and closeButton:IsA("GuiButton") then
+		janitor:Add(closeButton.Activated:Connect(function()
+			LobbyPanels.Close(PANEL_NAME)
+		end), "Disconnect")
+	end
+	return true
+end
+
 function GiftsController:Init() end
 
 function GiftsController:Start()
-	build()
+	if not bind() then
+		return
+	end
 	janitor:Add(PlaytimeRewardUpdate.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
 		end
-		gift = data
-		giftAt = os.clock()
+		local previous = if status then tonumber(status.index) else nil
+		status = data
+		statusAt = os.clock()
 		asked = false
 		paint()
-	end), "Disconnect")
-	janitor:Add(InventoryUpdate.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" then
-			boostLeft = tonumber(data.coinBoostLeft) or 0
-			boostAt = os.clock()
-			paint()
+		local claimed = if previous and tonumber(data.index) and tonumber(data.index) > previous then gifts[previous] else nil
+		if claimed and root and root.Visible then
+			UiMotion.Pop(claimed.root, CLAIM_POP)
+			Sfx.Play("UI_Pop")
 		end
 	end), "Disconnect")
 	local running = true
@@ -133,9 +170,18 @@ function GiftsController:Start()
 	task.spawn(function()
 		while running do
 			task.wait(1)
-			paint()
+			if root and root.Visible then
+				paint()
+			end
 		end
 	end)
+	LobbyPanels.Register(PANEL_NAME, {
+		open = open,
+		close = close,
+		root = function()
+			return root
+		end,
+	})
 	RequestPlaytimeData:Fire({})
 end
 

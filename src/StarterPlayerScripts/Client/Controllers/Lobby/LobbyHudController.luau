@@ -9,17 +9,19 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local RoundState = Packet("RoundState")
 local ClaimQuest = Packet("ClaimQuest")
 local StartPractice = Packet("StartPractice")
 
 local GUI_NAME = "LobbyHud"
-local ROOT_NAME = "HUD_2"
+local ROOT_NAME = "HUD_3"
 local TASK_ROWS = { "second_task", "third_task", "fourth_task" }
 -- The authored task bar has its frame baked in, so the unfilled part is dimmed rather than hidden.
 local TASK_BAR_MASK = NumberSequence.new({
@@ -31,6 +33,16 @@ local TASK_BAR_MASK = NumberSequence.new({
 local MASK_EDGE = 0.496
 local LOCKED_TEXT = 0.5
 local COUNTER_ROLL_SECONDS = 0.6
+local BADGE_NAME = "badge"
+local BADGE_CHECK_SECONDS = 1
+-- Where each HUD container slides to while a panel has focus, and slides in from on entrance.
+local HUD_PARTS: { [string]: UDim2 } = {
+	Container_Up = UDim2.fromScale(0, -0.5),
+	Container_Bottom = UDim2.fromScale(0, 0.5),
+	Button_Container = UDim2.fromScale(0, 0.5),
+	Container_Left = UDim2.fromScale(-0.5, 0),
+	Container_Right = UDim2.fromScale(0.5, 0),
+}
 
 type TaskRow = {
 	root: GuiObject,
@@ -70,39 +82,55 @@ local function connect(button: Instance?, callback: () -> ())
 	end
 end
 
-local function bindMenu(container: Instance?)
+local function openShopTab(tab: string)
+	local shop = Loader.ShopPanelController
+	if shop then
+		shop:OpenTab(tab)
+	end
+end
+
+-- Buttons are found by name anywhere under the HUD, so the designer can move them between containers.
+local function bindMenu(hud: Instance)
 	local actions: { [string]: () -> () } = {
-		WEAPONS = function()
-			openDesigned("Weapons")
+		shop_button = function()
+			openDesigned("Shop")
 		end,
-		TASKS = function()
-			openDesigned("Quests")
+		inventory_button = function()
+			openShopTab("Inventory")
 		end,
-		SHOP = function()
-			local controller = lobby()
-			if controller then
-				controller:OpenPanel("Shop")
-			end
+		crates_button = function()
+			openShopTab("Crates")
 		end,
-		SETTINGS = function()
+		settings_button = function()
 			openDesigned("Settings")
 		end,
+		weapons_button = function()
+			openDesigned("Weapons")
+		end,
+		leaderboards_button = function()
+			openDesigned("WinStreaks")
+		end,
+		career_button = function()
+			openDesigned("Stats")
+		end,
+		tasks_button = function()
+			openDesigned("Quests")
+		end,
+		rewards_button = function()
+			openDesigned("TimeRewards")
+		end,
+		training_button = function()
+			StartPractice:Fire({ kind = "Bot" })
+		end,
 	}
-	local frame = child(container, "Frame")
-	if not frame then
-		return
-	end
-	for _, button in frame:GetChildren() do
-		local label = if button:IsA("GuiButton") then button:FindFirstChildOfClass("TextLabel") else nil
-		local action = if label then actions[string.upper(label.Text)] else nil
-		if action then
-			connect(button, action)
-		end
+	for name, action in actions do
+		connect(hud:FindFirstChild(name, true), action)
 	end
 end
 
 local function bindMedals(container: Instance?, data: Instance)
-	local label = child(child(container, "number_background"), "number_text")
+	local counter = container and container:FindFirstChild("number_background", true)
+	local label = child(counter, "number_text")
 	local medals = data:WaitForChild("Medals", 10)
 	if label and medals and medals:IsA("NumberValue") then
 		local shown = janitor:Add(Instance.new("NumberValue"), "Destroy") :: NumberValue
@@ -111,15 +139,18 @@ local function bindMedals(container: Instance?, data: Instance)
 		end), "Disconnect")
 		shown.Value = medals.Value
 		label.Text = Format.Comma(medals.Value)
+		local last = medals.Value
 		janitor:Add(medals.Changed:Connect(function(value: number)
 			UiTheme.Tween(shown, COUNTER_ROLL_SECONDS, { Value = value })
+			if value > last and counter and counter:IsA("GuiObject") then
+				UiMotion.Pop(counter)
+				Sfx.Play("UI_Pop")
+			end
+			last = value
 		end), "Disconnect")
 	end
-	connect(child(container, "add_button"), function()
-		local controller = lobby()
-		if controller then
-			controller:OpenPanel("Shop")
-		end
+	connect(child(counter and counter.Parent, "add_button"), function()
+		openDesigned("Shop")
 	end)
 end
 
@@ -265,13 +296,55 @@ local function bindTasks(container: Instance?)
 	end
 end
 
-local function bindPractice(container: Instance?)
-	local frame = child(container, "buttons_frame")
-	connect(child(frame, "training_button"), function()
-		StartPractice:Fire({ kind = "Solo" })
+local function findBadge(button: Instance?): GuiObject?
+	local badge = if button then button:FindFirstChild(BADGE_NAME, true) else nil
+	if not badge or not badge:IsA("GuiObject") then
+		return nil
+	end
+	badge.Visible = false
+	return badge
+end
+
+-- Shows a button's authored `badge` whenever there is something to claim behind it.
+local function bindBadges(hud: Instance)
+	local checks: { { badge: GuiObject, ready: () -> boolean } } = {}
+	local function add(buttonName: string, ready: () -> boolean)
+		local badge = findBadge(hud:FindFirstChild(buttonName, true))
+		if badge then
+			table.insert(checks, { badge = badge, ready = ready })
+		end
+	end
+	add("rewards_button", function()
+		local gifts = Loader.GiftsController
+		return gifts ~= nil and gifts:IsReady()
 	end)
-	connect(child(frame, "practice_button"), function()
-		StartPractice:Fire({ kind = "Bot" })
+	add("shop_button", function()
+		local shop = Loader.LobbyShopController
+		return shop ~= nil and shop:DailyReady()
+	end)
+	add("tasks_button", function()
+		local quests = Loader.QuestController
+		return quests ~= nil and quests:HasClaimable()
+	end)
+	if #checks == 0 then
+		return
+	end
+	local running = true
+	janitor:Add(function()
+		running = false
+	end, true)
+	task.spawn(function()
+		while running do
+			for _, check in checks do
+				local show = check.ready()
+				if show and not check.badge.Visible then
+					UiMotion.Pop(check.badge, 1.6)
+					Sfx.Play("UI_Pop")
+				end
+				check.badge.Visible = show
+			end
+			task.wait(BADGE_CHECK_SECONDS)
+		end
 	end)
 end
 
@@ -287,27 +360,34 @@ function LobbyHudController:Start()
 	end
 	frame.Visible = true
 	root = frame
-	for name, away in {
-		Container_Up = UDim2.fromScale(0, -0.5),
-		Container_Bottom = UDim2.fromScale(0, 0.5),
-		Button_Container = UDim2.fromScale(0, 0.5),
-		Container_Left = UDim2.fromScale(-0.5, 0),
-		Container_Right = UDim2.fromScale(0.5, 0),
-	} do
+	for name, away in HUD_PARTS do
 		local part = child(frame, name)
 		if part and part:IsA("GuiObject") then
 			UiFocus.RegisterHud(part, away)
 		end
 	end
 
-	bindMenu(child(frame, "Container_Bottom"))
+	-- The loading screen hides the HUD on join, so the entrance waits for it to hand off.
+	task.spawn(function()
+		if player:GetAttribute("LoadingScreenDone") ~= true then
+			player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
+		end
+		UiFocus.SlideIn()
+	end)
+
+	bindMenu(frame)
+	UiMotion.Buttons(frame)
+	bindBadges(frame)
+	local playBackground = child(child(frame, "Button_Container"), "button_background")
+	if playBackground and playBackground:IsA("GuiObject") then
+		UiMotion.Breathe(playBackground)
+	end
 	connect(child(child(child(frame, "Button_Container"), "button_background"), "play_button"), function()
 		local queue = Loader.QueueController
 		if queue then
 			queue:OpenModes()
 		end
 	end)
-	bindPractice(child(frame, "Container_Left"))
 	bindTasks(child(frame, "Container_Left"))
 
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
@@ -315,7 +395,11 @@ function LobbyHudController:Start()
 			return
 		end
 		local inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, player.UserId)
-		root.Visible = not inMatch
+		local showing = not inMatch
+		if showing and not root.Visible then
+			UiFocus.SlideIn()
+		end
+		root.Visible = showing
 	end), "Disconnect")
 
 	ClientReady.BindPlayerData(function(data: Folder)

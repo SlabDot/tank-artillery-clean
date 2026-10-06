@@ -653,7 +653,13 @@ function WeaponBaseController:Start()
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
 
-	LobbyPanels.Register(PANEL_NAME, { open = open, close = close })
+	LobbyPanels.Register(PANEL_NAME, {
+		open = open,
+		close = close,
+		root = function()
+			return root
+		end,
+	})
 end
 
 return WeaponBaseController

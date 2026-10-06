@@ -220,6 +220,13 @@ local function pullAll()
 	RequestDailyRewardData:Fire({})
 end
 
+-- The authored shop (LobbyShopController) is the storefront; this panel holds crates, inventory and the earned shop.
+function ShopPanelController:OpenTab(tab: string)
+	selectedCategory = tab
+	render()
+	Loader.LobbyController:OpenPanel("Shop")
+end
+
 function ShopPanelController:Init() end
 
 function ShopPanelController:Start()
@@ -260,7 +267,7 @@ function ShopPanelController:Start()
 
 	Loader.LobbyController:RegisterPanel({
 		id = "Shop",
-		title = "Shop",
+		title = "Crates & Inventory",
 		icon = "🛒",
 		order = 2,
 		size = PANEL_SIZE,

@@ -5,7 +5,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
 local HudFolder = script.Parent:WaitForChild("Hud")
 local HudDock = require(HudFolder:WaitForChild("HudDock"))
@@ -58,7 +57,6 @@ local function paintPresence(view: View)
 		HudWeapons.SetGridOpen(false)
 		HudWidgets.ReleaseAll()
 	end
-	HudTop.SetSpectating(not playing, view.participant)
 end
 
 -- Pixels of the screen bottom the dock covers, so the arena camera can keep the ground floor above it.
@@ -178,14 +176,7 @@ function ArenaHudController:Start()
 	if not bindMatchHud() then
 		return
 	end
-	local gui = janitor:Add(UiTheme.Screen("ArenaHud", HudStyle.DisplayOrder, false), "Destroy") :: ScreenGui
-	local host = UiTheme.Frame(gui, UDim2.fromScale(1, 1), nil, nil, "Root")
-	host.BackgroundTransparency = 1
-	host.Visible = false
-	HudState.root = host
-
-	HudTop.BuildOverlays(host)
-	HudWeapons.BuildBlurb(host)
+	HudState.root = HudState.matchRoot
 
 	HudScale.Watch(janitor)
 	task.spawn(preload, Players.LocalPlayer:WaitForChild("PlayerGui"))

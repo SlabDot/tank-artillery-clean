@@ -13,6 +13,7 @@ local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaContext = require(script.Parent:WaitForChild("View"):WaitForChild("ArenaContext"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local SendSticker = Packet("SendSticker")
 local StickerShown = Packet("StickerShown")
@@ -40,6 +41,7 @@ local buttons: { Button } = {}
 local images: { [string]: string } = {}
 local sounds: { [string]: string? } = {}
 local inMatch = false
+local closing = false
 local muted = false
 local readyAt = 0
 
@@ -74,16 +76,22 @@ function StickerController:IsOpen(): boolean
 end
 
 function StickerController:Close()
-	if root then
-		root.Visible = false
+	local frame = root
+	if frame and frame.Visible and not closing then
+		closing = true
+		UiMotion.Close(frame, function()
+			closing = false
+			frame.Visible = false
+		end)
 	end
 end
 
 function StickerController:Open()
 	local frame = root
-	if not frame or not inMatch or frame.Visible then
+	if not frame or not inMatch or (frame.Visible and not closing) then
 		return
 	end
+	closing = false
 	frame.Visible = true
 	if panelScale then
 		panelScale.Scale = 0.85
@@ -103,7 +111,7 @@ function StickerController:Open()
 end
 
 function StickerController:Toggle()
-	if self:IsOpen() then
+	if self:IsOpen() and not closing then
 		self:Close()
 	else
 		self:Open()

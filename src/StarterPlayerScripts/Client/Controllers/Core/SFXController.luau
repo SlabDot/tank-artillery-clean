@@ -36,6 +36,16 @@ local SOURCE_VOLUME_SCALE: { [string]: number } = {
 local VOLUME_NORMALIZE: { [string]: number } = {
 	Claim = 0.5,
 	Prize = 0.6,
+	ButtonClick = 0.5,
+	UI_Hover = 0.2,
+	UI_Open = 0.35,
+	UI_Close = 0.3,
+	UI_Pop = 0.5,
+	Success = 0.5,
+	ErrorSound = 0.45,
+	Turn_Start = 0.5,
+	Timer_Tick = 0.4,
+	Countdown_Beep = 0.35,
 }
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
@@ -47,9 +57,18 @@ local VARIANTS: { [string]: { string } } = {
 
 -- Created under SoundEffects on Start if the place file doesn't author them.
 local DEFINED: { [string]: string } = {
+	ButtonClick = "88442833509532",
+	UI_Hover = "139800881181209",
+	UI_Open = "15675024286",
+	UI_Close = "15675028888",
+	UI_Pop = "17815909162",
+	Success = "90497703063099",
+	ErrorSound = "87519554692663",
+	Turn_Start = "100627295196919",
+	Timer_Tick = "134410911353980",
+	Countdown_Beep = "139571940014575",
 	Chaching = "129022784031041",
 	MoneyLand = "74054153559436",
-	Impact = "124623492043035",
 	Tank_Shot = "98838885221462",
 	Explosion = "137394388266558",
 	Tank_Kill = "73769357795201",

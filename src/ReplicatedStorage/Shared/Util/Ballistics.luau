@@ -2,12 +2,13 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local Field = require(ReplicatedStorage.Shared.Util.Field)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 
 export type Target = { id: number, x: number, y: number }
 
-export type Kind = "Terrain" | "Tank" | "Out" | "Apex" | "Timeout" | "Distance"
+export type Kind = "Terrain" | "Tank" | "Out" | "Apex" | "Timeout" | "Distance" | "Swallowed"
 
 export type Shot = {
 	-- Arena-local { x, y } every SampleEvery steps, starting at the launch point; the last entry is the end point.
@@ -39,6 +40,8 @@ export type FlyOptions = {
 	hitRadius: number?,
 	stopAtApex: boolean?,
 	ignoreTerrain: boolean?,
+	-- Special objects the shell flies through; nil outside a match.
+	field: Field.Flight?,
 }
 
 local Ballistics = {}
@@ -88,6 +91,7 @@ function Ballistics.Fly(heights: Terrain.Heights, options: FlyOptions): Shot
 	local floor = -TankConfig.KillFloorMargin
 	local maxSteps = math.floor((options.maxSeconds or ArenaConfig.MaxFlightSeconds) / dt)
 	local maxDistance = options.maxDistance
+	local field = options.field
 
 	local x, y, vx, vy = options.x, options.y, options.vx, options.vy
 	local samples = { { x, y } }
@@ -99,10 +103,22 @@ function Ballistics.Fly(heights: Terrain.Heights, options: FlyOptions): Shot
 	while steps < maxSteps do
 		steps += 1
 		local rising = vy > 0
-		vx += ax * dt
-		vy += ay * dt
+		local fx, fy = 0, 0
+		if field then
+			fx, fy = Field.Accel(field, x, y)
+		end
+		vx += (ax + fx) * dt
+		vy += (ay + fy) * dt
 		x += vx * dt
 		y += vy * dt
+		if field then
+			local swallowed
+			x, y, vx, vy, swallowed = Field.Touch(field, x, y, vx, vy, dt, steps * dt)
+			if swallowed then
+				kind = "Swallowed"
+				break
+			end
+		end
 
 		if x < 0 or x > width or y < floor then
 			kind = "Out"

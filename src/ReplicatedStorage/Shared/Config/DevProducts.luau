@@ -8,11 +8,11 @@
 local DevProducts = {}
 
 DevProducts.Pending = {
-	CurrencySmall = 0,
-	CurrencyMedium = 0,
-	CurrencyLarge = 0,
-	CurrencyHuge = 0,
 	StarterPack = 0,
+	WeaponUpgrade2 = 0,
+	WeaponUpgrade3 = 0,
+	WeaponUpgrade4 = 0,
+	StreakSave = 0,
 	CurrencyBoost2x = 0,
 	CurrencyBoost4x = 0,
 	CurrencyBoost6x = 0,

@@ -1,11 +1,11 @@
 --!strict
 --[[
-	Wallet — "how much currency does this client have, right now?"
+	Wallet — "how many Medals (the only currency) does this client have, right now?"
 
 	One reader for the replicated currency mirror, because it has two traps every
 	caller would otherwise have to know about:
 
-	  1. IT IS NOT THERE ON JOIN. `player.PlayerData.Currency` is a ValueBase created
+	  1. IT IS NOT THERE ON JOIN. `player.PlayerData.Medals` is a ValueBase created
 	     by DataManager's mirror (MIRROR_KEYS) and lands some frames after the player
 	     does. `Get` reads a missing mirror as 0, which makes everything look
 	     unaffordable: the safe way to be wrong, and it corrects itself the moment
@@ -27,7 +27,7 @@ local player = Players.LocalPlayer
 local function currencyValue(): ValueBase?
 	if not player then return nil end
 	local folder = player:FindFirstChild("PlayerData")
-	local value = folder and folder:FindFirstChild("Currency")
+	local value = folder and folder:FindFirstChild("Medals")
 	return (value and value:IsA("ValueBase")) and value or nil
 end
 
@@ -59,9 +59,9 @@ function Wallet.OnChanged(fn: (number) -> ())
 	task.spawn(function()
 		if not player then return end
 		local folder = player:WaitForChild("PlayerData", 60)
-		if folder then folder:WaitForChild("Currency", 60) end
+		if folder then folder:WaitForChild("Medals", 60) end
 		if not bind() then
-			warn("[Wallet] PlayerData.Currency mirror never arrived; prices stay unpriced")
+			warn("[Wallet] PlayerData.Medals mirror never arrived; prices stay unpriced")
 		end
 	end)
 end

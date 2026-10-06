@@ -10,8 +10,16 @@ TankConfig.BodySize = Vector3.new(8, 3, 5)
 TankConfig.BarrelLength = 6
 TankConfig.MuzzleClearance = 1.5
 
-TankConfig.Fuel = 60
+TankConfig.Fuel = 70
+-- Extra maximum fuel once the account reaches each level; the bonuses add up (70 -> 100 at level 100).
+TankConfig.FuelBonuses = {
+	{ level = 30, fuel = 10 },
+	{ level = 65, fuel = 10 },
+	{ level = 100, fuel = 10 },
+} :: { { level: number, fuel: number } }
 TankConfig.MoveSpeed = 10
+-- One fuel moves the tank 0.05 tank lengths, so 100 fuel is 5 tank lengths.
+TankConfig.StudsPerFuel = 0.05 * TankConfig.BodySize.X
 -- Steepest rise over run a tank can climb; anything steeper blocks movement.
 TankConfig.MaxSlope = 1.1
 -- Seconds of full-rate fuel a tank can hold; keeps the server from trusting a long held-key packet.

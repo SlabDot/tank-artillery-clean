@@ -19,6 +19,8 @@ StickerConfig.Pop = {
 	FadeSeconds = 0.5,
 	DimTransparency = 0.6,
 	Sound = "Notification",
+	-- Sticker sounds stay quieter than gameplay cues; scaled further by the Emoji Volume setting.
+	Volume = 0.4,
 }
 
 StickerConfig.List = {

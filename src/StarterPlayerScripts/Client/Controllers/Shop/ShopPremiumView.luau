@@ -10,6 +10,7 @@ local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ShopText = require(script.Parent:WaitForChild("ShopText"))
 
 local PromptProduct = Packet("PromptProduct")
+local OpenCrate = Packet("OpenCrate")
 
 local Colors = UiTheme.Colors
 
@@ -79,16 +80,35 @@ local function crateCard(list: ScrollingFrame, crate: CrateConfig.Crate, order: 
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Padding = UDim.new(0, 8),
 	}, row)
-	for index, pack in crate.packs do
+	-- Medal packs first: the free side of the crate, then the Robux packs.
+	local ordered = {}
+	for _, pack in crate.packs do
+		if pack.medals then
+			table.insert(ordered, pack)
+		end
+	end
+	for _, pack in crate.packs do
+		if pack.product then
+			table.insert(ordered, pack)
+		end
+	end
+	for index, pack in ordered do
+		local medals = pack.medals
 		UiTheme.Button(row, {
-			name = `Pack{pack.count}`,
-			text = `x{pack.count}  {ShopText.Robux(pack.product, pack.robux)}`,
-			color = Colors.Good,
-			size = UDim2.new(1 / #crate.packs, -8, 1, 0),
-			textSize = 15,
+			name = if medals then `MedalPack{pack.count}` else `Pack{pack.count}`,
+			text = if medals
+				then `x{pack.count}  {Format.Comma(medals)} Medals`
+				else `x{pack.count}  {ShopText.Robux(pack.product :: string, pack.robux or 0)}`,
+			color = if medals then Colors.Accent else Colors.Good,
+			size = UDim2.new(1 / #ordered, -8, 1, 0),
+			textSize = 13,
 			layoutOrder = index,
 			onClick = function()
-				PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })
+				if medals then
+					OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
+				else
+					PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })
+				end
 			end,
 		})
 	end

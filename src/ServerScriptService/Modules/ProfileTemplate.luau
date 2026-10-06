@@ -7,11 +7,8 @@ local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 -- round-based and their state dies with the round. Add keys only through the schema owner.
 
 return {
-	SchemaVersion = 1,
-
-	Currency = 250,
-	-- AdjustValue auto-tracks Total<Key> for top-level keys, so this must exist as a number.
-	TotalCurrency = 0,
+	-- 2: Coins (Currency, TotalCurrency) merged into Medals; DataManager migrates older saves.
+	SchemaVersion = 2,
 
 	-- { [classId] = true }. Standard is the free starting tank; ClassService equips it on a fresh profile.
 	OwnedClasses = { Standard = true },
@@ -33,7 +30,7 @@ return {
 		DamageDealt = 0,
 		ShotsFired = 0,
 		ShotsHit = 0,
-		CurrencyEarned = 0,
+		MedalsEarned = 0,
 	},
 
 	-- QuestKit saved shape, one table per board. Index is the active quest in a chain;
@@ -63,11 +60,22 @@ return {
 
 	-- { [weaponId] = upgrade level }; a missing weapon is level 1 (WeaponUpgradeConfig).
 	WeaponLevels = {},
+	-- { [weaponId] = XP }: 1 per point of damage the weapon dealt to an enemy player. Gates upgrades.
+	WeaponXp = {},
+	-- { [weaponId] = true } for War Crate weapons (WeaponConfig `paid`); level-unlocked weapons need no entry.
+	OwnedWeapons = {},
+	-- True once the first-join starter crate rolls have been shown.
+	StarterRolled = false,
+	-- Weapon a Robux upgrade prompt was opened for, so its receipt knows what to level (even after a rejoin).
+	PendingWeaponUpgrade = "",
 	-- { [weaponId] = shots fired }, for the stats panel's most used weapons.
 	WeaponUses = {},
 	-- Consecutive won rounds (reset by a loss or draw) and the best run ever.
 	WinStreak = 0,
 	BestWinStreak = 0,
+	-- The streak a loss just ended, restorable with a Streak Save until os.time() passes LostStreakUntil.
+	LostStreak = 0,
+	LostStreakUntil = 0,
 
 	-- Cached only; RankService recomputes the points from its sources on load.
 	RankPoints = 0,

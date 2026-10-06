@@ -24,6 +24,8 @@ export type GameEvents = {
 	TurnStarted: Event<(Player, number)>,
 	ShotFired: Event<(Player, string)>,
 	TankDamaged: Event<(Player, Player?, number)>,
+	-- Attacker, weapon id, damage: only hits on an enemy player's tank, never self, teammate or bot.
+	WeaponDamage: Event<(Player, string, number)>,
 	TankDestroyed: Event<(Player, Player?)>,
 	CurrencyEarned: Event<(Player, number, string)>,
 	ClassEquipped: Event<(Player, ClassId)>,
@@ -47,6 +49,7 @@ local GameEvents: GameEvents = {
 	TurnStarted = event(),
 	ShotFired = event(),
 	TankDamaged = event(),
+	WeaponDamage = event(),
 	TankDestroyed = event(),
 	CurrencyEarned = event(),
 	ClassEquipped = event(),

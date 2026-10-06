@@ -29,6 +29,12 @@ local Settings: { Setting } = {
 		default = true,
 	},
 	{
+		key = "Stickers",
+		name = "Stickers",
+		blurb = "Show stickers other players send in a match, with their sounds.",
+		default = true,
+	},
+	{
 		key = "VFX",
 		name = "Visual Effects",
 		blurb = "Particles, confetti and camera shake.",
@@ -46,6 +52,7 @@ local Volumes: { Volume } = {
 	{ key = "MasterVolume", name = "Master Volume", default = 80 },
 	{ key = "MusicVolume", name = "Music Volume", default = 80 },
 	{ key = "SfxVolume", name = "Sound Effects Volume", default = 80 },
+	{ key = "EmojiVolume", name = "Emoji Volume", default = 80 },
 }
 
 local byKey: { [string]: Setting } = {}

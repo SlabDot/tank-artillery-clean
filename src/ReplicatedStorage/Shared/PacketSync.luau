@@ -108,7 +108,7 @@ Packet("StickerShown", Packet.Any) -- server -> all { userId, id }
 Packet("SetSettingValue", Packet.Any) -- client -> server { key, value }
 Packet("PlayerStats", Packet.Any) -- server -> client { name, level, stats = { ... }, playtime, topWeapons = { { id, uses } } }
 Packet("RequestPlayerStats", Packet.Any) -- client -> server {}
-Packet("WeaponLevels", Packet.Any) -- server -> client { levels = { [weaponId] = level } }
+Packet("WeaponLevels", Packet.Any) -- server -> client { levels = { [weaponId] = level }, xp = { [weaponId] = xp } }
 Packet("UpgradeWeapon", Packet.Any) -- client -> server { weaponId }
 Packet("UpgradeResult", Packet.Any) -- server -> client { ok, weaponId, level?, reason? }
 Packet("PartyState", Packet.Any) -- server -> client { leaderId?, members = { { userId, name } }, invites = { { userId, name } } }
@@ -121,5 +121,7 @@ Packet("DraftReroll", Packet.Any) -- client -> server {}
 Packet("DraftTakeAll", Packet.Any) -- client -> server {}
 Packet("StartPractice", Packet.Any) -- client -> server { kind = "Solo" | "Bot" }
 Packet("RequestPartyState", Packet.Any) -- client -> server {}
+Packet("FieldState", Packet.Any) -- server -> all { round, objects = { { id, kind, x, y, x2?, y2?, dirX?, dirY?, roundsLeft } } }
+Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt }
 
 return {}

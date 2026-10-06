@@ -26,6 +26,8 @@ export type Blast = {
 	coneAngle: number?,
 	coneHalf: number?,
 	carves: { { number } }?,
+	-- From a Frost Bubble: distance per fuel for enemies this blast damages, on their next turn.
+	frost: number?,
 	-- Drawing hints passed through to clients untouched.
 	fx: { [string]: any }?,
 }

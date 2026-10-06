@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local Field = require(ReplicatedStorage.Shared.Util.Field)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -11,13 +12,23 @@ local BlastOps = require(script.Parent.BlastOps)
 local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4
 local MAX_EVENTS = 400
+local MAX_BUBBLE_DAMAGE = 3
 
 export type SimTank =
 	{ userId: number, team: number, x: number, y: number, health: number, armor: number, alive: boolean }
 
 export type Projectile = { samples: { { number } }, flightSeconds: number, delay: number, kind: string }
 
-export type Op = { at: number, blast: BlastOps.Blast?, pull: BlastOps.Pull? }
+-- `pickup` removes a collected bubble from the field; `repair` heals the shooter at that moment.
+export type Op = {
+	at: number,
+	blast: BlastOps.Blast?,
+	pull: BlastOps.Pull?,
+	pickup: number?,
+	repair: { userId: number, fraction: number }?,
+}
+
+type Pickup = { at: number, object: Field.Object }
 
 export type Input = {
 	weapon: WeaponConfig.Weapon,
@@ -33,6 +44,7 @@ export type Input = {
 	originY: number,
 	blastMul: number,
 	damageMul: number,
+	field: { Field.Object }?,
 }
 
 type Event = { at: number, seq: number, run: () -> () }
@@ -49,6 +61,8 @@ export type Ctx = {
 	projectiles: { Projectile },
 	ops: { Op },
 	events: { Event },
+	claimed: { [number]: boolean },
+	pickups: { Pickup },
 }
 
 export type Plan = { projectiles: { Projectile }, ops: { Op }, duration: number }
@@ -95,6 +109,8 @@ function PlanCore.New(input: Input): Ctx
 		projectiles = {},
 		ops = {},
 		events = {},
+		claimed = {},
+		pickups = {},
 	}
 end
 
@@ -148,6 +164,26 @@ function PlanCore.Follow(ctx: Ctx, samples: { { number } }, kind: string, done: 
 	PlanCore.At(ctx, projectile.flightSeconds, done)
 end
 
+local function pickUp(ctx: Ctx, object: Field.Object, at: number)
+	table.insert(ctx.pickups, { at = at, object = object })
+	local spec = Field.Spec(object.kind)
+	local repair = if spec.healFraction then { userId = ctx.input.shooterId, fraction = spec.healFraction } else nil
+	table.insert(ctx.ops, { at = at, pickup = object.id, repair = repair })
+end
+
+-- Gives a flight segment that starts at plan time `startAt` its view of the field.
+local function attachField(ctx: Ctx, options: Ballistics.FlyOptions, startAt: number)
+	local objects = ctx.input.field
+	if not objects or #objects == 0 then
+		return
+	end
+	local flight = Field.NewFlight(objects, ctx.claimed)
+	flight.onPickup = function(object: Field.Object, seconds: number)
+		pickUp(ctx, object, startAt + seconds)
+	end
+	options.field = flight
+end
+
 local function append(projectile: Projectile, samples: { { number } })
 	table.move(samples, 2, #samples, #projectile.samples + 1, projectile.samples)
 	projectile.flightSeconds = Ballistics.Duration(projectile.samples)
@@ -167,6 +203,9 @@ local function watchLanding(
 )
 	local continues = 0
 	local function land()
+		if shot.kind == "Swallowed" then
+			return
+		end
 		local dropped = shot.kind == "Terrain" and shot.impactY > PlanCore.Surface(ctx, shot.impactX) + DROP_TOLERANCE
 		local lost = shot.kind == "Tank" and PlanCore.Tank(ctx, shot.hitId) == nil
 		if (dropped or lost) and continues < MAX_CONTINUES then
@@ -174,6 +213,7 @@ local function watchLanding(
 			options.x, options.y, options.vx, options.vy = shot.impactX, shot.impactY, shot.vx, shot.vy
 			options.graceSeconds = 0
 			options.targets = PlanCore.Targets(ctx)
+			attachField(ctx, options, projectile.delay + projectile.flightSeconds)
 			shot = Ballistics.Fly(ctx.heights, options)
 			append(projectile, shot.samples)
 			PlanCore.At(ctx, landAt(ctx, projectile), land)
@@ -186,6 +226,7 @@ end
 
 function PlanCore.Fly(ctx: Ctx, options: Ballistics.FlyOptions, kind: string, onLand: LandFn): Projectile
 	options.targets = PlanCore.Targets(ctx)
+	attachField(ctx, options, ctx.now)
 	local shot = Ballistics.Fly(ctx.heights, options)
 	local projectile = PlanCore.Record(ctx, shot.samples, kind)
 	watchLanding(ctx, projectile, options, shot, onLand)
@@ -195,6 +236,7 @@ end
 -- Keeps flying an existing projectile from where it is now (a bounce, a pierce, a mid-air correction).
 function PlanCore.Extend(ctx: Ctx, projectile: Projectile, options: Ballistics.FlyOptions, onLand: LandFn)
 	options.targets = PlanCore.Targets(ctx)
+	attachField(ctx, options, projectile.delay + projectile.flightSeconds)
 	local shot = Ballistics.Fly(ctx.heights, options)
 	append(projectile, shot.samples)
 	watchLanding(ctx, projectile, options, shot, onLand)
@@ -234,6 +276,21 @@ function PlanCore.Drop(ctx: Ctx, x: number, y: number): Ballistics.FlyOptions
 	}
 end
 
+-- Bubbles collected so far this shot. Damage bubbles keep the strongest, never multiplying together,
+-- and a second Blast Bubble adds nothing. Approximation: they apply to every later blast of the shot.
+local function bubbleEffects(ctx: Ctx): (number, number, number?)
+	local damageMul, radiusMul, frost = 1, 1, nil
+	for _, pickup in ctx.pickups do
+		if pickup.at <= ctx.now then
+			local spec = Field.Spec(pickup.object.kind)
+			damageMul = math.max(damageMul, spec.damageMul or 1)
+			radiusMul = math.max(radiusMul, spec.radiusMul or 1)
+			frost = spec.moveMul or frost
+		end
+	end
+	return math.min(damageMul, MAX_BUBBLE_DAMAGE), radiusMul, frost
+end
+
 function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 	if ctx.blasts >= WeaponConfig.MaxBlasts then
 		return
@@ -242,13 +299,15 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 	local weapon, input = ctx.weapon, ctx.input
 	local share = spec.share or 1
 	local bonus = math.clamp(spec.bonus or 0, 0, 1)
+	local bubbleDamage, bubbleRadius, frost = bubbleEffects(ctx)
 	local blast: BlastOps.Blast = {
 		x = spec.x,
 		y = spec.y,
-		radius = weapon.radius * (spec.radiusMul or 1) * input.blastMul,
+		radius = weapon.radius * (spec.radiusMul or 1) * input.blastMul * bubbleRadius,
 		crater = weapon.crater * (spec.craterMul or 1) * input.blastMul,
-		damage = (weapon.damage + (weapon.maxDamage - weapon.damage) * bonus) * share,
-		maxDamage = weapon.maxDamage * share,
+		damage = (weapon.damage + (weapon.maxDamage - weapon.damage) * bonus) * share * bubbleDamage,
+		maxDamage = weapon.maxDamage * share * bubbleDamage,
+		frost = frost,
 		effect = spec.effect or "Carve",
 		shape = spec.shape or "Circle",
 		directId = spec.directId,
@@ -303,6 +362,18 @@ function PlanCore.Run(ctx: Ctx): Plan
 		ctx.now = event.at
 		event.run()
 	end
+
+	-- Pickups are recorded at their flight time, which can be ahead of ops planned after them.
+	local order: { [Op]: number } = {}
+	for index, op in ctx.ops do
+		order[op] = index
+	end
+	table.sort(ctx.ops, function(a: Op, b: Op): boolean
+		if a.at ~= b.at then
+			return a.at < b.at
+		end
+		return order[a] < order[b]
+	end)
 
 	local duration = 0
 	for _, projectile in ctx.projectiles do

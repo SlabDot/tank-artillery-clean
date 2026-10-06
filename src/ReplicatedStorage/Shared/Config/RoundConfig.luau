@@ -43,7 +43,11 @@ RoundConfig.Phases = {
 }
 
 RoundConfig.Turn = {
-	Seconds = 30,
+	Seconds = 25,
+	-- Every tank's first turn is shorter: the pre-game already let it get into position.
+	FirstTurnSeconds = 20,
+	-- After the Versus intro, every tank may drive (not aim or fire) for this long before turn 1.
+	PreGameSeconds = 6,
 	-- Pause after a blast settles before the next turn starts.
 	ResolveSeconds = 1.2,
 	-- Turns per player before the round is called by remaining health.

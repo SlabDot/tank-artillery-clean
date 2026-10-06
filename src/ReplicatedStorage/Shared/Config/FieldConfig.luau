@@ -1,0 +1,157 @@
+--!strict
+-- Special objects that appear mid-air during a match. A round is every living tank taking one turn.
+-- Rules: docs/WEAPONS.md#special-objects. Numbers: docs/BALANCE.md.
+
+-- A key of FieldConfig.Objects: GravityOrb, ReboundBarrier, WarpGates, PowerBubble2, PowerBubble3,
+-- WindTunnel, BlastBubble, FrostBubble or RepairOrb.
+export type Kind = string
+
+export type Spec = {
+	name: string,
+	-- No spawn before this round; the weight is the relative pick among eligible kinds.
+	earliest: number,
+	weight: number,
+	color: Color3,
+	collectible: boolean,
+	-- Round objects; WindTunnel uses halfWidth/halfHeight instead.
+	radius: number?,
+	halfWidth: number?,
+	halfHeight: number?,
+	-- GravityOrb: pull = acceleration x distance, so the pull grows near the core; core swallows shots.
+	pull: number?,
+	core: number?,
+	-- WindTunnel: acceleration while a shot is inside, pointing up, left or right.
+	push: number?,
+	-- WarpGates: the two gates stand at least this far apart.
+	minGap: number?,
+	damageMul: number?,
+	radiusMul: number?,
+	-- FrostBubble: distance per fuel for enemies it damages, on their next turn.
+	moveMul: number?,
+	-- RepairOrb: fraction of the shooter's max health restored at once.
+	healFraction: number?,
+}
+
+local rgb = Color3.fromRGB
+
+local FieldConfig = {}
+
+FieldConfig.FirstRound = 2
+FieldConfig.SpawnChance = 0.6
+-- A Warp Gate pair counts as one object.
+FieldConfig.MaxActive = 3
+-- Rounds an object stays: one spawned at the start of round 4 is gone once round 5 has been played.
+FieldConfig.Lifetime = 2
+-- Damage bubbles never stack: only one (x2 or x3) may be on the field.
+FieldConfig.MaxDamageBubbles = 1
+
+FieldConfig.Order = {
+	"GravityOrb",
+	"ReboundBarrier",
+	"WarpGates",
+	"PowerBubble2",
+	"PowerBubble3",
+	"WindTunnel",
+	"BlastBubble",
+	"FrostBubble",
+	"RepairOrb",
+} :: { Kind }
+
+FieldConfig.Objects = {
+	GravityOrb = {
+		name = "Gravity Orb",
+		earliest = 4,
+		weight = 10,
+		color = rgb(120, 70, 220),
+		collectible = false,
+		radius = 24,
+		core = 3,
+		pull = 1200,
+	},
+	ReboundBarrier = {
+		name = "Rebound Barrier",
+		earliest = 2,
+		weight = 18,
+		color = rgb(90, 220, 255),
+		collectible = false,
+		radius = 6,
+	},
+	WarpGates = {
+		name = "Warp Gates",
+		earliest = 3,
+		weight = 14,
+		color = rgb(255, 150, 40),
+		collectible = false,
+		radius = 4,
+		minGap = 70,
+	},
+	PowerBubble2 = {
+		name = "x2 Power",
+		earliest = 2,
+		weight = 20,
+		color = rgb(255, 80, 80),
+		collectible = true,
+		radius = 4,
+		damageMul = 2,
+	},
+	PowerBubble3 = {
+		name = "x3 Power",
+		earliest = 5,
+		weight = 3,
+		color = rgb(255, 40, 160),
+		collectible = true,
+		radius = 2,
+		damageMul = 3,
+	},
+	WindTunnel = {
+		name = "Wind Tunnel",
+		earliest = 3,
+		weight = 10,
+		color = rgb(200, 240, 255),
+		collectible = false,
+		halfWidth = 8,
+		halfHeight = 22,
+		push = 80,
+	},
+	BlastBubble = {
+		name = "Blast Bubble",
+		earliest = 2,
+		weight = 10,
+		color = rgb(255, 200, 60),
+		collectible = true,
+		radius = 4,
+		radiusMul = 1.25,
+	},
+	FrostBubble = {
+		name = "Frost Bubble",
+		earliest = 3,
+		weight = 8,
+		color = rgb(150, 220, 255),
+		collectible = true,
+		radius = 4,
+		moveMul = 0.75,
+	},
+	RepairOrb = {
+		name = "Repair Orb",
+		earliest = 2,
+		weight = 7,
+		color = rgb(90, 230, 120),
+		collectible = true,
+		radius = 4,
+		healFraction = 0.1,
+	},
+} :: { [Kind]: Spec }
+
+FieldConfig.Placement = {
+	-- Kept off the map edges, and this high above the ground below them.
+	EdgeMargin = 24,
+	MinAir = 14,
+	MaxAir = 50,
+	-- Space kept around every tank, and in front of its barrel, and between objects.
+	TankClearance = 18,
+	MuzzleClearance = 16,
+	Gap = 10,
+	Attempts = 40,
+}
+
+return FieldConfig

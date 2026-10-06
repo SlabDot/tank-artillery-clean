@@ -17,7 +17,33 @@ function Arsenal.Level(player: Player): (number, number)
 end
 
 function Arsenal.IsUnlocked(weapon: WeaponConfig.Weapon, level: number): boolean
-	return level >= weapon.unlockLevel
+	return not weapon.paid and level >= weapon.unlockLevel
+end
+
+function Arsenal.OwnsPaid(player: Player, weaponId: string): boolean
+	local DataManager = Loader.DataManager
+	return DataManager ~= nil and DataManager:GetValue(player, `OwnedWeapons.{weaponId}`) == true
+end
+
+-- Whether the player may bring this weapon: unlocked by level, or a War Crate weapon they own.
+function Arsenal.Has(player: Player, weapon: WeaponConfig.Weapon): boolean
+	if weapon.paid then
+		return Arsenal.OwnsPaid(player, weapon.id)
+	end
+	return Arsenal.IsUnlocked(weapon, (Arsenal.Level(player)))
+end
+
+-- Every weapon the player has, in WeaponConfig.Order.
+function Arsenal.ForPlayer(player: Player): { string }
+	local level = Arsenal.Level(player)
+	local list = {}
+	for _, id in WeaponConfig.Order do
+		local weapon = WeaponConfig.Weapons[id]
+		if weapon and (Arsenal.IsUnlocked(weapon, level) or (weapon.paid and Arsenal.OwnsPaid(player, id))) then
+			table.insert(list, id)
+		end
+	end
+	return list
 end
 
 function Arsenal.Unlocked(level: number): { string }
@@ -31,22 +57,9 @@ function Arsenal.Unlocked(level: number): { string }
 	return list
 end
 
--- Limited weapons unlocked at this level, with their per-match ammo.
-function Arsenal.Ammo(level: number, perkAmmoAdd: number): { [string]: number }
-	local ammo = {}
-	for _, id in Arsenal.Unlocked(level) do
-		local base = WeaponConfig.Weapons[id].ammo
-		if base then
-			local bonus = if base >= WeaponConfig.PerkAmmoMinBase then math.max(0, math.floor(perkAmmoAdd)) else 0
-			ammo[id] = base + bonus
-		end
-	end
-	return ammo
-end
-
 function Arsenal.Snapshot(player: Player): { [string]: any }
 	local level, xp = Arsenal.Level(player)
-	return { level = level, xp = xp, unlocked = Arsenal.Unlocked(level) }
+	return { level = level, xp = xp, unlocked = Arsenal.ForPlayer(player) }
 end
 
 return Arsenal

@@ -16,6 +16,13 @@ local WinStreakConfig = {
 		{ Streak = 5, Medals = 25 },
 		{ Streak = 10, Medals = 75 },
 	} :: { Milestone },
+	-- Losing a streak at least MinStreak long offers to restore it for Robux within Seconds.
+	Save = {
+		MinStreak = 2,
+		Seconds = 600,
+		Product = "StreakSave",
+		Robux = 99,
+	},
 }
 
 return WinStreakConfig

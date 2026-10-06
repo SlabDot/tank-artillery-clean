@@ -16,7 +16,7 @@ local function summary(inventory: { [string]: any }, boostLeft: number): string
 		`Medals: {Format.Comma(tonumber(inventory.medals) or 0)}`,
 	}
 	if boostLeft > 0 then
-		table.insert(parts, `{RewardsConfig.CoinBoost.Multiplier}x Coins: {Format.Clock(boostLeft)} left`)
+		table.insert(parts, `{RewardsConfig.CoinBoost.Multiplier}x Medals: {Format.Clock(boostLeft)} left`)
 	end
 	return table.concat(parts, "   ·   ")
 end

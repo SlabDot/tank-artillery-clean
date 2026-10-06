@@ -1,0 +1,53 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
+
+local WeaponLevel = {}
+
+local function growth(values: { number }, level: number): number
+	local base = values[1]
+	local at = values[math.clamp(level, 1, #values)]
+	if not base or base <= 0 or not at then
+		return 1
+	end
+	return at / base
+end
+
+-- Damage and blast multipliers a weapon level adds over level 1.
+function WeaponLevel.Multipliers(weaponId: string, level: number): (number, number)
+	local stats = WeaponUpgradeConfig.Stats[weaponId]
+	if not stats or level <= 1 then
+		return 1, 1
+	end
+	return growth(stats.damage, level), growth(stats.blast, level)
+end
+
+-- Returns the weapon as fired at `level`, plus the damage and blast multipliers that level adds.
+-- The returned weapon is a copy only when its spread changes, so callers must not mutate it.
+function WeaponLevel.Apply(weapon: WeaponConfig.Weapon, level: number): (WeaponConfig.Weapon, number, number)
+	local damageMul, blastMul = WeaponLevel.Multipliers(weapon.id, level)
+	local stats = WeaponUpgradeConfig.Stats[weapon.id]
+	local key = stats and stats.spreadKey
+	if not stats or not key or level <= 1 or type(weapon.tune[key]) ~= "number" then
+		return weapon, damageMul, blastMul
+	end
+	local spreadMul = growth(stats.spread, level)
+	if spreadMul == 1 then
+		return weapon, damageMul, blastMul
+	end
+	local tune = table.clone(weapon.tune)
+	tune[key] *= spreadMul
+	local leveled = table.clone(weapon)
+	leveled.tune = tune
+	return leveled, damageMul, blastMul
+end
+
+-- Total weapon XP needed to reach the level after `level`, or nil at the max level.
+function WeaponLevel.XpForNext(level: number): number?
+	local step = WeaponUpgradeConfig.Levels[level + 1]
+	return if level < WeaponUpgradeConfig.MaxLevel and step then step.xp else nil
+end
+
+return WeaponLevel

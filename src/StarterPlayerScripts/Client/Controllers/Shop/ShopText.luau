@@ -5,17 +5,20 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 
 local REASONS: { [string]: string } = {
 	ComingSoon = "Coming soon!",
 	NotOwned = "You don't have that item.",
 	NeedKeys = "You need more keys.",
+	NeedMedals = "You need more medals.",
+	NotAllowed = "Crates are not available for your account.",
 	TooFast = "Slow down a little.",
 	UnknownItem = "Unknown item.",
 	Owned = "You already own that.",
 	Locked = "That is still locked.",
-	CannotAfford = "Not enough coins.",
+	CannotAfford = "Not enough medals.",
 	NotLoaded = "Still loading, try again.",
 	WrongSlot = "That can't go there.",
 }
@@ -86,6 +89,9 @@ function ShopText.DropName(id: string): string
 end
 
 function ShopText.SourceName(id: string): string
+	if id == CrateConfig.Starter.id then
+		return CrateConfig.Starter.name
+	end
 	local crate = CrateConfig.Crates[id]
 	return if crate then crate.name else ShopText.DropName(id)
 end
@@ -97,12 +103,18 @@ function ShopText.Reward(reward: { [string]: any }): string
 		return `{ShopText.DropName(id)} skin!`
 	elseif kind == "Explosion" then
 		return `{ShopText.DropName(id)} explosion!`
+	elseif kind == "Weapon" then
+		local weapon = WeaponConfig.Weapons[id]
+		return `{if weapon then weapon.name else id} weapon!`
+	elseif kind == "WeaponXp" then
+		local weapon = WeaponConfig.Weapons[id]
+		return `+{Format.Comma(amount)} XP for {if weapon then weapon.name else id}`
 	elseif kind == "Medals" and reward.duplicate == true then
 		return `+{Format.Comma(amount)} Medals (duplicate {ShopText.DropName(id)})`
 	elseif kind == "Item" then
 		return `{amount} x {ShopText.DropName(id)}`
 	elseif kind == "CoinBoost" then
-		return `{RewardsConfig.CoinBoost.Multiplier}x Coins for {math.floor(amount / 60)} min`
+		return `{RewardsConfig.CoinBoost.Multiplier}x Medals for {math.floor(amount / 60)} min`
 	end
 	return `+{Format.Comma(amount)} {kind}`
 end

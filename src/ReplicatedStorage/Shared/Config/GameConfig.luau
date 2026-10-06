@@ -1,18 +1,17 @@
 --!strict
 local GameConfig = {}
 
-GameConfig.Currencies = {
-	Currency = { startAmount = 250 },
-}
+-- Medals are the only currency. Saves from before the merge convert their Coins at this rate.
+GameConfig.CoinsPerMedal = 100
 
--- Payouts are settled once, at the end of a round, by RewardService. There is no passive income.
+-- Medals for a round, settled once at its end by RewardService: the highest row whose `turns`
+-- the player reached. There is no passive income.
 GameConfig.Payouts = {
-	Participation = 40,
-	Win = 160,
-	PerKill = 50,
-	PerDamage = 0.4,
-	-- Damage past this much in one round stops paying, so a long stalemate is not a farm.
-	DamageCap = 250,
+	ByTurns = {
+		{ turns = 1, medals = 1 },
+		{ turns = 3, medals = 2 },
+		{ turns = 5, medals = 3 },
+	} :: { { turns: number, medals: number } },
 	-- A player who left or was dropped keeps only this fraction of what they earned.
 	LeftMultiplier = 0.25,
 }
@@ -67,14 +66,16 @@ GameConfig.Admins = {
 GameConfig.HighlightedUserIds = {} :: { number }
 
 GameConfig.Debug = {
-	-- Players get effectively unlimited Currency and spends are free. Keep off for live.
+	-- Players get effectively unlimited Medals and spends are free. Keep off for live.
 	UnlimitedMoney = false,
 	Sound = false,
+	-- Skips the lobby on every server, live included: loaded players are queued as soon as the queue is open.
+	AutoPlay = true,
 }
 
 GameConfig.Leaderboards = {
 	-- OrderedDataStore categories; the key is also the ProfileTemplate.Stats counter.
-	Categories = { "Wins", "Kills", "MatchesPlayed", "CurrencyEarned" },
+	Categories = { "Wins", "Kills", "MatchesPlayed", "MedalsEarned" },
 	TopCount = 50,
 	RefreshSeconds = 120,
 }

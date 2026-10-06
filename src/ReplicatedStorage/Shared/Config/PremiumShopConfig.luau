@@ -14,17 +14,13 @@ local PremiumShopConfig = {}
 -- Robux prices come from MarketplaceService at runtime.
 PremiumShopConfig.GamePasses = {
 	VIP = { Id = 0, DataKey = "VIP", CurrencyMultiplier = 2,
-		Display = { Name = "V.I.P", Blurb = "2x scrap + VIP tag" } },
+		Display = { Name = "V.I.P", Blurb = "2x medals + VIP tag" } },
 }
 
 PremiumShopConfig.Products = {
-	CurrencySmall = { Id = P.CurrencySmall, Grant = { Currency = 1500 } },
-	CurrencyMedium = { Id = P.CurrencyMedium, Grant = { Currency = 4500 } },
-	CurrencyLarge = { Id = P.CurrencyLarge, Grant = { Currency = 12000 } },
-	CurrencyHuge = { Id = P.CurrencyHuge, Grant = { Currency = 30000 } },
 	-- Robux is the price shown while the product has no Id; OldRobux is the struck-through
 	-- "was" price. Neither is ever charged.
-	StarterPack = { Id = P.StarterPack, Robux = 129, OldRobux = 299, Grant = { Currency = 3000 } },
+	StarterPack = { Id = P.StarterPack, Robux = 129, OldRobux = 299, Grant = { Medals = 30 } },
 }
 
 -- Dev-product-backed boost tiers, by BoostConfig tier key. BoostService resolves the grant.
@@ -41,10 +37,10 @@ PremiumShopConfig.ItemProducts = {
 
 -- Keys must match ItemProducts.
 PremiumShopConfig.ItemDisplay = {
-	CurrencyBoost2x = { Name = "2x Scrap", Blurb = "Permanent scrap boost" },
-	CurrencyBoost4x = { Name = "4x Scrap", Blurb = "Permanent scrap boost" },
-	CurrencyBoost6x = { Name = "6x Scrap", Blurb = "Permanent scrap boost" },
-	CurrencyBoost8x = { Name = "8x Scrap", Blurb = "Permanent scrap boost" },
+	CurrencyBoost2x = { Name = "2x Medals", Blurb = "Permanent medal boost" },
+	CurrencyBoost4x = { Name = "4x Medals", Blurb = "Permanent medal boost" },
+	CurrencyBoost6x = { Name = "6x Medals", Blurb = "Permanent medal boost" },
+	CurrencyBoost8x = { Name = "8x Medals", Blurb = "Permanent medal boost" },
 	XPBoost2x = { Name = "2x XP", Blurb = "Permanent class XP boost" },
 	XPBoost4x = { Name = "4x XP", Blurb = "Permanent class XP boost" },
 	XPBoost6x = { Name = "6x XP", Blurb = "Permanent class XP boost" },
@@ -72,13 +68,12 @@ PremiumShopConfig.SkinProducts = {
 	Dragon = { Product = "SkinDragon", Tier = "High", Name = "Dragon", Order = 5 },
 } :: { [string]: SkinProduct }
 
--- Medals are placeholders ("xx" in the spec). Medals per Robux must climb with the bundle size.
 PremiumShopConfig.MedalBundles = {
-	MedalBundle = { Product = "MedalBundle", Name = "Medal Bundle", Robux = 59, Medals = 50, Order = 1 },
-	MedalBundleMega = { Product = "MedalBundleMega", Name = "Mega Medal Bundle", Robux = 199, Medals = 180, Order = 2 },
-	MedalBundleSuper = { Product = "MedalBundleSuper", Name = "Super Medal Bundle", Robux = 385, Medals = 360, Order = 3 },
-	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 1600, Order = 4 },
-	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 3800, Order = 5 },
+	MedalBundle = { Product = "MedalBundle", Name = "Medal Bundle", Robux = 59, Medals = 49, Order = 1 },
+	MedalBundleMega = { Product = "MedalBundleMega", Name = "Mega Medal Bundle", Robux = 199, Medals = 199, Order = 2 },
+	MedalBundleSuper = { Product = "MedalBundleSuper", Name = "Super Medal Bundle", Robux = 385, Medals = 399, Order = 3 },
+	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 1999, Order = 4 },
+	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 3999, Order = 5 },
 } :: { [string]: MedalBundle }
 
 return PremiumShopConfig

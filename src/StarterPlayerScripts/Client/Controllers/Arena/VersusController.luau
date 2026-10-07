@@ -21,6 +21,13 @@ local DEATHMATCH_FROM = 0.6
 local SLIDE_SECONDS = 0.45
 local LOGO_SECONDS = 0.5
 local LOGO_DELAY = 0.25
+-- Each side's `sheet` is a firing animation, 4 columns by 2 rows, read left to right; the right
+-- side's art is mirrored, so its columns run right to left.
+local SHEET_COLUMNS = 4
+local SHEET_ROWS = 2
+local SHEET_FRAME_SECONDS = 0.07
+-- The tanks trade shots like turns, left first, until the splash closes.
+local TURN_GAP_SECONDS = 0.35
 
 local VersusController = {}
 
@@ -29,8 +36,40 @@ local root: GuiObject? = nil
 local deathmatch: GuiObject? = nil
 local deathmatchPop: UIScale? = nil
 local logoPop: UIScale? = nil
-local sides: { { image: GuiObject, home: UDim2, from: UDim2 } } = {}
+local sides: { { image: GuiObject, home: UDim2, from: UDim2, sheet: GuiObject?, mirrored: boolean } } = {}
 local shownMatch: number? = nil
+local playToken = 0
+
+local function showFrame(sheet: GuiObject, mirrored: boolean, index: number)
+	local column = index % SHEET_COLUMNS
+	if mirrored then
+		column = SHEET_COLUMNS - 1 - column
+	end
+	sheet.Position = UDim2.fromScale(-column, -(index // SHEET_COLUMNS))
+end
+
+local function shoot(sheet: GuiObject, mirrored: boolean, token: number)
+	local frames = SHEET_COLUMNS * SHEET_ROWS
+	for index = 0, frames do
+		if token ~= playToken then
+			return
+		end
+		showFrame(sheet, mirrored, index % frames)
+		task.wait(SHEET_FRAME_SECONDS)
+	end
+end
+
+local function trade(token: number)
+	local turn = 0
+	while token == playToken do
+		local side = sides[turn % #sides + 1]
+		if side and side.sheet then
+			shoot(side.sheet, side.mirrored, token)
+		end
+		turn += 1
+		task.wait(TURN_GAP_SECONDS)
+	end
+end
 
 local function play()
 	local frame, pop = root, logoPop
@@ -38,13 +77,19 @@ local function play()
 		return
 	end
 	frame.Visible = true
+	playToken += 1
+	local token = playToken
 	for _, side in sides do
 		side.image.Position = side.from
+		if side.sheet then
+			showFrame(side.sheet, side.mirrored, 0)
+		end
 		UiTheme.Tween(side.image, SLIDE_SECONDS, { Position = side.home }, Enum.EasingStyle.Back)
 	end
 	pop.Scale = 0
 	task.delay(LOGO_DELAY, function()
 		UiTheme.Tween(pop, LOGO_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		trade(token)
 	end)
 end
 
@@ -59,6 +104,7 @@ local function playDeathmatch()
 end
 
 local function hide()
+	playToken += 1
 	if root then
 		root.Visible = false
 	end
@@ -109,7 +155,15 @@ local function bind(): boolean
 	for _, entry in { { left, -1 }, { right, 1 } } do
 		local image = entry[1] :: GuiObject
 		local home = image.Position
-		table.insert(sides, { image = image, home = home, from = home + UDim2.fromScale(entry[2] :: number, 0) })
+		local direction = entry[2] :: number
+		local sheet = image:FindFirstChild("sheet")
+		table.insert(sides, {
+			image = image,
+			home = home,
+			from = home + UDim2.fromScale(direction, 0),
+			sheet = if sheet and sheet:IsA("GuiObject") then sheet else nil,
+			mirrored = direction > 0,
+		})
 	end
 	return true
 end

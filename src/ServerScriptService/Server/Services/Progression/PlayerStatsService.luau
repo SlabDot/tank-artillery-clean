@@ -8,6 +8,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 
@@ -57,6 +58,15 @@ local function topWeapons(uses: any): { { id: string, name: string, uses: number
 	return list
 end
 
+local function skinName(id: any): string
+	for _, skin in SkinConfig.Skins do
+		if skin.id == id then
+			return skin.name
+		end
+	end
+	return SkinConfig.Default
+end
+
 function PlayerStatsService:GetSnapshot(player: Player): { [string]: any }?
 	local data = PlayerProfile.Get(player)
 	if not data then
@@ -65,6 +75,10 @@ function PlayerStatsService:GetSnapshot(player: Player): { [string]: any }?
 	local stats = if type(data.Stats) == "table" then data.Stats else {}
 	local wins = count(stats.Wins)
 	local matches = count(stats.MatchesPlayed)
+	local kills = count(stats.Kills)
+	local deaths = count(stats.Deaths)
+	local damage = count(stats.DamageDealt)
+	local fired = count(stats.ShotsFired)
 	return {
 		name = player.DisplayName,
 		userId = player.UserId,
@@ -74,12 +88,17 @@ function PlayerStatsService:GetSnapshot(player: Player): { [string]: any }?
 			losses = math.max(0, matches - wins),
 			winRate = if matches > 0 then math.round(wins / matches * 100) else 0,
 			matches = matches,
-			damage = count(stats.DamageDealt),
-			kills = count(stats.Kills),
+			damage = damage,
+			kills = kills,
+			deaths = deaths,
+			kd = math.round(kills / math.max(1, deaths) * 10) / 10,
+			accuracy = if fired > 0 then math.round(count(stats.ShotsHit) / fired * 100) else 0,
+			avgDamage = if matches > 0 then math.round(damage / matches) else 0,
 			winStreak = count(data.WinStreak),
 			bestWinStreak = count(data.BestWinStreak),
 		},
 		playtime = lifetimePlaytime(data),
+		tank = skinName(data.EquippedSkin),
 		topWeapons = topWeapons(data.WeaponUses),
 	}
 end

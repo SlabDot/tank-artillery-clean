@@ -104,7 +104,7 @@ local function paint()
 	end
 	if modeLabel then
 		local mode = RoundConfig.Modes[data.mode]
-		modeLabel.Text = if mode then mode.name else "Free for all"
+		modeLabel.Text = string.upper(if mode then mode.name else "Free for all")
 	end
 	local seen: { [number]: boolean } = {}
 	for rank, entry in sorted(data) do

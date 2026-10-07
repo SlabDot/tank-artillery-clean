@@ -149,6 +149,37 @@ do
 	end
 end
 
+-- Pop in, breathe while waiting, punch out on reveal. A UIScale leaves Size alone, so
+-- the aspect constraint has nothing to fight.
+local LOGO_POP_FROM = 0.6
+local LOGO_BREATHE = 1.04
+local LOGO_EXIT = 1.18
+local logoScale: UIScale? = nil
+do
+	local gfx = loadingGui:FindFirstChild("GFX")
+	if gfx and gfx:IsA("ImageLabel") then
+		local scale = Instance.new("UIScale")
+		scale.Scale = LOGO_POP_FROM
+		scale.Parent = gfx
+		logoScale = scale
+		gfx.ImageTransparency = 1
+		pcall(function()
+			TweenService:Create(gfx, TweenInfo.new(0.35), { ImageTransparency = 0 }):Play()
+			local pop = TweenService:Create(scale, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+			pop.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					TweenService:Create(
+						scale,
+						TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+						{ Scale = LOGO_BREATHE }
+					):Play()
+				end
+			end)
+			pop:Play()
+		end)
+	end
+end
+
 -- `stuckMessage` overrides the tip rotation so a stalled stage explains itself
 -- instead of showing trivia over a frozen bar.
 local stuckMessage: string? = nil
@@ -273,6 +304,9 @@ local function reveal()
 	local FADE_OUT_TIME = 0.4
 	pcall(function()
 		TweenService:Create(blur, TweenInfo.new(FADE_OUT_TIME), { Size = 0 }):Play()
+		if logoScale then
+			TweenService:Create(logoScale, TweenInfo.new(FADE_OUT_TIME, Enum.EasingStyle.Quad), { Scale = LOGO_EXIT }):Play()
+		end
 	end)
 	for _, d in ipairs(loadingGui:GetDescendants()) do
 		if d:IsA("GuiObject") then

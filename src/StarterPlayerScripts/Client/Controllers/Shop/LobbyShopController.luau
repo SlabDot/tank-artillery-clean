@@ -47,6 +47,15 @@ local TABS: { [string]: string } = {
 }
 
 type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: number }
+type PackFilter = "medals" | "robux" | "all"
+
+-- Shop section -> crate and which of its packs it sells.
+local CRATE_SECTIONS: { { section: string, crate: string, packs: PackFilter } } = {
+	{ section = "medal_crate", crate = "Weapon", packs = "medals" },
+	{ section = "war_crate", crate = "War", packs = "robux" },
+	{ section = "blast_crate", crate = "Explosion", packs = "all" },
+	{ section = "skin_crate", crate = "Skin", packs = "all" },
+}
 
 local LobbyShopController = {}
 
@@ -57,6 +66,9 @@ local scroll: ScrollingFrame? = nil
 local premium: { [string]: any } = {}
 local ownedExplosions: { [string]: boolean } = {}
 local daily: Daily? = nil
+-- Price icons are read from the authored crate buttons so a mixed crate shows the right one per pack.
+local medalIcon: string? = nil
+local robuxIcon: string? = nil
 local dailyAt = os.clock()
 
 local function child(parent: Instance?, name: string): any
@@ -123,6 +135,10 @@ local function paintWarWeapons()
 		setText(child(child(card, "name_label"), "name_text"), string.upper(weapon.name))
 		local button = child(card, "but_button")
 		setText(child(button, "coin_text"), if owned then "OWNED" else "WAR CRATE")
+		local coin = child(button, "coin_icon")
+		if coin and coin:IsA("GuiObject") then
+			coin.Visible = false
+		end
 		dim(button, owned)
 		connect(button, function()
 			if not owned then
@@ -135,15 +151,25 @@ local function paintWarWeapons()
 	end
 end
 
-local function paintCrate(section: Instance?, crate: CrateConfig.Crate, medalPacks: boolean)
+local function priceIcon(button: Instance): ImageLabel?
+	local icon = child(button, "coin_icon") or button:FindFirstChildWhichIsA("ImageLabel")
+	return if icon and icon:IsA("ImageLabel") then icon else nil
+end
+
+local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter: PackFilter)
 	if not section or not section:IsA("GuiObject") then
+		return
+	end
+	if not crate then
+		section.Visible = false
 		return
 	end
 	section.Visible = crate.enabled and premium.paidRandomAllowed == true
 	setText(child(section, "title_text"), string.upper(crate.name))
 	local packs = {}
 	for _, pack in crate.packs do
-		if (pack.medals ~= nil) == medalPacks then
+		local isMedals = pack.medals ~= nil
+		if filter == "all" or (filter == "medals") == isMedals then
 			table.insert(packs, pack)
 		end
 	end
@@ -160,6 +186,11 @@ local function paintCrate(section: Instance?, crate: CrateConfig.Crate, medalPac
 			child(button, "price_text"),
 			if medals then Format.Comma(medals) else ShopText.Robux(pack.product :: string, pack.robux or 0)
 		)
+		local icon = priceIcon(button)
+		local image = if medals then medalIcon else robuxIcon
+		if icon and image then
+			icon.Image = image
+		end
 		connect(button, function()
 			if medals then
 				OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
@@ -355,8 +386,9 @@ local function render()
 	end
 	cardJanitor:Cleanup()
 	paintWarWeapons()
-	paintCrate(child(scroll, "medal_crate"), CrateConfig.Crates.Weapon, true)
-	paintCrate(child(scroll, "war_crate"), CrateConfig.Crates.War, false)
+	for _, entry in CRATE_SECTIONS do
+		paintCrate(child(scroll, entry.section), CrateConfig.Crates[entry.crate], entry.packs)
+	end
 	paintBundles()
 	bindDays()
 	paintDays()
@@ -402,6 +434,12 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	scroll = list
+	local medalButton = child(child(child(list, "medal_crate"), "Button_frame"), "pack_button")
+	local robuxButton = child(child(child(list, "war_crate"), "Button_frame"), "pack_button")
+	local medalImage = medalButton and priceIcon(medalButton)
+	local robuxImage = robuxButton and priceIcon(robuxButton)
+	medalIcon = medalImage and medalImage.Image
+	robuxIcon = robuxImage and robuxImage.Image
 	for tabName, headerName in TABS do
 		local tab = child(child(frame, "Buttons"), tabName)
 		if tab and tab:IsA("GuiButton") then

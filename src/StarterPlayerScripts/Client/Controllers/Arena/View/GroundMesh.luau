@@ -3,6 +3,7 @@ local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
@@ -18,6 +19,8 @@ local TUFT_SINK = 0.12
 local DECOR_REACH = 1
 local DECOR_SEED = 4117
 local FRONT = Vector3.new(0, 0, 1)
+-- Just inside the art strip's last row: textures wrap, so v = 1 would bleed the strip's top row in.
+local UV_EDGE = 0.995
 -- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
 local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
 
@@ -34,6 +37,8 @@ local style: SceneryConfig.VectorGround? = nil
 local meshes: { [string]: EditableMesh } = {}
 local xs: { number } = {}
 local dirtRows: { { number } } = {}
+local dirtUVs: { { number } } = {}
+local crustMesh: EditableMesh? = nil
 local crustRows: { { number } } = {}
 local grassRows: { { number } } = {}
 local rims: { Fan } = {}
@@ -41,6 +46,7 @@ local scallops: { Fan } = {}
 local tufts: { Tuft } = {}
 local dug: { [number]: boolean } = {}
 local seen: { number } = {}
+local built: { number } = {}
 local centre = Vector2.zero
 
 local function surface(x: number): Vector2
@@ -93,10 +99,21 @@ local function toLocal(at: Vector2, layer: number): Vector3
 end
 
 -- Corners go counter-clockwise as seen by the camera, the winding the engine treats as the front.
-local function addTriangle(m: EditableMesh, a: number, b: number, c: number, color: number, normal: number)
+local function addTriangle(
+	m: EditableMesh,
+	a: number,
+	b: number,
+	c: number,
+	color: number,
+	normal: number,
+	uvs: { number }?
+)
 	local face = m:AddTriangle(a, b, c)
 	m:SetFaceColors(face, { color, color, color })
 	m:SetFaceNormals(face, { normal, normal, normal })
+	if uvs then
+		m:SetFaceUVs(face, uvs)
+	end
 end
 
 local function addVertices(m: EditableMesh, count: number): { number }
@@ -108,10 +125,20 @@ local function addVertices(m: EditableMesh, count: number): { number }
 end
 
 -- A row is one vertex per sample along a boundary; a band is the quads between two rows.
-local function addBand(m: EditableMesh, top: { number }, under: { number }, color: number, normal: number)
+local function addBand(
+	m: EditableMesh,
+	top: { number },
+	under: { number },
+	color: number,
+	normal: number,
+	topUV: { number }?,
+	underUV: { number }?
+)
 	for index = 1, #top - 1 do
-		addTriangle(m, top[index], under[index], top[index + 1], color, normal)
-		addTriangle(m, top[index + 1], under[index], under[index + 1], color, normal)
+		local first = if topUV and underUV then { topUV[index], underUV[index], topUV[index + 1] } else nil
+		local second = if topUV and underUV then { topUV[index + 1], underUV[index], underUV[index + 1] } else nil
+		addTriangle(m, top[index], under[index], top[index + 1], color, normal, first)
+		addTriangle(m, top[index + 1], under[index], under[index + 1], color, normal, second)
 	end
 end
 
@@ -165,16 +192,29 @@ local function place(lowX: number, highX: number)
 		if x >= lowX and x <= highX then
 			local p, n = surface(x), normalAt(x)
 			setVertex(dirtMesh, dirtRows[1][index], p, DEPTH.dirt)
-			for depth, stratum in spec.Strata do
-				local floor = Vector2.new(x, math.min(p.Y, stratumAt(stratum, x)))
-				setVertex(dirtMesh, dirtRows[depth + 1][index], floor, DEPTH.dirt)
+			local texture = spec.Texture
+			if texture then
+				-- The strip stays pinned to the ground as built, so a crater cuts into it instead of dragging it down.
+				local was = Terrain.HeightAt(built, x)
+				local u = x / texture.Period
+				local floor = math.max(math.min(was - texture.Depth, p.Y), spec.Bottom)
+				dirtMesh:SetUV(dirtUVs[1][index], Vector2.new(u, math.clamp((was - p.Y) / texture.Depth, 0, UV_EDGE)))
+				setVertex(dirtMesh, dirtRows[2][index], Vector2.new(x, floor), DEPTH.dirt)
+				dirtMesh:SetUV(dirtUVs[2][index], Vector2.new(u, UV_EDGE))
+				dirtMesh:SetUV(dirtUVs[3][index], Vector2.new(u, UV_EDGE))
+			else
+				for depth, stratum in spec.Strata do
+					local floor = Vector2.new(x, math.min(p.Y, stratumAt(stratum, x)))
+					setVertex(dirtMesh, dirtRows[depth + 1][index], floor, DEPTH.dirt)
+				end
 			end
 			setVertex(dirtMesh, dirtRows[#dirtRows][index], Vector2.new(x, spec.Bottom), DEPTH.dirt)
 
 			local heat = heatAt(x)
-			setVertex(dirtMesh, crustRows[1][index], p + n * grass.Lift * heat, DEPTH.crust)
-			setVertex(dirtMesh, crustRows[2][index], p - n * crust.BurntDepth * heat, DEPTH.crust)
-			setVertex(dirtMesh, crustRows[3][index], p - n * crust.Depth * heat, DEPTH.crust)
+			local crustTarget = crustMesh :: EditableMesh
+			setVertex(crustTarget, crustRows[1][index], p + n * grass.Lift * heat, DEPTH.crust)
+			setVertex(crustTarget, crustRows[2][index], p - n * crust.BurntDepth * heat, DEPTH.crust)
+			setVertex(crustTarget, crustRows[3][index], p - n * crust.Depth * heat, DEPTH.crust)
 
 			local g = grassAt(x)
 			setVertex(grassMesh, grassRows[1][index], p + n * grass.Lift * g, DEPTH.grass)
@@ -227,16 +267,35 @@ local function build(spec: SceneryConfig.VectorGround)
 
 	local dirtNormal = dirtMesh:AddNormal(FRONT)
 	dirtRows = {}
-	for _ = 1, #spec.Strata + 2 do
-		table.insert(dirtRows, addVertices(dirtMesh, #xs))
+	if spec.Texture then
+		dirtUVs = {}
+		for _ = 1, 3 do
+			table.insert(dirtRows, addVertices(dirtMesh, #xs))
+			local uvs = table.create(#xs, 0)
+			for index = 1, #xs do
+				uvs[index] = dirtMesh:AddUV(Vector2.zero)
+			end
+			table.insert(dirtUVs, uvs)
+		end
+		local white = color(dirtMesh, Color3.new(1, 1, 1))
+		addBand(dirtMesh, dirtRows[1], dirtRows[2], white, dirtNormal, dirtUVs[1], dirtUVs[2])
+		addBand(dirtMesh, dirtRows[2], dirtRows[3], white, dirtNormal, dirtUVs[2], dirtUVs[3])
+	else
+		for _ = 1, #spec.Strata + 2 do
+			table.insert(dirtRows, addVertices(dirtMesh, #xs))
+		end
+		addBand(dirtMesh, dirtRows[1], dirtRows[2], color(dirtMesh, spec.Dirt), dirtNormal)
+		for depth, stratum in spec.Strata do
+			addBand(dirtMesh, dirtRows[depth + 1], dirtRows[depth + 2], color(dirtMesh, stratum.Color), dirtNormal)
+		end
 	end
-	addBand(dirtMesh, dirtRows[1], dirtRows[2], color(dirtMesh, spec.Dirt), dirtNormal)
-	for depth, stratum in spec.Strata do
-		addBand(dirtMesh, dirtRows[depth + 1], dirtRows[depth + 2], color(dirtMesh, stratum.Color), dirtNormal)
-	end
-	crustRows = { addVertices(dirtMesh, #xs), addVertices(dirtMesh, #xs), addVertices(dirtMesh, #xs) }
-	addBand(dirtMesh, crustRows[1], crustRows[2], color(dirtMesh, spec.Crust.Burnt), dirtNormal)
-	addBand(dirtMesh, crustRows[2], crustRows[3], color(dirtMesh, spec.Crust.Scorched), dirtNormal)
+	-- A textured dirt mesh would tint the crust with its art, so the crust goes on the untextured scallop mesh.
+	local crustTarget = if spec.Texture then fanMesh else dirtMesh
+	crustMesh = crustTarget
+	local crustNormal = if spec.Texture then crustTarget:AddNormal(FRONT) else dirtNormal
+	crustRows = { addVertices(crustTarget, #xs), addVertices(crustTarget, #xs), addVertices(crustTarget, #xs) }
+	addBand(crustTarget, crustRows[1], crustRows[2], color(crustTarget, spec.Crust.Burnt), crustNormal)
+	addBand(crustTarget, crustRows[2], crustRows[3], color(crustTarget, spec.Crust.Scorched), crustNormal)
 
 	local grass = spec.Grass
 	local grassNormal = grassMesh:AddNormal(FRONT)
@@ -315,6 +374,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 	style = spec
 	centre = Vector2.new(Terrain.Width() / 2, (spec.Bottom + BOUNDS_TOP) / 2)
 	seen = table.clone(ArenaContext.heights)
+	built = table.clone(ArenaContext.heights)
 	build(spec)
 	log:Info("built vector ground: %d samples, %d scallops, %d tufts", #xs, #scallops, #tufts)
 	local folder = Instance.new("Folder")
@@ -341,6 +401,9 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 			part.CastShadow = false
 			part.Material = Enum.Material.SmoothPlastic
 			part.Color = Color3.new(1, 1, 1)
+			if name == "Dirt" and spec.Texture then
+				part.TextureContent = Content.fromUri(ImagesConfig.Backdrop(spec.Texture.Image))
+			end
 			part.Position = ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + part.Size.Z / 2)
 			part.Parent = folder
 			log:Info("ground mesh part %s shown (size %s)", name, tostring(part.Size))
@@ -379,6 +442,9 @@ function GroundMesh.Reset()
 	end
 	table.clear(meshes)
 	style = nil
+	crustMesh = nil
+	table.clear(dirtUVs)
+	table.clear(built)
 	table.clear(xs)
 	table.clear(rims)
 	table.clear(scallops)

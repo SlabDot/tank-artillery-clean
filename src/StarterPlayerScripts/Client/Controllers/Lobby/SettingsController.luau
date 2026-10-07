@@ -10,6 +10,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local ClientSettings = require(ReplicatedStorage.Shared.Util.ClientSettings)
+local Format = require(ReplicatedStorage.Shared.Util.Format)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
@@ -17,10 +18,20 @@ local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild(
 
 local ToggleSetting = Packet("ToggleSetting", Packet.Any)
 local SetSettingValue = Packet("SetSettingValue", Packet.Any)
+local PlayerStats = Packet("PlayerStats")
+local RequestPlayerStats = Packet("RequestPlayerStats")
 
 local GUI_NAME = "LobbySettings"
 local PANEL_NAME = "Settings"
 local ROW_NAME = "setting_frame"
+local TOGGLE_ROW_NAME = "toggle_frame"
+local PROFILE_ROW_NAME = "profile_frame"
+-- Holds two `stat_cell`s; one row is cloned per pair of ACCOUNT_STATS.
+local STATS_ROW_NAME = "stats_row"
+-- Set on buttons_frame in Studio: the open tab swaps to this image instead of the others darkening.
+local ACTIVE_TAB_ATTRIBUTE = "ActiveImage"
+-- An authored UIStroke on each tab, switched on only for the open one.
+local ACTIVE_OUTLINE_NAME = "ActiveOutline"
 -- The authored instance name really contains a slash, so it is looked up whole, not as a path.
 local BAR_NAME = "ProgressBar/barbkg"
 local MASK_EDGE = 0.496
@@ -30,15 +41,47 @@ local TAB_SECONDS = 0.18
 local FILL_SECONDS = 0.22
 local ROW_HOVER = 1.02
 local ROW_PRESS = 0.97
+local OFF_TEXT_FADE = 0.45
+local TOGGLE_POP = 1.12
+-- A tap on the switch can also reach the row underneath; presses this close together count once.
+local TOGGLE_DEBOUNCE = 0.15
 
 type TabId = "Audio" | "Game" | "Account"
 type Row = {
 	frame: GuiObject,
 	percent: TextLabel?,
+	value: TextLabel?,
+	toggle: GuiObject?,
 	bar: GuiObject?,
 	mask: UIGradient?,
 }
-type AddRow = (tab: TabId, title: string) -> Row
+type AddRow = (tab: TabId, title: string, template: GuiObject?) -> Row
+type AddFrame = (tab: TabId, template: GuiObject) -> GuiObject
+type StatSnapshot = { stats: { [string]: any }, topWeapons: { any }, tank: any }
+
+local function statNumber(value: any): number
+	return math.max(0, tonumber(value) or 0)
+end
+
+-- The account tab's career cards, filled from the PlayerStats snapshot.
+local ACCOUNT_STATS: { { title: string, read: (StatSnapshot) -> string } } = {
+	{ title = "Matches", read = function(s) return Format.Comma(statNumber(s.stats.matches)) end },
+	{ title = "Win Rate", read = function(s) return `{statNumber(s.stats.winRate)}%` end },
+	{ title = "Kills", read = function(s) return Format.Comma(statNumber(s.stats.kills)) end },
+	{ title = "K/D", read = function(s) return string.format("%.1f", statNumber(s.stats.kd)) end },
+	{ title = "Total Damage", read = function(s) return Format.Comma(statNumber(s.stats.damage)) end },
+	{ title = "Avg Damage", read = function(s) return Format.Comma(statNumber(s.stats.avgDamage)) end },
+	{ title = "Accuracy", read = function(s) return `{statNumber(s.stats.accuracy)}%` end },
+	{ title = "Best Streak", read = function(s) return tostring(statNumber(s.stats.bestWinStreak)) end },
+	{
+		title = "Favorite Weapon",
+		read = function(s)
+			local top = s.topWeapons[1]
+			return if type(top) == "table" and type(top.name) == "string" then string.upper(top.name) else "-"
+		end,
+	},
+	{ title = "Tank", read = function(s) return if type(s.tank) == "string" then string.upper(s.tank) else "-" end },
+}
 
 local TABS: { { id: TabId, button: string } } = {
 	{ id = "Audio", button = "first_button" },
@@ -140,13 +183,15 @@ local function makeRow(janitor: any, template: GuiObject, scroll: ScrollingFrame
 	local bar = guiChild(frame, BAR_NAME)
 	local nameLabel = textChild(frame, "setting_name")
 	if nameLabel then
-		nameLabel.Text = title
+		nameLabel.Text = string.upper(title)
 	end
 	frame.Parent = scroll
 	janitor:Add(frame)
 	return {
 		frame = frame,
 		percent = textChild(frame, "setting_percentage"),
+		value = textChild(frame, "setting_value"),
+		toggle = guiChild(frame, "toggle"),
 		bar = bar,
 		mask = ensureMask(bar and bar:FindFirstChild("BarMoving")),
 	}
@@ -258,15 +303,52 @@ end
 
 local function bindToggle(janitor: any, row: Row, setting: SettingsConfig.Setting, folder: Instance): () -> ()
 	local value = setting.default
+	local lastPress = 0
+	local toggle = row.toggle
+	local onState = guiChild(toggle, "toggle_on")
+	local offState = guiChild(toggle, "toggle_off")
+	if toggle then
+		toggle.Visible = true
+		if row.bar then
+			row.bar.Visible = false
+		end
+		if row.percent then
+			row.percent.Visible = false
+		end
+	end
 
 	local function show(newValue: boolean)
 		value = newValue
+		if toggle then
+			if onState then
+				onState.Visible = newValue
+			end
+			if offState then
+				offState.Visible = not newValue
+			end
+			return
+		end
 		setRow(row, if newValue then 1 else 0, if newValue then "ON" else "OFF")
+		if row.percent then
+			row.percent.TextTransparency = if newValue then 0 else OFF_TEXT_FADE
+		end
 	end
 
 	local function set(newValue: boolean)
 		show(newValue)
+		if toggle then
+			UiMotion.Pop(toggle, TOGGLE_POP)
+		end
 		ToggleSetting:Fire({ setting = setting.key, value = newValue })
+	end
+
+	local function press()
+		local now = os.clock()
+		if now - lastPress < TOGGLE_DEBOUNCE then
+			return
+		end
+		lastPress = now
+		set(not value)
 	end
 
 	show(ClientSettings.Get(setting.key))
@@ -275,9 +357,8 @@ local function bindToggle(janitor: any, row: Row, setting: SettingsConfig.Settin
 			show(mirrored)
 		end
 	end)
-	onClick(janitor, row.frame, function()
-		set(not value)
-	end)
+	onClick(janitor, row.frame, press)
+	onClick(janitor, toggle, press)
 	UiMotion.Hoverable(row.frame, ROW_HOVER, ROW_PRESS)
 
 	return function()
@@ -287,33 +368,146 @@ local function bindToggle(janitor: any, row: Row, setting: SettingsConfig.Settin
 	end
 end
 
-local function bindAccount(janitor: any, addRow: AddRow, playerData: Instance)
-	local levelRow = addRow("Account", "Level")
-	setRow(levelRow, 0, "Lv 1")
-	watch(janitor, playerData, "Xp", function(xp)
-		if type(xp) ~= "number" then
-			return
+-- A plain text row: the wide `setting_value` label replaces the bar and percentage when the row has one.
+local function showInfo(row: Row, text: string)
+	if row.bar then
+		row.bar.Visible = false
+	end
+	local value = row.value
+	if value then
+		value.Text = text
+		value.Visible = true
+		if row.percent then
+			row.percent.Visible = false
 		end
-		local level, into, need = PlayerLevel.FromXp(xp)
-		setRow(levelRow, if need > 0 then into / need else 1, `Lv {level}`)
-	end)
-
-	local infoRows = {
-		addRow("Account", player.DisplayName),
-		addRow("Account", "User ID"),
-	}
-	setRow(infoRows[1], 0, `@{player.Name}`)
-	setRow(infoRows[2], 0, tostring(player.UserId))
-	for _, row in infoRows do
-		if row.bar then
-			row.bar.Visible = false
-		end
+	elseif row.percent then
+		row.percent.Text = text
 	end
 end
 
-local function findTemplate(scroll: ScrollingFrame): GuiObject?
+local function bindLevel(janitor: any, playerData: Instance, show: (level: number, into: number, need: number) -> ())
+	show(1, 0, PlayerLevel.Cost(1))
+	watch(janitor, playerData, "Xp", function(xp)
+		if type(xp) == "number" then
+			show(PlayerLevel.FromXp(xp))
+		end
+	end)
+end
+
+local function setLabel(parent: Instance, name: string, text: string)
+	local label = parent:FindFirstChild(name, true)
+	if label and label:IsA("TextLabel") then
+		label.Text = text
+	end
+end
+
+-- Returns whether the card carries its own XP bar, so the separate level row can be skipped.
+local function bindProfile(janitor: any, card: GuiObject, playerData: Instance): boolean
+	setLabel(card, "player_text", string.upper(player.DisplayName))
+	setLabel(card, "handle_text", `@{player.Name}`)
+	local icon = card:FindFirstChild("player_icon", true)
+	if icon and icon:IsA("ImageLabel") then
+		task.spawn(function()
+			local ok, image = pcall(function()
+				return Players:GetUserThumbnailAsync(
+					player.UserId,
+					Enum.ThumbnailType.HeadShot,
+					Enum.ThumbnailSize.Size150x150
+				)
+			end)
+			if ok and icon.Parent then
+				icon.Image = image
+			end
+		end)
+	end
+	local bar = card:FindFirstChild(BAR_NAME)
+	local mask = ensureMask(bar and bar:FindFirstChild("BarMoving"))
+	bindLevel(janitor, playerData, function(level, into, need)
+		setLabel(card, "level_text", `LEVEL {level}`)
+		setLabel(card, "xp_text", `{Format.Comma(into)} / {Format.Comma(need)} XP`)
+		if mask then
+			UiMotion.Fill(mask, Vector2.new((if need > 0 then into / need else 1) - MASK_EDGE, 0), FILL_SECONDS)
+		end
+	end)
+	return mask ~= nil
+end
+
+local function bindStats(janitor: any, addFrame: AddFrame, rowTemplate: GuiObject)
+	local cells: { { title: TextLabel?, value: TextLabel? } } = {}
+	for first = 1, #ACCOUNT_STATS, 2 do
+		local row = addFrame("Account", rowTemplate)
+		local slots = {}
+		for _, item in row:GetChildren() do
+			if item.Name == "stat_cell" and item:IsA("GuiObject") then
+				table.insert(slots, item)
+			end
+		end
+		table.sort(slots, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		for offset, slot in slots do
+			local stat = ACCOUNT_STATS[first + offset - 1]
+			slot.Visible = stat ~= nil
+			if stat then
+				local title, value = textChild(slot, "stat_title"), textChild(slot, "stat_value")
+				if title then
+					title.Text = string.upper(stat.title)
+				end
+				if value then
+					value.Text = "-"
+				end
+				cells[first + offset - 1] = { title = title, value = value }
+			end
+		end
+	end
+	janitor:Add(PlayerStats.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or type(data.stats) ~= "table" then
+			return
+		end
+		local snapshot: StatSnapshot = {
+			stats = data.stats,
+			topWeapons = if type(data.topWeapons) == "table" then data.topWeapons else {},
+			tank = data.tank,
+		}
+		for index, stat in ACCOUNT_STATS do
+			local cell = cells[index]
+			if cell and cell.value then
+				cell.value.Text = stat.read(snapshot)
+			end
+		end
+	end))
+	RequestPlayerStats:Fire({})
+end
+
+local function bindAccount(
+	janitor: any,
+	addRow: AddRow,
+	addFrame: AddFrame,
+	profileTemplate: GuiObject?,
+	statsTemplate: GuiObject?,
+	playerData: Instance
+)
+	local cardHasLevel = false
+	if profileTemplate then
+		cardHasLevel = bindProfile(janitor, addFrame("Account", profileTemplate), playerData)
+	else
+		showInfo(addRow("Account", player.DisplayName), `@{player.Name}`)
+	end
+	if statsTemplate then
+		bindStats(janitor, addFrame, statsTemplate)
+	end
+	if not cardHasLevel then
+		local levelRow = addRow("Account", "Level")
+		bindLevel(janitor, playerData, function(level, into, need)
+			setRow(levelRow, if need > 0 then into / need else 1, `LV {level}`)
+		end)
+	end
+	showInfo(addRow("Account", "User ID"), tostring(player.UserId))
+end
+
+local function findTemplate(scroll: ScrollingFrame, name: string): GuiObject?
 	for _, child in scroll:GetChildren() do
-		if child.Name == ROW_NAME and child:IsA("GuiObject") then
+		if child.Name == name and child:IsA("GuiObject") then
 			return child
 		end
 	end
@@ -331,6 +525,8 @@ local function bindTabs(
 	local resetButton = resetHolder and resetHolder:FindFirstChild("reset_button")
 	local tabButtons: { [TabId]: GuiObject } = {}
 	local baseColors: { [GuiObject]: Color3 } = {}
+	local baseImages: { [GuiObject]: string } = {}
+	local activeImage = if buttonsFrame then buttonsFrame:GetAttribute(ACTIVE_TAB_ATTRIBUTE) else nil
 
 	local tabScales: { [GuiObject]: UIScale } = {}
 
@@ -345,7 +541,17 @@ local function bindTabs(
 			local active = id == tab
 			local base = baseColors[button]
 			local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quad)
-			if base then
+			local baseImage = baseImages[button]
+			local outline = button:FindFirstChild(ACTIVE_OUTLINE_NAME)
+			if outline and outline:IsA("UIStroke") then
+				outline.Enabled = active
+			end
+			if type(activeImage) == "string" and baseImage then
+				(button :: any).Image = if active then activeImage else baseImage
+				if base then
+					(button :: any).ImageColor3 = base
+				end
+			elseif base then
 				local color = if active then base else base:Lerp(Color3.new(), INACTIVE_TAB_DARKEN)
 				TweenService:Create(button, info, { ImageColor3 = color }):Play()
 			end
@@ -368,6 +574,7 @@ local function bindTabs(
 			tabButtons[tab.id] = button
 			if button:IsA("ImageButton") or button:IsA("ImageLabel") then
 				baseColors[button] = (button :: any).ImageColor3
+				baseImages[button] = (button :: any).Image
 			end
 			local scale = button:FindFirstChildOfClass("UIScale")
 			if not scale then
@@ -393,6 +600,20 @@ local function bindTabs(
 	selectTab(currentTab)
 end
 
+-- AutomaticCanvasSize ignores rows sized by UIAspectRatioConstraint, so the canvas follows the layout instead.
+local function fitCanvas(janitor: any, scroll: ScrollingFrame)
+	local layout = scroll:FindFirstChildWhichIsA("UIListLayout")
+	if not layout then
+		return
+	end
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+	local function fit()
+		scroll.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y)
+	end
+	janitor:Add(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit))
+	fit()
+end
+
 local function bind(gui: Instance, playerData: Instance, settingsFolder: Instance)
 	uiJanitor:Cleanup()
 	panelRoot = nil
@@ -405,38 +626,67 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 		return
 	end
 	local scroll = found :: ScrollingFrame
-	local authored = findTemplate(scroll)
+	local authored = findTemplate(scroll, ROW_NAME)
 	if not authored then
 		warn("[SettingsController] settings_scroll has no setting_frame row template")
 		return
 	end
+	local authoredToggle = findTemplate(scroll, TOGGLE_ROW_NAME)
+	local authoredProfile = findTemplate(scroll, PROFILE_ROW_NAME)
+	local authoredStats = findTemplate(scroll, STATS_ROW_NAME)
 
 	local template = authored:Clone()
 	uiJanitor:Add(template)
+	local toggleTemplate = if authoredToggle then authoredToggle:Clone() else nil
+	if toggleTemplate then
+		uiJanitor:Add(toggleTemplate)
+	end
+	local profileTemplate = if authoredProfile then authoredProfile:Clone() else nil
+	if profileTemplate then
+		uiJanitor:Add(profileTemplate)
+	end
+	local statsTemplate = if authoredStats then authoredStats:Clone() else nil
+	if statsTemplate then
+		uiJanitor:Add(statsTemplate)
+	end
 	for _, child in scroll:GetChildren() do
-		if child.Name == ROW_NAME then
+		local name = child.Name
+		if name == ROW_NAME or name == TOGGLE_ROW_NAME or name == PROFILE_ROW_NAME or name == STATS_ROW_NAME then
 			child:Destroy()
 		end
 	end
 
 	local tabRows: { [TabId]: { GuiObject } } = { Audio = {}, Game = {}, Account = {} }
-	local resets: { [TabId]: { () -> () } } = { Audio = {}, Game = {}, Account = {} }
+	local audioResets: { () -> () } = {}
+	local gameResets: { () -> () } = {}
+	local resets: { [TabId]: { () -> () } } = { Audio = audioResets, Game = gameResets, Account = {} }
 	local order = 0
-	local function addRow(tab: TabId, title: string): Row
+	local function addRow(tab: TabId, title: string, rowTemplate: GuiObject?): Row
 		order += 1
-		local row = makeRow(uiJanitor, template, scroll, order, title)
+		local row = makeRow(uiJanitor, rowTemplate or template, scroll, order, title)
 		table.insert(tabRows[tab], row.frame)
 		return row
 	end
+	local function addFrame(tab: TabId, frameTemplate: GuiObject): GuiObject
+		order += 1
+		local frame = frameTemplate:Clone()
+		frame.LayoutOrder = order
+		frame.Parent = scroll
+		uiJanitor:Add(frame)
+		table.insert(tabRows[tab], frame)
+		return frame
+	end
 
 	for _, volume in SettingsConfig.Volumes do
-		table.insert(resets.Audio, bindVolume(uiJanitor, addRow("Audio", volume.name), volume, settingsFolder, scroll))
+		table.insert(audioResets, bindVolume(uiJanitor, addRow("Audio", volume.name), volume, settingsFolder, scroll))
 	end
 	for _, setting in SettingsConfig.Settings do
-		table.insert(resets.Game, bindToggle(uiJanitor, addRow("Game", setting.name), setting, settingsFolder))
+		local row = addRow("Game", setting.name, toggleTemplate)
+		table.insert(gameResets, bindToggle(uiJanitor, row, setting, settingsFolder))
 	end
-	bindAccount(uiJanitor, addRow, playerData)
+	bindAccount(uiJanitor, addRow, addFrame, profileTemplate, statsTemplate, playerData)
 	bindTabs(background, scroll, tabRows, resets)
+	fitCanvas(uiJanitor, scroll)
 
 	onClick(uiJanitor, background:FindFirstChild("close"), function()
 		LobbyPanels.Close(PANEL_NAME)
@@ -456,6 +706,9 @@ local function setOpen(open: boolean)
 		gui.Enabled = true
 	end
 	panel.Visible = open
+	if open then
+		RequestPlayerStats:Fire({})
+	end
 	if open and showTab then
 		showTab(currentTab)
 	end

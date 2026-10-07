@@ -102,7 +102,7 @@ function Terrain.Generate(seed: number, tankCount: number): Heights
 	if rng:NextNumber() < 0.5 then
 		TerrainSculpt.Mirror(heights)
 	end
-	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
+	TerrainSculpt.SoftClamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling, ArenaConfig.TerrainKnee)
 	TerrainSculpt.Noise(heights, rng, ArenaConfig.Roughness, ArenaConfig.RoughnessSpacing)
 	TerrainSculpt.FlattenPads(
 		heights,
@@ -111,6 +111,7 @@ function Terrain.Generate(seed: number, tankCount: number): Heights
 		ArenaConfig.SpawnPadMaxTilt,
 		ArenaConfig.HillMaxSlope
 	)
+	TerrainSculpt.Smooth(heights, ArenaConfig.SurfaceSmoothing)
 	TerrainSculpt.Despike(heights, ArenaConfig.NeedleStep)
 	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
 	return heights

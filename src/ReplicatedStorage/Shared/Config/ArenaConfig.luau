@@ -12,15 +12,19 @@ ArenaConfig.MaxHeight = 110
 -- Generated ground stays inside this band: room below for craters, room above for mounds and the camera.
 ArenaConfig.TerrainFloor = 14
 ArenaConfig.TerrainCeiling = 92
+-- Heights ease into the floor and ceiling over this many studs instead of being cut flat.
+ArenaConfig.TerrainKnee = 12
+-- The finished ground is rounded over about this many studs, so pads, ramps and hills flow into each other.
+ArenaConfig.SurfaceSmoothing = 5
 -- One landform is picked per match by weight. The array order is part of the seed -> map mapping.
 ArenaConfig.Landforms = {
 	{ id = "RollingHills", weight = 14 },
 	{ id = "BigHill", weight = 10 },
 	{ id = "TwinHills", weight = 10 },
-	{ id = "Valley", weight = 9 },
-	{ id = "Plateau", weight = 8 },
-	{ id = "Dunes", weight = 8 },
-	{ id = "Slope", weight = 8 },
+	{ id = "Valley", weight = 10 },
+	{ id = "Plateau", weight = 4 },
+	{ id = "Dunes", weight = 11 },
+	{ id = "Slope", weight = 4 },
 	{ id = "Bowl", weight = 7 },
 }
 -- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.

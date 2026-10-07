@@ -83,6 +83,34 @@ function TerrainSculpt.Mirror(heights: Heights)
 	end
 end
 
+-- Like Clamp, but heights ease into the limits over `knee` studs, so a tall hill keeps a rounded top.
+function TerrainSculpt.SoftClamp(heights: Heights, low: number, high: number, knee: number)
+	for column, height in heights do
+		if height > high - knee then
+			height = high - knee * math.exp(-(height - (high - knee)) / knee)
+		elseif height < low + knee then
+			height = low + knee * math.exp((height - (low + knee)) / knee)
+		end
+		heights[column] = height
+	end
+end
+
+-- Three box blurs, close to a gaussian over `reach` studs: rounds every kink while keeping broad shapes.
+function TerrainSculpt.Smooth(heights: Heights, reach: number)
+	local radius = math.max(1, math.round(reach / ArenaConfig.ColumnWidth))
+	local count = #heights
+	for _ = 1, 3 do
+		local before = table.clone(heights)
+		for column = 1, count do
+			local sum = 0
+			for near = column - radius, column + radius do
+				sum += before[math.clamp(near, 1, count)]
+			end
+			heights[column] = sum / (radius * 2 + 1)
+		end
+	end
+end
+
 function TerrainSculpt.Clamp(heights: Heights, low: number, high: number)
 	for column, height in heights do
 		heights[column] = math.clamp(height, low, high)

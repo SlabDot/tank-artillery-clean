@@ -28,7 +28,19 @@ local HudStyle = {
 		RowGap = 0.05,
 		EmptyFade = 0.55,
 		SelectedScale = 1.06,
-		DockGap = 8,
+		DockGap = 4,
+		HoverBrighten = 0.35,
+		EmptyWiggle = 6,
+		WaveStep = 0.035,
+		WaveSeconds = 0.35,
+		CloseStep = 0.012,
+		CloseSeconds = 0.14,
+		ShineSeconds = 0.45,
+		VisibleRows = 3,
+		VividSaturation = 1.3,
+		SelectedBrighten = 0.2,
+		TextShadowShade = 0.75,
+		StatsPop = 0.85,
 	},
 
 	Timing = {
@@ -39,12 +51,14 @@ local HudStyle = {
 		PressTime = 0.08,
 		ActiveSlotScale = 1.08,
 		FireReadyScale = 1.06,
+		FirePulseSeconds = 0.7,
+		FireFadeSeconds = 0.18,
+		FireIdleTextSize = UDim2.fromScale(1.05, 0.6),
 		FillSeconds = 0.25,
 	},
 
 	Motion = {
 		SlideSeconds = 0.55,
-		SlideOutSeconds = 0.2,
 		PopSeconds = 0.35,
 		PunchSeconds = 0.3,
 		ShakeSteps = 6,
@@ -59,16 +73,14 @@ local HudStyle = {
 		TickJoltFrom = 3,
 		TickJolt = 4,
 		CountSeconds = 0.45,
-		StaggerSeconds = 0.035,
 		EnterDrop = 220,
 		EnterRise = 280,
 		EnterDelay = 0.12,
 		HitShake = 7,
 		CardWiggle = 6,
 		FirePunch = 0.82,
+		LockPunch = 1.08,
 		WeaponPunch = 1.12,
-		TilePop = 0.6,
-		InventoryRise = 260,
 	},
 
 	Radius = {
@@ -86,6 +98,7 @@ local HudStyle = {
 		Black = Color3.new(0, 0, 0),
 		White = Color3.new(1, 1, 1),
 		HealthLow = Color3.fromRGB(226, 84, 76),
+		LockedText = Color3.fromRGB(175, 180, 190),
 	},
 }
 

@@ -15,7 +15,10 @@ local FUEL_GAUGE = "ProgressBar/barbkg"
 
 local Palette = HudStyle.Palette
 local Motion = HudStyle.Motion
+local Timing = HudStyle.Timing
 local changed = HudState.Changed
+
+local LOCKED_IN = "LOCKED IN"
 
 local HudDock = {}
 
@@ -30,10 +33,15 @@ local ui: {
 	angleText: TextLabel?,
 	fireButton: ImageButton?,
 	fireText: TextLabel?,
-	firePulse: UIScale?,
+	fireTextColor: Color3?,
+	fireTextSize: UDim2?,
+	fireHover: NumberValue?,
+	firePress: NumberValue?,
+	firePulse: NumberValue?,
 	fireTween: Tween?,
 } = {}
 local fireReady = false
+local lockedIn = false
 
 local function arcMask(gauge: Instance, half: string): UIGradient?
 	local arc = HudWidgets.Find(gauge, `{half}/Arc`)
@@ -82,22 +90,54 @@ local function bindDial(panel: Instance?, key: string, leftStep: number): TextLa
 	return value
 end
 
+local function settleFire(hovered: boolean, pressed: boolean)
+	local hover, press = ui.fireHover, ui.firePress
+	if hover then
+		UiTheme.Tween(hover, Motion.HoverSeconds, { Value = if hovered then Motion.HoverScale else 1 })
+	end
+	if press then
+		UiTheme.Tween(press, Timing.PressTime, { Value = if pressed then Timing.PressScale else 1 })
+	end
+end
+
+-- Hover and press only animate while a shot can actually go, so clicks on a locked or waiting button do nothing.
 local function bindFire(battle: Instance)
-	local button = HudWidgets.Find(battle, "fire_button_background/fire_button")
+	local button = HudWidgets.Find(battle, "fire_plate/fire_button")
 	if not button then
 		return
 	end
 	ui.fireButton = button
-	ui.fireText = HudWidgets.Find(button, "button_text")
-	ui.firePulse = Instance.new("UIScale")
-	ui.firePulse.Parent = button
-	HudWidgets.PressFeedback(button)
+	ui.fireText = HudWidgets.Find(button, "fire_text")
+	ui.fireTextColor = ui.fireText and ui.fireText.TextColor3
+	ui.fireTextSize = ui.fireText and ui.fireText.Size
+	ui.firePulse = HudFx.Factor(button, "ReadyPulse")
+	ui.fireHover = HudFx.Factor(button, "Hover")
+	ui.firePress = HudFx.Factor(button, "Press")
+	local hovered = false
+	button.MouseEnter:Connect(function()
+		hovered = true
+		settleFire(fireReady, false)
+	end)
+	button.MouseLeave:Connect(function()
+		hovered = false
+		settleFire(false, false)
+	end)
+	button.MouseButton1Down:Connect(function()
+		settleFire(fireReady and hovered, fireReady)
+	end)
+	button.MouseButton1Up:Connect(function()
+		settleFire(fireReady and hovered, false)
+	end)
 	button.Activated:Connect(function()
 		local current = HudState.handlers
-		if fireReady and current then
-			HudFx.Punch(button, Motion.FirePunch)
-			current.fire()
+		if not fireReady or not current then
+			return
 		end
+		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent.
+		fireReady = false
+		settleFire(false, false)
+		HudFx.Punch(button, Motion.FirePunch)
+		current.fire()
 	end)
 end
 
@@ -200,30 +240,59 @@ local function setFirePulse(on: boolean)
 	if not pulse then
 		return
 	end
-	pulse.Scale = 1
 	if on then
-		ui.fireTween = HudWidgets.Pulse(pulse, 0.7, { Scale = HudStyle.Timing.FireReadyScale })
+		pulse.Value = 1
+		ui.fireTween = HudWidgets.Pulse(pulse, Timing.FirePulseSeconds, { Value = Timing.FireReadyScale })
+	else
+		UiTheme.Tween(pulse, Timing.FireFadeSeconds, { Value = 1 })
 	end
 end
 
 function HudDock.PaintFire(view: HudTypes.View)
 	local ready = view.canFire and HudWeapons.HasAmmo(view.weaponId)
-	local state = if ready then "FIRE" elseif view.canFire then "EMPTY" else "WAIT"
+	-- canFire drops as soon as the shot is sent, so a live tank on its own turn that cannot fire has shot already.
+	-- The lock then holds through the other turns until this tank may fire again, so the button does not flicker.
+	local justShot = not view.canFire and view.myTurn and view.alive
+	if view.canFire or not view.alive then
+		lockedIn = false
+	elseif justShot then
+		lockedIn = true
+	end
+	local idle = not view.canFire
+	local state = if ready then "FIRE" elseif view.canFire then "EMPTY" elseif lockedIn then LOCKED_IN else "WAIT"
 	if not changed("fire", state) then
 		return
 	end
 	fireReady = ready
-	if ui.fireText then
-		ui.fireText.Text = state
+	local text = ui.fireText
+	if text then
+		text.Text = state
+		-- The grey states have the whole plate to themselves, so their longer words get a bigger box.
+		text.Size = if idle then Timing.FireIdleTextSize else ui.fireTextSize or text.Size
+		UiTheme.Tween(text, Timing.FireFadeSeconds, {
+			TextColor3 = if idle then Palette.LockedText else ui.fireTextColor or Palette.White,
+		})
 	end
-	if ui.fireButton then
-		ui.fireButton.ImageColor3 = if ready then Palette.White else Palette.DimImage
+	local button = ui.fireButton
+	if button then
+		-- Hiding the red art leaves the grey stone plate behind it, so a button that cannot fire reads as greyed out.
+		UiTheme.Tween(button, Timing.FireFadeSeconds, {
+			ImageTransparency = if idle then 1 else 0,
+			ImageColor3 = if view.canFire and not ready then Palette.DimImage else Palette.White,
+		})
+		if state == LOCKED_IN then
+			HudFx.Punch(button, Motion.LockPunch)
+		end
+	end
+	if not ready then
+		settleFire(false, false)
 	end
 	setFirePulse(ready)
 end
 
 function HudDock.Reset()
 	fireReady = false
+	lockedIn = false
 	setFirePulse(false)
 end
 

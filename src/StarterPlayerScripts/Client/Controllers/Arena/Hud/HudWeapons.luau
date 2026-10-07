@@ -1,5 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -14,6 +15,7 @@ local HudTypes = require(script.Parent.HudTypes)
 local HudWidgets = require(script.Parent.HudWidgets)
 
 local TILES_PER_ROW = 6
+local SHINE_NAME = "shine"
 
 local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
@@ -30,16 +32,20 @@ local ui: {
 	rowTemplate: Frame?,
 	tileTemplate: ImageLabel?,
 	button: GuiButton?,
+	face: ImageLabel?,
 	name: TextLabel?,
-	nameColor: Color3?,
-	level: TextLabel?,
-} = {}
+	ammo: TextLabel?,
+	pips: { HudTypes.Pip },
+	stats: GuiObject?,
+} = { pips = {} }
 local tiles: { [string]: HudTypes.Tile } = {}
 local rows: { Frame } = {}
 local layoutKey = ""
 local shownOrder: { string } = {}
 local gridOpen = false
 local shownUnlocks = -1
+local hoveredId: string? = nil
+local waveToken = 0
 
 function HudWeapons.HasAmmo(id: string): boolean
 	return ArenaArsenal.HasAmmo(id, HudState.lastAmmo)
@@ -47,6 +53,16 @@ end
 
 function HudWeapons.IsOpen(): boolean
 	return gridOpen
+end
+
+local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
+	return if weapon.ammo == nil then "∞" else tostring(ammo)
+end
+
+-- The tile art is grey, so a full-brightness colour keeps the tint vivid instead of muddy.
+local function tileColor(id: string): Color3
+	local hue, saturation = ArenaArsenal.RarityColor(id):ToHSV()
+	return Color3.fromHSV(hue, math.min(1, saturation * Inventory.VividSaturation), 1)
 end
 
 -- The tiles sit at the bottom of a full-screen frame, so the frame is lifted until they clear the bottom bar.
@@ -57,18 +73,88 @@ local function liftAboveDock(root: GuiObject)
 	end
 	root.Position = authored
 	local overlap = root.AbsolutePosition.Y + root.AbsoluteSize.Y - dock.AbsolutePosition.Y
-	HudFx.SetHome(root, authored - UDim2.fromOffset(0, math.max(0, overlap) + Inventory.DockGap))
+	root.Position = authored - UDim2.fromOffset(0, math.max(0, overlap) + Inventory.DockGap)
+end
+
+-- Tiles pop up diagonally from the bottom-left corner of the visible rows, one step per row and per column.
+local function waveSteps(index: number): number
+	local row = math.min(math.ceil(index / TILES_PER_ROW), Inventory.VisibleRows)
+	local column = (index - 1) % TILES_PER_ROW + 1
+	return (Inventory.VisibleRows - row) + (column - 1)
+end
+
+local function lastWaveStep(): number
+	local last = 0
+	for index in shownOrder do
+		last = math.max(last, waveSteps(index))
+	end
+	return last
+end
+
+local function restingColor(id: string): Color3
+	local color = tileColor(id)
+	return if id == HudState.selectedWeapon then color:Lerp(Palette.White, Inventory.SelectedBrighten) else color
+end
+
+local function levelOf(id: string): number
+	local levels = Loader.WeaponLevelsController
+	return if levels then levels:GetLevel(id) else 1
+end
+
+local function showLevel(pips: { HudTypes.Pip }, level: number)
+	for index, pip in pips do
+		pip.on.Visible = index <= level
+		pip.off.Visible = index > level
+	end
+end
+
+local function paintLevels()
+	for id, tile in tiles do
+		showLevel(tile.pips, levelOf(id))
+	end
 end
 
 local function animateOpen(root: GuiObject)
+	waveToken += 1
 	liftAboveDock(root)
-	HudFx.SlideIn(root, UDim2.fromOffset(0, Motion.InventoryRise), 0)
+	paintLevels()
+	local function grow(wave: NumberValue, delay: number)
+		wave.Value = 0
+		task.delay(delay, function()
+			UiTheme.Tween(wave, Inventory.WaveSeconds, { Value = 1 }, Enum.EasingStyle.Back)
+		end)
+	end
 	for index, id in shownOrder do
 		local tile = tiles[id]
 		if tile then
-			HudFx.Pop(tile.root, Motion.TilePop, index * Motion.StaggerSeconds)
+			tile.root.ImageColor3 = restingColor(id)
+			grow(HudFx.Factor(tile.root, "Wave"), waveSteps(index) * Inventory.WaveStep)
 		end
 	end
+end
+
+local function shrink(wave: NumberValue)
+	local info = TweenInfo.new(Inventory.CloseSeconds, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	TweenService:Create(wave, info, { Value = 0 }):Play()
+end
+
+local function animateClose(root: GuiObject)
+	waveToken += 1
+	local token = waveToken
+	local last = lastWaveStep() + 1
+	for index, id in shownOrder do
+		local tile = tiles[id]
+		if tile then
+			task.delay((last - waveSteps(index)) * Inventory.CloseStep, function()
+				shrink(HudFx.Factor(tile.root, "Wave"))
+			end)
+		end
+	end
+	task.delay(last * Inventory.CloseStep + Inventory.CloseSeconds, function()
+		if waveToken == token and not gridOpen then
+			root.Visible = false
+		end
+	end)
 end
 
 function HudWeapons.SetGridOpen(open: boolean)
@@ -79,17 +165,16 @@ function HudWeapons.SetGridOpen(open: boolean)
 		root.Visible = true
 		animateOpen(root)
 	elseif root and not open and wasOpen then
-		HudFx.SlideOut(root, UDim2.fromOffset(0, Motion.InventoryRise), function()
-			if not gridOpen then
-				root.Visible = false
-			end
-		end)
+		animateClose(root)
 	end
 	if ui.dismiss then
 		ui.dismiss.Visible = open
 	end
 	if open and list then
 		list.CanvasPosition = Vector2.zero
+	end
+	if open then
+		hoveredId = nil
 	end
 	HudState.bottomCover = if open then list else nil
 end
@@ -102,11 +187,58 @@ local function pickWeapon(id: string)
 	HudWeapons.SetGridOpen(false)
 end
 
+local function shadeText(labels: { TextLabel? }, id: string)
+	local shadow = tileColor(id):Lerp(Palette.Black, Inventory.TextShadowShade)
+	for _, label in labels do
+		local stroke = label and label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Color = shadow
+		end
+	end
+end
+
+local function paintIcon(parent: Instance, color: Color3)
+	local icon = parent:FindFirstChild("weapon_icon")
+	if not icon then
+		return
+	end
+	for _, part in icon:GetChildren() do
+		if part:IsA("UIStroke") then
+			part.Color = color
+		elseif part:IsA("Frame") then
+			part.BackgroundColor3 = color
+		end
+	end
+end
+
+local function rarityName(weapon: WeaponConfig.Weapon): string
+	for _, info in WeaponConfig.Rarities do
+		if info.id == weapon.rarity then
+			return string.upper(info.name)
+		end
+	end
+	return string.upper(weapon.rarity)
+end
+
+local function findPips(root: Instance): { HudTypes.Pip }
+	local pips = {}
+	local holder = root:FindFirstChild("level_pips")
+	for index = 1, WeaponUpgradeConfig.MaxLevel do
+		local pip = holder and holder:FindFirstChild(`pip_{index}`)
+		local on = pip and pip:FindFirstChild("on")
+		local off = pip and pip:FindFirstChild("off")
+		if on and off and on:IsA("GuiObject") and off:IsA("GuiObject") then
+			table.insert(pips, { on = on, off = off })
+		end
+	end
+	return pips
+end
+
 local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 	local weapon = WeaponConfig.Weapons[id]
 	local root = template:Clone()
 	root.Name = id
-	root.ImageColor3 = ArenaArsenal.RarityColor(id)
+	root.ImageColor3 = tileColor(id)
 	local name = root:FindFirstChild("name_label")
 	local count = root:FindFirstChild("number_label")
 	if not name or not count or not name:IsA("TextLabel") or not count:IsA("TextLabel") then
@@ -122,13 +254,43 @@ local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = root.ZIndex + 2,
 	}, root)
+	local shine = root:FindFirstChild(SHINE_NAME)
+	local shineGradient = shine and shine:FindFirstChildOfClass("UIGradient")
 	hit.Activated:Connect(function()
 		if HudWeapons.HasAmmo(id) then
 			pickWeapon(id)
+			return
+		end
+		Sfx.Play("ErrorSound")
+		HudFx.Wiggle(root, Inventory.EmptyWiggle)
+	end)
+	hit.MouseEnter:Connect(function()
+		hoveredId = id
+		if HudWeapons.HasAmmo(id) then
+			Sfx.Play("UI_Hover")
+			local lit = tileColor(id):Lerp(Palette.White, Inventory.HoverBrighten)
+			UiTheme.Tween(root, Motion.HoverSeconds, { ImageColor3 = lit })
+			if shineGradient then
+				shineGradient.Offset = Vector2.new(-1, 0)
+				UiTheme.Tween(shineGradient, Inventory.ShineSeconds, { Offset = Vector2.new(1, 0) })
+			end
+		end
+	end)
+	hit.MouseLeave:Connect(function()
+		UiTheme.Tween(root, Motion.HoverSeconds, { ImageColor3 = restingColor(id) })
+		if hoveredId == id then
+			hoveredId = nil
 		end
 	end)
 	HudWidgets.PressFeedback(hit, root)
-	return { root = root, name = name, count = count, pop = UiTheme.New("UIScale", { Name = "Selected" }, root) }
+	shadeText({ name, count }, id)
+	return {
+		root = root,
+		name = name,
+		count = count,
+		pop = HudFx.Factor(root, "Selected"),
+		pips = findPips(root),
+	}
 end
 
 local function fitRowGap(list: ScrollingFrame, layout: UIListLayout)
@@ -137,6 +299,18 @@ local function fitRowGap(list: ScrollingFrame, layout: UIListLayout)
 		layout.Padding = UDim.new(0, math.floor(list.AbsoluteSize.Y * Inventory.RowGap))
 	end
 	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(apply)
+	apply()
+end
+
+-- AutomaticCanvasSize ignores rows sized by UIAspectRatioConstraint, so the canvas follows the layout instead.
+local function fitCanvas(list: ScrollingFrame, layout: UIListLayout)
+	local padding = list:FindFirstChildOfClass("UIPadding")
+	local function apply()
+		local inset = if padding then padding.PaddingTop.Offset + padding.PaddingBottom.Offset else 0
+		list.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + inset)
+	end
+	list.AutomaticCanvasSize = Enum.AutomaticSize.None
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(apply)
 	apply()
 end
 
@@ -166,6 +340,7 @@ function HudWeapons.Bind(gui: Instance)
 	local layout = list:FindFirstChildOfClass("UIListLayout")
 	if layout then
 		fitRowGap(list, layout)
+		fitCanvas(list, layout)
 	end
 	-- Sits beside the root, not in it: the root's UIListLayout would stack it above the tiles.
 	local dismiss: TextButton = UiTheme.New("TextButton", {
@@ -181,7 +356,10 @@ function HudWeapons.Bind(gui: Instance)
 	end)
 	ui.dismiss = dismiss
 	for _, id in ArenaArsenal.Ordered() do
-		tiles[id] = makeTile(ui.tileTemplate :: ImageLabel, id)
+		local made = makeTile(ui.tileTemplate :: ImageLabel, id)
+		if made then
+			tiles[id] = made
+		end
 	end
 	root.Visible = false
 end
@@ -197,22 +375,69 @@ local function bindToggle(button: GuiButton)
 	end)
 end
 
+local function showStats(open: boolean)
+	local stats = ui.stats
+	if not stats or stats.Visible == open then
+		return
+	end
+	stats.Visible = open
+	if open then
+		HudFx.Pop(stats, Inventory.StatsPop)
+	end
+end
+
+-- Hover shows the stats; a tap toggles them, since touch screens have no hover.
+local function bindStats(button: GuiButton)
+	HudFx.Hover(button)
+	button.MouseEnter:Connect(function()
+		showStats(true)
+	end)
+	button.MouseLeave:Connect(function()
+		showStats(false)
+	end)
+	button.Activated:Connect(function()
+		local stats = ui.stats
+		showStats(not (stats and stats.Visible))
+	end)
+end
+
+local function paintStats(weapon: WeaponConfig.Weapon)
+	local stats = ui.stats
+	if not stats then
+		return
+	end
+	local function set(name: string, text: string)
+		local label = stats:FindFirstChild(name)
+		if label and label:IsA("TextLabel") then
+			label.Text = text
+		end
+	end
+	set("stats_name", string.upper(weapon.name))
+	set("stats_rarity", rarityName(weapon))
+	set("stats_blurb", weapon.blurb)
+	set("stats_damage", tostring(weapon.damage))
+	set("stats_radius", tostring(weapon.radius))
+	set("stats_ammo", ammoText(weapon, HudState.lastAmmo[weapon.id] or 0))
+	local rarity = stats:FindFirstChild("stats_rarity")
+	if rarity and rarity:IsA("TextLabel") then
+		rarity.TextColor3 = ArenaArsenal.RarityColor(weapon.id)
+	end
+end
+
 function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiButton?)
 	if weaponButton then
 		ui.button = weaponButton
-		local name = HudWidgets.Find(weaponButton, "weapon_text_1")
-		ui.name = name
-		ui.nameColor = name and name.TextColor3
-		ui.level = HudWidgets.Find(weaponButton, "weapon_text_2")
-		bindToggle(weaponButton)
+		local face = HudWidgets.Find(weaponButton, "selected_tile")
+		ui.face = face
+		ui.name = face and HudWidgets.Find(face, "name_label")
+		ui.ammo = face and HudWidgets.Find(face, "number_label")
+		ui.pips = if face then findPips(face) else {}
+		ui.stats = HudWidgets.Find(weaponButton, "weapon_stats")
+		bindStats(weaponButton)
 	end
 	if inventoryButton then
 		bindToggle(inventoryButton)
 	end
-end
-
-local function ammoText(weapon: WeaponConfig.Weapon, ammo: number): string
-	return if weapon.ammo == nil then "∞" else tostring(ammo)
 end
 
 -- Mirrors the server's ammo table exactly: a missing key means the weapon did not come to this match.
@@ -290,8 +515,10 @@ local function paintTiles(weaponId: string)
 		tile.root.ImageTransparency = fade
 		tile.name.TextTransparency = fade
 		tile.count.TextTransparency = fade
-		tile.name.TextColor3 = if id == weaponId then Colors.Accent else Palette.White
-		tile.pop.Scale = if id == weaponId then Inventory.SelectedScale else 1
+		if id ~= hoveredId then
+			tile.root.ImageColor3 = restingColor(id)
+		end
+		UiTheme.Tween(tile.pop, Motion.HoverSeconds, { Value = if id == weaponId then Inventory.SelectedScale else 1 })
 	end
 end
 
@@ -305,16 +532,20 @@ function HudWeapons.Paint(view: HudTypes.View)
 	if not weapon then
 		return
 	end
-	local name = ui.name
-	if name then
-		HudWidgets.SetText(name, string.upper(weapon.name))
-		name.TextColor3 = if HudWeapons.HasAmmo(weapon.id) then ui.nameColor or Colors.Text else Colors.Bad
+	local fade = if HudWeapons.HasAmmo(weapon.id) then 0 else Inventory.EmptyFade
+	if ui.face then
+		ui.face.ImageTransparency = fade
+		paintIcon(ui.face, tileColor(weapon.id))
 	end
-	if ui.level then
-		local levels = Loader.WeaponLevelsController
-		local level = if levels then levels:GetLevel(weapon.id) else 1
-		HudWidgets.SetText(ui.level, `LVL {level}/{WeaponUpgradeConfig.MaxLevel}`)
+	if ui.name then
+		HudWidgets.SetText(ui.name, string.upper(weapon.name))
+		ui.name.TextTransparency = fade
 	end
+	if ui.ammo then
+		HudWidgets.SetText(ui.ammo, ammoText(weapon, HudState.lastAmmo[weapon.id] or 0))
+	end
+	showLevel(ui.pips, levelOf(weapon.id))
+	paintStats(weapon)
 	paintTiles(view.weaponId)
 	if weapon.id ~= HudState.shownWeapon then
 		if HudState.shownWeapon ~= "" and ui.button then

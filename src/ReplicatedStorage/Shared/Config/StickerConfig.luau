@@ -4,6 +4,8 @@ export type Sticker = {
 	id: string,
 	image: string,
 	sound: string?,
+	-- A template in ReplicatedStorage.Assets.Emojis; shown instead of the flat sticker when present.
+	vfx: string?,
 }
 
 local StickerConfig = {}
@@ -15,6 +17,9 @@ StickerConfig.Pop = {
 	Size = 96,
 	StudsOffsetY = 16,
 	FloatStuds = 4,
+	-- The emoji effect rises this many of its own heights over the show, and pops this far past full size.
+	FloatSizes = 0.5,
+	Overshoot = 1.2,
 	PopSeconds = 0.3,
 	FadeSeconds = 0.5,
 	DimTransparency = 0.6,
@@ -24,16 +29,16 @@ StickerConfig.Pop = {
 }
 
 StickerConfig.List = {
-	{ id = "Sticker1", image = "rbxassetid://123102584484633", sound = "Sticker_EvilLaugh" },
-	{ id = "Sticker2", image = "rbxassetid://96713847975417", sound = "Sticker_Angry" },
-	{ id = "Sticker3", image = "rbxassetid://108547708609649", sound = "Sticker_HeartKiss" },
-	{ id = "Sticker4", image = "rbxassetid://108921496459111", sound = "Sticker_SkullBruh" },
-	{ id = "Sticker5", image = "rbxassetid://92942361330627", sound = "Sticker_LoudLaugh" },
-	{ id = "Sticker6", image = "rbxassetid://105082890350262", sound = "Sticker_Sunglasses" },
-	{ id = "Sticker7", image = "rbxassetid://104927182463906", sound = "Sticker_Crying" },
-	{ id = "Sticker8", image = "rbxassetid://121576874124151", sound = "Sticker_Sleepy" },
-	{ id = "Sticker9", image = "rbxassetid://73261678279968", sound = "Sticker_Clown" },
-	{ id = "Sticker10", image = "rbxassetid://80061171672157", sound = "Sticker_Shocked" },
+	{ id = "Sticker1", image = "rbxassetid://123102584484633", sound = "Sticker_EvilLaugh", vfx = "devil" },
+	{ id = "Sticker2", image = "rbxassetid://96713847975417", sound = "Sticker_Angry", vfx = "angry" },
+	{ id = "Sticker3", image = "rbxassetid://108547708609649", sound = "Sticker_HeartKiss", vfx = "heart" },
+	{ id = "Sticker4", image = "rbxassetid://108921496459111", sound = "Sticker_SkullBruh", vfx = "skul" },
+	{ id = "Sticker5", image = "rbxassetid://92942361330627", sound = "Sticker_LoudLaugh", vfx = "joy" },
+	{ id = "Sticker6", image = "rbxassetid://105082890350262", sound = "Sticker_Sunglasses", vfx = "glasses" },
+	{ id = "Sticker7", image = "rbxassetid://104927182463906", sound = "Sticker_Crying", vfx = "sob" },
+	{ id = "Sticker8", image = "rbxassetid://121576874124151", sound = "Sticker_Sleepy", vfx = "zzz" },
+	{ id = "Sticker9", image = "rbxassetid://73261678279968", sound = "Sticker_Clown", vfx = "clown" },
+	{ id = "Sticker10", image = "rbxassetid://80061171672157", sound = "Sticker_Shocked", vfx = "SCREAM" },
 } :: { Sticker }
 
 return StickerConfig

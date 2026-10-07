@@ -11,21 +11,49 @@ local HudFx = {}
 
 local homes: { [GuiObject]: UDim2 } = {}
 local shakeTokens: { [GuiObject]: number } = {}
+local scaleFactors: { [GuiObject]: { [string]: NumberValue } } = {}
 
-local function scaleOf(target: GuiObject, name: string): UIScale
-	local existing = target:FindFirstChild(name)
-	if existing and existing:IsA("UIScale") then
+-- Roblox applies only one UIScale per object, so every effect is a factor multiplied into a single shared one.
+function HudFx.Factor(target: GuiObject, name: string): NumberValue
+	local factors = scaleFactors[target]
+	if not factors then
+		local newFactors: { [string]: NumberValue } = {}
+		factors = newFactors
+		scaleFactors[target] = newFactors
+		target.Destroying:Once(function()
+			scaleFactors[target] = nil
+		end)
+	end
+	local existing = factors[name]
+	if existing then
 		return existing
 	end
-	return UiTheme.New("UIScale", { Name = name }, target)
+	local scale = target:FindFirstChild("FxScale")
+	if not scale or not scale:IsA("UIScale") then
+		scale = UiTheme.New("UIScale", { Name = "FxScale" }, target)
+	end
+	local shared = scale :: UIScale
+	local factor = Instance.new("NumberValue")
+	factor.Name = name
+	factor.Value = 1
+	factor.Parent = shared
+	factors[name] = factor
+	factor.Changed:Connect(function()
+		local product = 1
+		for _, other in factors do
+			product *= other.Value
+		end
+		shared.Scale = product
+	end)
+	return factor
+end
+
+local function scaleOf(target: GuiObject, name: string): NumberValue
+	return HudFx.Factor(target, name)
 end
 
 function HudFx.Remember(target: GuiObject)
 	homes[target] = homes[target] or target.Position
-end
-
-function HudFx.SetHome(target: GuiObject, home: UDim2)
-	homes[target] = home
 end
 
 -- Slides a remembered element from an offset back to its authored position.
@@ -38,32 +66,18 @@ function HudFx.SlideIn(target: GuiObject, from: UDim2, delay: number)
 	end)
 end
 
-function HudFx.SlideOut(target: GuiObject, to: UDim2, onDone: (() -> ())?)
-	HudFx.Remember(target)
-	local tween = UiTheme.Tween(target, Motion.SlideOutSeconds, { Position = homes[target] + to })
-	tween.Completed:Once(function(state)
-		if state ~= Enum.PlaybackState.Completed then
-			return
-		end
-		if onDone then
-			onDone()
-		end
-		target.Position = homes[target]
-	end)
-end
-
 function HudFx.Pop(target: GuiObject, from: number, delay: number?)
 	local scale = scaleOf(target, "FxPop")
-	scale.Scale = from
+	scale.Value = from
 	task.delay(delay or 0, function()
-		UiTheme.Tween(scale, Motion.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+		UiTheme.Tween(scale, Motion.PopSeconds, { Value = 1 }, Enum.EasingStyle.Back)
 	end)
 end
 
 function HudFx.Punch(target: GuiObject, amount: number)
 	local scale = scaleOf(target, "FxPunch")
-	scale.Scale = amount
-	UiTheme.Tween(scale, Motion.PunchSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+	scale.Value = amount
+	UiTheme.Tween(scale, Motion.PunchSeconds, { Value = 1 }, Enum.EasingStyle.Back)
 end
 
 function HudFx.Shake(target: GuiObject, strength: number)
@@ -118,23 +132,23 @@ end
 function HudFx.Hover(button: GuiButton, target: GuiObject?)
 	local body = target or button
 	local scale = scaleOf(body, "FxHover")
-	local icons: { { image: ImageLabel, scale: UIScale } } = {}
+	local icons: { { image: ImageLabel, scale: NumberValue } } = {}
 	for _, child in body:GetChildren() do
 		if child:IsA("ImageLabel") and string.find(string.lower(child.Name), "icon") then
 			table.insert(icons, { image = child, scale = scaleOf(child, "FxIcon") })
 		end
 	end
 	button.MouseEnter:Connect(function()
-		UiTheme.Tween(scale, Motion.HoverSeconds, { Scale = Motion.HoverScale })
+		UiTheme.Tween(scale, Motion.HoverSeconds, { Value = Motion.HoverScale })
 		for _, icon in icons do
-			UiTheme.Tween(icon.scale, Motion.IconSeconds, { Scale = Motion.IconScale }, Enum.EasingStyle.Back)
+			UiTheme.Tween(icon.scale, Motion.IconSeconds, { Value = Motion.IconScale }, Enum.EasingStyle.Back)
 			UiTheme.Tween(icon.image, Motion.IconSeconds, { Rotation = Motion.IconTilt }, Enum.EasingStyle.Back)
 		end
 	end)
 	button.MouseLeave:Connect(function()
-		UiTheme.Tween(scale, Motion.HoverSeconds, { Scale = 1 })
+		UiTheme.Tween(scale, Motion.HoverSeconds, { Value = 1 })
 		for _, icon in icons do
-			UiTheme.Tween(icon.scale, Motion.HoverSeconds, { Scale = 1 })
+			UiTheme.Tween(icon.scale, Motion.HoverSeconds, { Value = 1 })
 			UiTheme.Tween(icon.image, Motion.HoverSeconds, { Rotation = 0 })
 		end
 	end)

@@ -71,12 +71,12 @@ end
 
 function HudWidgets.PressFeedback(button: GuiButton, target: GuiObject?)
 	HudFx.Hover(button, target)
-	local press = UiTheme.New("UIScale", { Name = "Press" }, target or button)
+	local press = HudFx.Factor(target or button, "Press")
 	button.MouseButton1Down:Connect(function()
-		UiTheme.Tween(press, Timing.PressTime, { Scale = Timing.PressScale })
+		UiTheme.Tween(press, Timing.PressTime, { Value = Timing.PressScale })
 	end)
 	local function release()
-		UiTheme.Tween(press, Timing.PressTime * 2, { Scale = 1 })
+		UiTheme.Tween(press, Timing.PressTime * 2, { Value = 1 })
 	end
 	button.MouseButton1Up:Connect(release)
 	button.MouseLeave:Connect(release)

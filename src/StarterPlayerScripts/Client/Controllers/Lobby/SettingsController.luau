@@ -475,7 +475,7 @@ local function bindStats(janitor: any, addFrame: AddFrame, rowTemplate: GuiObjec
 				cell.value.Text = stat.read(snapshot)
 			end
 		end
-	end))
+	end), "Disconnect")
 	RequestPlayerStats:Fire({})
 end
 

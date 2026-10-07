@@ -57,6 +57,14 @@ export type Slot = {
 	lastTotal: number,
 }
 
-export type Tile = { root: ImageLabel, name: TextLabel, count: TextLabel, pop: UIScale }
+export type Pip = { on: GuiObject, off: GuiObject }
+
+export type Tile = {
+	root: ImageLabel,
+	name: TextLabel,
+	count: TextLabel,
+	pop: NumberValue,
+	pips: { Pip },
+}
 
 return {}

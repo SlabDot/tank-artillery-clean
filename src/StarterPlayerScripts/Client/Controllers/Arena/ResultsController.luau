@@ -21,6 +21,7 @@ local HudFolder = script.Parent:WaitForChild("Hud")
 local HudFx = require(HudFolder:WaitForChild("HudFx"))
 local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
 local ResultSplash = require(script.Parent:WaitForChild("View"):WaitForChild("ResultSplash"))
+local VictoryStage = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryStage"))
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
@@ -371,6 +372,7 @@ end
 
 local function hideSplashes()
 	splashToken += 1
+	VictoryStage.Hide()
 	for _, splash in splashes do
 		ResultSplash.Hide(splash.motion)
 	end
@@ -401,8 +403,9 @@ local function bindSplash(key: string, spec: { gui: string, root: string, level:
 		return
 	end
 	local level = childAt(frame, spec.level)
-	local bar = childAt(frame, { "Background", XP_BAR, "BarMoving" })
-	local xpText = bar and bar:FindFirstChild("xp_text")
+	local track = childAt(frame, { "Background", XP_BAR })
+	local bar = track and track:FindFirstChild("BarMoving")
+	local xpText = track and track:FindFirstChild("xp_text", true)
 	local motion = ResultSplash.Bind(frame, spec.level[2])
 	ResultSplash.Hide(motion)
 	splashes[key] = {
@@ -457,6 +460,47 @@ local function playXp(splash: Splash, data: { [string]: any }, token: number, de
 	end)
 end
 
+local function playSplash(key: string, splash: Splash, data: { [string]: any }, token: number, seconds: number)
+	playResultSound(key)
+	local fillDelay = ResultSplash.Play(splash.motion)
+	playXp(splash, data, token, fillDelay)
+	task.delay(seconds, function()
+		if splashToken ~= token then
+			return
+		end
+		VictoryStage.DropCards()
+		ResultSplash.Leave(splash.motion)
+		show(data, false)
+	end)
+end
+
+-- The won splash has no backdrop of its own: it plays over the victory scene, which is built behind the
+-- transition doors because the rebuilt ground takes a moment to load.
+local function playVictory(splash: Splash, data: { [string]: any }, token: number)
+	local doors = Loader.TransitionController
+	doors:Cover(function()
+		if splashToken ~= token then
+			return
+		end
+		if not VictoryStage.Build(splash.motion.root) then
+			doors:Uncover()
+			show(data, true)
+			return
+		end
+		VictoryStage.WhenReady(function()
+			if splashToken ~= token then
+				return
+			end
+			doors:Uncover(function()
+				if splashToken == token then
+					VictoryStage.Reveal()
+					playSplash("Won", splash, data, token, ResultsConfig.Stage.Seconds)
+				end
+			end)
+		end)
+	end)
+end
+
 local function showSplash(key: string, data: { [string]: any }): boolean
 	local splash = splashes[key]
 	if not splash then
@@ -464,15 +508,17 @@ local function showSplash(key: string, data: { [string]: any }): boolean
 	end
 	hideSplashes()
 	local token = splashToken
-	playResultSound(key)
-	local fillDelay = ResultSplash.Play(splash.motion)
-	playXp(splash, data, token, fillDelay)
-	task.delay(ResultsConfig.Splash.Seconds, function()
-		if splashToken ~= token then
-			return
+	if key ~= "Won" then
+		playSplash(key, splash, data, token, ResultsConfig.Splash.Seconds)
+		return true
+	end
+	if not VictoryStage.CanShow() then
+		return false
+	end
+	task.delay(ResultsConfig.Stage.CloseDelay, function()
+		if splashToken == token then
+			playVictory(splash, data, token)
 		end
-		ResultSplash.Leave(splash.motion)
-		show(data, false)
 	end)
 	return true
 end

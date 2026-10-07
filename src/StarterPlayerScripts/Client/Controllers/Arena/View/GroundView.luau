@@ -593,6 +593,11 @@ function GroundView.Build(container: Instance, seed: number)
 	end
 end
 
+-- Part ground is drawn by the time Build returns; mesh ground streams in a moment later.
+function GroundView.IsDrawn(): boolean
+	return not GroundMesh.Active() or GroundMesh.Drawn()
+end
+
 -- A column's height also moves the curve's tangents at its neighbours, so one more column segment
 -- each side is repainted.
 function GroundView.Dig(first: number, last: number)

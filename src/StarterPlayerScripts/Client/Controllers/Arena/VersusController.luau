@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -41,6 +42,7 @@ local deathmatch: DeathmatchBanner.Banner? = nil
 local logoPop: UIScale? = nil
 local sides: { { image: GuiObject, home: UDim2, from: UDim2, sheet: GuiObject?, mirrored: boolean } } = {}
 local shownMatch: number? = nil
+local countdownMatch: number? = nil
 local playToken = 0
 local showing = false
 local exiting = false
@@ -166,6 +168,7 @@ local function onRoundState(data: any)
 		return
 	end
 	local inMatch = RoundView.InMatch(data, Players.LocalPlayer.UserId)
+	countdownMatch = if data.phase == "Countdown" and inMatch then data.matchId else nil
 	if data.phase == "Active" and inMatch then
 		leave()
 		return
@@ -174,14 +177,22 @@ local function onRoundState(data: any)
 		hide()
 		return
 	end
-	if data.matchId ~= shownMatch then
-		shownMatch = data.matchId
-		if data.mode == DEATHMATCH_MODE and deathmatch then
+	if data.matchId == shownMatch then
+		return
+	end
+	shownMatch = data.matchId
+	local matchId, mode = data.matchId, data.mode
+	-- The arena loads behind the transition doors; the splash plays as they open, not unseen behind them.
+	Loader.TransitionController:WhenOpen(function()
+		if countdownMatch ~= matchId then
+			return
+		end
+		if mode == DEATHMATCH_MODE and deathmatch then
 			playDeathmatch(deathmatch)
 		else
 			play()
 		end
-	end
+	end)
 end
 
 local function bind(): boolean

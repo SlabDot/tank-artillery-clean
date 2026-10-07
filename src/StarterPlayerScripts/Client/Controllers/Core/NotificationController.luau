@@ -1,30 +1,26 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
 
 local Notify = Packet("Notify")
 
-local Colors = UiTheme.Colors
-
-local DISPLAY_ORDER = 100
+local GUI_NAME = "Notifications"
+local ROOT_NAME = "Toasts"
+local TEMPLATE_NAME = "toast"
+local TEXT_NAME = "text"
 local HOLD_SECONDS = 2.2
-local FADE_SECONDS = 0.35
+local EXIT_SECONDS = 0.2
 local MAX_VISIBLE = 3
 local ENTER_FROM = 0.7
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
-local KIND_COLORS: { [string]: Color3 } = {
-	error = Colors.Bad,
-	success = Colors.Good,
-	purchase = Colors.Good,
-	warn = Colors.Accent,
-}
 local KIND_SOUNDS: { [string]: string } = {
 	error = "ErrorSound",
 	success = "Success",
@@ -34,106 +30,91 @@ local KIND_SOUNDS: { [string]: string } = {
 local NotificationController = {}
 
 local janitor = Janitor.new()
-local containers: { top: Frame?, bottom: Frame? } = { top = nil, bottom = nil }
-local live: { top: { Frame }, bottom: { Frame } } = { top = {}, bottom = {} }
+local ui: { top: GuiObject?, bottom: GuiObject?, templates: { [string]: GuiObject } } = {
+	top = nil,
+	bottom = nil,
+	templates = {},
+}
+local live: { top: { GuiObject }, bottom: { GuiObject } } = { top = {}, bottom = {} }
+local order = 0
 local lastBottomText = ""
 local lastBottomAt = 0
 
-local function ensureContainers()
-	if containers.top then
-		return
-	end
-	local gui = janitor:Add(UiTheme.Screen("Notifications", DISPLAY_ORDER, false), "Destroy") :: ScreenGui
-
-	local top = UiTheme.Frame(gui, UDim2.fromOffset(460, 200), UDim2.new(0.5, 0, 0, 76), nil, "Top")
-	top.AnchorPoint = Vector2.new(0.5, 0)
-	top.BackgroundTransparency = 1
-	UiTheme.BindScale(top)
-	UiTheme.New("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		Padding = UDim.new(0, 6),
-	}, top)
-
-	local bottom = UiTheme.Frame(gui, UDim2.fromOffset(460, 200), UDim2.new(0.5, 0, 1, -210), nil, "Bottom")
-	bottom.AnchorPoint = Vector2.new(0.5, 1)
-	bottom.BackgroundTransparency = 1
-	UiTheme.BindScale(bottom)
-	UiTheme.New("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Bottom,
-		Padding = UDim.new(0, 6),
-	}, bottom)
-
-	containers.top, containers.bottom = top, bottom
-end
-
-local function fadeOut(toast: Frame)
+local function dismiss(toast: GuiObject)
 	if not toast.Parent then
 		return
 	end
-	local info = TweenInfo.new(FADE_SECONDS)
-	TweenService:Create(toast, info, { BackgroundTransparency = 1 }):Play()
-	for _, descendant in toast:GetDescendants() do
-		if descendant:IsA("TextLabel") then
-			TweenService:Create(descendant, info, { TextTransparency = 1 }):Play()
-		elseif descendant:IsA("UIStroke") then
-			TweenService:Create(descendant, info, { Transparency = 1 }):Play()
-		elseif descendant:IsA("Frame") then
-			TweenService:Create(descendant, info, { BackgroundTransparency = 1 }):Play()
-		end
+	local info = TweenInfo.new(EXIT_SECONDS, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	local scale = toast:FindFirstChildOfClass("UIScale")
+	if scale then
+		TweenService:Create(scale, info, { Scale = 0 }):Play()
 	end
-	task.delay(FADE_SECONDS + 0.05, function()
+	if toast:IsA("CanvasGroup") then
+		TweenService:Create(toast, info, { GroupTransparency = 1 }):Play()
+	end
+	task.delay(EXIT_SECONDS + 0.05, function()
 		toast:Destroy()
 	end)
 end
 
-local function makeToast(parent: Frame, text: string, kind: string?): Frame
-	local toast = UiTheme.Frame(parent, UDim2.fromOffset(0, 40), nil, Colors.Ink, "Toast")
-	toast.AutomaticSize = Enum.AutomaticSize.X
-	toast.BackgroundTransparency = 0.12
-	UiTheme.Corner(toast)
-	UiTheme.Stroke(toast, Colors.Stroke, 1.5, 0.3)
-	UiTheme.New("UIPadding", { PaddingLeft = UDim.new(0, 20), PaddingRight = UDim.new(0, 16) }, toast)
+local function templateFor(kind: string?): GuiObject?
+	return ui.templates[`{TEMPLATE_NAME}_{kind or ""}`] or ui.templates[TEMPLATE_NAME]
+end
 
-	local stripe = UiTheme.Frame(toast, UDim2.new(0, 5, 1, -12), UDim2.fromOffset(-14, 6), KIND_COLORS[kind or ""] or Colors.Blue)
-	UiTheme.Corner(stripe, UDim.new(0.5, 0))
-
-	local label = UiTheme.Label(toast, {
-		text = text,
-		size = UDim2.new(0, 0, 1, 0),
-		textSize = 16,
-	})
-	label.AutomaticSize = Enum.AutomaticSize.X
-	label.TextTruncate = Enum.TextTruncate.None
-	return toast
+local function bindScreen(gui: Instance)
+	local root = gui:FindFirstChild(ROOT_NAME)
+	if not root then
+		warn(`[NotificationController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		return
+	end
+	local top, bottom = root:FindFirstChild("top"), root:FindFirstChild("bottom")
+	ui.top = if top and top:IsA("GuiObject") then top else nil
+	ui.bottom = if bottom and bottom:IsA("GuiObject") then bottom else ui.top
+	for _, child in root:GetChildren() do
+		if child:IsA("GuiObject") and string.sub(child.Name, 1, #TEMPLATE_NAME) == TEMPLATE_NAME then
+			child.Visible = false
+			ui.templates[child.Name] = child
+		end
+	end
+	if not ui.top or not ui.templates[TEMPLATE_NAME] then
+		warn(`[NotificationController] {GUI_NAME}/{ROOT_NAME} needs a 'top' frame and a '{TEMPLATE_NAME}' template`)
+	end
 end
 
 function NotificationController:Show(text: string, kind: string?, bottom: boolean?)
-	ensureContainers()
-	local container = if bottom then containers.bottom else containers.top
-	if not container then
+	local container = if bottom then ui.bottom else ui.top
+	local template = templateFor(kind)
+	if not container or not template then
 		return
 	end
 	Sfx.Play(KIND_SOUNDS[kind or ""] or "Notification")
 
-	local toasts = if bottom then live.bottom else live.top
-	local toast = makeToast(container, tostring(text), kind)
+	local toast = template:Clone()
+	local label = toast:FindFirstChild(TEXT_NAME, true)
+	if label and (label:IsA("TextLabel") or label:IsA("TextButton")) then
+		label.Text = tostring(text)
+	end
+	order += 1
+	toast.LayoutOrder = order
+	toast.Name = TEMPLATE_NAME
+	toast.Visible = true
+	toast.Parent = container
 	UiMotion.Pop(toast, ENTER_FROM)
 	if kind == "error" then
 		UiMotion.Shake(toast)
 	end
+
+	local toasts = if bottom then live.bottom else live.top
 	table.insert(toasts, toast)
 	while #toasts > MAX_VISIBLE do
-		fadeOut(table.remove(toasts, 1) :: Frame)
+		dismiss(table.remove(toasts, 1) :: GuiObject)
 	end
 	task.delay(HOLD_SECONDS, function()
 		local index = table.find(toasts, toast)
 		if index then
 			table.remove(toasts, index)
 		end
-		fadeOut(toast)
+		dismiss(toast)
 	end)
 end
 
@@ -150,12 +131,16 @@ end
 function NotificationController:Init() end
 
 function NotificationController:Start()
-	ensureContainers()
 	janitor:Add(Notify.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and type(data.text) == "string" then
 			self:Show(data.text, if type(data.kind) == "string" then data.kind else nil)
 		end
 	end), "Disconnect")
+	if not StarterGui:FindFirstChild(GUI_NAME) then
+		warn(`[NotificationController] StarterGui.{GUI_NAME} is not authored; notifications are hidden`)
+		return
+	end
+	bindScreen(ClientReady.WaitForGui(GUI_NAME))
 end
 
 return NotificationController

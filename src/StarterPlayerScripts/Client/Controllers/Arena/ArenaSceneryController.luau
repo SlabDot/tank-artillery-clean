@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -198,9 +199,17 @@ function ArenaSceneryController:Init() end
 
 function ArenaSceneryController:Start()
 	ArenaState.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" then
-			build(data)
+		if type(data) ~= "table" then
+			return
 		end
+		-- A new arena's sky and lighting would show in the lobby, so they wait for the transition doors.
+		if built or not isParticipant(data.tanks) then
+			build(data)
+			return
+		end
+		Loader.TransitionController:Cover(function()
+			build(data)
+		end)
 	end)
 	BlastResolved.OnClientEvent:Connect(onBlast)
 	TurnState.OnClientEvent:Connect(onTurn)

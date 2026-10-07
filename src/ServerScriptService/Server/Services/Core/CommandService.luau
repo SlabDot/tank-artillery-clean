@@ -8,6 +8,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
@@ -46,7 +47,7 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n]"
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -280,6 +281,32 @@ handlers["weapons"] = function(player, args)
 	end
 	sendTank(tank)
 	reply(player, `Every weapon x{count} for this match`, "success")
+end
+
+-- Destroys every enemy tank so the round ends through the normal path and plays the win screen.
+handlers["win"] = function(player)
+	local tank = ownTank(player)
+	if not tank then return end
+	local Round = Loader.RoundService
+	if Round:GetPhase() ~= "Active" then
+		reply(player, "The match has to be in progress", "error")
+		return
+	end
+	local count = 0
+	for _, other in Loader.ArenaService:Tanks() do
+		local victim = other.player
+		if other == tank or not other.alive or (victim and Round:AreTeammates(player, victim)) then
+			continue
+		end
+		other.health = 0
+		other.alive = false
+		sendTank(other)
+		if victim then
+			GameEvents.TankDestroyed:Fire(victim, nil)
+		end
+		count += 1
+	end
+	reply(player, `Destroyed {count} enemy tank(s)`, "success")
 end
 
 handlers["reset"] = doReset

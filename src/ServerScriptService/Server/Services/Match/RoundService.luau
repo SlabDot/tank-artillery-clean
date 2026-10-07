@@ -357,7 +357,9 @@ function RoundService:_returnToLobby()
 	table.clear(matchPlayers)
 	bot = nil
 	Loader.ArenaService:Teardown()
-	local cooldown = if GameConfig.Debug.AutoPlay then 0 else RoundConfig.Phases.LobbyCooldown
+	local cooldown = if GameConfig.Debug.AutoPlay
+		then 0
+		else Loader.StudioTestService:CapWait(RoundConfig.Phases.LobbyCooldown)
 	lobbyCooldown = TimerKit.Start(cooldown)
 	setPhase("Lobby", cooldown)
 	Loader.MatchmakingService:SetOpen(true)

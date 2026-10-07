@@ -23,6 +23,7 @@ local FRONT = Vector3.new(0, 0, 1)
 local UV_EDGE = 0.995
 -- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
 local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
+local MESH_NAMES = { "Dirt", "Scallops", "Rims", "Grass" }
 
 -- The engine caps one editable mesh at 20,000 triangles, so the ground is four meshes: dirt with the crater
 -- crust, grass with its tufts, the scallops under the grass, and the scallops' rims. On the wide map the scallops
@@ -49,6 +50,7 @@ local dug: { [number]: boolean } = {}
 local seen: { number } = {}
 local built: { number } = {}
 local centre = Vector2.zero
+local shown = 0
 
 local function surface(x: number): Vector2
 	return Vector2.new(x, Terrain.HeightAt(ArenaContext.heights, x))
@@ -364,7 +366,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 	if not spec then
 		return false, "theme has no vector ground"
 	end
-	for _, name in { "Dirt", "Scallops", "Rims", "Grass" } do
+	for _, name in MESH_NAMES do
 		local ok, created = pcall(function()
 			return AssetService:CreateEditableMesh()
 		end)
@@ -409,6 +411,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 			end
 			part.Position = ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + part.Size.Z / 2)
 			part.Parent = folder
+			shown += 1
 			log:Info("ground mesh part %s shown (size %s)", name, tostring(part.Size))
 		end)
 	end
@@ -439,11 +442,17 @@ function GroundMesh.Active(): boolean
 	return meshes.Dirt ~= nil
 end
 
+-- The mesh parts are created asynchronously after Build returns; true once every one is on screen.
+function GroundMesh.Drawn(): boolean
+	return shown >= #MESH_NAMES
+end
+
 function GroundMesh.Reset()
 	for _, m in meshes do
 		m:Destroy()
 	end
 	table.clear(meshes)
+	shown = 0
 	style = nil
 	crustMesh = nil
 	table.clear(dirtUVs)

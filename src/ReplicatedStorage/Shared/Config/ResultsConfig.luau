@@ -35,6 +35,22 @@ ResultsConfig.Splash = {
 	FillSeconds = 1.2,
 }
 
+-- A won round turns the arena into a victory scene (ReplicatedStorage.Assets.VictoryStage): your side's tanks
+-- on the left, the enemies on the right, fireworks behind. The transition doors (TransitionConfig) close
+-- CloseDelay after the win and open once the rebuilt ground has loaded.
+ResultsConfig.Stage = {
+	Seconds = 6,
+	CloseDelay = 0.6,
+	-- The doors open on a close shot of the winner, which pulls back to the whole line-up over PushSeconds; the
+	-- name cards pop in once CardsAt of the pull-back has played.
+	PushSeconds = 2,
+	CardsAt = 0.7,
+	RocketSeconds = 0.6,
+	FireworkGap = 0.4,
+	OpeningVolley = 3,
+	LevelText = "LEVEL %d",
+}
+
 ResultsConfig.Timer = {
 	Text = "LOBBY IN %d",
 	Done = "RETURNING...",

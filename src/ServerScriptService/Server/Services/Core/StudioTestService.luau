@@ -13,6 +13,7 @@ local AUTO_ROUND_ATTRIBUTE = "StudioAutoRound"
 local StudioTestService = {}
 
 local log = Log.new("StudioTestService")
+local queuedOnJoin: { [Player]: boolean } = {}
 
 local function enabled(): boolean
 	return RunService:IsStudio() and StudioConfig.AutoRound and Workspace:GetAttribute(AUTO_ROUND_ATTRIBUTE) ~= false
@@ -48,8 +49,28 @@ local function tryStart()
 	end
 end
 
+local function queueNewPlayers()
+	local MatchmakingService = Loader.MatchmakingService
+	for _, player in readyPlayers() do
+		if not queuedOnJoin[player] and MatchmakingService:Add(player, nil) then
+			queuedOnJoin[player] = true
+			log:Info("queued %s on join", player.Name)
+		end
+	end
+end
+
 function StudioTestService:NeverDropIdle(): boolean
 	return RunService:IsStudio() and StudioConfig.NeverDropIdle
+end
+
+-- Queue and lobby waits are capped in Studio so a playtest reaches a match quickly.
+function StudioTestService:CapWait(seconds: number): number
+	return if RunService:IsStudio() then math.min(seconds, StudioConfig.QueueSeconds) else seconds
+end
+
+-- What a lone queued player gets in Studio when the wait runs out, or nil for the live rule.
+function StudioTestService:SoloQueueKind(): string?
+	return if RunService:IsStudio() then StudioConfig.SoloQueueKind else nil
 end
 
 function StudioTestService:Init() end
@@ -58,11 +79,16 @@ function StudioTestService:Start()
 	if not RunService:IsStudio() then
 		return
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		queuedOnJoin[player] = nil
+	end)
 	task.spawn(function()
 		while true do
 			task.wait(StudioConfig.CheckSeconds)
 			if enabled() then
 				tryStart()
+			elseif StudioConfig.QueueOnJoin then
+				queueNewPlayers()
 			end
 		end
 	end)

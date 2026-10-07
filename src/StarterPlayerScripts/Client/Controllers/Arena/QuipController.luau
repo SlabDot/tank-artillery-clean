@@ -28,6 +28,8 @@ local FEED_LINES = QuipConfig.FeedLines :: { [string]: { string } }
 local BUBBLE_FILL = Color3.fromRGB(255, 252, 240)
 local BUBBLE_TEXT = Color3.fromRGB(24, 24, 32)
 local FEED_DISPLAY_ORDER = 30
+local TAG_TOP_ATTRIBUTE = "TagTopStuds"
+local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
 
 type TankInfo = {
 	name: string,
@@ -160,11 +162,20 @@ local function dropBubble(userId: number)
 	end)
 end
 
+-- Stacks the bubble just above the tank's tag (TankViews writes where the tag ends), falling back to a fixed height.
+local function bubbleOffset(hull: BasePart): number
+	local top, studsPerPixel = hull:GetAttribute(TAG_TOP_ATTRIBUTE), hull:GetAttribute(STUDS_PER_PIXEL_ATTRIBUTE)
+	if type(top) ~= "number" or type(studsPerPixel) ~= "number" then
+		return BUBBLE.StudsOffsetY
+	end
+	return top + (BUBBLE.Height / 2 + BUBBLE.TagGap) * studsPerPixel
+end
+
 local function buildBubble(hull: BasePart, text: string): BillboardGui
 	local gui = UiTheme.New("BillboardGui", {
 		Name = "QuipBubble",
 		Size = UDim2.fromOffset(BUBBLE.Width, BUBBLE.Height),
-		StudsOffset = Vector3.new(0, BUBBLE.StudsOffsetY, 0),
+		StudsOffset = Vector3.new(0, bubbleOffset(hull), 0),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -195,6 +206,13 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui
 	label.TextScaled = true
 	UiTheme.New("UITextSizeConstraint", { MaxTextSize = BUBBLE.MaxTextSize }, label)
 	gui.Parent = hull
+	-- The tag grows and shrinks with the camera zoom, so the bubble follows it while it is up.
+	local follow = hull:GetAttributeChangedSignal(TAG_TOP_ATTRIBUTE):Connect(function()
+		gui.StudsOffset = Vector3.new(0, bubbleOffset(hull), 0)
+	end)
+	gui.Destroying:Once(function()
+		follow:Disconnect()
+	end)
 	return gui
 end
 

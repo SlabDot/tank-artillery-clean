@@ -165,7 +165,7 @@ local function refreshTimers(mode: RoundConfig.ModeId)
 	if size >= config.minPlayers and size < config.maxPlayers then
 		soloTimer = nil
 		if not fillTimers[mode] then
-			fillTimers[mode] = TimerKit.Start(RoundConfig.Party.FillSeconds)
+			fillTimers[mode] = TimerKit.Start(Loader.StudioTestService:CapWait(RoundConfig.Party.FillSeconds))
 		end
 		return
 	end
@@ -173,7 +173,7 @@ local function refreshTimers(mode: RoundConfig.ModeId)
 	fillTimers[mode] = nil
 	if mode == RoundConfig.DefaultMode and size == 1 and RoundConfig.Party.AllowSolo then
 		if not soloTimer then
-			soloTimer = TimerKit.Start(RoundConfig.Party.SoloFallbackSeconds)
+			soloTimer = TimerKit.Start(Loader.StudioTestService:CapWait(RoundConfig.Party.SoloFallbackSeconds))
 		end
 		return
 	end
@@ -412,8 +412,13 @@ function MatchmakingService:Start()
 			end
 
 			local party, mode = self:TakeReadyParty()
-			if party and mode then
-				log:Info("starting a %s round with %d player(s)", mode, #party)
+			if not party or not mode then
+				continue
+			end
+			log:Info("starting a %s round with %d player(s)", mode, #party)
+			if #party == 1 and Loader.StudioTestService:SoloQueueKind() == "Bot" then
+				Loader.BotService:StartDuel(party[1])
+			else
 				RoundService:StartRound(party, nil, mode)
 			end
 		end

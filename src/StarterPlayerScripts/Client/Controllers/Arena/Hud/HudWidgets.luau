@@ -56,12 +56,12 @@ function HudWidgets.Find(parent: Instance, path: string): any
 	return node
 end
 
-function HudWidgets.Meter(maskHolder: Instance?, value: Instance?): HudTypes.Meter?
+function HudWidgets.Meter(maskHolder: Instance?, value: Instance?, chipHolder: Instance?): HudTypes.Meter?
 	local mask = maskHolder and maskHolder:FindFirstChildOfClass("UIGradient")
 	if not mask or not value or not value:IsA("TextLabel") then
 		return nil
 	end
-	return { mask = mask, value = value }
+	return { mask = mask, value = value, chip = chipHolder and chipHolder:FindFirstChildOfClass("UIGradient") }
 end
 
 function HudWidgets.SetFill(mask: UIGradient, fraction: number)

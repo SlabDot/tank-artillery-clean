@@ -8,6 +8,29 @@ local HudStyle = {
 	MaskEdge = 0.496,
 	-- Degrees clockwise from straight up where the fuel arc art starts (E) and ends (F).
 	FuelArc = { From = -140, To = 140 },
+	-- POWER and ANGLE: each change punches the number; hitting the end of the range wiggles its box.
+	Dials = {
+		Punch = 1.12,
+		LimitWiggle = 6,
+	},
+	-- Health and armor: the red damage chip waits ChipDelay then drains over ChipSeconds; health at or below Low
+	-- (a fraction of max) keeps its number red and throbbing.
+	Vitals = {
+		ChipDelay = 0.35,
+		ChipSeconds = 0.45,
+		Low = 0.25,
+		HealColor = Color3.fromRGB(120, 255, 130),
+		PulseScale = 1.15,
+		PulseSeconds = 0.45,
+	},
+	-- Fractions of a full tank where the fuel number turns yellow (Warn) and red with a throbbing gauge (Low).
+	Fuel = {
+		Warn = 0.5,
+		Low = 0.25,
+		WarnColor = Color3.fromRGB(255, 206, 70),
+		PulseScale = 1.08,
+		PulseSeconds = 0.45,
+	},
 	NeutralPortrait = "rbxassetid://128698124210769",
 	Headshot = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150",
 
@@ -41,6 +64,8 @@ local HudStyle = {
 		SelectedBrighten = 0.2,
 		TextShadowShade = 0.75,
 		StatsPop = 0.85,
+		ButtonRestTint = 0.35,
+		ButtonTextTint = 0.45,
 	},
 
 	Timing = {
@@ -60,6 +85,7 @@ local HudStyle = {
 	Motion = {
 		SlideSeconds = 0.55,
 		PopSeconds = 0.35,
+		PanelPop = 0.85,
 		PunchSeconds = 0.3,
 		ShakeSteps = 6,
 		ShakeStepSeconds = 0.03,

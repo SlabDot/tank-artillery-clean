@@ -4,16 +4,16 @@ local ArenaConfig = {}
 
 -- The arena is a strip of terrain columns in the X/Y plane at Z = 0. All positions in the
 -- simulation are arena-local studs: x runs 0 -> Width from the left edge, y is height above FloorY.
-ArenaConfig.Columns = 480
+ArenaConfig.Columns = 960
 ArenaConfig.ColumnWidth = 0.5
 ArenaConfig.Depth = 10
 ArenaConfig.MinHeight = 6
-ArenaConfig.MaxHeight = 110
+ArenaConfig.MaxHeight = 220
 -- Generated ground stays inside this band: room below for craters, room above for mounds and the camera.
 ArenaConfig.TerrainFloor = 14
-ArenaConfig.TerrainCeiling = 92
+ArenaConfig.TerrainCeiling = 184
 -- Heights ease into the floor and ceiling over this many studs instead of being cut flat.
-ArenaConfig.TerrainKnee = 12
+ArenaConfig.TerrainKnee = 24
 -- The finished ground is rounded over about this many studs, so pads, ramps and hills flow into each other.
 ArenaConfig.SurfaceSmoothing = 5
 -- One landform is picked per match by weight. The array order is part of the seed -> map mapping.
@@ -26,11 +26,15 @@ ArenaConfig.Landforms = {
 	{ id = "Dunes", weight = 11 },
 	{ id = "Slope", weight = 4 },
 	{ id = "Bowl", weight = 7 },
+	{ id = "Mountains", weight = 8 },
 }
+-- Every landform's hills, dips and waves are drawn this many times their designed size, so the shapes keep their
+-- look on the wider map while tanks stay the same size.
+ArenaConfig.LandformScale = 2
 -- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.
 ArenaConfig.HillMaxSlope = 1.3
 ArenaConfig.Roughness = 0.8
-ArenaConfig.RoughnessSpacing = 24
+ArenaConfig.RoughnessSpacing = 48
 -- Ground around every possible spawn is levelled so each seat starts on fair, drivable footing.
 ArenaConfig.SpawnPadHalfWidth = 11
 ArenaConfig.SpawnPadBlend = 8
@@ -44,9 +48,9 @@ ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2
 
 ArenaConfig.Gravity = 60
-ArenaConfig.SpeedPerPower = 1.13
+ArenaConfig.SpeedPerPower = 1.6
 ArenaConfig.SimStep = 1 / 60
-ArenaConfig.MaxFlightSeconds = 14
+ArenaConfig.MaxFlightSeconds = 20
 -- Samples sent to clients are this many sim steps apart.
 ArenaConfig.SampleEvery = 4
 -- A shell cannot hit its own shooter until it has flown this long, so a steep shot is not self-hit at the muzzle.

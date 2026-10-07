@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudStyle = require(script.Parent.HudStyle)
+local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 
 local Motion = HudStyle.Motion
 
@@ -62,6 +63,10 @@ function HudFx.SlideIn(target: GuiObject, from: UDim2, delay: number)
 	local home = homes[target]
 	target.Position = home + from
 	task.delay(delay, function()
+		-- A panel that opened during the entrance (the round's first weapon roll) keeps the HUD out of the way.
+		if UiFocus.IsFocused() then
+			return
+		end
 		UiTheme.Tween(target, Motion.SlideSeconds, { Position = home }, Enum.EasingStyle.Back)
 	end)
 end

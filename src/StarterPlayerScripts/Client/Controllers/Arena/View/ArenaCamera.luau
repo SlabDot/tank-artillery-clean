@@ -111,6 +111,11 @@ function ArenaCamera.Update(dt: number)
 	if camera.FieldOfView ~= CAMERA_FOV then
 		camera.FieldOfView = CAMERA_FOV
 	end
+	local stageCamera = ArenaContext.stageCamera
+	if stageCamera then
+		camera.CFrame = stageCamera
+		return
+	end
 	local aspect = viewAspect()
 	local zoomGoal = clampViewWidth(ArenaContext.zoomGoal, aspect)
 	local viewWidth = ArenaContext.viewWidth

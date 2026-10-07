@@ -7,6 +7,7 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 
 local HudFolder = script.Parent:WaitForChild("Hud")
+local HudConfirm = require(HudFolder:WaitForChild("HudConfirm"))
 local HudDock = require(HudFolder:WaitForChild("HudDock"))
 local HudFx = require(HudFolder:WaitForChild("HudFx"))
 local HudPlayers = require(HudFolder:WaitForChild("HudPlayers"))
@@ -21,6 +22,7 @@ local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("
 
 local MATCH_GUI = "MatchHud"
 local INVENTORY_GUI = "MatchWeaponGrid"
+local CONFIRM_GUI = "MatchLeaveConfirm"
 -- Loaded while the player is still in the lobby, so match screens never appear with their art missing.
 local PRELOAD_GUIS = {
 	"MatchHud",
@@ -32,6 +34,8 @@ local PRELOAD_GUIS = {
 	"MatchScoreboard",
 	"MatchStickers",
 	"MatchTeamHeader",
+	"MatchLeaveConfirm",
+	"MatchResults",
 }
 local MATCH_ROOT = "HUD_1"
 
@@ -93,6 +97,7 @@ function ArenaHudController:SetVisible(visible: boolean)
 	HudWeapons.Reset()
 	HudTop.Reset()
 	HudDock.Reset()
+	HudConfirm.Close()
 end
 
 function ArenaHudController:Update(view: View)
@@ -151,6 +156,7 @@ local function bindMatchHud(): boolean
 	HudPlayers.Bind(header)
 	HudDock.Bind(battle)
 	HudWeapons.Bind(ClientReady.WaitForGui(INVENTORY_GUI))
+	HudConfirm.Bind(ClientReady.WaitForGui(CONFIRM_GUI))
 	return true
 end
 

@@ -70,7 +70,7 @@ GameConfig.Debug = {
 	UnlimitedMoney = false,
 	Sound = false,
 	-- Skips the lobby on every server, live included: loaded players are queued as soon as the queue is open.
-	AutoPlay = true,
+	AutoPlay = false,
 }
 
 GameConfig.Leaderboards = {

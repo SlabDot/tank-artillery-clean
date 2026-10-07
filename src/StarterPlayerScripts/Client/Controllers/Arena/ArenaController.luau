@@ -70,8 +70,9 @@ local function refreshHud()
 	if not hud then
 		return
 	end
-	hud:SetVisible(context.inArena)
-	if not context.inArena then
+	local showing = context.inArena and not context.stageCamera
+	hud:SetVisible(showing)
+	if not showing then
 		return
 	end
 
@@ -146,13 +147,15 @@ local function buildArena(data: { [string]: any })
 
 	context.heights = heightsData
 	context.origin = originData
+	context.seed = if type(data.seed) == "number" then data.seed else 0
 	local container = context.janitor:Add(Instance.new("Folder"), "Destroy") :: Folder
 	container.Name = "ArenaView"
 	container.Parent = Workspace
 	context.folder = container
 
-	GroundView.Build(container, if type(data.seed) == "number" then data.seed else 0)
+	GroundView.Build(container, context.seed)
 	local screen = context.janitor:Add(UiTheme.Screen("ArenaMarkers", 5, true), "Destroy") :: ScreenGui
+	context.markers = screen
 	TankViews.Spawn(tankData, container, screen)
 	AimGuide.Build(screen, container)
 
@@ -319,6 +322,10 @@ local function onRenderStep(dt: number)
 	if not context.inArena then
 		return
 	end
+	local markers = context.markers
+	if markers then
+		markers.Enabled = not context.stageCamera
+	end
 	ArenaInput.Step(dt)
 	TankViews.Animate(dt)
 	ArenaCamera.Update(dt)
@@ -333,9 +340,20 @@ function ArenaController:Start()
 	bindHudHandlers()
 
 	ArenaState.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" then
-			buildArena(data)
+		if type(data) ~= "table" then
+			return
 		end
+		-- Entering a match swaps the lobby for the arena behind the transition doors; a resync rebuilds in place.
+		local entering = not context.inArena and type(data.tanks) == "table" and includesMe(data.tanks)
+		if not entering then
+			buildArena(data)
+			return
+		end
+		local doors = Loader.TransitionController
+		doors:Cover(function()
+			buildArena(data)
+			doors:UncoverWhenDrawn(GroundView.IsDrawn)
+		end)
 	end)
 	TurnState.OnClientEvent:Connect(onTurn)
 	TankUpdate.OnClientEvent:Connect(function(data: any)

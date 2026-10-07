@@ -40,7 +40,7 @@ export type Handlers = {
 	leave: () -> (),
 }
 
-export type Meter = { mask: UIGradient, value: TextLabel }
+export type Meter = { mask: UIGradient, value: TextLabel, chip: UIGradient? }
 
 export type Slot = {
 	root: ImageLabel,

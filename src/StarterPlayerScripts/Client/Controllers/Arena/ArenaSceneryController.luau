@@ -26,6 +26,7 @@ local ScenerySky = require(ArenaFx.ScenerySky)
 local SceneryTitle = require(ArenaFx.SceneryTitle)
 local SceneryUnderground = require(ArenaFx.SceneryUnderground)
 local SceneryView = require(ArenaFx.SceneryView)
+local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 
 local ArenaState = Packet("ArenaState")
 local BlastResolved = Packet("BlastResolved")
@@ -47,6 +48,8 @@ local clock = 0
 local sinceTick = 0
 local built = false
 local titledSeed: number? = nil
+local pendingTitle: SceneryConfig.Theme? = nil
+local active = false
 
 local function animate(dt: number)
 	clock += dt
@@ -70,6 +73,18 @@ local function onHeartbeat(dt: number)
 	sinceTick = 0
 end
 
+-- Held back until the match is live and the start splash and first weapon roll are gone, so it is not hidden
+-- behind them.
+local function showTitle()
+	UiFocus.WhenClear(function()
+		local theme = pendingTitle
+		if theme and built and active then
+			pendingTitle = nil
+			SceneryTitle.Show(theme, janitor)
+		end
+	end)
+end
+
 local function clear()
 	janitor:Cleanup()
 	FxMover.Discard()
@@ -83,6 +98,7 @@ local function clear()
 	clock = 0
 	sinceTick = 0
 	built = false
+	pendingTitle = nil
 end
 
 local function isParticipant(tankData: any): boolean
@@ -144,7 +160,10 @@ local function build(data: { [string]: any })
 	-- A mid-match resync resends ArenaState; only a new arena earns the title again.
 	if titledSeed ~= seed then
 		titledSeed = seed
-		SceneryTitle.Show(theme, janitor)
+		pendingTitle = theme
+		if active then
+			showTitle()
+		end
 	end
 end
 
@@ -186,7 +205,15 @@ function ArenaSceneryController:Start()
 	BlastResolved.OnClientEvent:Connect(onBlast)
 	TurnState.OnClientEvent:Connect(onTurn)
 	RoundState.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" and data.phase == "Lobby" and built then
+		if type(data) ~= "table" then
+			return
+		end
+		local wasActive = active
+		active = data.phase == "Active"
+		if active and not wasActive and pendingTitle then
+			showTitle()
+		end
+		if data.phase == "Lobby" and built then
 			clear()
 		end
 	end)

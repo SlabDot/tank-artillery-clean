@@ -17,6 +17,8 @@ local OCEAN = SCENERY.Ocean
 local ISLANDS = SCENERY.Islands
 local SPRITES = SCENERY.Sprites
 local LAYERED = SCENERY.Layered
+local SOFTEN = LAYERED.Soften
+local HAZE = LAYERED.Haze
 local DEFAULT_SOURCE = Vector2.new(1920, 1080)
 local RIDGE_BOTTOM = SCENERY.Ridges.Bottom
 local TAU = math.pi * 2
@@ -216,14 +218,14 @@ local function buildTile(
 	source: Vector2,
 	frame: { number },
 	depth: number
-)
+): Part
 	local left, top, width, height = frame[1], frame[2], frame[3], frame[4]
 	local x0, y0, x1, y1 = tile.Rect[1], tile.Rect[2], tile.Rect[3], tile.Rect[4]
 	local size = Vector2.new((x1 - x0) / source.X * width, (y1 - y0) / source.Y * height)
 	local x = left + (x0 + x1) / 2 / source.X * width
 	local y = top - (y0 + y1) / 2 / source.Y * height
 	local at = CFrame.new(SceneryContext.World(context, x, y, -depth))
-	SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder)
+	return SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder)
 end
 
 local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
@@ -248,17 +250,60 @@ local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
 	})
 end
 
+-- Roblox has no blur for images, so copies of the tile are laid in a ring around it. Copy k is drawn at
+-- 1 / (k + 1) opacity over the ones before, which leaves every sample with the same weight: a box blur.
+local function soften(part: Part, radius: number, taps: number)
+	local gui = part:FindFirstChild("Art")
+	local label = gui and gui:FindFirstChildOfClass("ImageLabel")
+	if not label or radius <= 0 then
+		return
+	end
+	for tap = 1, taps do
+		local turn = TAU * tap / taps
+		local copy = label:Clone()
+		copy.Position = UDim2.fromOffset(math.cos(turn) * radius, math.sin(turn) * radius)
+		copy.ImageTransparency = tap / (tap + 1)
+		copy.ZIndex = label.ZIndex + tap
+		copy.Parent = gui
+	end
+end
+
+local function buildHaze(context: SceneryContext.Context, folder: Folder)
+	local size = SCENERY.Sky.Size
+	local at = CFrame.new(SceneryContext.World(context, context.width / 2, LAYERED.PivotY, -HAZE.Depth))
+	local part = SceneryParts.Part("Haze", Vector3.new(size.X, size.Y, 0.2), WHITE, at, folder, { transparency = 1 })
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.LightInfluence = 0
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(64, 64)
+	local veil = Instance.new("Frame")
+	veil.BorderSizePixel = 0
+	veil.Size = UDim2.fromScale(1, 1)
+	veil.BackgroundColor3 = context.theme.skyBottom
+	veil.BackgroundTransparency = HAZE.Transparency
+	veil.Parent = gui
+	gui.Parent = part
+end
+
 local function buildLayers(context: SceneryContext.Context, folder: Folder, set: SceneryConfig.LayerSet)
 	local source = set.Source or DEFAULT_SOURCE
 	local bottom = LAYERED.FrameBottom + (set.Offset or 0)
+	local deepest = 0
+	for _, layer in set.Layers do
+		deepest = math.max(deepest, layer.Depth)
+	end
+	local taps = FxQuality.Count(context.quality, SOFTEN.Taps)
 	for index, layer in set.Layers do
 		local scale = (LAYERED.EyeDistance + layer.Depth) / LAYERED.EyeDistance
 		local width = LAYERED.FrameWidth * scale
 		local height = width / LAYERED.FrameAspect
 		local top = LAYERED.PivotY + (bottom - LAYERED.PivotY) * scale + height
 		local frame = { context.width / 2 - width / 2, top, width, height }
-		buildTile(context, folder, `Layer_{index}`, layer, source, frame, layer.Depth)
+		local part = buildTile(context, folder, `Layer_{index}`, layer, source, frame, layer.Depth)
+		soften(part, SOFTEN.Pixels * layer.Depth / deepest, taps)
 	end
+	buildHaze(context, folder)
 end
 
 local function groundUnder(heights: Terrain.Heights, cutout: Cutout): number

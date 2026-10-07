@@ -24,9 +24,10 @@ local UV_EDGE = 0.995
 -- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
 local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
 
--- The engine caps one editable mesh at 20,000 triangles, so the ground is three meshes: dirt with the crater
--- crust, grass with its tufts, and the scallops under the grass.
-type Fan = { x: number, radius: number, centre: number, ring: { number } }
+-- The engine caps one editable mesh at 20,000 triangles, so the ground is four meshes: dirt with the crater
+-- crust, grass with its tufts, the scallops under the grass, and the scallops' rims. On the wide map the scallops
+-- and their rims together would pass the cap, so they are split.
+type Fan = { mesh: EditableMesh, x: number, radius: number, centre: number, ring: { number } }
 type Blade = { lean: number, height: number, width: number, corners: { number } }
 type Tuft = { x: number, blades: { Blade } }
 
@@ -143,7 +144,8 @@ local function addBand(
 end
 
 local function addFan(m: EditableMesh, x: number, radius: number, color: number, normal: number): Fan
-	local fan: Fan = { x = x, radius = radius, centre = m:AddVertex(Vector3.zero), ring = addVertices(m, FAN_SEGMENTS) }
+	local fan: Fan =
+		{ mesh = m, x = x, radius = radius, centre = m:AddVertex(Vector3.zero), ring = addVertices(m, FAN_SEGMENTS) }
 	for index = 1, FAN_SEGMENTS do
 		addTriangle(m, fan.centre, fan.ring[index], fan.ring[index % FAN_SEGMENTS + 1], color, normal)
 	end
@@ -161,7 +163,7 @@ local function placeFan(fan: Fan, extra: number, layer: number)
 	local p, n = surface(fan.x), normalAt(fan.x)
 	local hub = p - n * spec.Depth * g
 	local radius = (fan.radius + extra) * g
-	local m = meshes.Scallops
+	local m = fan.mesh
 	setVertex(m, fan.centre, hub, layer)
 	for index, id in fan.ring do
 		local angle = (index - 1) / FAN_SEGMENTS * math.pi * 2
@@ -309,13 +311,14 @@ local function build(spec: SceneryConfig.VectorGround)
 
 	-- Decoration is laid out from a fixed seed so every client draws the same scallops and tufts.
 	local rng = Random.new(DECOR_SEED)
-	local fanNormal = fanMesh:AddNormal(FRONT)
-	local rimColor, scallopColor = color(fanMesh, grass.Rim), color(fanMesh, grass.Scallop)
+	local rimMesh = meshes.Rims
+	local fanNormal, rimNormal = fanMesh:AddNormal(FRONT), rimMesh:AddNormal(FRONT)
+	local rimColor, scallopColor = color(rimMesh, grass.Rim), color(fanMesh, grass.Scallop)
 	rims, scallops = {}, {}
 	local x = 0
 	while x < width do
 		local radius = rng:NextNumber(grass.ScallopRadius.Min, grass.ScallopRadius.Max)
-		table.insert(rims, addFan(fanMesh, x, radius, rimColor, fanNormal))
+		table.insert(rims, addFan(rimMesh, x, radius, rimColor, rimNormal))
 		table.insert(scallops, addFan(fanMesh, x, radius, scallopColor, fanNormal))
 		x += radius * rng:NextNumber(grass.ScallopSpacing.Min, grass.ScallopSpacing.Max)
 	end
@@ -361,7 +364,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 	if not spec then
 		return false, "theme has no vector ground"
 	end
-	for _, name in { "Dirt", "Scallops", "Grass" } do
+	for _, name in { "Dirt", "Scallops", "Rims", "Grass" } do
 		local ok, created = pcall(function()
 			return AssetService:CreateEditableMesh()
 		end)

@@ -13,19 +13,37 @@ local AIM_DOTS = 10
 local AIM_DOT_SECONDS = 0.05
 local AIM_DOT_SIZE = 0.7
 local AIM_RING_SCREEN = 0.2
-local AIM_KNOB_SIZE = 26
-local AIM_LINE_WIDTH = 5
-local AIM_IDLE_TRANSPARENCY = 0.55
+local AIM_TEMPLATE_FOLDER = "Assets"
+local AIM_TEMPLATE = "AimRing"
 local AIM_LOW_COLOR = Color3.fromRGB(255, 226, 120)
 local AIM_HIGH_COLOR = Color3.fromRGB(240, 80, 60)
+-- Disc and rim transparency while idle and while the player drags to aim.
+local DISC_IDLE, DISC_ACTIVE = 0.93, 0.87
+local RIM_IDLE, RIM_ACTIVE = 0.7, 0.35
+-- The tip gives a small, quick pulse so the aim point stays easy to find without blurring anything.
+local TIP_PULSE_SPEED = 6
+local TIP_PULSE_SIZE = 0.12
+-- The diamond tip is a square turned 45 degrees.
+local TIP_TURN = 45
+-- The beam is a cone of light: rays fanned this many degrees either side of the aim, each tagged in Studio
+-- with a Spread attribute from -1 (one edge) to 1 (the other), so the bright middle fades out to the sides.
+local CONE_SPREAD = 6
+local SPREAD_ATTRIBUTE = "Spread"
+-- The cone is filled by two halves tagged Side 1 (toward the higher angle) and -1. Each is a rectangle whose
+-- UIGradient turns clear past its diagonal, leaving a right triangle. Gradient rotation is measured in screen
+-- pixels, so it is turned square to the diagonal, which sits CONE_SPREAD degrees off the aim line.
+local SIDE_ATTRIBUTE = "Side"
 
 type Ring = {
-	root: Frame,
-	circle: Frame,
-	stroke: UIStroke,
-	line: Frame,
-	knob: Frame,
-	readout: TextLabel,
+	root: GuiObject,
+	disc: GuiObject?,
+	rim: UIStroke?,
+	guide: GuiObject?,
+	rays: { { frame: GuiObject, spread: number } },
+	fills: { { frame: GuiObject, side: number } },
+	tip: GuiObject?,
+	tipPulse: UIScale?,
+	readout: TextLabel?,
 	shown: boolean,
 }
 
@@ -35,63 +53,58 @@ local dots: { Part } = {}
 local dotShown: { boolean } = {}
 local ring: Ring? = nil
 
-local function round(frame: GuiObject)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = frame
+local function child(parent: Instance, name: string): GuiObject?
+	local found = parent:FindFirstChild(name)
+	return if found and found:IsA("GuiObject") then found else nil
 end
 
-local function buildRing(screen: ScreenGui): Ring
-	local root = Instance.new("Frame")
-	root.Name = "AimRing"
-	root.AnchorPoint = Vector2.new(0.5, 0.5)
-	root.BackgroundTransparency = 1
+-- The ring is authored as ReplicatedStorage.Assets.AimRing: a disc, a guide to the rim, the power beam, its tip
+-- and the readout.
+local function buildRing(screen: ScreenGui): Ring?
+	local folder = ReplicatedStorage:FindFirstChild(AIM_TEMPLATE_FOLDER)
+	local template = folder and folder:FindFirstChild(AIM_TEMPLATE)
+	if not template or not template:IsA("GuiObject") then
+		warn(`[AimGuide] ReplicatedStorage.{AIM_TEMPLATE_FOLDER}.{AIM_TEMPLATE} is missing, so there is no aim ring`)
+		return nil
+	end
+	local root = template:Clone()
+	local rays, fills = {}, {}
+	local cone = root:FindFirstChild("cone")
+	for _, part in if cone then cone:GetChildren() else {} do
+		local spread, side = part:GetAttribute(SPREAD_ATTRIBUTE), part:GetAttribute(SIDE_ATTRIBUTE)
+		if part:IsA("GuiObject") and type(spread) == "number" then
+			table.insert(rays, { frame = part, spread = spread })
+		elseif part:IsA("GuiObject") and type(side) == "number" then
+			local gradient = part:FindFirstChildOfClass("UIGradient")
+			if gradient then
+				gradient.Rotation = side * (90 - CONE_SPREAD)
+			end
+			table.insert(fills, { frame = part, side = side })
+		end
+	end
+	if #rays == 0 then
+		warn(`[AimGuide] {AIM_TEMPLATE} has no cone rays`)
+		root:Destroy()
+		return nil
+	end
 	root.Visible = false
 	root.Parent = screen
-
-	local circle = Instance.new("Frame")
-	circle.Name = "Circle"
-	circle.Size = UDim2.fromScale(1, 1)
-	circle.BackgroundColor3 = Color3.new(1, 1, 1)
-	circle.BackgroundTransparency = 0.9
-	circle.Parent = root
-	round(circle)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.new(1, 1, 1)
-	stroke.Thickness = 2
-	stroke.Parent = circle
-
-	local line = Instance.new("Frame")
-	line.Name = "Line"
-	line.AnchorPoint = Vector2.new(0.5, 0.5)
-	line.BorderSizePixel = 0
-	line.Parent = root
-	round(line)
-
-	local knob = Instance.new("Frame")
-	knob.Name = "Knob"
-	knob.AnchorPoint = Vector2.new(0.5, 0.5)
-	knob.Size = UDim2.fromOffset(AIM_KNOB_SIZE, AIM_KNOB_SIZE)
-	knob.Parent = root
-	round(knob)
-	local knobStroke = Instance.new("UIStroke")
-	knobStroke.Color = Color3.new(0, 0, 0)
-	knobStroke.Thickness = 2
-	knobStroke.Transparency = 0.3
-	knobStroke.Parent = knob
-
-	local readout = Instance.new("TextLabel")
-	readout.Name = "Readout"
-	readout.AnchorPoint = Vector2.new(0.5, 1)
-	readout.BackgroundTransparency = 1
-	readout.Size = UDim2.fromOffset(140, 24)
-	readout.Font = Enum.Font.GothamBlack
-	readout.TextSize = 18
-	readout.TextColor3 = Color3.new(1, 1, 1)
-	readout.TextStrokeTransparency = 0.4
-	readout.Parent = root
-
-	return { root = root, circle = circle, stroke = stroke, line = line, knob = knob, readout = readout, shown = false }
+	local disc = child(root, "disc")
+	local rim = disc and disc:FindFirstChild("rim")
+	local tip = child(root, "tip")
+	local readout = root:FindFirstChild("readout")
+	return {
+		root = root,
+		disc = disc,
+		rim = if rim and rim:IsA("UIStroke") then rim else nil,
+		guide = child(root, "guide"),
+		rays = rays,
+		fills = fills,
+		tip = tip,
+		tipPulse = tip and tip:FindFirstChildOfClass("UIScale"),
+		readout = if readout and readout:IsA("TextLabel") then readout else nil,
+		shown = false,
+	}
 end
 
 local function pivotOnScreen(): (Vector2?, number)
@@ -159,21 +172,52 @@ local function updateRing()
 	current.root.Position = UDim2.fromOffset(pivot.X, pivot.Y)
 	current.root.Size = UDim2.fromOffset(radius * 2, radius * 2)
 	local active = ArenaContext.drag ~= nil
-	current.stroke.Transparency = if active then 0.1 else AIM_IDLE_TRANSPARENCY
-	current.circle.BackgroundTransparency = if active then 0.82 else 0.92
+	if current.disc then
+		current.disc.BackgroundTransparency = if active then DISC_ACTIVE else DISC_IDLE
+	end
+	if current.rim then
+		current.rim.Transparency = if active then RIM_ACTIVE else RIM_IDLE
+	end
 
 	local fraction = power / TankConfig.PowerMax
 	local radians = math.rad(angle)
-	local reach = Vector2.new(math.cos(radians), -math.sin(radians)) * radius * fraction
-	local color = AIM_LOW_COLOR:Lerp(AIM_HIGH_COLOR, fraction)
-	current.line.Size = UDim2.fromOffset(reach.Magnitude, AIM_LINE_WIDTH)
-	current.line.Position = UDim2.new(0.5, reach.X / 2, 0.5, reach.Y / 2)
-	current.line.Rotation = -angle
-	current.line.BackgroundColor3 = color
-	current.knob.Position = UDim2.new(0.5, reach.X, 0.5, reach.Y)
-	current.knob.BackgroundColor3 = color
-	current.readout.Position = UDim2.new(0.5, reach.X, 0.5, reach.Y - AIM_KNOB_SIZE / 2 - 4)
-	current.readout.Text = `{math.floor(angle + 0.5)}°  ·  {math.floor(power + 0.5)}`
+	local direction = Vector2.new(math.cos(radians), -math.sin(radians))
+	local reach = direction * radius * fraction
+	-- GUI rotation turns a frame about its centre, so each line is centred halfway along its length.
+	local function lay(line: GuiObject, degrees: number, length: number)
+		local turned = math.rad(degrees)
+		local half = Vector2.new(math.cos(turned), -math.sin(turned)) * length / 2
+		line.Size = UDim2.fromOffset(length, line.Size.Y.Offset)
+		line.Position = UDim2.new(0.5, half.X, 0.5, half.Y)
+		line.Rotation = -degrees
+	end
+	for _, ray in current.rays do
+		lay(ray.frame, angle + ray.spread * CONE_SPREAD, reach.Magnitude)
+	end
+	local length = reach.Magnitude
+	local width = length * math.tan(math.rad(CONE_SPREAD))
+	local outward = Vector2.new(-math.sin(radians), -math.cos(radians))
+	for _, fill in current.fills do
+		local center = reach / 2 + outward * fill.side * width / 2
+		fill.frame.Size = UDim2.fromOffset(length, width)
+		fill.frame.Position = UDim2.new(0.5, center.X, 0.5, center.Y)
+		fill.frame.Rotation = -angle
+	end
+	if current.guide then
+		lay(current.guide, angle, radius)
+	end
+	local tip = current.tip
+	if tip then
+		tip.Position = UDim2.new(0.5, reach.X, 0.5, reach.Y)
+		tip.Rotation = TIP_TURN - angle
+		tip.BackgroundColor3 = AIM_LOW_COLOR:Lerp(AIM_HIGH_COLOR, fraction)
+	end
+	if current.tipPulse then
+		current.tipPulse.Scale = 1 + math.abs(math.sin(os.clock() * TIP_PULSE_SPEED)) * TIP_PULSE_SIZE
+	end
+	if current.readout then
+		current.readout.Text = `{math.floor(power + 0.5)}  ·  {math.floor(angle + 0.5)}°`
+	end
 end
 
 AimGuide.PivotOnScreen = pivotOnScreen

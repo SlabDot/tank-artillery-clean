@@ -12,6 +12,7 @@ local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
 local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
@@ -44,7 +45,8 @@ local function isAdmin(player: Player): boolean
 	return false
 end
 
-local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random"
+local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -207,6 +209,79 @@ handlers["map"] = function(player, args)
 	reply(player, "Now playing " .. name .. " (and every round after); /map random undoes it", "success")
 end
 
+-- Test helpers for the match HUD: they change the caller's own tank for this match only and push it to the
+-- clients like a real hit would. Nothing is saved.
+local function ownTank(player: Player): any
+	local Arena = Loader.ArenaService
+	local tank = Arena and Arena:TankOf(player)
+	if not tank or not tank.alive then
+		reply(player, "You need a live tank in a match", "error")
+		return nil
+	end
+	return tank
+end
+
+local function sendTank(tank: any)
+	Loader.ArenaService:SendTank(tank)
+end
+
+handlers["damage"] = function(player, args)
+	local amount = tonumber(args[1])
+	if not amount or amount <= 0 then reply(player, "Usage: /damage <number>", "error") return end
+	local tank = ownTank(player)
+	if not tank then return end
+	-- Armor soaks first, as in BlastOps; health stops at 1 so a test hit never ends the round.
+	local absorbed = math.min(amount, tank.armor)
+	tank.armor -= absorbed
+	tank.health = math.max(1, tank.health - (amount - absorbed))
+	sendTank(tank)
+	reply(player, `Took {amount}: armor {tank.armor}, health {tank.health}`, "success")
+end
+
+handlers["heal"] = function(player, args)
+	local tank = ownTank(player)
+	if not tank then return end
+	local amount = tonumber(args[1]) or tank.maxHealth
+	tank.health = math.clamp(tank.health + math.floor(amount), 1, tank.maxHealth)
+	sendTank(tank)
+	reply(player, `Health {tank.health}/{tank.maxHealth}`, "success")
+end
+
+handlers["armor"] = function(player, args)
+	local amount = tonumber(args[1])
+	if not amount then reply(player, "Usage: /armor <number>", "error") return end
+	local tank = ownTank(player)
+	if not tank then return end
+	tank.armor = math.max(0, math.floor(amount))
+	sendTank(tank)
+	reply(player, `Armor {tank.armor}`, "success")
+end
+
+handlers["fuel"] = function(player, args)
+	local amount = tonumber(args[1])
+	if not amount then reply(player, "Usage: /fuel <number>", "error") return end
+	local tank = ownTank(player)
+	if not tank then return end
+	tank.fuel = math.clamp(amount, 0, tank.maxFuel)
+	sendTank(tank)
+	reply(player, `Fuel {tank.fuel}/{tank.maxFuel}`, "success")
+end
+
+handlers["weapons"] = function(player, args)
+	local count = math.max(1, math.floor(tonumber(args[1]) or 3))
+	local tank = ownTank(player)
+	if not tank then return end
+	-- TurnService only fires weapons in tank.unlocked, so the test weapons are unlocked for this match too.
+	for id, weapon in WeaponConfig.Weapons do
+		if weapon.ammo ~= nil then
+			tank.ammo[id] = count
+			tank.unlocked[id] = true
+		end
+	end
+	sendTank(tank)
+	reply(player, `Every weapon x{count} for this match`, "success")
+end
+
 handlers["reset"] = doReset
 handlers["wipe"] = doReset
 
@@ -226,7 +301,9 @@ local function onChat(player: Player, message: string)
 
 	local handler = handlers[cmd]
 	if handler then
-		local ok, err = pcall(handler, player, args)
+		local ok, err = pcall(function()
+			handler(player, args)
+		end)
 		if not ok then reply(player, "Command error: " .. tostring(err), "error") end
 	end
 end

@@ -12,11 +12,14 @@ local TankModel = require(script.Parent:WaitForChild("TankModel"))
 local TankPaint = require(script.Parent:WaitForChild("TankPaint"))
 
 type TankView = ArenaContext.TankView
+type TagBar = ArenaContext.TagBar
 
-local TAG_WIDTH = 120
-local TAG_HEIGHT = 58
-local TAG_COMPACT_HEIGHT = 36
+local TAG_ASSETS = "Assets"
+local TAG_TEMPLATE = "TankTag"
 local TAG_CLEARANCE = 4.2
+-- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
+local TAG_TOP_ATTRIBUTE = "TagTopStuds"
+local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
 local TAG_MIN_SCALE = 0.6
 local TAG_MAX_SCALE = 1.1
 local TAG_COMPACT_ZOOM = 1.7
@@ -28,6 +31,12 @@ local EDGE_ARROW_INSET = 16
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
 local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
+local HEALTH_WARN = 0.5
+local HEALTH_LOW = 0.25
+local HEALTH_WARN_COLOR = Color3.fromRGB(255, 206, 70)
+local HEALTH_LOW_COLOR = Color3.fromRGB(235, 80, 60)
+local CHIP_DELAY = 0.35
+local CHIP_SECONDS = 0.45
 local SKIN_CHECK_SECONDS = 1
 local DRIVE_SOUND_STUDS = 0.05
 -- Move updates arrive in bursts; without a hold the engine loop stutters between them.
@@ -56,6 +65,49 @@ local function applyRecoil(tank: TankView, model: TankModel.Model)
 	end
 end
 
+local function healthColor(bar: TagBar, fraction: number): Color3
+	return if fraction <= HEALTH_LOW then HEALTH_LOW_COLOR elseif fraction <= HEALTH_WARN then HEALTH_WARN_COLOR else bar.color
+end
+
+-- After a hit the red chip keeps the old width for a beat, so the chunk that was lost shows, then shrinks to the
+-- fill. Anything else moves the chip with the fill.
+local function paintBar(bar: TagBar?, value: number, maxValue: number, recolor: boolean)
+	if not bar then
+		return
+	end
+	local fraction = if maxValue > 0 then math.clamp(value / maxValue, 0, 1) else 0
+	local previous = bar.shown
+	if previous == fraction then
+		return
+	end
+	bar.shown = fraction
+	bar.fill.Size = UDim2.fromScale(fraction, 1)
+	bar.text.Text = `{math.max(0, math.ceil(value))}/{math.ceil(maxValue)}`
+	if recolor then
+		bar.fill.BackgroundColor3 = healthColor(bar, fraction)
+	end
+	bar.token += 1
+	local token = bar.token
+	if previous and fraction < previous then
+		task.delay(CHIP_DELAY, function()
+			if bar.token == token then
+				UiTheme.Tween(bar.chip, CHIP_SECONDS, { Size = UDim2.fromScale(fraction, 1) })
+			end
+		end)
+	else
+		bar.chip.Size = UDim2.fromScale(fraction, 1)
+	end
+end
+
+local function paintTagBars(tank: TankView)
+	paintBar(tank.healthBar, tank.health, tank.maxHealth, true)
+	local armor = tank.armorBar
+	if armor then
+		armor.holder.Visible = tank.maxArmor > 0
+		paintBar(armor, tank.armor, tank.maxArmor, false)
+	end
+end
+
 -- TankModel.Pose animates idle bob, blinks and the flag every call, so tanks are posed every frame; only the
 -- tag writes are skipped when nothing changed.
 local function placeTank(tank: TankView)
@@ -79,91 +131,77 @@ local function placeTank(tank: TankView)
 		tank.shownAlive = tank.alive
 		billboard.Enabled = tank.alive
 	end
-	local bar = tank.bar
-	local health = math.clamp(tank.health / math.max(1, tank.maxHealth), 0, 1)
-	if bar and tank.shownHealth ~= health then
-		tank.shownHealth = health
-		bar.Size = UDim2.fromScale(health, 1)
-	end
+	paintTagBars(tank)
 end
 
 local function layoutTag(tank: TankView, scale: number, compact: boolean, studsPerPixel: number)
-	local billboard, root, uiScale, label, back = tank.billboard, tank.tagRoot, tank.tagScale, tank.label, tank.back
-	if not billboard or not root or not uiScale or not label or not back then
+	local billboard, root, uiScale, label = tank.billboard, tank.tagRoot, tank.tagScale, tank.label
+	if not billboard or not root or not uiScale or not label then
 		return
 	end
 	local mine = isMe(tank)
-	local showName = not compact or mine
-	local height = if showName then TAG_HEIGHT else TAG_COMPACT_HEIGHT
-	local inset = if compact then 30 else 10
-	label.Visible = showName
+	label.Visible = not compact or mine
 	label.Text = if not mine then tank.name elseif compact then "You" else `{tank.name} (You)`
-	back.Position = UDim2.fromOffset(inset, height - 14)
-	back.Size = UDim2.new(1, -inset * 2, 0, 8)
-	root.Size = UDim2.fromOffset(TAG_WIDTH, height)
+	local width, height = root.Size.X.Offset, root.Size.Y.Offset
 	uiScale.Scale = scale
-	billboard.Size = UDim2.fromOffset(TAG_WIDTH * scale, height * scale)
+	billboard.Size = UDim2.fromOffset(width * scale, height * scale)
 	billboard.StudsOffset = Vector3.new(0, TAG_CLEARANCE + height * scale / 2 * studsPerPixel, 0)
+	local hull = billboard.Adornee
+	if hull then
+		hull:SetAttribute(TAG_TOP_ATTRIBUTE, TAG_CLEARANCE + height * scale * studsPerPixel)
+		hull:SetAttribute(STUDS_PER_PIXEL_ATTRIBUTE, studsPerPixel)
+	end
 end
 
+local function readBar(root: Instance, name: string): TagBar?
+	local holder = root:FindFirstChild(`{name}_bar`)
+	local fill = holder and holder:FindFirstChild(`{name}_fill`)
+	local chip = holder and holder:FindFirstChild(`{name}_chip`)
+	local text = holder and holder:FindFirstChild(`{name}_text`)
+	if
+		not holder
+		or not holder:IsA("GuiObject")
+		or not fill
+		or not fill:IsA("GuiObject")
+		or not chip
+		or not chip:IsA("GuiObject")
+		or not text
+		or not text:IsA("TextLabel")
+	then
+		return nil
+	end
+	return { holder = holder, fill = fill, chip = chip, text = text, color = fill.BackgroundColor3, token = 0 }
+end
+
+-- The tag is authored as ReplicatedStorage.Assets.TankTag; each tank gets a copy on its hull.
 local function buildTag(tank: TankView, hull: Part)
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "NameTag"
-	billboard.Size = UDim2.fromOffset(TAG_WIDTH, TAG_HEIGHT)
-	billboard.StudsOffset = Vector3.new(0, 5.5, 0)
-	billboard.AlwaysOnTop = true
+	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
+	local template = assets and assets:FindFirstChild(TAG_TEMPLATE)
+	if not template or not template:IsA("BillboardGui") then
+		warn(`[TankViews] ReplicatedStorage.{TAG_ASSETS}.{TAG_TEMPLATE} is missing, so tanks have no tags`)
+		return
+	end
+	local billboard = template:Clone()
+	local root = billboard:FindFirstChild("tag")
+	local uiScale = root and root:FindFirstChildOfClass("UIScale")
+	local label = root and root:FindFirstChild("player_name")
+	local marker = root and root:FindFirstChild("turn_marker")
+	if not root or not root:IsA("GuiObject") or not uiScale or not label or not label:IsA("TextLabel") then
+		warn(`[TankViews] {TAG_TEMPLATE} is missing tag, its UIScale or player_name`)
+		billboard:Destroy()
+		return
+	end
 	billboard.Adornee = hull
 	billboard.Parent = hull
-
-	local root = Instance.new("Frame")
-	root.Name = "Tag"
-	root.BackgroundTransparency = 1
-	root.Size = UDim2.fromOffset(TAG_WIDTH, TAG_HEIGHT)
-	root.Parent = billboard
-	local uiScale = Instance.new("UIScale")
-	uiScale.Parent = root
-
-	local marker = Instance.new("TextLabel")
-	marker.Name = "TurnMarker"
-	marker.BackgroundTransparency = 1
-	marker.Size = UDim2.new(1, 0, 0, 22)
-	marker.Font = Enum.Font.GothamBlack
-	marker.TextSize = 22
-	marker.TextColor3 = tank.color
-	marker.TextStrokeTransparency = 0.3
-	marker.Text = "▼"
-	marker.Visible = false
-	marker.Parent = root
-
-	local label = Instance.new("TextLabel")
-	label.Name = "PlayerName"
-	label.BackgroundTransparency = 1
-	label.Position = UDim2.fromOffset(0, 22)
-	label.Size = UDim2.new(1, 0, 0, 18)
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 14
-	label.TextColor3 = if isMe(tank) then MY_NAME_COLOR else Color3.new(1, 1, 1)
-	label.TextStrokeTransparency = 0.5
+	label.TextColor3 = if isMe(tank) then MY_NAME_COLOR else label.TextColor3
 	label.Text = if isMe(tank) then `{tank.name} (You)` else tank.name
-	label.Parent = root
-
-	local back = Instance.new("Frame")
-	back.Name = "HealthBack"
-	back.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
-	back.BorderSizePixel = 0
-	back.Position = UDim2.fromOffset(10, TAG_HEIGHT - 14)
-	back.Size = UDim2.new(1, -20, 0, 8)
-	back.Parent = root
-
-	local bar = Instance.new("Frame")
-	bar.Name = "HealthBar"
-	bar.BackgroundColor3 = Color3.fromRGB(96, 214, 120)
-	bar.BorderSizePixel = 0
-	bar.Size = UDim2.fromScale(1, 1)
-	bar.Parent = back
-
-	tank.billboard, tank.marker, tank.bar = billboard, marker, bar
-	tank.tagRoot, tank.tagScale, tank.label, tank.back = root, uiScale, label, back
+	if marker and marker:IsA("TextLabel") then
+		marker.TextColor3 = tank.color
+		marker.Visible = false
+		tank.marker = marker
+	end
+	tank.billboard, tank.tagRoot, tank.tagScale, tank.label = billboard, root, uiScale, label
+	tank.healthBar, tank.armorBar = readBar(root, "health"), readBar(root, "armor")
 end
 
 local function buildArrow(tank: TankView, screen: ScreenGui)

@@ -15,6 +15,17 @@ local LOBBY_FOV = 70
 
 local BASE_VIEW_WIDTH = 150
 
+-- One bar of the overhead tag: the fill, the red damage chip under it and the "now/max" label on top.
+export type TagBar = {
+	holder: GuiObject,
+	fill: GuiObject,
+	chip: GuiObject,
+	text: TextLabel,
+	color: Color3,
+	shown: number?,
+	token: number,
+}
+
 export type TankView = {
 	userId: number,
 	name: string,
@@ -37,15 +48,14 @@ export type TankView = {
 	model: TankModel.Model?,
 	billboard: BillboardGui?,
 	tagScale: UIScale?,
-	tagRoot: Frame?,
+	tagRoot: GuiObject?,
 	label: TextLabel?,
-	back: Frame?,
 	marker: TextLabel?,
-	bar: Frame?,
+	healthBar: TagBar?,
+	armorBar: TagBar?,
 	arrow: TextLabel?,
 	recoilAt: number?,
 	shownAlive: boolean?,
-	shownHealth: number?,
 	markerShown: boolean?,
 	arrowShown: boolean?,
 	arrowLeft: boolean?,

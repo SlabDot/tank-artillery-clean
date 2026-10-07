@@ -377,7 +377,7 @@ SceneryConfig.LayerSets = {
 	MoonPop = {
 		Sky = "MoonPopSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 15,
+		Offset = 30,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "MoonPopSkyArtT1", Depth = 1100, Rect = { 0, 179, 836, 1120 } },
@@ -405,7 +405,7 @@ SceneryConfig.LayerSets = {
 	TropicalTumble = {
 		Sky = "TropicalSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 10,
+		Offset = 20,
 		Layers = {
 			{ Image = "TropicalSeaT1", Depth = 950, Rect = { 0, 685, 836, 1283 } },
 			{ Image = "TropicalSeaT2", Depth = 950, Rect = { 836, 685, 1672, 1283 } },
@@ -428,7 +428,7 @@ SceneryConfig.LayerSets = {
 	CandyCanyon = {
 		Sky = "CandySky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 20,
+		Offset = 40,
 		Layers = {
 			{ Image = "CandyMesasT1", Depth = 950, Rect = { 0, 723, 836, 1302 } },
 			{ Image = "CandyMesasT2", Depth = 950, Rect = { 836, 723, 1672, 1302 } },
@@ -455,7 +455,7 @@ SceneryConfig.LayerSets = {
 	FrostyFizz = {
 		Sky = "FrostySky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 8,
+		Offset = 16,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "FrostySkyArtT1", Depth = 1100, Rect = { 0, 96, 836, 1037 } },
@@ -495,10 +495,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 78,
-			HeightMax = 98,
-			WidthMin = 40,
-			WidthMax = 75,
+			HeightMin = 156,
+			HeightMax = 196,
+			WidthMin = 80,
+			WidthMax = 150,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -506,7 +506,7 @@ SceneryConfig.LayerSets = {
 	DinoDig = {
 		Sky = "DinoSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 20,
+		Offset = 40,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "DinoSkyArtT1", Depth = 1100, Rect = { 0, 239, 836, 1180 } },
@@ -541,10 +541,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 78,
-			HeightMax = 98,
-			WidthMin = 40,
-			WidthMax = 75,
+			HeightMin = 156,
+			HeightMax = 196,
+			WidthMin = 80,
+			WidthMax = 150,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -552,7 +552,7 @@ SceneryConfig.LayerSets = {
 	SunnyMeadow = {
 		Sky = "SunnyMeadowSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 15,
+		Offset = 30,
 		Layers = {
 			{ Image = "Meadow2xFarHillsT1", Depth = 950, Rect = { 81, 605, 877, 1023 } },
 			{ Image = "Meadow2xFarHillsT2", Depth = 950, Rect = { 877, 605, 1673, 1023 } },
@@ -597,10 +597,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 78,
-			HeightMax = 98,
-			WidthMin = 50,
-			WidthMax = 85,
+			HeightMin = 156,
+			HeightMax = 196,
+			WidthMin = 100,
+			WidthMax = 170,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -1077,12 +1077,25 @@ SceneryConfig.Scenery = {
 	},
 	-- How a LayerSets frame is laid out. A layer Depth studs back is scaled about PivotY by
 	-- (EyeDistance + Depth) / EyeDistance, so at the widest zoom every layer lines up as the source frame.
+	-- EyeDistance is the camera's distance at the widest zoom, so these grow with the map's width.
 	Layered = {
-		FrameWidth = 280,
+		FrameWidth = 560,
 		FrameAspect = 16 / 9,
-		FrameBottom = -30,
-		PivotY = 30,
-		EyeDistance = 383,
+		FrameBottom = -60,
+		PivotY = 60,
+		EyeDistance = 766,
+		-- The art is softened so it reads as background: each tile is redrawn Taps times around itself, Pixels
+		-- (on its 1024-wide card) away for the deepest layer and proportionally less for nearer ones. More than
+		-- 4 taps on a 20-tile map overflows Roblox's SurfaceGui budget and whole tiles stop drawing.
+		Soften = {
+			Pixels = 10,
+			Taps = 4,
+		},
+		-- A sky-coloured veil Depth studs back washes out everything behind it, like distant air.
+		Haze = {
+			Depth = 400,
+			Transparency = 0.7,
+		},
 	},
 	Islands = {
 		Count = 5,

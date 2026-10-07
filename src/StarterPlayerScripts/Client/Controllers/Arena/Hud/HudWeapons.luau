@@ -14,7 +14,6 @@ local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWidgets = require(script.Parent.HudWidgets)
 
-local TILES_PER_ROW = 6
 local SHINE_NAME = "shine"
 
 local Colors = UiTheme.Colors
@@ -37,6 +36,7 @@ local ui: {
 	ammo: TextLabel?,
 	pips: { HudTypes.Pip },
 	stats: GuiObject?,
+	tint: ((boolean) -> ())?,
 } = { pips = {} }
 local tiles: { [string]: HudTypes.Tile } = {}
 local rows: { Frame } = {}
@@ -45,6 +45,9 @@ local shownOrder: { string } = {}
 local gridOpen = false
 local shownUnlocks = -1
 local hoveredId: string? = nil
+-- Read from the authored First_Row, so Studio decides how many tiles fit between the side panels.
+local tilesPerRow = 1
+local buttonHovered = false
 local waveToken = 0
 
 function HudWeapons.HasAmmo(id: string): boolean
@@ -78,8 +81,8 @@ end
 
 -- Tiles pop up diagonally from the bottom-left corner of the visible rows, one step per row and per column.
 local function waveSteps(index: number): number
-	local row = math.min(math.ceil(index / TILES_PER_ROW), Inventory.VisibleRows)
-	local column = (index - 1) % TILES_PER_ROW + 1
+	local row = math.min(math.ceil(index / tilesPerRow), Inventory.VisibleRows)
+	local column = (index - 1) % tilesPerRow + 1
 	return (Inventory.VisibleRows - row) + (column - 1)
 end
 
@@ -325,6 +328,13 @@ function HudWeapons.Bind(gui: Instance)
 	ui.root, ui.list = root, list
 	ui.rootHome = root.Position
 	ui.tileTemplate = tile:Clone()
+	tilesPerRow = 0
+	for _, child in firstRow:GetChildren() do
+		if child.Name == "Weapon_label" then
+			tilesPerRow += 1
+		end
+	end
+	tilesPerRow = math.max(1, tilesPerRow)
 	local rowTemplate = firstRow:Clone()
 	for _, child in rowTemplate:GetChildren() do
 		if child.Name == "Weapon_label" then
@@ -387,12 +397,49 @@ local function showStats(open: boolean)
 end
 
 -- Hover shows the stats; a tap toggles them, since touch screens have no hover.
+-- The stone takes the selected weapon's colour: a light tint at rest, the full colour on hover. The art is
+-- dark, so a tint recolours it rather than brightening it.
+local function bindTint(button: GuiButton): (boolean) -> ()
+	local plate = if button:IsA("ImageButton") then button else nil
+	local plateColor = if plate then plate.ImageColor3 else Palette.White
+	local labels: { TextLabel } = {}
+	for _, path in { "weapon_header", "selected_tile/name_label" } do
+		local label = HudWidgets.Find(button, path)
+		if label and label:IsA("TextLabel") then
+			table.insert(labels, label)
+		end
+	end
+	local rest: { [TextLabel]: Color3 } = {}
+	for _, label in labels do
+		rest[label] = label.TextColor3
+	end
+	return function(lit: boolean)
+		local weapon = WeaponConfig.Weapons[HudState.selectedWeapon]
+		local color = if weapon then tileColor(weapon.id) else plateColor
+		if plate then
+			UiTheme.Tween(plate, Motion.HoverSeconds, {
+				ImageColor3 = if lit then color else plateColor:Lerp(color, Inventory.ButtonRestTint),
+			})
+		end
+		local textColor = color:Lerp(Palette.White, Inventory.ButtonTextTint)
+		for _, label in labels do
+			UiTheme.Tween(label, Motion.HoverSeconds, { TextColor3 = if lit then textColor else rest[label] })
+		end
+	end
+end
+
 local function bindStats(button: GuiButton)
 	HudFx.Hover(button)
+	local tint = bindTint(button)
+	ui.tint = tint
 	button.MouseEnter:Connect(function()
+		buttonHovered = true
+		tint(true)
 		showStats(true)
 	end)
 	button.MouseLeave:Connect(function()
+		buttonHovered = false
+		tint(false)
 		showStats(false)
 	end)
 	button.Activated:Connect(function()
@@ -407,7 +454,7 @@ local function paintStats(weapon: WeaponConfig.Weapon)
 		return
 	end
 	local function set(name: string, text: string)
-		local label = stats:FindFirstChild(name)
+		local label = stats:FindFirstChild(name, true)
 		if label and label:IsA("TextLabel") then
 			label.Text = text
 		end
@@ -418,7 +465,7 @@ local function paintStats(weapon: WeaponConfig.Weapon)
 	set("stats_damage", tostring(weapon.damage))
 	set("stats_radius", tostring(weapon.radius))
 	set("stats_ammo", ammoText(weapon, HudState.lastAmmo[weapon.id] or 0))
-	local rarity = stats:FindFirstChild("stats_rarity")
+	local rarity = stats:FindFirstChild("stats_rarity", true)
 	if rarity and rarity:IsA("TextLabel") then
 		rarity.TextColor3 = ArenaArsenal.RarityColor(weapon.id)
 	end
@@ -487,13 +534,13 @@ local function layoutTiles(available: { string })
 	end
 	for index, id in available do
 		local tile = tiles[id]
-		local row = rowAt(math.ceil(index / TILES_PER_ROW))
+		local row = rowAt(math.ceil(index / tilesPerRow))
 		if tile and row then
 			tile.root.LayoutOrder = index
 			tile.root.Parent = row
 		end
 	end
-	for index = #rows, math.ceil(#available / TILES_PER_ROW) + 1, -1 do
+	for index = #rows, math.ceil(#available / tilesPerRow) + 1, -1 do
 		rows[index]:Destroy()
 		rows[index] = nil
 	end
@@ -534,8 +581,10 @@ function HudWeapons.Paint(view: HudTypes.View)
 	end
 	local fade = if HudWeapons.HasAmmo(weapon.id) then 0 else Inventory.EmptyFade
 	if ui.face then
-		ui.face.ImageTransparency = fade
 		paintIcon(ui.face, tileColor(weapon.id))
+	end
+	if ui.tint then
+		ui.tint(buttonHovered)
 	end
 	if ui.name then
 		HudWidgets.SetText(ui.name, string.upper(weapon.name))
@@ -543,6 +592,7 @@ function HudWeapons.Paint(view: HudTypes.View)
 	end
 	if ui.ammo then
 		HudWidgets.SetText(ui.ammo, ammoText(weapon, HudState.lastAmmo[weapon.id] or 0))
+		ui.ammo.TextTransparency = fade
 	end
 	showLevel(ui.pips, levelOf(weapon.id))
 	paintStats(weapon)

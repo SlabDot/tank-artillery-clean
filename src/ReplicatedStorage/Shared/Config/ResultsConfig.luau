@@ -1,6 +1,6 @@
 --!strict
--- The end-of-round screen: what it says for each way a round can end, and what its two
--- buttons offer. A drawn or abandoned round reads the same for everyone; otherwise the
+-- The end-of-round screen: what its banner says for each way a round can end, and what its
+-- button offers. A drawn or abandoned round reads the same for everyone; otherwise the
 -- player's own status decides between Won and Lost.
 
 export type Result = {
@@ -36,8 +36,8 @@ ResultsConfig.Splash = {
 }
 
 ResultsConfig.Timer = {
-	Text = "Returning in %d seconds...",
-	Done = "Returning to the lobby...",
+	Text = "LOBBY IN %d",
+	Done = "RETURNING...",
 }
 
 -- Buying the team back into a lost round needs a server rule that does not exist yet, so the
@@ -49,8 +49,8 @@ ResultsConfig.Revive = {
 }
 
 ResultsConfig.PlayAgain = {
-	Label = "Play again with the same players (%d)",
-	Queued = "Queued for the next round (%d)",
+	Label = "PLAY AGAIN",
+	Queued = "QUEUED (%d)",
 }
 
 return ResultsConfig

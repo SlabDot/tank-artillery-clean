@@ -21,6 +21,7 @@ local UiFocus = {}
 -- Each holder's value is how it closes when the shade is clicked; `true` means it cannot be dismissed that way.
 local holders: { [string]: (() -> ()) | boolean } = {}
 local parts: { Part } = {}
+local waiting: { () -> () } = {}
 local focused = false
 local blur: BlurEffect? = nil
 local shade: Frame? = nil
@@ -91,6 +92,13 @@ local function apply()
 			tween(part.frame, OUT_SECONDS, { Position = part.home }, Enum.EasingStyle.Back)
 		end
 	end
+	if not want then
+		local ready = waiting
+		waiting = {}
+		for _, callback in ready do
+			task.spawn(callback)
+		end
+	end
 end
 
 -- `away` is the offset the frame slides by while a panel has focus (e.g. UDim2.fromScale(0, 1) = down).
@@ -127,6 +135,15 @@ end
 
 function UiFocus.IsFocused(): boolean
 	return focused
+end
+
+-- Runs `callback` now, or once the last panel closes and the HUD starts sliding back.
+function UiFocus.WhenClear(callback: () -> ())
+	if not focused and next(holders) == nil then
+		callback()
+		return
+	end
+	table.insert(waiting, callback)
 end
 
 return UiFocus

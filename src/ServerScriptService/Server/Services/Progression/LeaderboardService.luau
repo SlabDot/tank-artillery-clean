@@ -2,14 +2,25 @@
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+
+local LeaderboardSnapshot = Packet("LeaderboardSnapshot")
+local RequestLeaderboard = Packet("RequestLeaderboard")
 
 local SAVE_INTERVAL = 60
 local RENDER_INTERVAL = 30
 local MAX_DISPLAYED = 25
 local BOARDS_FOLDER = "Leaderboards"
+-- The lobby leaderboard panel's tabs and the board behind each (the win streak tab is WinStreakService's).
+local PANEL_BOARDS = { Wins = "Wins", Kills = "Kills", Medals = "Currency" }
+local PANEL_TOP = GameConfig.Leaderboards.TopCount
 
 -- Just above Roblox's default of 10, and enforced at runtime so a re-authored board can't
 -- make the donate prompt follow players around again.
@@ -19,6 +30,8 @@ local BOARDS = {
 	-- Keyed by the board's name in workspace.Leaderboards; it ranks lifetime Medals since the Coins merge.
 	Currency = { ProfilePath = "TotalMedals", StoreScope = "TotalMedals_v1", Format = "short" },
 	Playtime = { ProfilePath = "Playtime", StoreScope = "Playtime_v1", Format = "time" },
+	Wins = { ProfilePath = "Stats.Wins", StoreScope = "Wins_v1", Format = "short" },
+	Kills = { ProfilePath = "Stats.Kills", StoreScope = "Kills_v1", Format = "short" },
 }
 
 local LeaderboardService = {}
@@ -29,6 +42,8 @@ local boardCache: { [string]: { list: Instance, templates: { [number]: Instance 
 -- Skips the destroy+clone of every row when standings are unchanged; each rebuilt row
 -- re-replicates to every client.
 local lastRenderSig: { [string]: string } = {}
+-- Panel standings per board, rebuilt at most every RefreshSeconds: each rebuild is an ordered-store read.
+local snapshots: { [string]: { at: number, rows: { { [string]: any } } } } = {}
 
 local function dataReady(player: Player): boolean
 	return player ~= nil and player.Parent ~= nil and player:GetAttribute("DataLoaded") == true
@@ -102,7 +117,7 @@ end
 function LeaderboardService:GetTop(boardName: string, n: number?)
 	local cfg = BOARDS[boardName]
 	if not cfg then return {} end
-	local count = math.clamp(n or MAX_DISPLAYED, 1, MAX_DISPLAYED)
+	local count = math.clamp(n or MAX_DISPLAYED, 1, math.max(MAX_DISPLAYED, PANEL_TOP))
 
 	local results = {}
 	local store = self:_getStore(boardName)
@@ -264,6 +279,44 @@ function LeaderboardService:_renderBoard(boardName: string)
 	lastRenderSig[boardName] = sig
 end
 
+function LeaderboardService:_snapshot(boardName: string): { { [string]: any } }
+	local cached = snapshots[boardName]
+	if cached and os.clock() - cached.at < GameConfig.Leaderboards.RefreshSeconds then
+		return cached.rows
+	end
+	local rows = {}
+	for rank, entry in ipairs(self:GetTop(boardName, PANEL_TOP)) do
+		local name = getUserName(entry.UserId)
+		table.insert(rows, { rank = rank, userId = entry.UserId, name = name, value = entry.Value })
+	end
+	snapshots[boardName] = { at = os.clock(), rows = rows }
+	return rows
+end
+
+-- One tab of the lobby panel: the top players, and the asker's own value and rank (nil when outside the top).
+function LeaderboardService:SendPanel(player: Player, category: string)
+	local boardName = PANEL_BOARDS[category]
+	local cfg = boardName and BOARDS[boardName]
+	if not boardName or not cfg then
+		return
+	end
+	local rows = self:_snapshot(boardName)
+	DataManager = DataManager or Loader.DataManager
+	local mine = if DataManager and dataReady(player) then DataManager:GetValue(player, cfg.ProfilePath) else nil
+	local myRank = nil
+	for _, row in rows do
+		if row.userId == player.UserId then
+			myRank = row.rank
+			break
+		end
+	end
+	LeaderboardSnapshot:FireClient(player, {
+		category = category,
+		rows = rows,
+		me = { value = if type(mine) == "number" then math.floor(mine) else 0, rank = myRank },
+	})
+end
+
 function LeaderboardService:_renderAll()
 	for boardName in pairs(BOARDS) do
 		task.spawn(function()
@@ -333,6 +386,21 @@ function LeaderboardService:Start()
 			task.spawn(function() self:_savePlayerStat(player, boardName) end)
 		end
 	end
+	-- The panel asks for every tab at once (`categories`) so switching tabs never waits on the server.
+	PacketGuard.connect(RequestLeaderboard, "RequestLeaderboard", 0.2, function(player: Player, data: any)
+		if type(data) ~= "table" then
+			return
+		end
+		local asked = if type(data.categories) == "table" then data.categories else { data.category }
+		local sent: { [string]: boolean } = {}
+		for _, category in asked do
+			if type(category) == "string" and PANEL_BOARDS[category] and not sent[category] then
+				sent[category] = true
+				task.spawn(self.SendPanel, self, player, category)
+			end
+		end
+	end)
+
 	Players.PlayerAdded:Connect(function(player) task.spawn(onReady, player) end)
 	for _, player in ipairs(Players:GetPlayers()) do task.spawn(onReady, player) end
 end

@@ -22,7 +22,7 @@ end
 local function readyPlayers(): { Player }
 	local ready = {}
 	for _, player in Players:GetPlayers() do
-		if player:GetAttribute("DataLoaded") == true and player.Character then
+		if player:GetAttribute("DataLoaded") == true then
 			table.insert(ready, player)
 		end
 	end

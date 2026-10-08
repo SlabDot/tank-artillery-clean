@@ -14,7 +14,7 @@ StudioConfig.CheckSeconds = 1
 -- No queue wait (fill, solo fallback, lobby cooldown) runs longer than this in Studio.
 StudioConfig.QueueSeconds = 5
 -- Each player is put in the queue once when they join, so a playtest reaches a match without the queue zone.
-StudioConfig.QueueOnJoin = true
+StudioConfig.QueueOnJoin = false
 -- A lone player whose queue wait runs out gets a practice duel, so there is always an enemy to beat.
 StudioConfig.SoloQueueKind = "Bot"
 

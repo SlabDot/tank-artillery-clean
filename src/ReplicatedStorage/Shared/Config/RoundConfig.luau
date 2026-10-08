@@ -37,8 +37,8 @@ RoundConfig.Party = {
 }
 
 RoundConfig.Phases = {
-	Countdown = 5,
-	Ending = 12,
+	Countdown = 7,
+	Ending = 15,
 	LobbyCooldown = 10,
 }
 

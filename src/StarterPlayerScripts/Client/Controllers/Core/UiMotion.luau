@@ -9,9 +9,9 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local OPEN_SECONDS = 0.32
-local CLOSE_SECONDS = 0.16
+local CLOSE_SECONDS = 0.2
 local OPEN_FROM = 0.86
-local CLOSE_TO = 0.92
+local CLOSE_TO = 0.8
 local SLIDE = UDim2.fromScale(0, 0.025)
 local HOVER_SCALE = 1.05
 local PRESS_SCALE = 0.93

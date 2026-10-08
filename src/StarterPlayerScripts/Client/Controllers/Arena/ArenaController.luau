@@ -1,4 +1,5 @@
 --!strict
+local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -10,6 +11,7 @@ local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
 local PullRetry = require(ReplicatedStorage.Shared.Util.PullRetry)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local TransitionConfig = require(ReplicatedStorage.Shared.Config.TransitionConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local ArenaFolder = script.Parent:WaitForChild("View")
 local AimGuide = require(ArenaFolder:WaitForChild("AimGuide"))
@@ -35,6 +37,7 @@ local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 
 local BLAST_HOLD_SECONDS = 1.2
+local SCENERY_FOLDER = "ArenaScenery"
 
 type Flight = { samples: { { number } }, delay: number, seconds: number }
 
@@ -352,7 +355,17 @@ function ArenaController:Start()
 		local doors = Loader.TransitionController
 		doors:Cover(function()
 			buildArena(data)
-			doors:UncoverWhenDrawn(GroundView.IsDrawn)
+			local sceneryLoaded = false
+			task.spawn(function()
+				local scenery = Workspace:WaitForChild(SCENERY_FOLDER, TransitionConfig.MaxLoadSeconds)
+				pcall(function()
+					ContentProvider:PreloadAsync(if scenery then { scenery } else {})
+				end)
+				sceneryLoaded = true
+			end)
+			doors:UncoverWhenDrawn(function(): boolean
+				return sceneryLoaded and GroundView.IsDrawn()
+			end)
 		end)
 	end)
 	TurnState.OnClientEvent:Connect(onTurn)

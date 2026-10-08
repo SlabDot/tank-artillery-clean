@@ -64,9 +64,13 @@ ResultsConfig.Revive = {
 	Label = "Revive Everyone",
 }
 
+-- Play Again asks for the same kind of round once the lobby is back. In a party only the leader can press it;
+-- it then brings everyone.
 ResultsConfig.PlayAgain = {
 	Label = "PLAY AGAIN",
 	Queued = "QUEUED (%d)",
+	Again = "READY!",
+	Leader = "WAITING FOR LEADER",
 }
 
 return ResultsConfig

@@ -1,6 +1,19 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
 local ModuleLoader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+
+-- Roblox copies StarterGui into PlayerGui only when a character spawns, and players never get one
+-- (LobbyViewService turns CharacterAutoLoads off), so the client copies the authored screens itself.
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+for _, gui in StarterGui:GetChildren() do
+	if gui:IsA("LayerCollector") and not playerGui:FindFirstChild(gui.Name) then
+		gui:Clone().Parent = playerGui
+	end
+end
 
 -- Yield the client until the server framework has ignited (it sets the
 -- attribute at the end of ServerLoader). This wait is deliberately unbounded —

@@ -146,14 +146,11 @@ local function firstAliveOf(team: number): Player?
 	return nil
 end
 
+-- MatchmakingService hands players over already seated (parties together, the rest shuffled), so teams follow
+-- that order rather than reshuffling it.
 local function assignTeams(players: { Player }, teamSize: number): { [Player]: number }
-	local shuffled = table.clone(players)
-	for index = #shuffled, 2, -1 do
-		local swap = math.random(index)
-		shuffled[index], shuffled[swap] = shuffled[swap], shuffled[index]
-	end
 	local teams = {}
-	for index, player in shuffled do
+	for index, player in players do
 		teams[player] = math.min(2, (index - 1) // teamSize + 1)
 	end
 	return teams
@@ -193,6 +190,14 @@ end
 
 function RoundService:HasBot(): boolean
 	return bot ~= nil
+end
+
+-- "Bot" for a practice duel, "Solo" for a training round, nil for a real match.
+function RoundService:PracticeKind(): string?
+	if bot then
+		return "Bot"
+	end
+	return if practice then "Solo" else nil
 end
 
 function RoundService:GetPlayers(): { Player }

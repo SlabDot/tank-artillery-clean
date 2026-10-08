@@ -57,8 +57,8 @@ Packet("BuyShopItem", Packet.Any) -- client -> server { entryId }
 Packet("ShopResult", Packet.Any) -- server -> client { entryId, ok, reason? }
 Packet("EquipCosmetic", Packet.Any) -- client -> server { slot, cosmeticId }
 
-Packet("LeaderboardSnapshot", Packet.Any) -- server -> client { category, rows = { { userId, name, value, rank } } }
-Packet("RequestLeaderboard", Packet.Any) -- client -> server { category }
+Packet("LeaderboardSnapshot", Packet.Any) -- server -> client { category, rows = { { userId, name, value, rank } }, me = { value, rank? } }
+Packet("RequestLeaderboard", Packet.Any) -- client -> server { category } or { categories = { ... } }
 
 Packet("StatsSnapshot", Packet.Any) -- server -> client { stats }
 Packet("RequestStatsData", Packet.Any) -- client -> server {}
@@ -111,7 +111,7 @@ Packet("RequestPlayerStats", Packet.Any) -- client -> server {}
 Packet("WeaponLevels", Packet.Any) -- server -> client { levels = { [weaponId] = level }, xp = { [weaponId] = xp } }
 Packet("UpgradeWeapon", Packet.Any) -- client -> server { weaponId }
 Packet("UpgradeResult", Packet.Any) -- server -> client { ok, weaponId, level?, reason? }
-Packet("PartyState", Packet.Any) -- server -> client { leaderId?, members = { { userId, name } }, invites = { { userId, name } } }
+Packet("PartyState", Packet.Any) -- server -> client { leaderId?, isLeader, maxSize, members, invites = { { userId, name, expiresIn } }, sent }
 Packet("PartyInvite", Packet.Any) -- client -> server { userId }
 Packet("PartyRespond", Packet.Any) -- client -> server { leaderId, accept }
 Packet("PartyLeave", Packet.Any) -- client -> server {}
@@ -123,5 +123,6 @@ Packet("StartPractice", Packet.Any) -- client -> server { kind = "Solo" | "Bot" 
 Packet("RequestPartyState", Packet.Any) -- client -> server {}
 Packet("FieldState", Packet.Any) -- server -> all { round, objects = { { id, kind, x, y, x2?, y2?, dirX?, dirY?, roundsLeft } } }
 Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt }
+Packet("PartyManage", Packet.Any) -- client -> server { action = "kick" | "promote" | "cancel", userId }
 
 return {}

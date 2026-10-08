@@ -1,6 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
@@ -9,6 +10,7 @@ local Signal = require(ReplicatedStorage.Packages.Signal)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local PullRetry = require(ReplicatedStorage.Shared.Util.PullRetry)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
@@ -24,14 +26,24 @@ local GUI_NAME = "LobbyQuests"
 local ROOT_NAME = "Quests"
 local BAR_NAME = "ProgressBar/barbkg"
 local MASK_EDGE = 0.496
-local POP_SECONDS = 0.25
 local CONFIRM_SECONDS = 3
 local TICK_SECONDS = 1
 local INACTIVE_TAB_TINT = 0.45
 local TABS: { { board: string, button: string, text: string } } = {
 	{ board = "Daily", button = "quest_button_1", text = "DAILY QUESTS" },
-	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER QUESTS" },
+	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER QUESTS %d/%d" },
 }
+-- The Beginner tab goes away once every one of its quests is claimed.
+local FINITE_BOARD = "Beginner"
+local DONE_TINT = Color3.fromRGB(120, 120, 130)
+local REWARD_TEXT = "+%s"
+-- A claim throws medal coins from the row toward the medal counter at the top of the screen.
+local COIN_COUNT = 7
+local COIN_SECONDS = 0.6
+local COIN_BURST_SECONDS = 0.18
+local COIN_STAGGER = 0.05
+local COIN_SPREAD = 60
+local COIN_TARGET = Vector2.new(0.5, 0.04)
 
 export type QuestRow = {
 	id: string,
@@ -54,7 +66,7 @@ export type BoardState = {
 
 export type QuestState = { boards: { Daily: BoardState?, Beginner: BoardState? } }
 
-type Tab = { board: string, button: GuiButton, color: Color3 }
+type Tab = { board: string, button: GuiButton, color: Color3, text: TextLabel?, label: string }
 
 local QuestController = {}
 QuestController.Changed = Signal.new()
@@ -62,9 +74,9 @@ QuestController.Changed = Signal.new()
 local janitor = Janitor.new()
 local rowJanitor = Janitor.new()
 local root: GuiObject? = nil
-local pop: UIScale? = nil
 local list: ScrollingFrame? = nil
 local rowTemplate: GuiObject? = nil
+local coinTemplate: GuiObject? = nil
 local tabs: { Tab } = {}
 local allButton: GuiButton? = nil
 local allText: TextLabel? = nil
@@ -149,21 +161,35 @@ local function paintRow(quest: QuestRow, order: number)
 	local fill = bar and bar:FindFirstChild("BarMoving")
 	setText(fill and child(fill, "progress_text", "TextLabel"), `{Format.Comma(progress)}/{Format.Comma(target)}`)
 
+	local medals = if type(quest.rewards) == "table" then tonumber(quest.rewards.medals) or 0 else 0
+	setText(child(frame, "reward_text", "TextLabel"), string.format(REWARD_TEXT, Format.Comma(medals)))
+	local done = child(frame, "done_icon", "GuiObject")
+	if done then
+		done.Visible = quest.claimed
+	end
+	if quest.claimed and frame:IsA("ImageLabel") then
+		frame.ImageColor3 = DONE_TINT
+	end
+
+	-- A finished quest swaps GO and the skip price for one pulsing CLAIM button.
+	local claim: GuiButton? = child(frame, "claim_button", "GuiButton")
+	local claimable = quest.complete and not quest.claimed
+	if claim then
+		claim.Visible = claimable
+		if claimable then
+			UiMotion.Breathe(claim)
+		end
+		rowJanitor:Add(claim.Activated:Connect(function()
+			ClaimQuest:Fire({ board = selected, questId = quest.id })
+		end), "Disconnect")
+	end
+
 	local go: GuiButton? = child(frame, "go_button", "GuiButton")
 	if go then
-		local goText = child(go, "button_text", "TextLabel")
-		go.Visible = not quest.locked
-		setText(goText, if quest.claimed then "DONE" elseif quest.complete then "CLAIM" else "GO")
-		go.Active = not quest.claimed
-		go.AutoButtonColor = not quest.claimed
+		go.Visible = not quest.locked and not quest.complete
+		setText(child(go, "button_text", "TextLabel"), "GO")
 		rowJanitor:Add(go.Activated:Connect(function()
-			if quest.claimed then
-				return
-			elseif quest.complete then
-				ClaimQuest:Fire({ board = selected, questId = quest.id })
-			else
-				LobbyPanels.Close(PANEL_NAME)
-			end
+			LobbyPanels.Close(PANEL_NAME)
 		end), "Disconnect")
 	end
 
@@ -204,16 +230,99 @@ local function paintTimer()
 	end
 end
 
-local function paint()
-	rowJanitor:Cleanup()
-	confirming = nil
+local function questsOf(board: string): { QuestRow }
+	local state = latest
+	local found = if state then (state.boards :: any)[board] else nil
+	return if found and type(found.quests) == "table" then found.quests else {}
+end
+
+local function claimedCount(quests: { QuestRow }): number
+	local count = 0
+	for _, quest in quests do
+		if type(quest) == "table" and quest.claimed then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function paintTabs()
+	local finite = questsOf(FINITE_BOARD)
+	local finished = #finite == 0 or claimedCount(finite) >= #finite
+	if finished and selected == FINITE_BOARD then
+		selected = TABS[1].board
+	end
 	for _, tab in tabs do
 		local active = tab.board == selected
 		local button = tab.button :: any
+		button.Visible = not (tab.board == FINITE_BOARD and finished)
 		if button:IsA("ImageButton") then
 			button.ImageColor3 = if active then tab.color else tab.color:Lerp(Color3.new(0, 0, 0), INACTIVE_TAB_TINT)
 		end
+		if tab.board == FINITE_BOARD then
+			setText(tab.text, string.format(tab.label, claimedCount(finite), #finite))
+		end
 	end
+end
+
+local function flyCoin(coin: GuiObject, from: Vector2, to: Vector2, delay: number)
+	local scatter = Vector2.new(math.random(-COIN_SPREAD, COIN_SPREAD), math.random(-COIN_SPREAD, COIN_SPREAD) / 2)
+	coin.Position = UDim2.fromOffset(from.X, from.Y)
+	local burst = TweenInfo.new(COIN_BURST_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(coin, burst, { Position = UDim2.fromOffset(from.X + scatter.X, from.Y + scatter.Y) }):Play()
+	task.delay(COIN_BURST_SECONDS + delay, function()
+		local fly = TweenInfo.new(COIN_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local tween = TweenService:Create(coin, fly, { Position = UDim2.fromOffset(to.X, to.Y) })
+		tween.Completed:Once(function()
+			coin:Destroy()
+		end)
+		tween:Play()
+	end)
+end
+
+-- Clones of the authored `coin` burst out of the claimed row and fly up to where the medal counter sits.
+local function burstFrom(row: GuiObject)
+	local template = coinTemplate
+	local gui = row:FindFirstAncestorWhichIsA("ScreenGui")
+	if not template or not gui then
+		return
+	end
+	local from = row.AbsolutePosition + row.AbsoluteSize / 2
+	local screen = gui.AbsoluteSize
+	local to = Vector2.new(screen.X * COIN_TARGET.X, screen.Y * COIN_TARGET.Y)
+	Sfx.Play("Chaching")
+	for index = 1, COIN_COUNT do
+		local coin = template:Clone()
+		coin.AnchorPoint = Vector2.new(0.5, 0.5)
+		coin.Visible = true
+		coin.Parent = gui
+		flyCoin(coin, from, to, (index - 1) * COIN_STAGGER)
+	end
+end
+
+-- Quests on the shown board that the latest state claimed and the previous one had not.
+local function newlyClaimed(previous: QuestState?, current: QuestState): { string }
+	local before: { [string]: boolean } = {}
+	local board = if previous then (previous.boards :: any)[selected] else nil
+	for _, quest in if board and type(board.quests) == "table" then board.quests else {} do
+		if type(quest) == "table" and type(quest.id) == "string" then
+			before[quest.id] = quest.claimed == true
+		end
+	end
+	local ids = {}
+	local now = (current.boards :: any)[selected]
+	for _, quest in if now and type(now.quests) == "table" then now.quests else {} do
+		if type(quest) == "table" and quest.claimed and before[quest.id] == false then
+			table.insert(ids, quest.id)
+		end
+	end
+	return ids
+end
+
+local function paint()
+	rowJanitor:Cleanup()
+	confirming = nil
+	paintTabs()
 
 	local board = currentBoard()
 	local quests = if board and type(board.quests) == "table" then board.quests else {}
@@ -285,10 +394,6 @@ function QuestController:Open()
 	end
 	paint()
 	frame.Visible = true
-	if pop then
-		pop.Scale = 0.85
-		UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
-	end
 	UiMotion.StaggerChildren(list)
 end
 
@@ -306,9 +411,10 @@ local function bindTabs(background: Instance)
 			warn(`[QuestController] {GUI_NAME} is missing {spec.button}`)
 			continue
 		end
-		setText(child(button, "quest_text", "TextLabel"), spec.text)
+		local text = child(button, "quest_text", "TextLabel")
+		setText(text, string.format(spec.text, 0, 0))
 		local color = if button:IsA("ImageButton") then button.ImageColor3 else Color3.new(1, 1, 1)
-		table.insert(tabs, { board = spec.board, button = button, color = color })
+		table.insert(tabs, { board = spec.board, button = button, color = color, text = text, label = spec.text })
 		janitor:Add(button.Activated:Connect(function()
 			QuestController:SelectBoard(spec.board)
 		end), "Disconnect")
@@ -338,7 +444,13 @@ local function bind(): boolean
 			row:Destroy()
 		end
 	end
-	pop = UiTheme.New("UIScale", { Name = "Pop" }, frame)
+	local coin = child(background, "coin", "GuiObject")
+	if coin then
+		coin.Visible = false
+		coin.Parent = nil
+		janitor:Add(coin, "Destroy")
+		coinTemplate = coin
+	end
 
 	bindTabs(background)
 	allButton = child(background, "buy_button", "GuiButton")
@@ -373,9 +485,17 @@ function QuestController:Start()
 		if type(data) ~= "table" or type(data.boards) ~= "table" then
 			return
 		end
+		local previous = latest
 		latest = data :: QuestState
 		if self:IsOpen() then
 			paint()
+			for _, id in newlyClaimed(previous, latest :: QuestState) do
+				local row = list and list:FindFirstChild(`quest_{id}`)
+				if row and row:IsA("GuiObject") then
+					UiMotion.Pop(row, 1.08)
+					burstFrom(row)
+				end
+			end
 		end
 		QuestController.Changed:Fire(latest)
 	end), "Disconnect")

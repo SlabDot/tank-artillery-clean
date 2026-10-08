@@ -96,7 +96,7 @@ local function bindMenu(hud: Instance)
 			openDesigned("Shop")
 		end,
 		inventory_button = function()
-			openShopTab("Inventory")
+			openDesigned("Inventory")
 		end,
 		crates_button = function()
 			openShopTab("Crates")
@@ -108,7 +108,7 @@ local function bindMenu(hud: Instance)
 			openDesigned("Weapons")
 		end,
 		leaderboards_button = function()
-			openDesigned("WinStreaks")
+			openDesigned("Leaderboards")
 		end,
 		career_button = function()
 			openDesigned("Stats")
@@ -376,13 +376,14 @@ function LobbyHudController:Start()
 	end)
 
 	bindMenu(frame)
+	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
+	-- Breathe before Buttons: a button that already has a UIScale is skipped there, so the two never share one.
+	if playButton and playButton:IsA("GuiObject") then
+		UiMotion.Breathe(playButton)
+	end
 	UiMotion.Buttons(frame)
 	bindBadges(frame)
-	local playBackground = child(child(frame, "Button_Container"), "button_background")
-	if playBackground and playBackground:IsA("GuiObject") then
-		UiMotion.Breathe(playBackground)
-	end
-	connect(child(child(child(frame, "Button_Container"), "button_background"), "play_button"), function()
+	connect(playButton, function()
 		local queue = Loader.QueueController
 		if queue then
 			queue:OpenModes()

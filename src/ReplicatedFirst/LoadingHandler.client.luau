@@ -5,7 +5,6 @@
 --   1. game.Loaded                          — instances replicated
 --   2. ReplicatedStorage "ServerFrameworkReady" — services ignited (ServerLoader)
 --   3. Player "DataLoaded"                  — profile + PlayerData mirror (DataManager)
---   4. Character + HumanoidRootPart
 -- A slow save fails CLOSED: it shows a status line rather than revealing a
 -- dataless session. The only fail-open is the 90s failsafe, so a silently
 -- unresolved milestone can never trap a player on the screen.
@@ -380,15 +379,6 @@ task.spawn(function()
 	stuckMessage = nil
 
 	setStage(0.75, 1)
-	sideThread(function()
-		task.wait(20)
-		if not player.Character then
-			stuckMessage = "Almost in — finding you a spot in the lobby..."
-		end
-	end)
-	local char = player.Character or player.CharacterAdded:Wait()
-	pcall(function() char:WaitForChild("HumanoidRootPart", 10) end)
-	stuckMessage = nil
 
 	-- Everything's ready, but don't blink the screen away.
 	local remaining = MIN_SHOW_SECONDS - (os.clock() - shownAt)

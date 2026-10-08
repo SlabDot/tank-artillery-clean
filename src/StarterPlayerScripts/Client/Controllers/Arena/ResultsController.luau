@@ -12,7 +12,6 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
@@ -21,6 +20,7 @@ local HudFolder = script.Parent:WaitForChild("Hud")
 local HudFx = require(HudFolder:WaitForChild("HudFx"))
 local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
 local ResultSplash = require(script.Parent:WaitForChild("View"):WaitForChild("ResultSplash"))
+local VictoryBanner = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryBanner"))
 local VictoryStage = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryStage"))
 
 local RoundResult = Packet("RoundResult")
@@ -72,7 +72,13 @@ local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } =
 	Lost = { gui = "MatchRoundLost", root = "Round_Lost", level = { "Background", "level_image", "number_text" } },
 }
 
-type Splash = { motion: ResultSplash.Splash, level: TextLabel?, mask: UIGradient?, xpText: TextLabel? }
+type Splash = {
+	motion: ResultSplash.Splash,
+	level: TextLabel?,
+	mask: UIGradient?,
+	xpText: TextLabel?,
+	banner: VictoryBanner.Banner?,
+}
 type Screen = {
 	root: GuiObject,
 	shade: GuiObject?,
@@ -103,10 +109,9 @@ local stats: { StatRow } = {}
 local lastResult: { [string]: any }? = nil
 
 local endingTimer: TimerKit.Timer? = nil
-local resultMode: string = RoundConfig.DefaultMode
-local wantsQueue = false
-local queued = false
-local queueSize = 0
+-- The server's queue snapshot for this player: queued, a Play Again waiting for the lobby, and whether this
+-- player decides for their party.
+local queue = { queued = false, size = 0, again = false, leader = true }
 
 local function resultKey(data: { [string]: any }): string
 	local outcome = data.outcome
@@ -144,10 +149,15 @@ local function paintPlayAgain()
 	if not current or not current.play then
 		return
 	end
-	current.play.ImageColor3 = if queued then QUEUED_TINT else Color3.new(1, 1, 1)
+	local labels = ResultsConfig.PlayAgain
+	local waiting = queue.queued or queue.again or not queue.leader
+	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
 	if current.playText then
-		local text = if queued then ResultsConfig.PlayAgain.Queued else ResultsConfig.PlayAgain.Label
-		current.playText.Text = string.format(text, queueSize)
+		current.playText.Text = if queue.queued
+			then string.format(labels.Queued, queue.size)
+			elseif queue.again then labels.Again
+			elseif not queue.leader then labels.Leader
+			else labels.Label
 	end
 end
 
@@ -340,7 +350,6 @@ local function show(data: { [string]: any }, withSound: boolean)
 	local key = resultKey(data)
 	local firstShow = not current.root.Visible
 	lastResult = data
-	resultMode = GameModes.Parse(data.mode) or RoundConfig.DefaultMode
 	paintBanner(key)
 	if current.footer then
 		current.footer.Text = footerText(data)
@@ -355,7 +364,6 @@ local function show(data: { [string]: any }, withSound: boolean)
 		end
 	end
 	paintRows(data, firstShow)
-	wantsQueue = false
 	paintTimer()
 	paintPlayAgain()
 
@@ -375,6 +383,9 @@ local function hideSplashes()
 	VictoryStage.Hide()
 	for _, splash in splashes do
 		ResultSplash.Hide(splash.motion)
+		if splash.banner then
+			VictoryBanner.Stop(splash.banner)
+		end
 	end
 end
 
@@ -408,11 +419,13 @@ local function bindSplash(key: string, spec: { gui: string, root: string, level:
 	local xpText = track and track:FindFirstChild("xp_text", true)
 	local motion = ResultSplash.Bind(frame, spec.level[2])
 	ResultSplash.Hide(motion)
+	local background = frame:FindFirstChild("Background")
 	splashes[key] = {
 		motion = motion,
 		level = if level and level:IsA("TextLabel") then level else nil,
 		mask = bar and bar:FindFirstChildOfClass("UIGradient"),
 		xpText = if xpText and xpText:IsA("TextLabel") then xpText else nil,
+		banner = if key == "Won" and background then VictoryBanner.Bind(background) else nil,
 	}
 end
 
@@ -463,12 +476,18 @@ end
 local function playSplash(key: string, splash: Splash, data: { [string]: any }, token: number, seconds: number)
 	playResultSound(key)
 	local fillDelay = ResultSplash.Play(splash.motion)
+	if splash.banner then
+		VictoryBanner.Play(splash.banner)
+	end
 	playXp(splash, data, token, fillDelay)
 	task.delay(seconds, function()
 		if splashToken ~= token then
 			return
 		end
 		VictoryStage.DropCards()
+		if splash.banner then
+			VictoryBanner.Stop(splash.banner)
+		end
 		ResultSplash.Leave(splash.motion)
 		show(data, false)
 	end)
@@ -526,11 +545,12 @@ end
 local function bindPlay(button: ImageButton)
 	HudWidgets.PressFeedback(button)
 	button.Activated:Connect(function()
-		if queued then
+		if queue.queued or queue.again or not queue.leader then
 			return
 		end
-		wantsQueue = true
-		JoinQueue:Fire({ mode = resultMode })
+		queue.again = true
+		paintPlayAgain()
+		JoinQueue:Fire({ again = true })
 	end)
 end
 
@@ -619,13 +639,10 @@ function ResultsController:Start()
 		if type(data) ~= "table" then
 			return
 		end
-		queueSize = if type(data.size) == "number" then data.size else 0
-		queued = data.inQueue == true
-		if queued then
-			wantsQueue = false
-		elseif wantsQueue and data.open == true then
-			JoinQueue:Fire({ mode = resultMode })
-		end
+		queue.size = if type(data.size) == "number" then data.size else 0
+		queue.queued = data.inQueue == true
+		queue.again = data.again == true
+		queue.leader = data.leader ~= false
 		paintPlayAgain()
 	end), "Disconnect")
 

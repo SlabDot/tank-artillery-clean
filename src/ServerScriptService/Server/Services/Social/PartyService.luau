@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Signal = require(ReplicatedStorage.Packages.Signal)
@@ -16,6 +17,7 @@ local PartyInvite = Packet("PartyInvite")
 local PartyRespond = Packet("PartyRespond")
 local PartyLeave = Packet("PartyLeave")
 local RequestPartyState = Packet("RequestPartyState")
+local PartyManage = Packet("PartyManage")
 local Notify = Packet("Notify")
 
 type Party = { leader: Player, members: { Player } }
@@ -39,6 +41,11 @@ end
 
 local function row(player: Player): Row
 	return { userId = player.UserId, name = player.DisplayName }
+end
+
+local function inMatch(player: Player): boolean
+	local RoundService = Loader.RoundService
+	return RoundService ~= nil and RoundService:IsInRound(player)
 end
 
 local function inGroup(player: Player): boolean
@@ -237,6 +244,10 @@ local function onInvite(player: Player, data: any)
 		reject(player, `{target.DisplayName} is already in a party`)
 		return
 	end
+	if inMatch(target) then
+		reject(player, `{target.DisplayName} is in a match right now`)
+		return
+	end
 	if incoming[target] and incoming[target][player] then
 		reject(player, `You already invited {target.DisplayName}`)
 		return
@@ -326,6 +337,66 @@ local function onLeave(player: Player, data: any)
 	flush(batch)
 end
 
+-- The leader stays first in `members`: matchmaking reads the first member as the one who queues the party.
+local function promote(party: Party, heir: Player, batch: Batch)
+	local index = table.find(party.members, heir)
+	if not index then
+		return
+	end
+	local previous = party.leader
+	dropOutgoing(previous, batch)
+	table.remove(party.members, index)
+	table.insert(party.members, 1, heir)
+	party.leader = heir
+	for _, member in party.members do
+		batch.affected[member] = true
+	end
+	batch.changed[previous] = true
+	batch.changed[heir] = true
+end
+
+-- The leader's tools: remove a member, hand over the lead, or take back an invite that is still pending.
+local function onManage(player: Player, data: any)
+	if type(data) ~= "table" or type(data.action) ~= "string" or type(data.userId) ~= "number" then
+		return
+	end
+	local party = partyOf[player]
+	if not party or party.leader ~= player then
+		reject(player, "Only the party leader can do that")
+		return
+	end
+	local target = Players:GetPlayerByUserId(data.userId)
+	if not target or target == player then
+		push(player)
+		return
+	end
+	local batch = newBatch()
+	if data.action == "cancel" then
+		local invites = incoming[target]
+		if not invites or not invites[player] then
+			push(player)
+			return
+		end
+		dropInvite(target, player, batch)
+		dissolveIfLone(party, batch)
+		flush(batch)
+		return
+	end
+	if partyOf[target] ~= party then
+		push(player)
+		return
+	end
+	if data.action == "kick" then
+		removeMember(target, batch)
+		flush(batch)
+		notify(target, `{player.DisplayName} removed you from the party`, "warn")
+	elseif data.action == "promote" then
+		promote(party, target, batch)
+		flush(batch)
+		notify(target, "You are the party leader now", "success")
+	end
+end
+
 local function onPlayerRemoving(player: Player)
 	local batch = newBatch()
 	removeMember(player, batch)
@@ -371,6 +442,7 @@ function PartyService:Start()
 	PartyInvite.OnServerEvent:Connect(guarded("PartyInvite", onInvite))
 	PartyRespond.OnServerEvent:Connect(guarded("PartyRespond", onRespond))
 	PartyLeave.OnServerEvent:Connect(guarded("PartyLeave", onLeave))
+	PartyManage.OnServerEvent:Connect(guarded("PartyManage", onManage))
 	PacketGuard.connect(RequestPartyState, "RequestPartyState", PartyConfig.SyncGapSeconds, push)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	PlayerProfile.OnLoaded(push)

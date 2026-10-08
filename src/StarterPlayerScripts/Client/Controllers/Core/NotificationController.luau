@@ -8,6 +8,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
 
 local Notify = Packet("Notify")
@@ -70,6 +71,12 @@ local function bindScreen(gui: Instance)
 	local top, bottom = root:FindFirstChild("top"), root:FindFirstChild("bottom")
 	ui.top = if top and top:IsA("GuiObject") then top else nil
 	ui.bottom = if bottom and bottom:IsA("GuiObject") then bottom else ui.top
+	-- Toasts are authored in pixels so the plate can 9-slice and grow with its text; the stacks scale with the screen.
+	for _, stack in { ui.top, ui.bottom } do
+		if stack and not stack:FindFirstChild("ViewScale") then
+			UiTheme.BindScale(stack)
+		end
+	end
 	for _, child in root:GetChildren() do
 		if child:IsA("GuiObject") and string.sub(child.Name, 1, #TEMPLATE_NAME) == TEMPLATE_NAME then
 			child.Visible = false

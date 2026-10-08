@@ -89,7 +89,8 @@ local function apply()
 		if want then
 			tween(part.frame, IN_SECONDS, { Position = part.home + part.away }, Enum.EasingStyle.Quad)
 		else
-			tween(part.frame, OUT_SECONDS, { Position = part.home }, Enum.EasingStyle.Back)
+			-- No overshoot: a springy return makes every HUD part wobble past its spot at once.
+			tween(part.frame, OUT_SECONDS, { Position = part.home }, Enum.EasingStyle.Quint)
 		end
 	end
 	if not want then

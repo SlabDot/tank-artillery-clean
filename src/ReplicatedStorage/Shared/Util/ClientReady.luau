@@ -110,8 +110,8 @@ function ClientReady.BindPlayerData(callback: (Folder) -> ())
 end
 
 -- Waits for a top-level PlayerGui child (HUD, ConfettiGui, ...) by name.
--- StarterGui clones into PlayerGui at FIRST CHARACTER SPAWN — which is seconds
--- into the join under CharacterAutoLoads=false — so Start-time FindFirstChild
+-- Players never spawn a character, so ClientLoader copies StarterGui into PlayerGui
+-- itself, a moment into the join — so Start-time FindFirstChild
 -- lookups always miss and per-controller `WaitForChild(x, 60)` deadlines are
 -- arbitrary. This parks on PlayerGui.ChildAdded instead: event-driven, NO
 -- deadline (late UI binds late, never never), and no "Infinite yield possible"
@@ -128,7 +128,7 @@ function ClientReady.WaitForGui(name: string, warnAfter: number?): Instance
 	if found then return found end
 
 	local warnThread = task.delay(warnAfter or 15, function()
-		warn(("[ClientReady] still waiting for PlayerGui.%s — should clone from StarterGui at first spawn; check it exists there"):format(name))
+		warn(("[ClientReady] still waiting for PlayerGui.%s — ClientLoader copies it from StarterGui; check it exists there"):format(name))
 	end)
 	local gui = waitUntil(function()
 		return playerGui:FindFirstChild(name)

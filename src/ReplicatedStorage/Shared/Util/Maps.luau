@@ -9,7 +9,7 @@ local Log = require(ReplicatedStorage.Shared.Util.Log)
 
 export type OriginName = "Lobby" | "Arena"
 
-local REQUIRED_PATHS = { "Lobby", "Lobby/Spawns" }
+local REQUIRED_PATHS = { "Lobby", "Lobby/CameraView" }
 local REQUIRED_ORIGINS: { OriginName } = { "Lobby" }
 
 local Maps = {}
@@ -38,18 +38,9 @@ function Maps.Lobby(): Instance?
 	return resolve("Lobby")
 end
 
-function Maps.LobbySpawns(): { SpawnLocation }
-	local folder = resolve("Lobby/Spawns")
-	local spawns: { SpawnLocation } = {}
-	if not folder then
-		return spawns
-	end
-	for _, child in folder:GetChildren() do
-		if child:IsA("SpawnLocation") then
-			table.insert(spawns, child)
-		end
-	end
-	return spawns
+function Maps.LobbyCameraView(): BasePart?
+	local view = resolve("Lobby/CameraView")
+	return if view and view:IsA("BasePart") then view else nil
 end
 
 function Maps.Origin(name: OriginName): Vector3?

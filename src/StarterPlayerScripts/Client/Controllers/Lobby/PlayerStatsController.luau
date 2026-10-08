@@ -1,14 +1,17 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local PlayerStats = Packet("PlayerStats")
 local RequestPlayerStats = Packet("RequestPlayerStats")
@@ -17,25 +20,75 @@ local PANEL_NAME = "Stats"
 local GUI_NAME = "LobbyStats"
 local ROOT_NAME = "Stats_2"
 local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
-local POP_SECONDS = 0.25
-local FIRST_ROW_TITLES = { "WINS", "LOSSES", "WIN RATE" }
-local SECOND_ROW_TITLES = { "MATCHES PLAYED", "TOTAL DAMAGE", "WIN STREAK" }
+local XP_TEXT = "%s / %s XP"
+local USES_TEXT = "%s SHOTS"
+local PODIUM = 3
+-- The bars' masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
+local MASK_EDGE = 0.496
+-- On open the numbers count up and the bars fill, after the tiles have started popping in.
+local COUNT_DELAY = 0.15
+local COUNT_SECONDS = 0.8
+local FILL_SECONDS = 0.8
 
-type StatCell = { title: TextLabel?, number: TextLabel? }
-type WeaponSlot = { root: GuiObject, text: TextLabel? }
+type Format = (number) -> string
+type StatSpec = { title: string, key: string, format: Format }
+type StatCell = { title: TextLabel?, number: TextLabel?, root: GuiObject, spec: StatSpec }
+type WeaponSlot = {
+	root: GuiObject,
+	text: TextLabel?,
+	uses: TextLabel?,
+	badge: ImageLabel?,
+	rank: TextLabel?,
+	usage: UIGradient?,
+}
+
+local function whole(value: number): string
+	return Format.Comma(math.floor(value + 0.5))
+end
+
+local function percent(value: number): string
+	return `{math.floor(value + 0.5)}%`
+end
+
+local function ratio(value: number): string
+	return string.format("%.1f", value)
+end
+
+local function short(value: number): string
+	return Format.Short(math.floor(value + 0.5))
+end
+
+-- Each row's cells are matched left to right; the titles are rewritten from here so they always agree.
+local ROWS: { [string]: { StatSpec } } = {
+	first_row = {
+		{ title = "WINS", key = "wins", format = whole },
+		{ title = "WIN RATE", key = "winRate", format = percent },
+		{ title = "BEST STREAK", key = "bestWinStreak", format = whole },
+		{ title = "MATCHES", key = "matches", format = whole },
+	},
+	second_row = {
+		{ title = "KILLS", key = "kills", format = whole },
+		{ title = "K/D", key = "kd", format = ratio },
+		{ title = "ACCURACY", key = "accuracy", format = percent },
+		{ title = "DAMAGE", key = "damage", format = short },
+	},
+}
 
 local PlayerStatsController = {}
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
-local pop: UIScale? = nil
 local playerIcon: ImageLabel? = nil
 local playerText: TextLabel? = nil
 local levelText: TextLabel? = nil
+local xpMask: UIGradient? = nil
+local xpText: TextLabel? = nil
 local timeNumber: TextLabel? = nil
 local statCells: { StatCell } = {}
 local weaponSlots: { WeaponSlot } = {}
 local latest: { [string]: any }? = nil
+local animateNext = false
+local openToken = 0
 
 local function label(parent: Instance?, name: string): TextLabel?
 	local found = parent and parent:FindFirstChild(name)
@@ -63,29 +116,15 @@ local function childrenLeftToRight(parent: Instance?, name: string): { GuiObject
 		if a.LayoutOrder ~= b.LayoutOrder then
 			return a.LayoutOrder < b.LayoutOrder
 		end
-		if a.Position.X.Scale ~= b.Position.X.Scale then
-			return a.Position.X.Scale < b.Position.X.Scale
-		end
-		if a.Position.X.Offset ~= b.Position.X.Offset then
-			return a.Position.X.Offset < b.Position.X.Offset
-		end
 		return a.AbsolutePosition.X < b.AbsolutePosition.X
 	end)
 	return found
 end
 
-local function bindRow(row: Instance?, titles: { string })
-	for index, cell in childrenLeftToRight(row, "stat_image") do
-		local expected = titles[index]
-		if not expected then
-			break
-		end
-		local title = label(cell, "stat_title")
-		if title and string.upper(title.Text) ~= expected then
-			title.Text = expected
-		end
-		table.insert(statCells, { title = title, number = label(cell, "stat_number") })
-	end
+local function maskOf(parent: Instance?): UIGradient?
+	local fill = parent and parent:FindFirstChild("BarMoving", true)
+	local mask = fill and fill:FindFirstChildOfClass("UIGradient")
+	return if mask then mask else nil
 end
 
 local function formatPlaytime(seconds: number): string
@@ -98,7 +137,91 @@ local function formatPlaytime(seconds: number): string
 end
 
 local function number(value: any): number
-	return math.max(0, math.floor(tonumber(value) or 0))
+	return math.max(0, tonumber(value) or 0)
+end
+
+local function myXp(): number?
+	local data = Players.LocalPlayer:FindFirstChild("PlayerData")
+	local xp = data and data:FindFirstChild("Xp")
+	return if xp and xp:IsA("NumberValue") then xp.Value else nil
+end
+
+local function countUp(target: TextLabel?, value: number, format: Format, token: number)
+	if not target then
+		return
+	end
+	target.Text = format(0)
+	task.delay(COUNT_DELAY, function()
+		local started = os.clock()
+		while openToken == token do
+			local t = math.min(1, (os.clock() - started) / COUNT_SECONDS)
+			target.Text = format(value * (1 - (1 - t) ^ 3))
+			if t >= 1 then
+				return
+			end
+			RunService.RenderStepped:Wait()
+		end
+		target.Text = format(value)
+	end)
+end
+
+local function fillTo(mask: UIGradient?, fraction: number, animate: boolean)
+	if not mask then
+		return
+	end
+	local offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0)
+	if not animate then
+		mask.Offset = offset
+		return
+	end
+	mask.Offset = Vector2.new(-MASK_EDGE, 0)
+	task.delay(COUNT_DELAY, function()
+		local info = TweenInfo.new(FILL_SECONDS, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+		TweenService:Create(mask, info, { Offset = offset }):Play()
+	end)
+end
+
+local function paintCard(data: { [string]: any }, animate: boolean)
+	if playerIcon and type(data.userId) == "number" then
+		playerIcon.Image = string.format(HEADSHOT, math.max(1, data.userId))
+	end
+	setText(playerText, string.upper(tostring(data.name or Players.LocalPlayer.DisplayName)))
+	local xp = myXp()
+	local level, inLevel, need = PlayerLevel.FromXp(xp or 0)
+	setText(levelText, `LEVEL {if xp then level else math.max(1, math.floor(number(data.level)))}`)
+	setText(xpText, string.format(XP_TEXT, Format.Comma(inLevel), Format.Comma(need)))
+	fillTo(xpMask, inLevel / math.max(1, need), animate)
+end
+
+local function paintWeapons(data: { [string]: any }, animate: boolean)
+	local weapons = if type(data.topWeapons) == "table" then data.topWeapons else {}
+	local most = 1
+	for _, weapon in weapons do
+		if type(weapon) == "table" then
+			most = math.max(most, number(weapon.uses))
+		end
+	end
+	for index, slot in weaponSlots do
+		local weapon = weapons[index]
+		local shown = type(weapon) == "table" and type(weapon.name) == "string"
+		slot.root.Visible = shown
+		if not shown then
+			continue
+		end
+		local uses = number(weapon.uses)
+		setText(slot.text, string.upper(weapon.name))
+		setText(slot.uses, string.format(USES_TEXT, Format.Comma(math.floor(uses))))
+		setText(slot.rank, tostring(index))
+		local badge = slot.badge
+		local art = badge and badge:GetAttribute(`Rank{index}`)
+		if badge then
+			badge.Visible = index <= PODIUM and type(art) == "string"
+			if type(art) == "string" then
+				badge.Image = art
+			end
+		end
+		fillTo(slot.usage, uses / most, animate)
+	end
 end
 
 local function paint()
@@ -106,34 +229,32 @@ local function paint()
 	if not data then
 		return
 	end
+	local animate = animateNext
+	animateNext = false
+	local token = openToken
 	local stats = if type(data.stats) == "table" then data.stats else {}
-	if playerIcon and type(data.userId) == "number" then
-		playerIcon.Image = string.format(HEADSHOT, math.max(1, data.userId))
-	end
-	setText(playerText, tostring(data.name or Players.LocalPlayer.DisplayName))
-	setText(levelText, `LEVEL {math.max(1, number(data.level))}`)
+	paintCard(data, animate)
 	setText(timeNumber, formatPlaytime(number(data.playtime)))
-
-	local values = {
-		Format.Comma(number(stats.wins)),
-		Format.Comma(number(stats.losses)),
-		`{math.clamp(number(stats.winRate), 0, 100)}%`,
-		Format.Comma(number(stats.matches)),
-		Format.Comma(number(stats.damage)),
-		tostring(number(stats.winStreak)),
-	}
-	for index, cell in statCells do
-		setText(cell.number, values[index] or "0")
-	end
-
-	local weapons = if type(data.topWeapons) == "table" then data.topWeapons else {}
-	for index, slot in weaponSlots do
-		local weapon = weapons[index]
-		local shown = type(weapon) == "table" and type(weapon.name) == "string"
-		slot.root.Visible = shown
-		if shown then
-			setText(slot.text, string.upper(weapon.name))
+	for _, cell in statCells do
+		local value = number(stats[cell.spec.key])
+		if animate then
+			countUp(cell.number, value, cell.spec.format, token)
+		else
+			setText(cell.number, cell.spec.format(value))
 		end
+	end
+	paintWeapons(data, animate)
+	if animate then
+		local tiles: { GuiObject } = {}
+		for _, cell in statCells do
+			table.insert(tiles, cell.root)
+		end
+		for _, slot in weaponSlots do
+			if slot.root.Visible then
+				table.insert(tiles, slot.root)
+			end
+		end
+		UiMotion.Stagger(tiles)
 	end
 end
 
@@ -150,17 +271,45 @@ function PlayerStatsController:Open()
 	if frame.Visible then
 		return
 	end
-	paint()
+	openToken += 1
+	animateNext = true
 	frame.Visible = true
-	if pop then
-		pop.Scale = 0.85
-		UiTheme.Tween(pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
-	end
+	paint()
 end
 
 function PlayerStatsController:Close()
+	openToken += 1
 	if root then
 		root.Visible = false
+	end
+end
+
+local function bindRows(background: Instance)
+	for rowName, specs in ROWS do
+		for index, cell in childrenLeftToRight(background:FindFirstChild(rowName), "stat_image") do
+			local spec = specs[index]
+			if not spec then
+				break
+			end
+			local title = label(cell, "stat_title")
+			setText(title, spec.title)
+			table.insert(statCells, { title = title, number = label(cell, "stat_number"), root = cell, spec = spec })
+		end
+	end
+end
+
+local function bindWeapons(background: Instance)
+	for _, slot in childrenLeftToRight(background:FindFirstChild("weapons_row"), "weapon_image") do
+		slot.Visible = false
+		local badge = slot:FindFirstChild("rank_icon")
+		table.insert(weaponSlots, {
+			root = slot,
+			text = label(slot, "weapon_text"),
+			uses = label(slot, "uses_text"),
+			badge = if badge and badge:IsA("ImageLabel") then badge else nil,
+			rank = label(slot, "rank_number"),
+			usage = maskOf(slot:FindFirstChild("usage_bar")),
+		})
 	end
 end
 
@@ -174,21 +323,19 @@ local function bind(): boolean
 	end
 	frame.Visible = false
 	root = frame
-	pop = UiTheme.New("UIScale", { Name = "Pop" }, frame)
 
 	local header = background:FindFirstChild("player_background")
 	local icon = header and header:FindFirstChild("player_icon")
 	playerIcon = if icon and icon:IsA("ImageLabel") then icon else nil
 	playerText = label(header, "player_text")
 	levelText = label(header and header:FindFirstChild("level_label"), "level_text")
-	timeNumber = label(background:FindFirstChild("time_background"), "time_number")
+	local xpBar = header and header:FindFirstChild("ProgressBar/barbkg")
+	xpMask = maskOf(xpBar)
+	xpText = label(xpBar and xpBar:FindFirstChild("BarMoving"), "xp_text")
+	timeNumber = label(background:FindFirstChild("time_background", true), "time_number")
 
-	bindRow(background:FindFirstChild("first_row"), FIRST_ROW_TITLES)
-	bindRow(background:FindFirstChild("second_row"), SECOND_ROW_TITLES)
-	for _, slot in childrenLeftToRight(background:FindFirstChild("weapons_row"), "weapon_image") do
-		slot.Visible = false
-		table.insert(weaponSlots, { root = slot, text = label(slot, "weapon_text") })
-	end
+	bindRows(background)
+	bindWeapons(background)
 
 	local close = background:FindFirstChild("close")
 	if close and close:IsA("GuiButton") then

@@ -39,29 +39,38 @@ function LobbyPanels.Open(name: string)
 	if frame then
 		if not animated[frame] then
 			animated[frame] = true
+			-- Panel art does not capture clicks by itself; without this a click on the header or an empty part
+			-- of the panel falls through to the UiFocus shade behind it and closes the panel.
+			frame.Active = true
 			UiMotion.Buttons(frame)
 		end
 		UiMotion.Open(frame)
 	end
 end
 
+-- The HUD only slides back once the panel has finished closing, so the two never move at once.
 function LobbyPanels.Close(name: string?)
 	local target = name or current
 	local panel = if target then panels[target] else nil
-	if panel then
-		local frame = frameOf(panel)
-		if frame then
-			UiMotion.Close(frame, panel.close)
-		else
-			panel.close()
-		end
-	end
-	if target then
-		UiFocus.Unfocus(`Panel:{target}`)
-	end
 	if target == current then
 		current = nil
 	end
+	if not target then
+		return
+	end
+	local key = `Panel:{target}`
+	local frame = if panel then frameOf(panel) else nil
+	if panel and frame then
+		UiMotion.Close(frame, function()
+			panel.close()
+			UiFocus.Unfocus(key)
+		end)
+		return
+	end
+	if panel then
+		panel.close()
+	end
+	UiFocus.Unfocus(key)
 end
 
 function LobbyPanels.Toggle(name: string)

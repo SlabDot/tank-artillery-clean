@@ -9,6 +9,7 @@ local FxCamera = require(script.Parent.FxCamera)
 local FxExplosionStyle = require(script.Parent.FxExplosionStyle)
 local FxLabels = require(script.Parent.FxLabels)
 local FxPartPool = require(script.Parent.FxPartPool)
+local FxVfx = require(script.Parent.FxVfx)
 
 local FX = SceneryConfig.Fx
 local BLAST = FX.Blast
@@ -184,7 +185,10 @@ end
 function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, style: FxArena.Style, delay: number)
 	local position = FxArena.World(x, y, 0)
 	local look = FxExplosionStyle.For(FxArena.lastShooter, style.color, BLAST.FireballHot)
-	fireball(position, radius, look.color, delay, look.hot)
+	local authored = FxVfx.Explosion(look.explosion.id, position, radius, delay)
+	if not authored then
+		fireball(position, radius, look.color, delay, look.hot)
+	end
 	FxLabels.Ring(position, {
 		from = radius * 0.4,
 		to = radius * 3.6,
@@ -202,11 +206,13 @@ function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, st
 		delay = delay,
 	})
 	chunks(position, radius, crater)
-	embers(position, look.sparks)
 	local scale = radius / 12
 	dust(position, scale)
 	smoke(position, scale, BLAST.SmokePuffs, look.smoke)
-	FxExplosionStyle.Glyphs(position, radius, look, delay)
+	if not authored then
+		embers(position, look.sparks)
+		FxExplosionStyle.Glyphs(position, radius, look, delay)
+	end
 end
 
 function FxBlasts.KillBoom(spot: FxArena.TankSpot)

@@ -12,7 +12,6 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
@@ -35,7 +34,6 @@ local OpenCrate = Packet("OpenCrate")
 local PANEL_NAME = "Shop"
 local GUI_NAME = "LobbyShop"
 local ROOT_NAME = "Shop"
-local SCROLL_SECONDS = 0.35
 local DIM = 0.45
 local CLAIM_POP = 1.25
 local ASSETS = "Assets"
@@ -45,12 +43,34 @@ local VIEW_FOV = 30
 local TANK_YAW = math.rad(-30)
 local TANK_DISTANCE = 1.55
 local TANK_LIFT = 0.3
-local TABS: { [string]: string } = {
-	tab_weapons = "header_weapons",
-	tab_explosions = "header_explosions",
-	tab_skins = "header_skins",
-	tab_daily = "header_daily",
-	tab_medals = "header_medals",
+local CRATES_PAGE = "crates_page"
+local CRATES_TAB = "tab_crates"
+local DAILY_TAB = "tab_daily"
+local NAME_START = 0.07
+local NAME_AFTER_VIEW = 0.29
+local TAB_DIM = 0.35
+-- A bulk pack shows its saving only from this many percent up.
+local MIN_SAVING = 5
+local SAVING_COLOR = "#FFE246"
+local MAX_GLYPHS = 2
+-- The card font has no glyph for these blast symbols, so cards show an emoji that renders instead.
+local CARD_GLYPHS: { [string]: string } = {
+	["✦"] = "✨",
+	["○"] = "⚪",
+	["●"] = "🟢",
+	["❄"] = "❄️",
+	["✿"] = "🌸",
+	["❀"] = "🌼",
+}
+local OWNED_VIEW_COLOR = Color3.fromRGB(120, 120, 130)
+-- Each tab is a page: the crates tab shows the crates page, the rest show only their own list sections.
+local PAGES: { [string]: { string } } = {
+	tab_crates = {},
+	tab_weapons = { "header_weapons", "weapons_container" },
+	tab_explosions = { "header_explosions", "names" },
+	tab_skins = { "header_skins", "skins" },
+	tab_daily = { "header_daily", "days" },
+	tab_medals = { "header_medals", "pack_1", "pack_2", "header_gamepasses", "gamepasses" },
 }
 
 type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: number }
@@ -70,6 +90,10 @@ local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
 local root: GuiObject? = nil
 local scroll: ScrollingFrame? = nil
+local cratesPage: GuiObject? = nil
+local tabButtons: { [string]: GuiObject } = {}
+local tabColors: { [string]: Color3 } = {}
+local currentPage = CRATES_TAB
 local premium: { [string]: any } = {}
 local ownedExplosions: { [string]: boolean } = {}
 local daily: Daily? = nil
@@ -103,26 +127,65 @@ local function connect(button: Instance?, onClick: () -> ())
 	end
 end
 
+-- Same-named siblings in their on-screen order: LayoutOrder first, then the order they were authored in.
 local function named(parent: Instance?, name: string): { GuiObject }
 	local list = {}
 	if not parent then
 		return list
 	end
-	for _, item in parent:GetChildren() do
+	local authored: { [GuiObject]: number } = {}
+	for index, item in parent:GetChildren() do
 		if item.Name == name and item:IsA("GuiObject") then
 			table.insert(list, item)
+			authored[item] = index
 		end
 	end
+	table.sort(list, function(a, b)
+		if a.LayoutOrder ~= b.LayoutOrder then
+			return a.LayoutOrder < b.LayoutOrder
+		end
+		return authored[a] < authored[b]
+	end)
 	return list
 end
 
-local function scrollTo(header: Instance?)
-	local frame = scroll
-	if not frame or not header or not header:IsA("GuiObject") then
+local function selectPage(tab: string)
+	if not PAGES[tab] then
 		return
 	end
-	local y = header.AbsolutePosition.Y - frame.AbsolutePosition.Y + frame.CanvasPosition.Y
-	UiTheme.Tween(frame, SCROLL_SECONDS, { CanvasPosition = Vector2.new(0, math.max(0, y)) })
+	currentPage = tab
+	local list, crates = scroll, cratesPage
+	local onCrates = tab == CRATES_TAB
+	if crates then
+		crates.Visible = onCrates
+	end
+	if list then
+		list.Visible = not onCrates
+		local shown: { [string]: boolean } = {}
+		for _, name in PAGES[tab] do
+			shown[name] = true
+		end
+		for _, item in list:GetChildren() do
+			if item:IsA("GuiObject") then
+				item.Visible = shown[item.Name] == true
+			end
+		end
+		list.CanvasPosition = Vector2.zero
+	end
+	for name, button in tabButtons do
+		local color = tabColors[name]
+		if color and button:IsA("ImageButton") then
+			button.ImageColor3 = if name == tab then color else color:Lerp(Color3.new(0, 0, 0), TAB_DIM)
+		end
+	end
+	UiMotion.StaggerChildren(if onCrates then crates else list)
+end
+
+local function tintGlow(card: Instance, color: Color3?)
+	local glow = child(card, "card_glow")
+	if glow and glow:IsA("ImageLabel") and color then
+		glow.ImageColor3 = color
+	end
 end
 
 local function paintWarWeapons()
@@ -140,6 +203,8 @@ local function paintWarWeapons()
 		end
 		local owned = ArenaArsenal.unlocked[id] == true
 		setText(child(child(card, "name_label"), "name_text"), string.upper(weapon.name))
+		tintGlow(card, ArenaArsenal.RarityColor(id))
+		setText(child(card, "stat_text"), `{weapon.damage}-{weapon.maxDamage} DMG`)
 		local button = child(card, "but_button")
 		setText(child(button, "coin_text"), if owned then "OWNED" else "WAR CRATE")
 		local coin = child(button, "coin_icon")
@@ -149,7 +214,7 @@ local function paintWarWeapons()
 		dim(button, owned)
 		connect(button, function()
 			if not owned then
-				scrollTo(child(scroll, "war_crate"))
+				selectPage(CRATES_TAB)
 			end
 		end)
 	end
@@ -161,52 +226,6 @@ end
 local function priceIcon(button: Instance): ImageLabel?
 	local icon = child(button, "coin_icon") or button:FindFirstChildWhichIsA("ImageLabel")
 	return if icon and icon:IsA("ImageLabel") then icon else nil
-end
-
-local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter: PackFilter)
-	if not section or not section:IsA("GuiObject") then
-		return
-	end
-	if not crate then
-		section.Visible = false
-		return
-	end
-	section.Visible = crate.enabled and premium.paidRandomAllowed == true
-	setText(child(section, "title_text"), string.upper(crate.name))
-	paintDrops(section, crate)
-	local packs = {}
-	for _, pack in crate.packs do
-		local isMedals = pack.medals ~= nil
-		if filter == "all" or (filter == "medals") == isMedals then
-			table.insert(packs, pack)
-		end
-	end
-	local buttons = named(child(section, "Button_frame"), "pack_button")
-	for index, button in buttons do
-		local pack = packs[index]
-		button.Visible = pack ~= nil
-		if not pack then
-			continue
-		end
-		setText(child(button, "count_text"), if pack.count == 1 then "1 Crate" else `{pack.count} Crates`)
-		local medals = pack.medals
-		setText(
-			child(button, "price_text"),
-			if medals then Format.Comma(medals) else ShopText.Robux(pack.product :: string, pack.robux or 0)
-		)
-		local icon = priceIcon(button)
-		local image = if medals then medalIcon else robuxIcon
-		if icon and image then
-			icon.Image = image
-		end
-		connect(button, function()
-			if medals then
-				OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
-			else
-				PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })
-			end
-		end)
-	end
 end
 
 local function oddsText(percent: number): string
@@ -253,31 +272,119 @@ local function dropTitle(drop: CrateConfig.Drop): string
 	return string.upper(drop.name)
 end
 
--- The crate's slots preview what it can drop, most common first, each with the odds the server rolls.
+local function ownsDrop(drop: CrateConfig.Drop): boolean
+	if drop.kind == "Skin" then
+		local skins = premium.ownedSkins
+		return type(skins) == "table" and skins[drop.id] == true
+	elseif drop.kind == "Weapon" then
+		return ArenaArsenal.unlocked[drop.id] == true
+	elseif drop.kind == "Explosion" then
+		return ownedExplosions[drop.id] == true
+	end
+	return false
+end
+
+local function packPrice(pack: CrateConfig.Pack): number
+	return pack.medals or pack.robux or 0
+end
+
+-- Percent saved per crate against the single crate bought with the same currency.
+local function savingOf(crate: CrateConfig.Crate, pack: CrateConfig.Pack): number
+	if pack.count <= 1 then
+		return 0
+	end
+	for _, single in crate.packs do
+		if single.count == 1 and (single.medals ~= nil) == (pack.medals ~= nil) and packPrice(single) > 0 then
+			return math.floor((1 - packPrice(pack) / (packPrice(single) * pack.count)) * 100 + 0.5)
+		end
+	end
+	return 0
+end
+
+-- Each crate lists what it can drop, most common first, with the odds the server rolls; a skin shows its tank.
 local function paintDrops(section: Instance, crate: CrateConfig.Crate)
-	local slots = named(child(section, "Card_Container"), "card")
+	local rows = named(child(section, "drops"), "drop_row")
 	local odds = CrateConfig.Odds(crate.drops)
-	for index, slot in slots do
+	for index, row in rows do
 		local drop = crate.drops[index]
-		slot.Visible = drop ~= nil
+		row.Visible = drop ~= nil
 		if not drop then
 			continue
 		end
-		local view = child(slot, "drop_view")
+		local view = child(row, "drop_view")
 		local shown = drop.kind == "Skin" and view ~= nil and view:IsA("ViewportFrame") and showTank(view, drop.id)
-		if view and view:IsA("GuiObject") then
+		local owned = ownsDrop(drop)
+		if view and view:IsA("ViewportFrame") then
 			view.Visible = shown
+			view.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
 		end
-		local title, name = child(slot, "drop_title"), child(slot, "drop_name")
-		setText(title, dropTitle(drop))
-		setText(name, string.upper(drop.name))
-		if title and title:IsA("GuiObject") then
-			title.Visible = not shown
-		end
+		local name = child(row, "drop_name")
+		setText(name, dropTitle(drop))
 		if name and name:IsA("GuiObject") then
-			name.Visible = shown
+			local y = name.Position.Y
+			name.Position = UDim2.new(if shown then NAME_AFTER_VIEW else NAME_START, 0, y.Scale, y.Offset)
 		end
-		setText(child(slot, "drop_odds"), oddsText(odds[index]))
+		local chance = child(row, "drop_odds")
+		setText(chance, oddsText(odds[index]))
+		if chance and chance:IsA("GuiObject") then
+			chance.Visible = not owned
+		end
+		local stamp = child(row, "owned_text")
+		if stamp and stamp:IsA("GuiObject") then
+			stamp.Visible = owned
+		end
+	end
+end
+
+local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter: PackFilter)
+	if not section or not section:IsA("GuiObject") then
+		return
+	end
+	if not crate then
+		section.Visible = false
+		return
+	end
+	section.Visible = crate.enabled and premium.paidRandomAllowed == true
+	setText(child(section, "title_text"), string.upper(crate.name))
+	paintDrops(section, crate)
+	local packs = {}
+	for _, pack in crate.packs do
+		local isMedals = pack.medals ~= nil
+		if filter == "all" or (filter == "medals") == isMedals then
+			table.insert(packs, pack)
+		end
+	end
+	local buttons = named(child(section, "Button_frame"), "pack_button")
+	for index, button in buttons do
+		local pack = packs[index]
+		button.Visible = pack ~= nil
+		if not pack then
+			continue
+		end
+		local saving = savingOf(crate, pack)
+		local countLabel = child(button, "count_text")
+		if countLabel and countLabel:IsA("TextLabel") then
+			local count = if pack.count == 1 then "1 Crate" else `{pack.count} Crates`
+			countLabel.RichText = true
+			countLabel.Text = if saving >= MIN_SAVING then `{count} <font color="{SAVING_COLOR}">-{saving}%</font>` else count
+		end
+		local medals = pack.medals
+		setText(
+			child(button, "price_text"),
+			if medals then Format.Comma(medals) else ShopText.Robux(pack.product :: string, pack.robux or 0)
+		)
+		local icon = priceIcon(button)
+		local image = if medals then medalIcon else robuxIcon
+		if icon and image then
+			icon.Image = image
+		end
+		connect(button, function()
+			if medals then
+				OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
+			else
+				PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })
+			end
+		end)
 	end
 end
 
@@ -363,13 +470,24 @@ local function paintExplosions()
 		end
 		local owned = ownedExplosions[explosion.id] == true
 		setText(child(child(card, "name_label"), "name_text"), string.upper(explosion.name))
+		tintGlow(card, if explosion.palette then explosion.palette.fireball else nil)
+		local glyph = child(card, "glyph_text")
+		if glyph and glyph:IsA("TextLabel") then
+			local shown = {}
+			for index = 1, math.min(#explosion.glyphs, MAX_GLYPHS) do
+				local symbol = explosion.glyphs[index]
+				shown[index] = CARD_GLYPHS[symbol] or symbol
+			end
+			glyph.Text = table.concat(shown, " ")
+			glyph.TextColor3 = explosion.glyphColors[1] or glyph.TextColor3
+		end
 		local button = child(card, "claim_button")
 		local label = button and button:FindFirstChildOfClass("TextLabel")
 		setText(label, if owned then "OWNED" else "BLAST CRATE")
 		dim(button, owned)
 		connect(button, function()
 			if not owned then
-				scrollTo(child(scroll, "header_explosions"))
+				selectPage(CRATES_TAB)
 			end
 		end)
 	end
@@ -457,6 +575,16 @@ local function paintSkins()
 			else function()
 				PromptProduct:Fire({ kind = "skin", id = id })
 			end)
+		local view = child(card, "skin_view")
+		local shown = view ~= nil and view:IsA("ViewportFrame") and showTank(view, id)
+		if view and view:IsA("ViewportFrame") then
+			view.Visible = shown
+			view.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
+		end
+		local art = child(card, "ImageLabel")
+		if art and art:IsA("GuiObject") then
+			art.Visible = not shown
+		end
 	end
 end
 
@@ -467,7 +595,7 @@ local function render()
 	cardJanitor:Cleanup()
 	paintWarWeapons()
 	for _, entry in CRATE_SECTIONS do
-		paintCrate(child(scroll, entry.section), CrateConfig.Crates[entry.crate], entry.packs)
+		paintCrate(child(cratesPage, entry.section), CrateConfig.Crates[entry.crate], entry.packs)
 	end
 	paintBundles()
 	bindDays()
@@ -493,7 +621,7 @@ local function open()
 	RequestArsenal:Fire({})
 	RequestDailyRewardData:Fire({})
 	render()
-	UiMotion.StaggerChildren(scroll)
+	selectPage(if LobbyShopController:DailyReady() then DAILY_TAB else currentPage)
 end
 
 local function close()
@@ -502,18 +630,11 @@ local function close()
 	end
 end
 
--- Opens the shop at its first crate the player can buy (the lobby CRATES button).
+-- Opens the shop on its crates page (the lobby CRATES button).
 function LobbyShopController:ShowCrates()
+	currentPage = CRATES_TAB
 	LobbyPanels.Open(PANEL_NAME)
-	task.defer(function()
-		for _, entry in CRATE_SECTIONS do
-			local section = child(scroll, entry.section)
-			if section and section:IsA("GuiObject") and section.Visible then
-				scrollTo(section)
-				return
-			end
-		end
-	end)
+	selectPage(CRATES_TAB)
 end
 
 local function bind(): boolean
@@ -528,17 +649,21 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	scroll = list
-	local medalButton = child(child(child(list, "medal_crate"), "Button_frame"), "pack_button")
-	local robuxButton = child(child(child(list, "war_crate"), "Button_frame"), "pack_button")
+	local crates = child(background, CRATES_PAGE)
+	cratesPage = if crates and crates:IsA("GuiObject") then crates else nil
+	local medalButton = child(child(child(crates, "medal_crate"), "Button_frame"), "pack_button")
+	local robuxButton = child(child(child(crates, "war_crate"), "Button_frame"), "pack_button")
 	local medalImage = medalButton and priceIcon(medalButton)
 	local robuxImage = robuxButton and priceIcon(robuxButton)
 	medalIcon = medalImage and medalImage.Image
 	robuxIcon = robuxImage and robuxImage.Image
-	for tabName, headerName in TABS do
+	for tabName in PAGES do
 		local tab = child(child(frame, "Buttons"), tabName)
 		if tab and tab:IsA("GuiButton") then
+			tabButtons[tabName] = tab
+			tabColors[tabName] = if tab:IsA("ImageButton") then tab.ImageColor3 else Color3.new(1, 1, 1)
 			janitor:Add(tab.Activated:Connect(function()
-				scrollTo(child(list, headerName))
+				selectPage(tabName)
 			end), "Disconnect")
 		end
 	end

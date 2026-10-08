@@ -6,6 +6,7 @@ local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local FxArena = require(script.Parent.FxArena)
 local FxGhosts = require(script.Parent.FxGhosts)
 local FxQuality = require(script.Parent.FxQuality)
+local FxVfx = require(script.Parent.FxVfx)
 local SceneryParts = require(script.Parent.SceneryParts)
 
 local FX = SceneryConfig.Fx
@@ -47,6 +48,7 @@ local KIND_LOOKS: { [string]: KindLook } = {
 type Shell = {
 	tracer: Part,
 	body: Model?,
+	kit: Model?,
 	nose: number?,
 	tumble: number,
 	mesh: SpecialMesh,
@@ -170,6 +172,9 @@ local function finish(shell: Shell)
 	if shell.body then
 		shell.body:Destroy()
 	end
+	if shell.kit then
+		FxVfx.StopKit(shell.kit)
+	end
 	if shell.light then
 		shell.light.Enabled = false
 	end
@@ -218,6 +223,9 @@ local function move(shell: Shell, elapsed: number)
 			else elapsed * shell.tumble
 		body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll))
 	end
+	if shell.kit then
+		shell.kit:PivotTo(CFrame.new(position))
+	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)
 end
@@ -263,7 +271,8 @@ function FxShells.Launch(
 	local size = Vector3.new(width, width, width * stretch)
 	local start = CFrame.new(FxArena.SamplePosition(samples, 1))
 	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.Neon })
-	if look.trail then
+	local kit = if look.trail then FxVfx.ShellKit(weaponId, width * MODEL_SIZE, start, container) else nil
+	if look.trail and not kit then
 		addTrail(tracer, style)
 	end
 	local body, nose = weaponBody(weaponId, width * MODEL_SIZE, container)
@@ -273,6 +282,7 @@ function FxShells.Launch(
 	table.insert(shells, {
 		tracer = tracer,
 		body = body,
+		kit = kit,
 		nose = nose,
 		tumble = FxArena.rng:NextNumber(-TUMBLE_SPEED, TUMBLE_SPEED),
 		mesh = tracer:FindFirstChildOfClass("SpecialMesh") :: SpecialMesh,
@@ -284,7 +294,7 @@ function FxShells.Launch(
 		style = style,
 		userId = userId,
 		ghost = ghost == true,
-		emitters = if look.emitters then addEmitters(tracer, style) else {},
+		emitters = if look.emitters and not kit then addEmitters(tracer, style) else {},
 	})
 end
 

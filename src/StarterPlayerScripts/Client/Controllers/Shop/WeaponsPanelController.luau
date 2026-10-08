@@ -6,6 +6,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -260,6 +261,7 @@ local function weaponEntries(): ({ Entry }, string)
 		local weapon = WeaponConfig.Weapons[id]
 		local unlocked = isUnlocked(id)
 		local level = Loader.WeaponLevelsController:GetLevel(id)
+		local icon = ImagesConfig.Weapon(id)
 		if unlocked then
 			unlockedCount += 1
 		end
@@ -271,6 +273,7 @@ local function weaponEntries(): ({ Entry }, string)
 				else `UNLOCK LV {weapon.unlockLevel}`,
 			color = ArenaArsenal.RarityColor(id),
 			dimmed = not unlocked,
+			image = if icon ~= "" then icon else nil,
 			onClick = if unlocked
 				then function()
 					Loader.WeaponBaseController:Show(id)

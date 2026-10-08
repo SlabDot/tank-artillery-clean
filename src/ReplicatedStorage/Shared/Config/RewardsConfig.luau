@@ -40,17 +40,17 @@ RewardsConfig.Daily = {
 -- Minutes of play since joining this server. The list restarts every session.
 RewardsConfig.Playtime = {
 	{ minutes = 1, text = "1 Medal", grants = { { kind = "Medals", amount = 1 } } },
-	{ minutes = 2, text = "1 Medal", grants = { { kind = "Medals", amount = 1 } } },
+	{ minutes = 3, text = "Weapon Crate", grants = { { kind = "Item", id = "WeaponCrate", amount = 1 } } },
 	{ minutes = 5, text = "2x Medals 10 min", grants = { { kind = "CoinBoost", amount = 600 } } },
-	{ minutes = 10, text = "1 Medal", grants = { { kind = "Medals", amount = 1 } } },
+	{ minutes = 10, text = "3 Medals", grants = { { kind = "Medals", amount = 3 } } },
 	{ minutes = 15, text = "Pick Any Card", grants = { { kind = "Item", id = "PickCard", amount = 1 } } },
-	{ minutes = 25, text = "3 Medals", grants = { { kind = "Medals", amount = 3 } } },
+	{ minutes = 25, text = "Effect Crate", grants = { { kind = "Item", id = "ExplosionCrate", amount = 1 } } },
 	{ minutes = 40, text = "2x Medals 10 min", grants = { { kind = "CoinBoost", amount = 600 } } },
-	{ minutes = 60, text = "3 Medals", grants = { { kind = "Medals", amount = 3 } } },
+	{ minutes = 60, text = "5 Medals", grants = { { kind = "Medals", amount = 5 } } },
 	{ minutes = 90, text = "Pick Any Card", grants = { { kind = "Item", id = "PickCard", amount = 1 } } },
 	{ minutes = 120, text = "Medal Ball Gacha", grants = { { kind = "Item", id = "CoinGacha", amount = 1 } } },
 	{ minutes = 150, text = "3 Medals", grants = { { kind = "Medals", amount = 3 } } },
-	{ minutes = 180, text = "Medal Ball Gacha", grants = { { kind = "Item", id = "CoinGacha", amount = 1 } } },
+	{ minutes = 180, text = "Skin Ticket", grants = { { kind = "Item", id = "SkinTicket", amount = 1 } } },
 } :: { Gift }
 
 RewardsConfig.CoinBoost = {

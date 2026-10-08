@@ -185,6 +185,18 @@ ImagesConfig.Backdrops = {
 	DinoCloud5 = url(132171490316028),
 } :: { [string]: string }
 
+-- Card art per tank class (ClassesConfig id) and per weapon (WeaponConfig id). An id missing here
+-- keeps the card template's own authored icon.
+ImagesConfig.Tanks = {
+	Standard = url(72890982285532),
+	Heavy = url(111662884253121),
+	Scout = url(102211960926549),
+	Sapper = url(139960498674535),
+	Marksman = url(139035890178693),
+} :: { [string]: string }
+
+ImagesConfig.Weapons = {} :: { [string]: string }
+
 function ImagesConfig.Backdrop(name: string): string
 	return ImagesConfig.Backdrops[name] or ""
 end
@@ -199,6 +211,14 @@ end
 
 function ImagesConfig.GamePass(passKey: string): string
 	return ImagesConfig.GamePasses[passKey] or ""
+end
+
+function ImagesConfig.Tank(classId: string): string
+	return ImagesConfig.Tanks[classId] or ""
+end
+
+function ImagesConfig.Weapon(weaponId: string): string
+	return ImagesConfig.Weapons[weaponId] or ""
 end
 
 return ImagesConfig

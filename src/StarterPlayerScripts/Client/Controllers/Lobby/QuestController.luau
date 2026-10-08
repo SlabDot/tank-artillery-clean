@@ -28,7 +28,16 @@ local BAR_NAME = "ProgressBar/barbkg"
 local MASK_EDGE = 0.496
 local CONFIRM_SECONDS = 3
 local TICK_SECONDS = 1
-local INACTIVE_TAB_TINT = 0.45
+-- The tabs behave like the Settings tabs: the open one swaps to its `ActiveImage` attribute and shows its
+-- `ActiveOutline`, the others darken and shrink a little.
+local INACTIVE_TAB_TINT = 0.35
+local INACTIVE_TAB_SCALE = 0.92
+local TAB_SECONDS = 0.15
+local ACTIVE_IMAGE_ATTRIBUTE = "ActiveImage"
+local ACTIVE_OUTLINE_NAME = "ActiveOutline"
+-- With a single board left there are no tabs, and the list takes these authored attributes to fill their space.
+local SOLO_POSITION_ATTRIBUTE = "SoloPosition"
+local SOLO_SIZE_ATTRIBUTE = "SoloSize"
 local TABS: { { board: string, button: string, text: string } } = {
 	{ board = "Daily", button = "quest_button_1", text = "DAILY QUESTS" },
 	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER QUESTS %d/%d" },
@@ -48,6 +57,7 @@ local COIN_TARGET = Vector2.new(0.5, 0.04)
 export type QuestRow = {
 	id: string,
 	text: string,
+	kind: string?,
 	progress: number,
 	target: number,
 	complete: boolean,
@@ -66,15 +76,25 @@ export type BoardState = {
 
 export type QuestState = { boards: { Daily: BoardState?, Beginner: BoardState? } }
 
-type Tab = { board: string, button: GuiButton, color: Color3, text: TextLabel?, label: string }
+type Tab = {
+	board: string,
+	button: GuiButton,
+	color: Color3,
+	image: string,
+	scale: UIScale,
+	text: TextLabel?,
+	label: string,
+}
+type Row = { frame: GuiObject, quest: QuestRow, janitor: any, tint: Color3, breathing: boolean }
 
 local QuestController = {}
 QuestController.Changed = Signal.new()
 
 local janitor = Janitor.new()
-local rowJanitor = Janitor.new()
+local rows: { [string]: Row } = {}
 local root: GuiObject? = nil
 local list: ScrollingFrame? = nil
+local listHome: { position: UDim2, size: UDim2 }? = nil
 local rowTemplate: GuiObject? = nil
 local coinTemplate: GuiObject? = nil
 local tabs: { Tab } = {}
@@ -140,19 +160,65 @@ local function confirmed(key: string, label: TextLabel?, cost: number): boolean
 	return false
 end
 
+-- Rows are kept per quest and repainted in place: rebuilding them on every state update reset the hover and
+-- press feedback under the mouse and made the list flash.
+local function buildRow(key: string): Row
+	local frame = (rowTemplate :: GuiObject):Clone()
+	local row: Row = {
+		frame = frame,
+		quest = nil :: any,
+		janitor = Janitor.new(),
+		tint = if frame:IsA("ImageLabel") then frame.ImageColor3 else Color3.new(1, 1, 1),
+		breathing = false,
+	}
+	row.janitor:Add(frame, "Destroy")
+
+	local claim: GuiButton? = child(frame, "claim_button", "GuiButton")
+	if claim then
+		row.janitor:Add(claim.Activated:Connect(function()
+			ClaimQuest:Fire({ board = selected, questId = row.quest.id })
+		end), "Disconnect")
+	end
+	local go: GuiButton? = child(frame, "go_button", "GuiButton")
+	if go then
+		setText(child(go, "button_text", "TextLabel"), "GO")
+		row.janitor:Add(go.Activated:Connect(function()
+			LobbyPanels.Close(PANEL_NAME)
+		end), "Disconnect")
+	end
+	local buy: GuiButton? = child(frame, "buy_button", "GuiButton")
+	if buy then
+		local moneyText = child(buy, "money_text", "TextLabel")
+		row.janitor:Add(buy.Activated:Connect(function()
+			if confirmed(key, moneyText, row.quest.skipCost) then
+				SkipQuest:Fire({ board = selected, questId = row.quest.id })
+			end
+		end), "Disconnect")
+	end
+	rows[key] = row
+	return row
+end
+
 local function paintRow(quest: QuestRow, order: number)
-	local template, parent = rowTemplate, list
-	if not template or not parent then
+	if not rowTemplate or not list then
 		return
 	end
-	local frame = template:Clone()
+	local key = `{selected}:{quest.id}`
+	local row = rows[key] or buildRow(key)
+	row.quest = quest
+	local frame = row.frame
 	frame.Name = `quest_{quest.id}`
 	frame.LayoutOrder = order
-	rowJanitor:Add(frame, "Destroy")
 
 	local target = math.max(1, quest.target)
 	local progress = math.clamp(quest.progress, 0, target)
 	setText(child(frame, "quest_title", "TextLabel"), quest.text)
+	-- Each kind's art is an attribute on the authored icon, named after the kind.
+	local icon = child(frame, "quest_icon", "ImageLabel")
+	local art = icon and type(quest.kind) == "string" and icon:GetAttribute(quest.kind)
+	if icon and type(art) == "string" then
+		icon.Image = art
+	end
 	local bar = frame:FindFirstChild(BAR_NAME)
 	local mask = barMask(bar)
 	if mask then
@@ -167,46 +233,33 @@ local function paintRow(quest: QuestRow, order: number)
 	if done then
 		done.Visible = quest.claimed
 	end
-	if quest.claimed and frame:IsA("ImageLabel") then
-		frame.ImageColor3 = DONE_TINT
+	if frame:IsA("ImageLabel") then
+		frame.ImageColor3 = if quest.claimed then DONE_TINT else row.tint
 	end
 
-	-- A finished quest swaps GO and the skip price for one pulsing CLAIM button.
 	local claim: GuiButton? = child(frame, "claim_button", "GuiButton")
 	local claimable = quest.complete and not quest.claimed
 	if claim then
 		claim.Visible = claimable
-		if claimable then
-			UiMotion.Breathe(claim)
+		-- The label pulses, not the button: the button's own scale belongs to the hover and press feedback.
+		local label = child(claim, "button_text", "GuiObject")
+		if claimable and label and not row.breathing then
+			row.breathing = true
+			UiMotion.Breathe(label)
 		end
-		rowJanitor:Add(claim.Activated:Connect(function()
-			ClaimQuest:Fire({ board = selected, questId = quest.id })
-		end), "Disconnect")
 	end
-
-	local go: GuiButton? = child(frame, "go_button", "GuiButton")
+	local go = child(frame, "go_button", "GuiObject")
 	if go then
 		go.Visible = not quest.locked and not quest.complete
-		setText(child(go, "button_text", "TextLabel"), "GO")
-		rowJanitor:Add(go.Activated:Connect(function()
-			LobbyPanels.Close(PANEL_NAME)
-		end), "Disconnect")
 	end
-
-	local buy: GuiButton? = child(frame, "buy_button", "GuiButton")
+	local buy = child(frame, "buy_button", "GuiObject")
 	if buy then
-		local moneyText = child(buy, "money_text", "TextLabel")
 		buy.Visible = not quest.complete and not quest.locked
-		setText(moneyText, Format.Comma(quest.skipCost))
-		local key = `{selected}:{quest.id}`
-		rowJanitor:Add(buy.Activated:Connect(function()
-			if confirmed(key, moneyText, quest.skipCost) then
-				SkipQuest:Fire({ board = selected, questId = quest.id })
-			end
-		end), "Disconnect")
+		if confirming ~= key then
+			setText(child(buy, "money_text", "TextLabel"), Format.Comma(quest.skipCost))
+		end
 	end
-
-	frame.Parent = parent
+	frame.Parent = list
 end
 
 local function paintTimer()
@@ -252,16 +305,35 @@ local function paintTabs()
 	if finished and selected == FINITE_BOARD then
 		selected = TABS[1].board
 	end
+	local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quad)
 	for _, tab in tabs do
 		local active = tab.board == selected
 		local button = tab.button :: any
-		button.Visible = not (tab.board == FINITE_BOARD and finished)
+		button.Visible = not finished
+		local activeImage = button:GetAttribute(ACTIVE_IMAGE_ATTRIBUTE)
 		if button:IsA("ImageButton") then
-			button.ImageColor3 = if active then tab.color else tab.color:Lerp(Color3.new(0, 0, 0), INACTIVE_TAB_TINT)
+			if type(activeImage) == "string" then
+				button.Image = if active then activeImage else tab.image
+			end
+			local color = if active then tab.color else tab.color:Lerp(Color3.new(0, 0, 0), INACTIVE_TAB_TINT)
+			TweenService:Create(button, info, { ImageColor3 = color }):Play()
 		end
+		local outline = button:FindFirstChild(ACTIVE_OUTLINE_NAME)
+		if outline and outline:IsA("UIStroke") then
+			outline.Enabled = active
+		end
+		TweenService:Create(tab.scale, info, { Scale = if active then 1 else INACTIVE_TAB_SCALE }):Play()
 		if tab.board == FINITE_BOARD then
 			setText(tab.text, string.format(tab.label, claimedCount(finite), #finite))
 		end
+	end
+	local scroll, home = list, listHome
+	if scroll and home then
+		local soloPosition = scroll:GetAttribute(SOLO_POSITION_ATTRIBUTE)
+		local soloSize = scroll:GetAttribute(SOLO_SIZE_ATTRIBUTE)
+		local solo = finished and typeof(soloPosition) == "UDim2" and typeof(soloSize) == "UDim2"
+		scroll.Position = if solo then soloPosition :: UDim2 else home.position
+		scroll.Size = if solo then soloSize :: UDim2 else home.size
 	end
 end
 
@@ -320,17 +392,23 @@ local function newlyClaimed(previous: QuestState?, current: QuestState): { strin
 end
 
 local function paint()
-	rowJanitor:Cleanup()
-	confirming = nil
 	paintTabs()
 
 	local board = currentBoard()
 	local quests = if board and type(board.quests) == "table" then board.quests else {}
 	local order = 0
+	local shown: { [string]: boolean } = {}
 	for _, quest in quests do
 		if type(quest) == "table" and type(quest.id) == "string" and type(quest.target) == "number" then
 			order += 1
+			shown[`{selected}:{quest.id}`] = true
 			paintRow(quest, order)
+		end
+	end
+	for key, row in rows do
+		if not shown[key] then
+			rows[key] = nil
+			row.janitor:Destroy()
 		end
 	end
 
@@ -347,7 +425,9 @@ local function paint()
 	if allLabel then
 		allLabel.Visible = unclaimed
 	end
-	setText(allText, Format.Comma(cost))
+	if confirming ~= `{selected}:all` then
+		setText(allText, Format.Comma(cost))
+	end
 	paintTimer()
 end
 
@@ -377,9 +457,14 @@ function QuestController:IsOpen(): boolean
 end
 
 function QuestController:SelectBoard(board: string)
+	local changed = board ~= selected
 	selected = board
+	confirming = nil
 	if self:IsOpen() then
 		paint()
+		if changed and list then
+			UiMotion.StaggerChildren(list)
+		end
 	end
 end
 
@@ -413,8 +498,23 @@ local function bindTabs(background: Instance)
 		end
 		local text = child(button, "quest_text", "TextLabel")
 		setText(text, string.format(spec.text, 0, 0))
-		local color = if button:IsA("ImageButton") then button.ImageColor3 else Color3.new(1, 1, 1)
-		table.insert(tabs, { board = spec.board, button = button, color = color, text = text, label = spec.text })
+		local image = button :: any
+		-- Its own UIScale also keeps UiMotion's hover grow off the tabs, as on the Settings tabs.
+		local scale = button:FindFirstChildOfClass("UIScale")
+		if not scale then
+			scale = Instance.new("UIScale")
+			scale.Name = "Tab"
+			scale.Parent = button
+		end
+		table.insert(tabs, {
+			board = spec.board,
+			button = button,
+			color = if button:IsA("ImageButton") then image.ImageColor3 else Color3.new(1, 1, 1),
+			image = if button:IsA("ImageButton") then image.Image else "",
+			scale = scale :: UIScale,
+			text = text,
+			label = spec.text,
+		})
 		janitor:Add(button.Activated:Connect(function()
 			QuestController:SelectBoard(spec.board)
 		end), "Disconnect")
@@ -438,6 +538,7 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	list = scroll
+	listHome = { position = scroll.Position, size = scroll.Size }
 	rowTemplate = template:Clone()
 	for _, row in scroll:GetChildren() do
 		if row.Name == "quest_container" then
@@ -453,9 +554,9 @@ local function bind(): boolean
 	end
 
 	bindTabs(background)
-	allButton = child(background, "buy_button", "GuiButton")
+	allLabel = child(background, "complete_all", "GuiObject")
+	allButton = child(allLabel, "buy_button", "GuiButton")
 	allText = allButton and child(allButton, "money_text", "TextLabel")
-	allLabel = child(background, "quests_text", "GuiObject")
 	resetLabel = child(background, "daily_reset_text", "GuiObject")
 	timeLabel = child(background, "time_text", "TextLabel")
 

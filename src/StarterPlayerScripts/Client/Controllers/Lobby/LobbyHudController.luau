@@ -98,6 +98,9 @@ local function bindMenu(hud: Instance)
 		inventory_button = function()
 			openDesigned("Inventory")
 		end,
+		customize_button = function()
+			openDesigned("Customize")
+		end,
 		crates_button = function()
 			openShopTab("Crates")
 		end,

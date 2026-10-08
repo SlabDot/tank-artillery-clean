@@ -43,6 +43,11 @@ function Maps.LobbyCameraView(): BasePart?
 	return if view and view:IsA("BasePart") then view else nil
 end
 
+function Maps.LobbyPlayerTank(): Model?
+	local tank = resolve("Lobby/PlayerTank")
+	return if tank and tank:IsA("Model") then tank else nil
+end
+
 function Maps.Origin(name: OriginName): Vector3?
 	local value = Workspace:GetAttribute(`{name}Origin`)
 	return if typeof(value) == "Vector3" then value else nil

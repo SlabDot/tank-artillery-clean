@@ -107,6 +107,9 @@ function UiMotion.Button(button: GuiButton)
 		return
 	end
 	button:SetAttribute(BOUND_ATTRIBUTE, true)
+	-- The engine's hover tint restores the colour it saw on enter, undoing tints controllers set meanwhile
+	-- (a tab turning active), and doubles up with the scale feedback.
+	button.AutoButtonColor = false
 	local scale = Instance.new("UIScale")
 	scale.Name = "Press"
 	scale.Parent = button

@@ -41,6 +41,7 @@ type Runtime = {
 export type QuestRow = {
 	id: string,
 	text: string,
+	kind: string,
 	progress: number,
 	target: number,
 	complete: boolean,
@@ -132,6 +133,7 @@ local function row(runtime: Runtime, raw: any, quest: QuestConfig.Quest, locked:
 	return {
 		id = quest.id,
 		text = quest.text,
+		kind = quest.kind,
 		progress = if claimed then quest.target else math.floor(progress),
 		target = quest.target,
 		complete = claimed or progress >= quest.target,

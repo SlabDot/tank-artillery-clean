@@ -52,17 +52,17 @@ local function isMe(tank: TankView): boolean
 	return tank.userId == ArenaContext.player.UserId
 end
 
-local function applyRecoil(tank: TankView, model: TankModel.Model)
+local function recoilOf(tank: TankView): number
 	local recoilAt = tank.recoilAt
 	if not recoilAt or not tank.alive then
-		return
+		return 0
 	end
 	local t = (os.clock() - recoilAt) / RECOIL_SECONDS
-	if t < 1 then
-		model.barrel.CFrame *= CFrame.new(-RECOIL_STUDS * (1 - t) ^ 2, 0, 0)
-	else
+	if t >= 1 then
 		tank.recoilAt = nil
+		return 0
 	end
+	return RECOIL_STUDS * (1 - t) ^ 2
 end
 
 local function healthColor(bar: TagBar, fraction: number): Color3
@@ -108,7 +108,7 @@ local function paintTagBars(tank: TankView)
 	end
 end
 
--- TankModel.Pose animates idle bob, blinks and the flag every call, so tanks are posed every frame; only the
+-- TankModel.Pose animates idle bob, wheel spin and lean every call, so tanks are posed every frame; only the
 -- tag writes are skipped when nothing changed.
 local function placeTank(tank: TankView)
 	local model = tank.model
@@ -117,6 +117,7 @@ local function placeTank(tank: TankView)
 	end
 	local heights = ArenaContext.heights
 	local x, halfWidth = tank.displayX, TankConfig.BodySize.X / 2
+	model.recoil = recoilOf(tank)
 	TankModel.Pose(
 		model,
 		ArenaContext.WorldPosition(x, tank.displayY),
@@ -125,7 +126,6 @@ local function placeTank(tank: TankView)
 		tank.angle,
 		not tank.alive
 	)
-	applyRecoil(tank, model)
 	local billboard = tank.billboard
 	if billboard and tank.shownAlive ~= tank.alive then
 		tank.shownAlive = tank.alive
@@ -339,7 +339,7 @@ local function refreshSkins()
 		local skinId = TankPaint.SkinIdOf(tank.userId)
 		if skins.shown[tank.userId] ~= skinId then
 			skins.shown[tank.userId] = skinId
-			TankModel.ApplyScheme(model, TankPaint.SchemeOf(skinId))
+			TankModel.SetSkin(model, skinId)
 		end
 	end
 end
@@ -355,7 +355,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		table.insert(ArenaContext.tankOrder, tank)
 		local skinId = TankPaint.SkinIdOf(tank.userId)
 		skins.shown[tank.userId] = skinId
-		local model = TankModel.Build(tank.color, folder, `Tank_{tank.userId}`, TankPaint.SchemeOf(skinId))
+		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`)
 		tank.model = model
 		buildTag(tank, model.hull)
 		placeTank(tank)

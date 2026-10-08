@@ -43,9 +43,9 @@ function Maps.LobbyCameraView(): BasePart?
 	return if view and view:IsA("BasePart") then view else nil
 end
 
-function Maps.LobbyPlayerTank(): Model?
-	local tank = resolve("Lobby/PlayerTank")
-	return if tank and tank:IsA("Model") then tank else nil
+function Maps.LobbyPlayerTank(): BasePart?
+	local spot = resolve("Lobby/PlayerTank")
+	return if spot and spot:IsA("BasePart") then spot else nil
 end
 
 function Maps.Origin(name: OriginName): Vector3?

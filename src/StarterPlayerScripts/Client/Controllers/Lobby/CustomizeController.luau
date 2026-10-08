@@ -1,5 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
@@ -7,187 +9,134 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
-local CardKit = require(script.Parent:WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
-local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local ClassSnapshot = Packet("ClassSnapshot")
 local RequestClasses = Packet("RequestClasses")
 local EquipClass = Packet("EquipClass")
 local UnlockClass = Packet("UnlockClass")
 local ClassResult = Packet("ClassResult")
-local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
-local RequestCosmetics = Packet("RequestCosmetics")
-local EquipLoadout = Packet("EquipLoadout")
 
 local PANEL_NAME = "Customize"
 local GUI_NAME = "LobbyTanks"
-local ROOT_NAME = "Customize"
-local LOADING = "LOADING..."
-local EMPTY = "NOTHING HERE YET"
+local ROOT_NAME = "Tanks"
+local ICON_NAME = "tank_icon"
+local SCALE_NAME = "Pick"
+local EQUIPPED_SCALE = 1.12
+local HOVER_SCALE = 1.06
+local TWEEN_SECONDS = 0.15
+local CONFIRM_SECONDS = 3
+local OWNED_COLOR = Color3.new(1, 1, 1)
+local BUYABLE_COLOR = Color3.fromRGB(170, 170, 170)
+local LOCKED_COLOR = Color3.fromRGB(80, 80, 80)
 
-type TabId = "tanks" | "skins" | "blasts"
-type TabUi = { button: GuiButton, outline: UIStroke?, scroll: ScrollingFrame, template: GuiObject }
-
-local TAB_PARTS: { { id: TabId, button: string, scroll: string, template: string } } = {
-	{ id = "tanks", button = "tab_tanks", scroll = "tanks_scroll", template = "tank_card" },
-	{ id = "skins", button = "tab_skins", scroll = "skins_scroll", template = "skin_card" },
-	{ id = "blasts", button = "tab_blasts", scroll = "blasts_scroll", template = "blast_card" },
-}
+type Icon = { label: ImageLabel, classId: string, scale: UIScale }
 
 local CustomizeController = {}
 
 local janitor = Janitor.new()
-local cardJanitor = Janitor.new()
 local root: GuiObject? = nil
-local emptyText: TextLabel? = nil
-local tabs: { [TabId]: TabUi } = {}
-local currentTab: TabId = "tanks"
+local icons: { Icon } = {}
+local hovered: Icon? = nil
 local classes: { [string]: any }? = nil
-local cosmetics: { [string]: any }? = nil
+local pendingBuy: { classId: string, at: number }? = nil
 
-local function previewSkin(skinId: string?)
-	local lobbyTank = Loader.LobbyTankController
-	if lobbyTank then
-		lobbyTank:Preview(skinId)
+local function notify(text: string, kind: string?)
+	local notifications = Loader.NotificationController
+	if notifications then
+		notifications:Show(text, kind)
 	end
 end
 
-local function classDetail(class: { [string]: any }): string
-	if class.owned == true then
-		return `LVL {tonumber(class.level) or 1}`
-	end
-	return string.upper(tostring(class.requirement or class.blurb or ""))
-end
-
-local function renderTanks(tab: TabUi): number
-	local data = classes
-	local list = if data and type(data.classes) == "table" then data.classes else {}
-	local count = 0
-	for index, class in list do
-		if type(class) ~= "table" or type(class.id) ~= "string" then
-			continue
+local function classOfImage(image: string): string?
+	for classId, art in ImagesConfig.Tanks do
+		if art == image then
+			return classId
 		end
-		count += 1
-		local classId = class.id
-		local owned = class.owned == true
-		local locked = not owned and class.locked == true
-		local card = CardKit.Clone(tab.template, tab.scroll, index, cardJanitor)
-		CardKit.SetText(card, "name_text", string.upper(tostring(class.name or classId)))
-		CardKit.SetText(card, "detail_text", classDetail(class))
-		CardKit.SetImage(card, "icon", ImagesConfig.Tank(classId), locked)
-		CardKit.Show(card, "lock_icon", locked)
-		if data and classId == data.equipped then
-			CardKit.SetButton(card, "EQUIPPED", false, function() end, cardJanitor)
-		elseif owned then
-			CardKit.SetButton(card, "EQUIP", true, function()
-				EquipClass:Fire({ classId = classId })
-			end, cardJanitor)
-		elseif locked then
-			CardKit.SetButton(card, "LOCKED", false, function() end, cardJanitor)
+	end
+	return nil
+end
+
+local function rowOf(classId: string): { [string]: any }?
+	local list = if classes and type(classes.classes) == "table" then classes.classes else {}
+	for _, row in list do
+		if type(row) == "table" and row.id == classId then
+			return row
+		end
+	end
+	return nil
+end
+
+local function paint()
+	local equipped = if classes then classes.equipped else nil
+	for _, icon in icons do
+		local row = rowOf(icon.classId)
+		local owned = row ~= nil and row.owned == true
+		local locked = row ~= nil and not owned and row.locked == true
+		icon.label.ImageColor3 = if owned then OWNED_COLOR elseif locked then LOCKED_COLOR else BUYABLE_COLOR
+		local target = if icon.classId == equipped then EQUIPPED_SCALE elseif icon == hovered then HOVER_SCALE else 1
+		TweenService:Create(icon.scale, TweenInfo.new(TWEEN_SECONDS), { Scale = target }):Play()
+	end
+end
+
+-- Buying takes a second click, since the panel has no price text to read before spending.
+local function choose(icon: Icon)
+	local row = rowOf(icon.classId)
+	if not row or not classes then
+		return
+	end
+	local name = string.upper(tostring(row.name or icon.classId))
+	if classes.equipped == icon.classId then
+		notify(`{name} IS EQUIPPED`)
+	elseif row.owned == true then
+		EquipClass:Fire({ classId = icon.classId })
+	elseif row.locked == true then
+		notify(`{name}: {string.upper(tostring(row.requirement or "LOCKED"))}`, "error")
+	else
+		local pending = pendingBuy
+		if pending and pending.classId == icon.classId and os.clock() - pending.at < CONFIRM_SECONDS then
+			pendingBuy = nil
+			UnlockClass:Fire({ classId = icon.classId })
 		else
-			local price = tonumber(class.price) or 0
-			CardKit.SetButton(card, Format.Comma(price), true, function()
-				UnlockClass:Fire({ classId = classId })
-			end, cardJanitor)
+			pendingBuy = { classId = icon.classId, at = os.clock() }
+			notify(`CLICK AGAIN TO UNLOCK {name} FOR {Format.Comma(tonumber(row.price) or 0)} MEDALS`)
 		end
-	end
-	return count
-end
-
-local function unlockText(unlockLevel: number?): string
-	return if unlockLevel then `LEVEL {unlockLevel}` else "FROM CRATES"
-end
-
-local function renderCosmetics(tab: TabUi, kind: CardKit.CosmeticKind, rows: any): number
-	if type(rows) ~= "table" then
-		return 0
-	end
-	local count = 0
-	for _, row in rows do
-		if type(row) ~= "table" or type(row.id) ~= "string" then
-			continue
-		end
-		local look = CardKit.CosmeticLook(kind, row.id)
-		if not look then
-			continue
-		end
-		count += 1
-		local id = row.id
-		local owned, equipped = row.owned == true, row.equipped == true
-		local config: any = if kind == "Skin" then SkinConfig.Get(id) else ExplosionConfig.Get(id)
-		local card = CardKit.Clone(tab.template, tab.scroll, count, cardJanitor)
-		CardKit.SetText(card, "name_text", string.upper(look.name))
-		CardKit.SetText(card, "tier_text", string.upper(look.tier), look.tierColor)
-		CardKit.SetText(card, "detail_text", if owned then string.upper(kind) else unlockText(config.unlockLevel))
-		CardKit.PaintSwatch(card, look.outer, look.inner)
-		CardKit.Show(card, "lock_icon", not owned)
-		if equipped then
-			CardKit.SetButton(card, "EQUIPPED", false, function() end, cardJanitor)
-		elseif owned then
-			CardKit.SetButton(card, "EQUIP", true, function()
-				if kind == "Skin" then
-					previewSkin(id)
-				end
-				EquipLoadout:Fire({ kind = kind, id = id })
-			end, cardJanitor)
-		else
-			CardKit.SetButton(card, "LOCKED", false, function() end, cardJanitor)
-		end
-		-- Any skin, owned or not, can be tried on the lobby tank; equipping is still the server's call.
-		if kind == "Skin" then
-			CardKit.OnClick(card, function()
-				previewSkin(id)
-			end, cardJanitor)
-		end
-	end
-	return count
-end
-
-local function render()
-	cardJanitor:Cleanup()
-	local count = 0
-	local loaded = false
-	for id, tab in tabs do
-		local shown = id == currentTab
-		tab.scroll.Visible = shown
-		if tab.outline then
-			tab.outline.Enabled = shown
-		end
-		if not shown then
-			continue
-		end
-		if id == "tanks" then
-			loaded = classes ~= nil
-			count = renderTanks(tab)
-		else
-			loaded = cosmetics ~= nil
-			local data = cosmetics or {}
-			count = if id == "skins"
-				then renderCosmetics(tab, "Skin", data.skins)
-				else renderCosmetics(tab, "Explosion", data.explosions)
-		end
-	end
-	local empty = emptyText
-	if empty then
-		empty.Text = if loaded then EMPTY else LOADING
-		empty.Visible = not loaded or count == 0
 	end
 end
 
-local function selectTab(id: TabId)
-	currentTab = id
-	if id ~= "skins" then
-		previewSkin(nil)
+local function bindIcon(label: ImageLabel)
+	local classId = classOfImage(label.Image)
+	if not classId then
+		label.Visible = false
+		return
 	end
-	render()
-	local tab = tabs[id]
-	if tab then
-		UiMotion.Stagger(CardKit.Cards(tab.scroll))
+	local scale = label:FindFirstChild(SCALE_NAME) :: UIScale?
+	if not scale then
+		local created = Instance.new("UIScale")
+		created.Name = SCALE_NAME
+		created.Parent = label
+		scale = created
 	end
+	local icon: Icon = { label = label, classId = classId, scale = scale :: UIScale }
+	table.insert(icons, icon)
+	label.Active = true
+	janitor:Add(label.MouseEnter:Connect(function()
+		hovered = icon
+		paint()
+	end), "Disconnect")
+	janitor:Add(label.MouseLeave:Connect(function()
+		if hovered == icon then
+			hovered = nil
+			paint()
+		end
+	end), "Disconnect")
+	janitor:Add(label.InputBegan:Connect(function(input: InputObject)
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			choose(icon)
+		end
+	end), "Disconnect")
 end
 
 local function open()
@@ -195,13 +144,13 @@ local function open()
 		return
 	end
 	root.Visible = true
+	pendingBuy = nil
 	RequestClasses:Fire({})
-	RequestCosmetics:Fire({})
-	selectTab("tanks")
+	paint()
 end
 
 local function close()
-	previewSkin(nil)
+	hovered = nil
 	if root then
 		root.Visible = false
 	end
@@ -210,53 +159,29 @@ end
 local function bind(): boolean
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui:FindFirstChild(ROOT_NAME)
-	local background = frame and frame:FindFirstChild("background")
-	if not frame or not frame:IsA("GuiObject") or not background then
-		warn(`[CustomizeController] {GUI_NAME}/{ROOT_NAME}/background is missing`)
+	if not frame or not frame:IsA("GuiObject") then
+		warn(`[CustomizeController] {GUI_NAME}/{ROOT_NAME} is missing`)
 		return false
 	end
 	frame.Visible = false
 	root = frame
-	emptyText = CardKit.Text(background, "empty_text")
-	for _, part in TAB_PARTS do
-		local button = background:FindFirstChild(part.button, true)
-		local scroll = background:FindFirstChild(part.scroll)
-		local template = scroll and scroll:FindFirstChild(part.template)
-		if not button or not button:IsA("GuiButton") or not scroll or not scroll:IsA("ScrollingFrame") then
-			warn(`[CustomizeController] {GUI_NAME} is missing {part.button} or {part.scroll}`)
-			continue
+	for _, label in frame:GetDescendants() do
+		if label.Name == ICON_NAME and label:IsA("ImageLabel") then
+			bindIcon(label)
 		end
-		if not template or not template:IsA("GuiObject") then
-			warn(`[CustomizeController] {GUI_NAME} is missing {part.scroll}/{part.template}`)
-			continue
-		end
-		template.Visible = false
-		local outline = button:FindFirstChild("ActiveOutline")
-		tabs[part.id] = {
-			button = button,
-			outline = if outline and outline:IsA("UIStroke") then outline else nil,
-			scroll = scroll,
-			template = template,
-		}
-		local id = part.id
-		janitor:Add(button.Activated:Connect(function()
-			if currentTab ~= id then
-				selectTab(id)
-			end
-		end), "Disconnect")
-	end
-	local closeButton = background:FindFirstChild("close")
-	if closeButton and closeButton:IsA("GuiButton") then
-		janitor:Add(closeButton.Activated:Connect(function()
-			LobbyPanels.Close(PANEL_NAME)
-		end), "Disconnect")
 	end
 	return true
 end
 
-local function refreshIfShowing()
-	if root and root.Visible then
-		render()
+-- The lobby tank has no button of its own, so a click on it in the world opens the panel.
+local function onWorldClick(input: InputObject, processed: boolean)
+	local kind = input.UserInputType
+	if processed or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then
+		return
+	end
+	local lobbyTank = Loader.LobbyTankController
+	if lobbyTank and lobbyTank:HitTest(Vector2.new(input.Position.X, input.Position.Y)) then
+		LobbyPanels.Toggle(PANEL_NAME)
 	end
 end
 
@@ -266,30 +191,20 @@ function CustomizeController:Start()
 	if not bind() then
 		return
 	end
-	janitor:Add(cardJanitor, "Destroy")
 	janitor:Add(ClassSnapshot.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
 		end
 		classes = data
-		refreshIfShowing()
-	end), "Disconnect")
-	janitor:Add(CosmeticsSnapshot.OnClientEvent:Connect(function(data: any)
-		if type(data) ~= "table" then
-			return
-		end
-		cosmetics = data
-		refreshIfShowing()
+		paint()
 	end), "Disconnect")
 	janitor:Add(ClassResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or data.ok == true then
 			return
 		end
-		local notifications = Loader.NotificationController
-		if notifications then
-			notifications:Show(tostring(data.reason or "That didn't work"), "error")
-		end
+		notify(tostring(data.reason or "That didn't work"), "error")
 	end), "Disconnect")
+	janitor:Add(UserInputService.InputEnded:Connect(onWorldClick), "Disconnect")
 	LobbyPanels.Register(PANEL_NAME, {
 		open = open,
 		close = close,
@@ -297,6 +212,7 @@ function CustomizeController:Start()
 			return root
 		end,
 	})
+	RequestClasses:Fire({})
 end
 
 return CustomizeController

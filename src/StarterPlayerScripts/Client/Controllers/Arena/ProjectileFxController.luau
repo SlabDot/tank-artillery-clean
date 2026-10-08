@@ -191,7 +191,7 @@ local function launch(data: { [string]: any }, row: any, style: FxArena.Style, l
 	if fromBarrel(data.userId, samples) then
 		FxMuzzle.Fire(data.userId, samples, data.angle, style)
 	end
-	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead)
+	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId)
 	FxWeapons.Launch(data.weaponId, samples, style)
 end
 

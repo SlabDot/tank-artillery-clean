@@ -82,10 +82,10 @@ local function connect(button: Instance?, callback: () -> ())
 	end
 end
 
-local function openShopTab(tab: string)
-	local shop = Loader.ShopPanelController
+local function showCrates()
+	local shop = Loader.LobbyShopController
 	if shop then
-		shop:OpenTab(tab)
+		shop:ShowCrates()
 	end
 end
 
@@ -102,7 +102,7 @@ local function bindMenu(hud: Instance)
 			openDesigned("Customize")
 		end,
 		crates_button = function()
-			openShopTab("Crates")
+			showCrates()
 		end,
 		settings_button = function()
 			openDesigned("Settings")

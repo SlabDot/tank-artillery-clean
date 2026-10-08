@@ -38,6 +38,13 @@ local ROOT_NAME = "Shop"
 local SCROLL_SECONDS = 0.35
 local DIM = 0.45
 local CLAIM_POP = 1.25
+local ASSETS = "Assets"
+local TANK_MODELS = "TankModels"
+local SHOWN_ATTRIBUTE = "ShownDrop"
+local VIEW_FOV = 30
+local TANK_YAW = math.rad(-30)
+local TANK_DISTANCE = 1.55
+local TANK_LIFT = 0.3
 local TABS: { [string]: string } = {
 	tab_weapons = "header_weapons",
 	tab_explosions = "header_explosions",
@@ -166,6 +173,7 @@ local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter:
 	end
 	section.Visible = crate.enabled and premium.paidRandomAllowed == true
 	setText(child(section, "title_text"), string.upper(crate.name))
+	paintDrops(section, crate)
 	local packs = {}
 	for _, pack in crate.packs do
 		local isMedals = pack.medals ~= nil
@@ -198,6 +206,78 @@ local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter:
 				PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })
 			end
 		end)
+	end
+end
+
+local function oddsText(percent: number): string
+	local text = string.format("%.1f", percent)
+	return (if string.sub(text, -2) == ".0" then string.sub(text, 1, -3) else text) .. "%"
+end
+
+-- Skins are shown as their tank model; a slot keeps its model while it still shows the same drop.
+local function showTank(view: ViewportFrame, skinId: string): boolean
+	if view:GetAttribute(SHOWN_ATTRIBUTE) == skinId then
+		return true
+	end
+	view:SetAttribute(SHOWN_ATTRIBUTE, nil)
+	for _, item in view:GetChildren() do
+		if item:IsA("Model") or item:IsA("Camera") then
+			item:Destroy()
+		end
+	end
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local source = assets and child(child(assets, TANK_MODELS), skinId)
+	if not source or not source:IsA("Model") then
+		return false
+	end
+	local model = source:Clone()
+	model:PivotTo(CFrame.Angles(0, TANK_YAW, 0))
+	model.Parent = view
+	local box, size = model:GetBoundingBox()
+	local reach = math.max(size.X, size.Y, size.Z)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = VIEW_FOV
+	camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0, reach * TANK_LIFT, reach * TANK_DISTANCE), box.Position)
+	camera.Parent = view
+	view.CurrentCamera = camera
+	view:SetAttribute(SHOWN_ATTRIBUTE, skinId)
+	return true
+end
+
+local function dropTitle(drop: CrateConfig.Drop): string
+	if drop.kind == "WeaponXp" and drop.amount then
+		return `{Format.Comma(drop.amount)} XP`
+	elseif drop.kind == "Medals" and drop.amount then
+		return `{Format.Comma(drop.amount)} MEDALS`
+	end
+	return string.upper(drop.name)
+end
+
+-- The crate's slots preview what it can drop, most common first, each with the odds the server rolls.
+local function paintDrops(section: Instance, crate: CrateConfig.Crate)
+	local slots = named(child(section, "Card_Container"), "card")
+	local odds = CrateConfig.Odds(crate.drops)
+	for index, slot in slots do
+		local drop = crate.drops[index]
+		slot.Visible = drop ~= nil
+		if not drop then
+			continue
+		end
+		local view = child(slot, "drop_view")
+		local shown = drop.kind == "Skin" and view ~= nil and view:IsA("ViewportFrame") and showTank(view, drop.id)
+		if view and view:IsA("GuiObject") then
+			view.Visible = shown
+		end
+		local title, name = child(slot, "drop_title"), child(slot, "drop_name")
+		setText(title, dropTitle(drop))
+		setText(name, string.upper(drop.name))
+		if title and title:IsA("GuiObject") then
+			title.Visible = not shown
+		end
+		if name and name:IsA("GuiObject") then
+			name.Visible = shown
+		end
+		setText(child(slot, "drop_odds"), oddsText(odds[index]))
 	end
 end
 
@@ -420,6 +500,20 @@ local function close()
 	if root then
 		root.Visible = false
 	end
+end
+
+-- Opens the shop at its first crate the player can buy (the lobby CRATES button).
+function LobbyShopController:ShowCrates()
+	LobbyPanels.Open(PANEL_NAME)
+	task.defer(function()
+		for _, entry in CRATE_SECTIONS do
+			local section = child(scroll, entry.section)
+			if section and section:IsA("GuiObject") and section.Visible then
+				scrollTo(section)
+				return
+			end
+		end
+	end)
 end
 
 local function bind(): boolean

@@ -13,6 +13,12 @@ local SHELL = FX.Shell
 local WHISTLE = FX.Whistle
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+local ASSETS = "Assets"
+local WEAPON_MODELS = "WeaponModels"
+-- Degrees from the model's +X to its nose, for pointed models that should fly nose-first (docs/WORLD.md).
+local NOSE_ATTRIBUTE = "NoseAngle"
+local MODEL_SIZE = 2.6
+local TUMBLE_SPEED = 2.5
 local WHITE = Color3.new(1, 1, 1)
 local STEP_SECONDS = ArenaConfig.SimStep * ArenaConfig.SampleEvery
 
@@ -40,6 +46,9 @@ local KIND_LOOKS: { [string]: KindLook } = {
 
 type Shell = {
 	tracer: Part,
+	body: Model?,
+	nose: number?,
+	tumble: number,
 	mesh: SpecialMesh,
 	light: PointLight?,
 	whistle: TextLabel?,
@@ -158,6 +167,9 @@ end
 
 local function finish(shell: Shell)
 	shell.tracer.Transparency = 1
+	if shell.body then
+		shell.body:Destroy()
+	end
 	if shell.light then
 		shell.light.Enabled = false
 	end
@@ -198,8 +210,33 @@ local function move(shell: Shell, elapsed: number)
 	local ahead = FxArena.SamplePosition(shell.samples, index + 0.5)
 	local heading = ahead - position
 	shell.tracer.CFrame = if heading.Magnitude > 1e-3 then CFrame.lookAt(position, ahead) else CFrame.new(position)
+	local body = shell.body
+	if body then
+		local nose = shell.nose
+		local roll = if nose and heading.Magnitude > 1e-3
+			then math.atan2(heading.Y, heading.X) - nose
+			else elapsed * shell.tumble
+		body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll))
+	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)
+end
+
+-- The weapon's authored model flies in place of the glowing blob; the blob stays as an invisible carrier for
+-- the trail, light and emitters.
+local function weaponBody(weaponId: any, studs: number, container: Instance): (Model?, number?)
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
+	local source = if type(weaponId) == "string" and models then models:FindFirstChild(weaponId) else nil
+	if not source or not source:IsA("Model") then
+		return nil, nil
+	end
+	local body = source:Clone()
+	local extents = body:GetExtentsSize()
+	body:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
+	body.Parent = container
+	local nose = source:GetAttribute(NOSE_ATTRIBUTE)
+	return body, if type(nose) == "number" then math.rad(nose) else nil
 end
 
 function FxShells.Reset(folder: Folder?)
@@ -213,7 +250,8 @@ function FxShells.Launch(
 	flight: number,
 	style: FxArena.Style,
 	kind: string?,
-	ghost: boolean?
+	ghost: boolean?,
+	weaponId: any
 )
 	local container = parent
 	if not container then
@@ -228,8 +266,15 @@ function FxShells.Launch(
 	if look.trail then
 		addTrail(tracer, style)
 	end
+	local body, nose = weaponBody(weaponId, width * MODEL_SIZE, container)
+	if body then
+		tracer.Transparency = 1
+	end
 	table.insert(shells, {
 		tracer = tracer,
+		body = body,
+		nose = nose,
+		tumble = FxArena.rng:NextNumber(-TUMBLE_SPEED, TUMBLE_SPEED),
 		mesh = tracer:FindFirstChildOfClass("SpecialMesh") :: SpecialMesh,
 		light = addLight(tracer, style),
 		whistle = if look.whistle then addWhistle(tracer, style) else nil,

@@ -313,8 +313,7 @@ local function placeSide(stage: Model, tanks: { TankView }, slots: { string }, a
 		if not slot or not slot:IsA("BasePart") then
 			break
 		end
-		local scheme = TankPaint.SchemeOf(TankPaint.SkinIdOf(tank.userId))
-		local model = TankModel.Build(tank.color, stage, `Tank_{tank.userId}`, scheme)
+		local model = TankModel.Build(TankPaint.SkinIdOf(tank.userId), stage, `Tank_{tank.userId}`)
 		local entry: Entry = {
 			model = model,
 			base = slot.Position,

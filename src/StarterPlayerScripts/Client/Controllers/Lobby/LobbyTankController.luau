@@ -3,12 +3,15 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local TankModel = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
+local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 
 local SKIN_ATTRIBUTE = "SkinId"
 local VIEW_NAME = "PlayerTankView"
@@ -49,6 +52,8 @@ local SHOW_SIDE = -1
 local SHOW_TOWARD_CAMERA = math.rad(35)
 local SPIN_FOLLOW = 12
 local LOADING_ATTRIBUTE = "LoadingScreenDone"
+-- A press that moves further than this is a camera drag, not a click on the tank.
+local CLICK_SLOP = 8
 
 local LobbyTankController = {}
 
@@ -265,6 +270,30 @@ function LobbyTankController:Preview(skinId: string?)
 	show()
 end
 
+local function isPointer(input: InputObject): boolean
+	local kind = input.UserInputType
+	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
+end
+
+-- The tank has no button of its own, so a click on it in the world opens the Weapons panel's TANKS tab.
+local function bindClick()
+	local pressedAt: Vector3? = nil
+	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		pressedAt = if not processed and isPointer(input) then input.Position else nil
+	end), "Disconnect")
+	janitor:Add(UserInputService.InputEnded:Connect(function(input: InputObject, processed: boolean)
+		local start = pressedAt
+		pressedAt = nil
+		if processed or not start or not isPointer(input) or (input.Position - start).Magnitude > CLICK_SLOP then
+			return
+		end
+		local point = Vector2.new(input.Position.X, input.Position.Y)
+		if LobbyPanels.Current() == nil and LobbyTankController:HitTest(point) then
+			Loader.WeaponsPanelController:Show("Tanks")
+		end
+	end), "Disconnect")
+end
+
 local function awaitMarker(): BasePart
 	local found = Maps.LobbyPlayerTank()
 	while not found do
@@ -292,6 +321,7 @@ function LobbyTankController:Start()
 	startIntro()
 	janitor:Add(player:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(show), "Disconnect")
 	janitor:Add(RunService.RenderStepped:Connect(animate), "Disconnect")
+	bindClick()
 end
 
 return LobbyTankController

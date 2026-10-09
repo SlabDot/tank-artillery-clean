@@ -1,4 +1,5 @@
 --!strict
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -20,9 +21,29 @@ local RequestPartyState = Packet("RequestPartyState")
 local PartyManage = Packet("PartyManage")
 local Notify = Packet("Notify")
 
-type Party = { leader: Player, members: { Player } }
+-- Simulated lobby players for testing parties alone in Studio (`/party`). They are real Roblox accounts so their
+-- headshots load, never queue, and never reach matchmaking: GetGroup returns real players only.
+type Ghost = { userId: number, name: string, busy: boolean }
+-- `ghostLeader` is a simulated player the real leader handed the lead to, so the panel can be tested as a member.
+type Party = { leader: Player, members: { Player }, ghosts: { Ghost }, ghostLeader: Ghost? }
 type Batch = { affected: { [Player]: true }, changed: { [Player]: true } }
-type Row = { userId: number, name: string }
+type Row = { userId: number, name: string, ghost: boolean? }
+
+local GHOST_POOL: { { number | string } } = {
+	{ 156, "builderman" },
+	{ 1, "Roblox" },
+	{ 80254, "Stickmasterluke" },
+	{ 261, "Shedletsky" },
+	{ 2032622, "Merely" },
+	{ 13645, "Telamon" },
+	{ 2205018, "Seranok" },
+	{ 1311, "Games" },
+}
+local GHOST_REPLY_MIN = 1
+local GHOST_REPLY_MAX = 2.5
+-- The rest of the time a simulated player declines; some never answer, so an expiring invite can be seen too.
+local GHOST_ACCEPT_CHANCE = 0.7
+local GHOST_IGNORE_CHANCE = 0.15
 
 local log = Log.new("PartyService")
 
@@ -34,6 +55,11 @@ local partyOf: { [Player]: Party } = {}
 -- incoming[target][inviter] = os.clock() at which the invite expires
 local incoming: { [Player]: { [Player]: number } } = {}
 local lastInviteAt: { [Player]: number } = {}
+local lobbyGhosts: { Ghost } = {}
+-- ghostSent[leader][ghostUserId] = true while a simulated player thinks about an invite
+local ghostSent: { [Player]: { [number]: true } } = {}
+-- ghostIncoming[target] = the simulated player inviting them and when it expires
+local ghostIncoming: { [Player]: { ghost: Ghost, expiresAt: number } } = {}
 
 local function newBatch(): Batch
 	return { affected = {}, changed = {} }
@@ -43,6 +69,19 @@ local function row(player: Player): Row
 	return { userId = player.UserId, name = player.DisplayName }
 end
 
+local function sizeOf(party: Party): number
+	return #party.members + #party.ghosts
+end
+
+local function lobbyGhost(userId: number): (Ghost?, number?)
+	for index, ghost in lobbyGhosts do
+		if ghost.userId == userId then
+			return ghost, index
+		end
+	end
+	return nil, nil
+end
+
 local function inMatch(player: Player): boolean
 	local RoundService = Loader.RoundService
 	return RoundService ~= nil and RoundService:IsInRound(player)
@@ -50,7 +89,7 @@ end
 
 local function inGroup(player: Player): boolean
 	local party = partyOf[player]
-	return party ~= nil and #party.members > 1
+	return party ~= nil and sizeOf(party) > 1
 end
 
 local function hasOutgoing(inviter: Player): boolean
@@ -59,19 +98,35 @@ local function hasOutgoing(inviter: Player): boolean
 			return true
 		end
 	end
-	return false
+	local pending = ghostSent[inviter]
+	return pending ~= nil and next(pending) ~= nil
+end
+
+local function leads(party: Party?, player: Player): boolean
+	return party ~= nil and party.leader == player and party.ghostLeader == nil
 end
 
 local function stateFor(player: Player): { [string]: any }
 	local party = partyOf[player]
 	local members: { Row } = {}
 	local sent: { Row } = {}
+	local leaderId: number? = nil
 	if party then
+		local ghostLeader = party.ghostLeader
+		if ghostLeader then
+			table.insert(members, { userId = ghostLeader.userId, name = ghostLeader.name, ghost = true })
+		end
 		for _, member in party.members do
 			table.insert(members, row(member))
 		end
+		for _, ghost in party.ghosts do
+			if ghost ~= ghostLeader then
+				table.insert(members, { userId = ghost.userId, name = ghost.name, ghost = true })
+			end
+		end
+		leaderId = if ghostLeader then ghostLeader.userId else party.leader.UserId
 	end
-	local isLeader = party ~= nil and party.leader == player
+	local isLeader = leads(party, player)
 	local now = os.clock()
 	local invites = {}
 	local pending: { [Player]: number } = incoming[player] or {}
@@ -82,6 +137,10 @@ local function stateFor(player: Player): { [string]: any }
 			expiresIn = math.max(0, expiresAt - now),
 		})
 	end
+	local fake = ghostIncoming[player]
+	if fake then
+		table.insert(invites, { userId = fake.ghost.userId, name = fake.ghost.name, expiresIn = math.max(0, fake.expiresAt - now) })
+	end
 	table.sort(invites, function(a, b)
 		return a.expiresIn < b.expiresIn
 	end)
@@ -91,14 +150,25 @@ local function stateFor(player: Player): { [string]: any }
 				table.insert(sent, row(target))
 			end
 		end
+		local pendingGhosts = ghostSent[player]
+		if pendingGhosts then
+			for userId in pendingGhosts do
+				table.insert(sent, { userId = userId, name = "", ghost = true })
+			end
+		end
+	end
+	local lobby = {}
+	for _, ghost in lobbyGhosts do
+		table.insert(lobby, { userId = ghost.userId, name = ghost.name, busy = ghost.busy })
 	end
 	return {
-		leaderId = if party then party.leader.UserId else nil,
+		leaderId = leaderId,
 		isLeader = isLeader,
 		maxSize = PartyConfig.MaxSize,
 		members = members,
 		invites = invites,
 		sent = sent,
+		ghosts = lobby,
 	}
 end
 
@@ -107,6 +177,12 @@ local function push(player: Player)
 		return
 	end
 	PartyState:FireClient(player, stateFor(player))
+end
+
+local function pushAll()
+	for _, player in Players:GetPlayers() do
+		push(player)
+	end
 end
 
 local function flush(batch: Batch)
@@ -129,11 +205,18 @@ local function reject(player: Player, text: string)
 	push(player)
 end
 
+local function releaseGhosts(party: Party)
+	for _, ghost in party.ghosts do
+		table.insert(lobbyGhosts, ghost)
+	end
+	table.clear(party.ghosts)
+end
+
 local function dissolveIfLone(party: Party?, batch: Batch)
 	if not party or partyOf[party.leader] ~= party then
 		return
 	end
-	if #party.members > 1 or hasOutgoing(party.leader) then
+	if sizeOf(party) > 1 or hasOutgoing(party.leader) then
 		return
 	end
 	partyOf[party.leader] = nil
@@ -158,20 +241,27 @@ local function dropOutgoing(inviter: Player, batch: Batch)
 	for target in incoming do
 		dropInvite(target, inviter, batch)
 	end
+	if ghostSent[inviter] then
+		ghostSent[inviter] = nil
+		batch.affected[inviter] = true
+	end
 end
 
 local function dropIncoming(target: Player, batch: Batch)
 	local invites = incoming[target]
-	if not invites then
-		return
+	if invites then
+		local inviters: { Player } = {}
+		for inviter in invites do
+			table.insert(inviters, inviter)
+		end
+		for _, inviter in inviters do
+			dropInvite(target, inviter, batch)
+			dissolveIfLone(partyOf[inviter], batch)
+		end
 	end
-	local inviters: { Player } = {}
-	for inviter in invites do
-		table.insert(inviters, inviter)
-	end
-	for _, inviter in inviters do
-		dropInvite(target, inviter, batch)
-		dissolveIfLone(partyOf[inviter], batch)
+	if ghostIncoming[target] then
+		ghostIncoming[target] = nil
+		batch.affected[target] = true
 	end
 end
 
@@ -192,8 +282,10 @@ local function removeMember(player: Player, batch: Batch)
 	if party.leader == player then
 		dropOutgoing(player, batch)
 		batch.changed[player] = true
+		party.ghostLeader = nil
 		local heir = party.members[1]
 		if not heir then
+			releaseGhosts(party)
 			return
 		end
 		party.leader = heir
@@ -211,6 +303,127 @@ local function expire(target: Player, inviter: Player, expiresAt: number)
 	dropInvite(target, inviter, batch)
 	dissolveIfLone(partyOf[inviter], batch)
 	flush(batch)
+	notify(inviter, `{target.DisplayName} didn't answer your invite`, "warn")
+end
+
+-- The leader's own party, made on the first invite; nil and a reason when they can't invite anyone.
+local function leaderParty(player: Player, batch: Batch): (Party?, string?)
+	local party = partyOf[player]
+	if party and not leads(party, player) then
+		return nil, "Only the party leader can invite"
+	end
+	if party and sizeOf(party) >= PartyConfig.MaxSize then
+		return nil, "Your party is full"
+	end
+	if not party then
+		party = { leader = player, members = { player }, ghosts = {} }
+		partyOf[player] = party
+		batch.changed[player] = true
+	end
+	return party, nil
+end
+
+local function whyNotInvite(player: Player, target: Player): string?
+	if target == player or not PlayerProfile.IsLoaded(target) then
+		return "That player can't be invited"
+	end
+	local party = partyOf[player]
+	if party and not leads(party, player) then
+		return "Only the party leader can invite"
+	end
+	if party and sizeOf(party) >= PartyConfig.MaxSize then
+		return "Your party is full"
+	end
+	if inGroup(target) then
+		return `{target.DisplayName} is already in a party`
+	end
+	if inMatch(target) then
+		return `{target.DisplayName} is in a match right now`
+	end
+	if incoming[target] and incoming[target][player] then
+		return `You already invited {target.DisplayName}`
+	end
+	return nil
+end
+
+local function sendInvite(player: Player, target: Player)
+	local batch = newBatch()
+	leaderParty(player, batch)
+	local expiresAt = os.clock() + PartyConfig.InviteSeconds
+	local invites = incoming[target] or {}
+	incoming[target] = invites
+	invites[player] = expiresAt
+	batch.affected[player] = true
+	batch.affected[target] = true
+	flush(batch)
+	task.delay(PartyConfig.InviteSeconds, expire, target, player, expiresAt)
+end
+
+local function ghostReplies(leader: Player, ghost: Ghost)
+	local pending = ghostSent[leader]
+	if not pending or not pending[ghost.userId] then
+		return
+	end
+	pending[ghost.userId] = nil
+	local batch = newBatch()
+	batch.affected[leader] = true
+	local party = partyOf[leader]
+	local _, index = lobbyGhost(ghost.userId)
+	local accepts = math.random() < GHOST_ACCEPT_CHANCE / (1 - GHOST_IGNORE_CHANCE)
+	if accepts and party and leads(party, leader) and index and sizeOf(party) < PartyConfig.MaxSize then
+		table.remove(lobbyGhosts, index)
+		table.insert(party.ghosts, ghost)
+		batch.changed[leader] = true
+		for _, member in party.members do
+			batch.affected[member] = true
+		end
+		notify(leader, `{ghost.name} joined your party`, "success")
+	else
+		notify(leader, `{ghost.name} declined your invite`, "warn")
+		dissolveIfLone(party, batch)
+	end
+	flush(batch)
+	pushAll()
+end
+
+local function inviteGhost(player: Player, ghost: Ghost)
+	if ghost.busy then
+		reject(player, `{ghost.name} is in a match right now`)
+		return
+	end
+	local pending = ghostSent[player]
+	if pending and pending[ghost.userId] then
+		reject(player, `You already invited {ghost.name}`)
+		return
+	end
+	local batch = newBatch()
+	local _, why = leaderParty(player, batch)
+	if why then
+		reject(player, why)
+		return
+	end
+	local waiting: { [number]: true } = pending or {}
+	ghostSent[player] = waiting
+	waiting[ghost.userId] = true
+	batch.affected[player] = true
+	flush(batch)
+	notify(player, `Invite sent to {ghost.name}`, "success")
+	if math.random() < GHOST_IGNORE_CHANCE then
+		task.delay(PartyConfig.InviteSeconds, function()
+			local still = ghostSent[player]
+			if not still or not still[ghost.userId] then
+				return
+			end
+			still[ghost.userId] = nil
+			local expired = newBatch()
+			expired.affected[player] = true
+			dissolveIfLone(partyOf[player], expired)
+			flush(expired)
+			notify(player, `{ghost.name} didn't answer your invite`, "warn")
+		end)
+		return
+	end
+	task.delay(GHOST_REPLY_MIN + math.random() * (GHOST_REPLY_MAX - GHOST_REPLY_MIN), ghostReplies, player, ghost)
 end
 
 local function onInvite(player: Player, data: any)
@@ -226,52 +439,62 @@ local function onInvite(player: Player, data: any)
 		reject(player, "Slow down a little")
 		return
 	end
+	local ghost = lobbyGhost(data.userId)
+	if ghost then
+		lastInviteAt[player] = now
+		inviteGhost(player, ghost)
+		return
+	end
 	local target = Players:GetPlayerByUserId(data.userId)
-	if not target or target == player or not PlayerProfile.IsLoaded(target) then
+	if not target then
 		reject(player, "That player can't be invited")
 		return
 	end
-	local party = partyOf[player]
-	if party and party.leader ~= player then
-		reject(player, "Only the party leader can invite")
+	local why = whyNotInvite(player, target)
+	if why then
+		reject(player, why)
 		return
 	end
-	if party and #party.members >= PartyConfig.MaxSize then
-		reject(player, "Your party is full")
-		return
-	end
-	if inGroup(target) then
-		reject(player, `{target.DisplayName} is already in a party`)
-		return
-	end
-	if inMatch(target) then
-		reject(player, `{target.DisplayName} is in a match right now`)
-		return
-	end
-	if incoming[target] and incoming[target][player] then
-		reject(player, `You already invited {target.DisplayName}`)
-		return
-	end
-
 	lastInviteAt[player] = now
-	local batch = newBatch()
-	if not party then
-		partyOf[player] = { leader = player, members = { player } }
-		batch.changed[player] = true
-	end
-	local expiresAt = now + PartyConfig.InviteSeconds
-	local invites = incoming[target] or {}
-	incoming[target] = invites
-	invites[player] = expiresAt
-	batch.affected[player] = true
-	batch.affected[target] = true
-	flush(batch)
+	sendInvite(player, target)
 	notify(player, `Invite sent to {target.DisplayName}`, "success")
-	task.delay(PartyConfig.InviteSeconds, expire, target, player, expiresAt)
+end
+
+local function joinGhostParty(player: Player, ghost: Ghost)
+	local _, index = lobbyGhost(ghost.userId)
+	local own = partyOf[player]
+	if own and sizeOf(own) > 1 then
+		reject(player, "Leave your party first")
+		return
+	end
+	if not index then
+		reject(player, "That party no longer exists")
+		return
+	end
+	local batch = newBatch()
+	local party = own or { leader = player, members = { player }, ghosts = {} }
+	partyOf[player] = party
+	table.remove(lobbyGhosts, index)
+	table.insert(party.ghosts, ghost)
+	batch.affected[player] = true
+	batch.changed[player] = true
+	flush(batch)
+	pushAll()
+	notify(player, `You joined {ghost.name}'s party`, "success")
 end
 
 local function onRespond(player: Player, data: any)
 	if type(data) ~= "table" or type(data.leaderId) ~= "number" or type(data.accept) ~= "boolean" then
+		return
+	end
+	local fake = ghostIncoming[player]
+	if fake and fake.ghost.userId == data.leaderId then
+		ghostIncoming[player] = nil
+		if data.accept and os.clock() <= fake.expiresAt then
+			joinGhostParty(player, fake.ghost)
+		else
+			push(player)
+		end
 		return
 	end
 	local inviter = Players:GetPlayerByUserId(data.leaderId)
@@ -299,14 +522,14 @@ local function onRespond(player: Player, data: any)
 		reject(player, "That party no longer exists")
 		return
 	end
-	if #party.members >= PartyConfig.MaxSize then
+	if sizeOf(party) >= PartyConfig.MaxSize then
 		flush(batch)
 		reject(player, "That party is full")
 		return
 	end
 	local own = partyOf[player]
 	if own and own ~= party then
-		if #own.members > 1 then
+		if sizeOf(own) > 1 then
 			flush(batch)
 			reject(player, "Leave your party first")
 			return
@@ -335,6 +558,7 @@ local function onLeave(player: Player, data: any)
 	local batch = newBatch()
 	removeMember(player, batch)
 	flush(batch)
+	pushAll()
 end
 
 -- The leader stays first in `members`: matchmaking reads the first member as the one who queues the party.
@@ -355,14 +579,61 @@ local function promote(party: Party, heir: Player, batch: Batch)
 	batch.changed[heir] = true
 end
 
+local function manageGhost(player: Player, party: Party, action: string, userId: number): boolean
+	local pending = ghostSent[player]
+	if action == "cancel" and pending and pending[userId] then
+		pending[userId] = nil
+		local batch = newBatch()
+		batch.affected[player] = true
+		dissolveIfLone(party, batch)
+		flush(batch)
+		notify(player, "Invite cancelled", "info")
+		return true
+	end
+	for index, ghost in party.ghosts do
+		if ghost.userId ~= userId then
+			continue
+		end
+		if action == "kick" then
+			table.remove(party.ghosts, index)
+			table.insert(lobbyGhosts, ghost)
+			local batch = newBatch()
+			batch.changed[player] = true
+			for _, member in party.members do
+				batch.affected[member] = true
+			end
+			dissolveIfLone(party, batch)
+			flush(batch)
+			pushAll()
+			notify(player, `Removed {ghost.name} from the party`, "info")
+		elseif action == "promote" then
+			party.ghostLeader = ghost
+			local batch = newBatch()
+			dropOutgoing(player, batch)
+			batch.affected[player] = true
+			batch.changed[player] = true
+			for _, member in party.members do
+				batch.affected[member] = true
+			end
+			flush(batch)
+			notify(player, `{ghost.name} is the party leader now (/party takelead to get it back)`, "info")
+		end
+		return true
+	end
+	return false
+end
+
 -- The leader's tools: remove a member, hand over the lead, or take back an invite that is still pending.
 local function onManage(player: Player, data: any)
 	if type(data) ~= "table" or type(data.action) ~= "string" or type(data.userId) ~= "number" then
 		return
 	end
 	local party = partyOf[player]
-	if not party or party.leader ~= player then
+	if not party or not leads(party, player) then
 		reject(player, "Only the party leader can do that")
+		return
+	end
+	if manageGhost(player, party, data.action, data.userId) then
 		return
 	end
 	local target = Players:GetPlayerByUserId(data.userId)
@@ -380,6 +651,7 @@ local function onManage(player: Player, data: any)
 		dropInvite(target, player, batch)
 		dissolveIfLone(party, batch)
 		flush(batch)
+		notify(player, `Invite to {target.DisplayName} cancelled`, "info")
 		return
 	end
 	if partyOf[target] ~= party then
@@ -390,11 +662,45 @@ local function onManage(player: Player, data: any)
 		removeMember(target, batch)
 		flush(batch)
 		notify(target, `{player.DisplayName} removed you from the party`, "warn")
+		notify(player, `Removed {target.DisplayName} from the party`, "info")
 	elseif data.action == "promote" then
 		promote(party, target, batch)
 		flush(batch)
 		notify(target, "You are the party leader now", "success")
+		notify(player, `{target.DisplayName} is the party leader now`, "info")
 	end
+end
+
+-- A friend who joined from a Roblox game invite carries the inviter's id; drop them straight into that party.
+local function joinFromInvite(player: Player)
+	local ok, joinData = pcall(function()
+		return player:GetJoinData()
+	end)
+	local launch = if ok and type(joinData) == "table" then joinData.LaunchData else nil
+	if type(launch) ~= "string" or launch == "" then
+		return
+	end
+	local decoded = nil
+	pcall(function()
+		decoded = HttpService:JSONDecode(launch)
+	end)
+	local inviterId = if type(decoded) == "table" then tonumber((decoded :: any).partyInviter) else nil
+	local inviter = if inviterId then Players:GetPlayerByUserId(inviterId) else nil
+	if not inviter or not PlayerProfile.IsLoaded(inviter) then
+		return
+	end
+	local why = whyNotInvite(inviter, player)
+	if why then
+		log:Info("%s joined from %s's invite but can't join the party: %s", player.Name, inviter.Name, why)
+		return
+	end
+	sendInvite(inviter, player)
+	onRespond(player, { leaderId = inviter.UserId, accept = true })
+end
+
+local function onLoaded(player: Player)
+	push(player)
+	joinFromInvite(player)
 end
 
 local function onPlayerRemoving(player: Player)
@@ -403,6 +709,7 @@ local function onPlayerRemoving(player: Player)
 	dropOutgoing(player, batch)
 	dropIncoming(player, batch)
 	lastInviteAt[player] = nil
+	ghostSent[player] = nil
 	batch.affected[player] = nil
 	flush(batch)
 end
@@ -436,6 +743,92 @@ function PartyService:IsLeader(player: Player): boolean
 	return party ~= nil and party.leader == player
 end
 
+-- Admin tools for testing alone (CommandService `/party`). Returns the line to show the admin.
+function PartyService:Simulate(player: Player, action: string, count: number?): string
+	if action == "fake" or action == "add" then
+		local added = 0
+		for _, entry in GHOST_POOL do
+			if added >= (count or 3) then
+				break
+			end
+			local userId, name = entry[1] :: number, entry[2] :: string
+			local taken = lobbyGhost(userId) ~= nil or Players:GetPlayerByUserId(userId) ~= nil
+			for _, party in partyOf do
+				for _, ghost in party.ghosts do
+					taken = taken or ghost.userId == userId
+				end
+			end
+			if not taken then
+				table.insert(lobbyGhosts, { userId = userId, name = name, busy = false })
+				added += 1
+			end
+		end
+		pushAll()
+		return `Added {added} simulated player(s) to the lobby`
+	elseif action == "clear" then
+		table.clear(lobbyGhosts)
+		table.clear(ghostSent)
+		table.clear(ghostIncoming)
+		local batch = newBatch()
+		for _, party in partyOf do
+			party.ghostLeader = nil
+			if #party.ghosts > 0 then
+				table.clear(party.ghosts)
+				batch.changed[party.leader] = true
+				dissolveIfLone(party, batch)
+			end
+		end
+		flush(batch)
+		pushAll()
+		return "Simulated players removed"
+	elseif action == "invite" then
+		local ghost = lobbyGhosts[1]
+		if not ghost then
+			return "No simulated players; /party fake first"
+		end
+		ghostIncoming[player] = { ghost = ghost, expiresAt = os.clock() + PartyConfig.InviteSeconds }
+		push(player)
+		return `{ghost.name} invited you`
+	elseif action == "busy" then
+		local ghost = lobbyGhosts[1]
+		if not ghost then
+			return "No simulated players; /party fake first"
+		end
+		ghost.busy = not ghost.busy
+		pushAll()
+		return `{ghost.name} is {if ghost.busy then "in a match" else "back in the lobby"}`
+	elseif action == "takelead" then
+		local party = partyOf[player]
+		if not party or not party.ghostLeader then
+			return "A simulated player isn't leading your party"
+		end
+		party.ghostLeader = nil
+		local batch = newBatch()
+		batch.affected[player] = true
+		batch.changed[player] = true
+		flush(batch)
+		return "You lead the party again"
+	elseif action == "fill" then
+		local batch = newBatch()
+		local party, why = leaderParty(player, batch)
+		if not party then
+			return why or "Can't fill the party"
+		end
+		local filled = 0
+		while sizeOf(party) < PartyConfig.MaxSize and #lobbyGhosts > 0 do
+			table.insert(party.ghosts, table.remove(lobbyGhosts, 1) :: Ghost)
+			filled += 1
+		end
+		batch.affected[player] = true
+		batch.changed[player] = true
+		dissolveIfLone(party, batch)
+		flush(batch)
+		pushAll()
+		return if filled > 0 then `Filled your party with {filled} simulated player(s)` else "No simulated players left; /party fake first"
+	end
+	return "Usage: /party fake [n] | fill | invite | busy | takelead | clear"
+end
+
 function PartyService:Init() end
 
 function PartyService:Start()
@@ -445,7 +838,14 @@ function PartyService:Start()
 	PartyManage.OnServerEvent:Connect(guarded("PartyManage", onManage))
 	PacketGuard.connect(RequestPartyState, "RequestPartyState", PartyConfig.SyncGapSeconds, push)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
-	PlayerProfile.OnLoaded(push)
+	PlayerProfile.OnLoaded(function(player: Player)
+		local ok, err = pcall(function()
+			onLoaded(player)
+		end)
+		if not ok then
+			log:Error("party join for %s failed: %s", player.Name, tostring(err))
+		end
+	end)
 end
 
 return PartyService

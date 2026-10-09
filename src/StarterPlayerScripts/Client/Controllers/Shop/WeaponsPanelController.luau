@@ -8,6 +8,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
+local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -21,6 +22,7 @@ local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForCh
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
+local ShopText = require(script.Parent:WaitForChild("ShopText"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
@@ -98,6 +100,7 @@ local BAR_MASK = NumberSequence.new({
 	NumberSequenceKeypoint.new(1, 1),
 })
 local TABS = {
+	{ button = "tab_tanks", id = "Tanks" },
 	{ button = "tab_weapons", id = "Weapons" },
 	{ button = "tab_explosions", id = "Explosions" },
 	{ button = "tab_emotes", id = "Emotes" },
@@ -188,6 +191,7 @@ local rangeWindow: GuiObject? = nil
 local actionUi: Press? = nil
 local rangeShown = false
 local tabs: { Tab } = {}
+local actionBreath: Tween? = nil
 local activeImage: string? = nil
 local inactiveImage: string? = nil
 local currentTab = "Weapons"
@@ -252,6 +256,7 @@ local function paintPress(ui: Press, enabled: boolean)
 	end
 end
 
+-- The action label pulses while shown, so EQUIP reads as the thing to do.
 local function paintAction(entry: Entry?)
 	local ui = actionUi
 	if not ui then
@@ -262,6 +267,14 @@ local function paintAction(entry: Entry?)
 	if action then
 		paintPress(ui, true)
 		setText(ui.text, action)
+	end
+	if action and not actionBreath and ui.text then
+		actionBreath = UiMotion.Breathe(ui.text)
+	elseif not action and actionBreath then
+		actionBreath:Cancel()
+		local scale = actionBreath.Instance :: UIScale
+		scale.Scale = 1
+		actionBreath = nil
 	end
 end
 
@@ -417,13 +430,16 @@ local function syncRange(entry: Entry?)
 		return
 	end
 	local live = entry ~= nil and rangeLive()
-	showRangeView(live)
+	-- A tank fills the open middle of the screen, so the window and its backdrop step aside for it.
+	showRangeView(live and currentTab ~= "Tanks")
 	if not entry or not live then
 		range:Hide(PANEL_NAME)
 	elseif currentTab == "Explosions" then
 		range:ShowExplosion(PANEL_NAME, entry.id, rangeWindow)
 	elseif currentTab == "Emotes" then
 		range:ShowEmote(PANEL_NAME, entry.id, rangeWindow)
+	elseif currentTab == "Tanks" then
+		range:ShowTank(PANEL_NAME, entry.id, nil)
 	else
 		range:Show(PANEL_NAME, entry.id, rangeWindow)
 	end
@@ -805,6 +821,77 @@ local function explosionEntries(): ({ Entry }, string)
 	return list, `{ownedCount}/{#list} EXPLOSIONS`
 end
 
+-- Tanks differ only by skin. A paid skin the player lacks is bought for Robux right here; a crate-only one sends
+-- them to the crates.
+local function tankAction(id: string, unlockLevel: number?, price: number?): (string?, (() -> ())?, string, string)
+	if price then
+		return `BUY {Format.Robux(price)}`, function()
+			PromptProduct:Fire({ kind = "skin", id = id })
+		end, "BUY OR WIN FROM SKIN CRATES", Format.Robux(price)
+	elseif unlockLevel then
+		return nil, nil, `REACH LEVEL {unlockLevel}`, `LVL {unlockLevel}`
+	end
+	return "GET", function()
+		local shop = Loader.LobbyShopController
+		if shop then
+			shop:ShowCrates()
+		end
+	end, "WIN IT FROM SKIN CRATES", "CRATE"
+end
+
+local function tankEntries(): ({ Entry }, string)
+	local owns: { [string]: boolean } = {}
+	for _, row in if type(cosmetics.skins) == "table" then cosmetics.skins else {} do
+		if type(row) == "table" and type(row.id) == "string" then
+			owns[row.id] = row.owned == true
+		end
+	end
+	local list: { Entry } = {}
+	local ownedCount = 0
+	for _, skin in SkinConfig.Skins do
+		local id = skin.id
+		local owned = owns[id] == true
+		local equipped = owned and cosmetics.equippedSkin == id
+		local tier = string.upper(skin.tier)
+		local action: string?, onAction: (() -> ())?, detail: string, status: string
+		if equipped then
+			detail, status = "EQUIPPED", tier
+		elseif owned then
+			detail, status, action = "OWNED", tier, "EQUIP"
+			onAction = function()
+				EquipLoadout:Fire({ kind = "Skin", id = id })
+			end
+		else
+			local product = PremiumShopConfig.SkinProducts[id]
+			local tierInfo = if product then PremiumShopConfig.SkinTiers[product.Tier] else nil
+			local price = if product
+				then ShopText.RobuxPrice(product.Product, if tierInfo then tierInfo.Robux else 0)
+				else nil
+			action, onAction, detail, status = tankAction(id, skin.unlockLevel, price)
+		end
+		if owned then
+			ownedCount += 1
+		end
+		local image = ImagesConfig.Skin(id)
+		table.insert(list, {
+			id = id,
+			name = skin.name,
+			status = status,
+			color = SkinConfig.TierColors[skin.tier] or WHITE,
+			dimmed = not owned,
+			image = if image ~= "" then image else nil,
+			info = {
+				subtitle = tier,
+				blurb = if skin.extra then `{skin.description} {skin.extra}` else skin.description,
+				detail = detail,
+				action = action,
+				onAction = onAction,
+			},
+		})
+	end
+	return list, `{ownedCount}/{#list} TANKS`
+end
+
 local function emoteEntries(): ({ Entry }, string)
 	local list: { Entry } = {}
 	for _, sticker in StickerConfig.List do
@@ -835,6 +922,8 @@ function render()
 		entries, count = explosionEntries()
 	elseif currentTab == "Emotes" then
 		entries, count = emoteEntries()
+	elseif currentTab == "Tanks" then
+		entries, count = tankEntries()
 	else
 		entries, count = weaponEntries()
 	end
@@ -1240,6 +1329,19 @@ local function bind(): boolean
 	return true
 end
 
+-- Opens the panel on a tab (Tanks, Weapons, Explosions or Emotes); clicking your tank in the lobby opens Tanks.
+function WeaponsPanelController:Show(tab: string)
+	if LobbyPanels.Current() == PANEL_NAME then
+		selectTab(tab)
+		return
+	end
+	currentTab = tab
+	local lobby = Loader.LobbyController
+	if lobby then
+		lobby:OpenDesigned(PANEL_NAME)
+	end
+end
+
 function WeaponsPanelController:Init() end
 
 function WeaponsPanelController:Start()
@@ -1260,6 +1362,7 @@ function WeaponsPanelController:Start()
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
 	janitor:Add(UpgradeResult.OnClientEvent:Connect(onUpgradeResult), "Disconnect")
+	ShopText.OnPricesChanged(render)
 
 	LobbyPanels.Register(PANEL_NAME, {
 		open = open,

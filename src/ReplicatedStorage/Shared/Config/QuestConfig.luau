@@ -80,6 +80,8 @@ QuestConfig.Daily = {
 } :: Board
 
 QuestConfig.DailyCount = 5
+-- Medals to swap in a fresh set of daily quests once every one of today's is claimed.
+QuestConfig.DailyResetCost = 30
 QuestConfig.DaySeconds = 86400
 
 return QuestConfig

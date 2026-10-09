@@ -1,11 +1,11 @@
 --!strict
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
-local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
@@ -31,6 +31,7 @@ local WeaponPreview = Packet("WeaponPreview")
 local RoundState = Packet("RoundState")
 
 local RANGE = WeaponRangeConfig
+local SHOWCASE = WeaponRangeConfig.Showcase
 local SKIN_ATTRIBUTE = "SkinId"
 local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local CAMERA_BIND = "WeaponRangeCamera"
@@ -73,6 +74,7 @@ type Shot = {
 }
 type FocusHome = { effect: DepthOfFieldEffect, distance: number, radius: number, far: number, near: number }
 type Region = { Left: number, Right: number, Top: number, Bottom: number }
+type Showcase = { yaw: number, goal: number, dragging: boolean, lastX: number, touchedAt: number }
 type Stage = {
 	folder: Folder,
 	origin: Vector3,
@@ -102,6 +104,7 @@ local shot: Shot? = nil
 local homeFov: number? = nil
 local focusHome: FocusHome? = nil
 local focusWeight = 0
+local showcase: Showcase? = nil
 
 local function easeInOut(t: number): number
 	local clamped = math.clamp(t, 0, 1)
@@ -258,9 +261,27 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 	)
 end
 
+-- The showcased tank turns about its own middle: `origin` carries the turn and the pose itself stays at zero.
+local function poseShowcase(current: Stage, show: Showcase, dt: number)
+	if not show.dragging and os.clock() - show.touchedAt > SHOWCASE.ReturnDelay then
+		show.goal += (SHOWCASE.Yaw - show.goal) * (1 - math.exp(-SHOWCASE.ReturnSpeed * dt))
+	end
+	show.yaw += (show.goal - show.yaw) * (1 - math.exp(-SHOWCASE.TurnSpeed * dt))
+	local model = current.shooter.model
+	local base = current.origin + Vector3.new(RANGE.ShooterX, RangeGround.HeightAt(current.ground, RANGE.ShooterX), 0)
+	model.recoil = 0
+	model.origin = CFrame.new(base) * CFrame.Angles(0, math.rad(show.yaw), 0)
+	TankModel.Pose(model, Vector3.zero, 0, 0, SHOWCASE.BarrelAngle, false)
+end
+
 local function animate(dt: number)
 	local current = stage
 	if not current then
+		return
+	end
+	local show = showcase
+	if show then
+		poseShowcase(current, show, dt)
 		return
 	end
 	local now = os.clock()
@@ -341,6 +362,9 @@ end
 -- The part of the screen the shot is framed into: the showing panel's window (fractions of the viewport) when it has
 -- one, else ClearRegion.
 local function clearRegion(camera: Camera?): Region
+	if showcase then
+		return SHOWCASE.ClearRegion
+	end
 	local frame = window
 	if not frame or not camera or frame.AbsoluteSize.X <= 0 or frame.AbsoluteSize.Y <= 0 then
 		return RANGE.ClearRegion
@@ -356,6 +380,38 @@ local function clearRegion(camera: Camera?): Region
 		Top = topLeft.Y / viewport.Y,
 		Bottom = bottomRight.Y / viewport.Y,
 	}
+end
+
+-- Fits `bounds` (arena x and y: left, right, bottom, top) into the clear region, along the authored view's direction.
+local function fit(current: Stage, bounds: { number }, minDistance: number, maxDistance: number): (CFrame, Vector3)
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(16, 9)
+	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else 16 / 9
+	local clear = clearRegion(camera)
+	local tanHeight = math.tan(math.rad(rangeFov(current.view)) / 2)
+	local tanWidth = tanHeight * aspect
+	local halfWidth, halfHeight = (bounds[2] - bounds[1]) / 2, (bounds[4] - bounds[3]) / 2
+	local distance = math.max(
+		halfWidth / (tanWidth * (clear.Right - clear.Left)),
+		halfHeight / (tanHeight * (clear.Bottom - clear.Top))
+	) * RANGE.FitMargin
+	distance = math.clamp(distance, minDistance, maxDistance)
+	local center = current.origin + Vector3.new((bounds[1] + bounds[2]) / 2, (bounds[3] + bounds[4]) / 2, 0)
+	local look = current.view.CFrame.LookVector
+	local aim = CFrame.lookAt(Vector3.zero, look)
+	-- Shifts the camera so the centre lands in the middle of the clear region instead of the screen's.
+	local across = (clear.Left + clear.Right - 1) * distance * tanWidth
+	local up = (1 - clear.Top - clear.Bottom) * distance * tanHeight
+	local position = center - look * distance - aim.RightVector * across - aim.UpVector * up
+	return CFrame.lookAt(position, position + look), center
+end
+
+-- The showcased tank's own box, barrel included, whichever way it is turned.
+local function showcaseFraming(current: Stage): (CFrame, Vector3)
+	local x, y = RANGE.ShooterX, RangeGround.HeightAt(current.ground, RANGE.ShooterX)
+	local reach = TankConfig.BodySize.X * 0.75 + SHOWCASE.Padding
+	local bounds = { x - reach, x + reach, y - SHOWCASE.Padding, y + TankConfig.BodySize.Y * 2 + SHOWCASE.Padding }
+	return fit(current, bounds, SHOWCASE.MinDistance, SHOWCASE.MaxDistance)
 end
 
 -- Frames the shot's whole path, every blast and both tanks into the clear region, along the authored view's direction.
@@ -382,27 +438,7 @@ local function framing(current: Stage, timeline: Timeline?, above: number?): (CF
 			addPoint(bounds, blast.x, blast.y, (tonumber(blast.radius) or 0) + RANGE.FitPadding)
 		end
 	end
-
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(16, 9)
-	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else 16 / 9
-	local clear = clearRegion(camera)
-	local tanHeight = math.tan(math.rad(rangeFov(current.view)) / 2)
-	local tanWidth = tanHeight * aspect
-	local halfWidth, halfHeight = (bounds[2] - bounds[1]) / 2, (bounds[4] - bounds[3]) / 2
-	local distance = math.max(
-		halfWidth / (tanWidth * (clear.Right - clear.Left)),
-		halfHeight / (tanHeight * (clear.Bottom - clear.Top))
-	) * RANGE.FitMargin
-	distance = math.clamp(distance, RANGE.MinDistance, RANGE.MaxDistance)
-	local center = current.origin + Vector3.new((bounds[1] + bounds[2]) / 2, (bounds[3] + bounds[4]) / 2, 0)
-	local look = current.view.CFrame.LookVector
-	local aim = CFrame.lookAt(Vector3.zero, look)
-	-- Shifts the camera so the shot's centre lands in the middle of the clear region instead of the screen's.
-	local across = (clear.Left + clear.Right - 1) * distance * tanWidth
-	local up = (1 - clear.Top - clear.Bottom) * distance * tanHeight
-	local position = center - look * distance - aim.RightVector * across - aim.UpVector * up
-	return CFrame.lookAt(position, position + look), center
+	return fit(current, bounds, RANGE.MinDistance, RANGE.MaxDistance)
 end
 
 local function cached(weaponId: string): Timeline?
@@ -600,7 +636,9 @@ local function enter(): boolean
 	holdFocus()
 	stageJanitor:Add(RunService.RenderStepped:Connect(animate), "Disconnect")
 	stageJanitor:Add(player:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(function()
-		TankModel.SetSkin(built.shooter.model, equippedSkin())
+		if not showcase then
+			TankModel.SetSkin(built.shooter.model, equippedSkin())
+		end
 	end), "Disconnect")
 	built.fxId = Loader.ProjectileFxController:BeginStage({
 		origin = built.origin,
@@ -620,6 +658,7 @@ local function leave(restore: boolean)
 	loopToken += 1
 	local current = stage
 	stage = nil
+	showcase = nil
 	wantedId = nil
 	stickerId = nil
 	owner = nil
@@ -670,6 +709,20 @@ local function emoteLoop(id: string, token: number)
 	end
 end
 
+-- Puts the shooter back in your equipped skin and the dummy back on the strip for a shot, blast or emote.
+local function endShowcase()
+	local current = stage
+	if not showcase or not current then
+		return
+	end
+	showcase = nil
+	local model = current.shooter.model
+	model.origin = CFrame.identity
+	model.lastX = nil
+	TankModel.SetSkin(model, equippedSkin())
+	current.target.model.instance.Parent = current.folder
+end
+
 -- `who` names the panel asking, so a panel closing late (after the next one opened) cannot end the other's range.
 local function begin(who: string, frame: GuiObject?): boolean
 	if inMatch then
@@ -682,6 +735,57 @@ local function begin(who: string, frame: GuiObject?): boolean
 		return false
 	end
 	return true
+end
+
+-- The panel's full-screen root sinks every press, so the drag area is the region the tank is framed into.
+local function inShowcase(input: InputObject): boolean
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return false
+	end
+	-- Input positions leave out the top bar inset; the viewport does not.
+	local point = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
+	local size, region = camera.ViewportSize, SHOWCASE.ClearRegion
+	local x, y = point.X / size.X, point.Y / size.Y
+	return x >= region.Left and x <= region.Right and y >= region.Top and y <= region.Bottom
+end
+
+local function isPointer(input: InputObject): boolean
+	local kind = input.UserInputType
+	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
+end
+
+local function onDragBegan(input: InputObject)
+	local show = showcase
+	if show and isPointer(input) and inShowcase(input) then
+		show.dragging = true
+		show.lastX = input.Position.X
+	end
+end
+
+local function onDragMoved(input: InputObject)
+	local show = showcase
+	local kind = input.UserInputType
+	if not show or not show.dragging then
+		return
+	end
+	if kind ~= Enum.UserInputType.MouseMovement and kind ~= Enum.UserInputType.Touch then
+		return
+	end
+	show.goal += (input.Position.X - show.lastX) * SHOWCASE.DragDegreesPerPixel
+	show.lastX = input.Position.X
+end
+
+local function onDragEnded(input: InputObject)
+	local show = showcase
+	if show and show.dragging and isPointer(input) then
+		show.dragging = false
+		show.touchedAt = os.clock()
+		-- Unwound, so the ease back takes the short way round.
+		local turns = math.floor((show.goal - SHOWCASE.Yaw) / 360 + 0.5) * 360
+		show.goal -= turns
+		show.yaw -= turns
+	end
 end
 
 local function play(weaponId: string, restart: boolean)
@@ -704,7 +808,8 @@ function WeaponRangeController:Show(who: string, weaponId: string, frame: GuiObj
 		return
 	end
 	-- Coming back from an explosion preview replays at once, so its style never lingers on the next shot.
-	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil
+	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil or showcase ~= nil
+	endShowcase()
 	FxArena.explosionFor[RANGE.ShooterId] = nil
 	play(weaponId, styled)
 end
@@ -714,7 +819,8 @@ function WeaponRangeController:ShowExplosion(who: string, explosionId: string, f
 	if not ExplosionConfig.Get(explosionId) or not begin(who, frame) then
 		return
 	end
-	local changed = FxArena.explosionFor[RANGE.ShooterId] ~= explosionId
+	local changed = FxArena.explosionFor[RANGE.ShooterId] ~= explosionId or showcase ~= nil
+	endShowcase()
 	FxArena.explosionFor[RANGE.ShooterId] = explosionId
 	play(EXPLOSION_WEAPON, changed)
 end
@@ -724,11 +830,39 @@ function WeaponRangeController:ShowEmote(who: string, id: string, frame: GuiObje
 	if stickerId == id or not begin(who, frame) then
 		return
 	end
+	endShowcase()
 	FxArena.explosionFor[RANGE.ShooterId] = nil
 	stickerId = id
 	wantedId = nil
 	loopToken += 1
 	task.spawn(emoteLoop, id, loopToken)
+end
+
+-- Shows your tank alone in skin `skinId`, big in the panel's open middle; dragging across it turns it.
+function WeaponRangeController:ShowTank(who: string, skinId: string, frame: GuiObject?)
+	if not SkinConfig.Exists(skinId) then
+		return
+	end
+	local fresh = stage == nil
+	if not begin(who, frame) then
+		return
+	end
+	local current = stage :: Stage
+	loopToken += 1
+	wantedId, stickerId = nil, nil
+	FxArena.explosionFor[RANGE.ShooterId] = nil
+	TankModel.SetSkin(current.shooter.model, skinId)
+	if showcase then
+		return
+	end
+	if lastTimeline then
+		resetStage(current, lastTimeline)
+	end
+	showcase = { yaw = SHOWCASE.Yaw, goal = SHOWCASE.Yaw, dragging = false, lastX = 0, touchedAt = -math.huge }
+	current.target.model.instance.Parent = nil
+	-- Straight from the lobby the camera cuts; from a shot it glides in as the window fades away.
+	local view, focus = showcaseFraming(current)
+	aimCamera(view, rangeFov(current.view), if fresh then CUT_SECONDS else RANGE.FitSeconds, focus)
 end
 
 function WeaponRangeController:Hide(who: string)
@@ -744,6 +878,9 @@ function WeaponRangeController:Start()
 	janitor:Add(stageJanitor, "Destroy")
 	janitor:Add(stopCamera, true)
 	janitor:Add(WeaponPreview.OnClientEvent:Connect(onPreview), "Disconnect")
+	janitor:Add(UserInputService.InputBegan:Connect(onDragBegan), "Disconnect")
+	janitor:Add(UserInputService.InputChanged:Connect(onDragMoved), "Disconnect")
+	janitor:Add(UserInputService.InputEnded:Connect(onDragEnded), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
 		inMatch = RoundView.InMatch(data, player.UserId)
 		if inMatch and stage then

@@ -102,4 +102,13 @@ function LobbyPanels.Current(): string?
 	return current
 end
 
+-- Tucks the open panel away (or brings it back) without closing it, for a full-screen moment drawn over it.
+function LobbyPanels.SetHidden(hidden: boolean)
+	local panel = if current then panels[current] else nil
+	local frame = if panel then frameOf(panel) else nil
+	if frame then
+		frame.Visible = not hidden
+	end
+end
+
 return LobbyPanels

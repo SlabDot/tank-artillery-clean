@@ -63,6 +63,23 @@ WeaponRangeConfig.KnockSeconds = 0.35
 WeaponRangeConfig.FlashSeconds = 0.3
 WeaponRangeConfig.FlashColor = Color3.fromRGB(255, 80, 60)
 
+-- The Weapons panel's TANKS tab: your tank alone on the strip in the previewed skin, turned three-quarters on (a
+-- negative yaw swings its front toward the camera), filling ClearRegion (screen fractions: right of the info column,
+-- above the dock) with no window around it. Dragging across that region turns it; it eases back to the showcase angle
+-- a little after the drag ends.
+WeaponRangeConfig.Showcase = {
+	Yaw = -35,
+	BarrelAngle = 22,
+	ClearRegion = { Left = 0.33, Right = 0.97, Top = 0.06, Bottom = 0.7 },
+	Padding = 1.5,
+	MinDistance = 10,
+	MaxDistance = 32,
+	DragDegreesPerPixel = 0.45,
+	TurnSpeed = 14,
+	ReturnDelay = 2.5,
+	ReturnSpeed = 3,
+}
+
 -- The lobby's depth of field is tuned for the close lobby camera and would blur the whole range, so while the range
 -- shows the focus follows it: everything within FocusRadius studs of the strip stays sharp and only the far horizon
 -- softens a little. The lobby's own values come back when the camera returns.

@@ -20,6 +20,7 @@ local RequestQuests = Packet("RequestQuests")
 local ClaimQuest = Packet("ClaimQuest")
 local SkipQuest = Packet("SkipQuest")
 local CompleteAllQuests = Packet("CompleteAllQuests")
+local ResetDailyQuests = Packet("ResetDailyQuests")
 
 local PANEL_NAME = "Quests"
 local GUI_NAME = "LobbyQuests"
@@ -53,6 +54,11 @@ local COIN_BURST_SECONDS = 0.18
 local COIN_STAGGER = 0.05
 local COIN_SPREAD = 60
 local COIN_TARGET = Vector2.new(0.5, 0.04)
+-- Claimed quests leave the list once their coins have flown.
+local LEAVE_SECONDS = 0.8
+-- Once every daily quest is claimed, the complete-all bar offers a fresh set instead.
+local RESET_TITLE = "NEW DAILY QUESTS"
+local RESET_SUB = "Swap in a fresh set of daily quests right now"
 
 export type QuestRow = {
 	id: string,
@@ -72,6 +78,7 @@ export type BoardState = {
 	quests: { QuestRow },
 	completeAllCost: number,
 	resetsAt: number?,
+	resetCost: number?,
 }
 
 export type QuestState = { boards: { Daily: BoardState?, Beginner: BoardState? } }
@@ -101,6 +108,11 @@ local tabs: { Tab } = {}
 local allButton: GuiButton? = nil
 local allText: TextLabel? = nil
 local allLabel: GuiObject? = nil
+local allTitle: TextLabel? = nil
+local allSub: TextLabel? = nil
+local allTitleText = ""
+local allSubText = ""
+local leaving: { [string]: boolean } = {}
 local resetLabel: GuiObject? = nil
 local timeLabel: TextLabel? = nil
 local latest: QuestState? = nil
@@ -122,6 +134,23 @@ end
 local function currentBoard(): BoardState?
 	local state = latest
 	return if state then (state.boards :: any)[selected] else nil
+end
+
+local function hasUnclaimed(quests: { QuestRow }): boolean
+	for _, quest in quests do
+		if type(quest) == "table" and not quest.claimed then
+			return true
+		end
+	end
+	return false
+end
+
+-- The price of a new set of daily quests, while the bar offers one.
+local function resetPrice(board: BoardState?): number?
+	if selected ~= "Daily" or not board or type(board.quests) ~= "table" or hasUnclaimed(board.quests) then
+		return nil
+	end
+	return tonumber(board.resetCost)
 end
 
 local function barMask(bar: Instance?): UIGradient?
@@ -372,6 +401,27 @@ local function burstFrom(row: GuiObject)
 	end
 end
 
+-- The shown board now holds none of the quests it held before (a new set of daily quests).
+local function swappedSet(previous: QuestState?, current: QuestState): boolean
+	local before = if previous then (previous.boards :: any)[selected] else nil
+	local now = (current.boards :: any)[selected]
+	if not before or not now or type(before.quests) ~= "table" or type(now.quests) ~= "table" then
+		return false
+	end
+	local ids: { [string]: boolean } = {}
+	for _, quest in before.quests do
+		if type(quest) == "table" then
+			ids[tostring(quest.id)] = true
+		end
+	end
+	for _, quest in now.quests do
+		if type(quest) == "table" and ids[tostring(quest.id)] then
+			return false
+		end
+	end
+	return #now.quests > 0
+end
+
 -- Quests on the shown board that the latest state claimed and the previous one had not.
 local function newlyClaimed(previous: QuestState?, current: QuestState): { string }
 	local before: { [string]: boolean } = {}
@@ -399,9 +449,13 @@ local function paint()
 	local order = 0
 	local shown: { [string]: boolean } = {}
 	for _, quest in quests do
-		if type(quest) == "table" and type(quest.id) == "string" and type(quest.target) == "number" then
+		if type(quest) ~= "table" or type(quest.id) ~= "string" or type(quest.target) ~= "number" then
+			continue
+		end
+		local key = `{selected}:{quest.id}`
+		if not quest.claimed or leaving[key] then
 			order += 1
-			shown[`{selected}:{quest.id}`] = true
+			shown[key] = true
 			paintRow(quest, order)
 		end
 	end
@@ -412,20 +466,18 @@ local function paint()
 		end
 	end
 
-	local unclaimed = false
-	for _, quest in quests do
-		if type(quest) == "table" and not quest.claimed then
-			unclaimed = true
-		end
-	end
-	local cost = if board then tonumber(board.completeAllCost) or 0 else 0
+	local resetCost = resetPrice(board)
+	local shownBar = hasUnclaimed(quests) or resetCost ~= nil
 	if allButton then
-		allButton.Visible = unclaimed
+		allButton.Visible = shownBar
 	end
 	if allLabel then
-		allLabel.Visible = unclaimed
+		allLabel.Visible = shownBar
 	end
-	if confirming ~= `{selected}:all` then
+	setText(allTitle, if resetCost then RESET_TITLE else allTitleText)
+	setText(allSub, if resetCost then RESET_SUB else allSubText)
+	local cost = resetCost or (if board then tonumber(board.completeAllCost) or 0 else 0)
+	if confirming ~= `{selected}:{if resetCost then "reset" else "all"}` then
 		setText(allText, Format.Comma(cost))
 	end
 	paintTimer()
@@ -557,6 +609,10 @@ local function bind(): boolean
 	allLabel = child(background, "complete_all", "GuiObject")
 	allButton = child(allLabel, "buy_button", "GuiButton")
 	allText = allButton and child(allButton, "money_text", "TextLabel")
+	allTitle = child(allLabel, "quests_text", "TextLabel")
+	allSub = child(allLabel, "complete_sub", "TextLabel")
+	allTitleText = if allTitle then allTitle.Text else ""
+	allSubText = if allSub then allSub.Text else ""
 	resetLabel = child(background, "daily_reset_text", "GuiObject")
 	timeLabel = child(background, "time_text", "TextLabel")
 
@@ -564,6 +620,13 @@ local function bind(): boolean
 	if button then
 		janitor:Add(button.Activated:Connect(function()
 			local board = currentBoard()
+			local resetCost = resetPrice(board)
+			if resetCost then
+				if resetCost <= 0 or confirmed(`{selected}:reset`, allText, resetCost) then
+					ResetDailyQuests:Fire({})
+				end
+				return
+			end
 			local cost = if board then tonumber(board.completeAllCost) or 0 else 0
 			if cost <= 0 or confirmed(`{selected}:all`, allText, cost) then
 				CompleteAllQuests:Fire({ board = selected })
@@ -589,13 +652,27 @@ function QuestController:Start()
 		local previous = latest
 		latest = data :: QuestState
 		if self:IsOpen() then
+			local claimedNow = newlyClaimed(previous, latest :: QuestState)
+			for _, id in claimedNow do
+				leaving[`{selected}:{id}`] = true
+			end
 			paint()
-			for _, id in newlyClaimed(previous, latest :: QuestState) do
+			if list and swappedSet(previous, latest :: QuestState) then
+				UiMotion.StaggerChildren(list)
+			end
+			for _, id in claimedNow do
 				local row = list and list:FindFirstChild(`quest_{id}`)
 				if row and row:IsA("GuiObject") then
 					UiMotion.Pop(row, 1.08)
 					burstFrom(row)
 				end
+				local key = `{selected}:{id}`
+				task.delay(LEAVE_SECONDS, function()
+					leaving[key] = nil
+					if self:IsOpen() then
+						paint()
+					end
+				end)
 			end
 		end
 		QuestController.Changed:Fire(latest)

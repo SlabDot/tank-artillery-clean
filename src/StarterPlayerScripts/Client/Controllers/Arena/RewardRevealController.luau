@@ -17,6 +17,7 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local ShopText = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild("ShopText"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 
 local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
@@ -65,6 +66,7 @@ local CARD_FLOAT = 4
 local HOVER_SCALE = 1.08
 local HUB_BREATHE = 0.05
 local DIMMED_DISC = Color3.fromRGB(125, 125, 140)
+local CLAIM_HOVER = 1.1
 local WIN_GLOW = 0.4
 local WIN_GLOW_PULSE = 0.15
 local PRIZE_FLY_SECONDS = 0.6
@@ -819,6 +821,8 @@ local function open(title: string)
 	tween(view.title, 0.45, { Position = titleHome }, Enum.EasingStyle.Back)
 	textAlpha(view.title, 0, 0.3)
 	play("UI_Open")
+	-- The panel the item was opened from (the inventory) would show its own buttons through the backdrop.
+	LobbyPanels.SetHidden(true)
 	UiFocus.Focus(FOCUS_KEY)
 	startBackdropLoop()
 end
@@ -839,6 +843,8 @@ local function close()
 	local nextResult = table.remove(queue, 1)
 	if nextResult then
 		task.defer(onResult, nextResult)
+	else
+		LobbyPanels.SetHidden(false)
 	end
 end
 
@@ -1526,7 +1532,16 @@ local function bind()
 	table.sort(pickButtons, function(a, b)
 		return a.LayoutOrder < b.LayoutOrder
 	end)
+	if built.claim:GetAttribute("HoverScale") == nil then
+		built.claim:SetAttribute("HoverScale", CLAIM_HOVER)
+	end
+	-- Bound before anything here adds a UIScale to a button, or UiMotion would skip it as already animated.
+	UiMotion.Buttons(root)
 	resetParts()
+	local claimLabel = built.claim:FindFirstChild("button_text")
+	if claimLabel and claimLabel:IsA("GuiObject") then
+		janitor:Add(UiMotion.Breathe(claimLabel), "Cancel")
+	end
 	janitor:Add(built.claim.Activated:Connect(claim), "Disconnect")
 	janitor:Add(root.InputBegan:Connect(function(input: InputObject)
 		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
@@ -1535,7 +1550,6 @@ local function bind()
 			handler()
 		end
 	end), "Disconnect")
-	UiMotion.Buttons(root)
 end
 
 function RewardRevealController:Init() end

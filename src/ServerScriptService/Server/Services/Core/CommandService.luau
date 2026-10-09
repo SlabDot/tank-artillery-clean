@@ -49,7 +49,7 @@ end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /keys n, "
-	.. "/boost [minutes]"
+	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -363,6 +363,42 @@ handlers["boost"] = function(player, args)
 	local minutes = tonumber(args[1]) or 10
 	Loader.InventoryService:AddCoinBoost(player, math.floor(minutes * 60))
 	reply(player, `Medal boost +{minutes} min`, "success")
+end
+
+local QUEST_BOARDS: { [string]: string } = { daily = "Daily", beginner = "Beginner" }
+
+handlers["quests"] = function(player, args)
+	local action = (args[1] or ""):lower()
+	local only = QUEST_BOARDS[(args[2] or ""):lower()]
+	if args[2] and not only then
+		reply(player, "Board must be daily or beginner", "error")
+		return
+	end
+	local Quests = Loader.QuestService
+	local run: ((string) -> ())? = nil
+	if action == "complete" then
+		run = function(board) Quests:AdminComplete(player, board) end
+	elseif action == "claim" then
+		run = function(board) Quests:CompleteAll(player, board, true) end
+	elseif action == "reset" then
+		run = function(board) Quests:AdminReset(player, board) end
+	end
+	if not run then
+		reply(player, "Usage: /quests complete|claim|reset [daily|beginner]", "error")
+		return
+	end
+	local targets: { string } = if only then { only } else { "Daily", "Beginner" }
+	for _, board in targets do
+		run(board)
+	end
+	reply(player, `Quests {action}: {only or "all boards"}`, "success")
+end
+
+handlers["party"] = function(player, args)
+	local Party = Loader.PartyService
+	if not Party then reply(player, "PartyService unavailable", "error") return end
+	local action = string.lower(args[1] or "")
+	reply(player, Party:Simulate(player, action, tonumber(args[2])), "success")
 end
 
 handlers["reset"] = doReset

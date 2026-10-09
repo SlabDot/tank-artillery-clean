@@ -99,7 +99,7 @@ local function bindMenu(hud: Instance)
 			openDesigned("Inventory")
 		end,
 		customize_button = function()
-			openDesigned("Customize")
+			Loader.WeaponsPanelController:Show("Tanks")
 		end,
 		crates_button = function()
 			showCrates()

@@ -5,8 +5,9 @@
 --   1. game.Loaded                          — instances replicated
 --   2. ReplicatedStorage "ServerFrameworkReady" — services ignited (ServerLoader)
 --   3. Player "DataLoaded"                  — profile + PlayerData mirror (DataManager)
+--   4. The lobby HUD's art preloaded (capped), so it never pops in after the reveal
 -- A slow save fails CLOSED: it shows a status line rather than revealing a
--- dataless session. The only fail-open is the 90s failsafe, so a silently
+-- dataless session. The only fail-open is the 45s failsafe, so a silently
 -- unresolved milestone can never trap a player on the screen.
 
 local Players = game:GetService("Players")
@@ -32,9 +33,39 @@ if not template then
 	return
 end
 
--- A sub-second flash reads as a glitch, so the happy path always waits this out.
--- Failure paths and the failsafe ignore it.
-local MIN_SHOW_SECONDS = 3.0
+-- Long enough to read a tip or two; failure paths and the failsafe ignore it.
+local MIN_SHOW_SECONDS = 7.0
+-- The logo, bar and tip wait this long at most for their own images before animating in over the shut doors.
+local ART_WAIT_SECONDS = 3
+-- Only what shows as the doors open is preloaded (about 47 images). The other ScreenGuis load when first opened,
+-- and the lobby itself loads behind the doors as the camera orbits it.
+local REVEAL_GUIS = { LobbyHud = true, LobbyParty = true }
+-- The reveal waits this long at most for them.
+local ASSET_WAIT_SECONDS = 4
+local TIP_SECONDS = 4.5
+local TIP_FADE_SECONDS = 0.25
+local TIP_RISE = UDim2.fromScale(0, 0.012)
+local RAYS_TURN_SECONDS = 40
+local RAYS_FADE_SECONDS = 0.8
+local TANK_ROCK_DEGREES = 2.5
+local TANK_ROCK_SPEED = 9
+local TANK_HOP_SECONDS = 0.35
+local TANK_HOP = 0.45
+local STAGE_POP = 1.15
+local ENTER_FROM = UDim2.fromScale(0, 0.18)
+local ENTER_SECONDS = 0.55
+local ENTER_STAGGER = 0.08
+local LOGO_DROP_FROM = 1.6
+local LOGO_DROP_SECONDS = 0.7
+local READY_HOLD_SECONDS = 0.45
+local CONTENT_OUT_SECONDS = 0.3
+local CONTENT_OUT_SCALE = 1.08
+-- The doors open like the match transition's (TransitionConfig.Seconds, ScreenWipe).
+local DOORS_OPEN_SECONDS = 0.85
+-- The lobby HUD and tank start their entrances this far into the doors opening, so they arrive as the lobby shows.
+local HUD_DELAY_SECONDS = 0.2
+local LEFT_OPEN = UDim2.fromScale(0, 0)
+local RIGHT_OPEN = UDim2.fromScale(1, 0)
 
 local loadingGui = template:Clone()
 loadingGui.Enabled = true
@@ -44,24 +75,51 @@ loadingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 loadingGui.Parent = playerGui
 local shownAt = os.clock()
 
--- The blurred world is the background, so drop any Backdrop the template carries.
-do
-	local existingBackdrop = loadingGui:FindFirstChild("Backdrop")
-	if existingBackdrop then existingBackdrop:Destroy() end
+local function find(name: string): Instance?
+	return loadingGui:FindFirstChild(name, true)
 end
 
--- Preload instances, not content-id strings, and never gate on it.
-task.spawn(function()
-	pcall(function() ContentProvider:PreloadAsync({ loadingGui }) end)
-end)
+local content = find("content")
+local leftDoor = find("left_door")
+local rightDoor = find("right_door")
+local rays = find("rays")
+local gfx = find("GFX")
+local bar = find("Bar")
+local barFill = bar and bar:FindFirstChild("BarItself")
+local tank = bar and bar:FindFirstChild("Tank")
+local loadingText = find("Loading")
+local tipsLabel = find("Tips")
 
+local function tween(target: Instance, seconds: number, props: { [string]: any }, style: Enum.EasingStyle?, direction: Enum.EasingDirection?)
+	pcall(function()
+		local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
+		TweenService:Create(target, info, props):Play()
+	end)
+end
+
+-- Parks the caller until the assets under `instances` have loaded, or `seconds` pass, whichever is first.
+local function preloadWithin(instances: { Instance }, seconds: number)
+	local thread = coroutine.running()
+	local resumed = false
+	local function finish()
+		if not resumed then
+			resumed = true
+			task.spawn(thread)
+		end
+	end
+	task.spawn(function()
+		pcall(function() ContentProvider:PreloadAsync(instances) end)
+		finish()
+	end)
+	task.delay(seconds, finish)
+	coroutine.yield()
+end
+
+-- The shut doors cover the screen; the blur only shows as they open, easing into the lobby.
 local blur = Instance.new("BlurEffect")
 blur.Name = "LoadingBlur"
-blur.Size = 0
+blur.Size = 18
 blur.Parent = Lighting
-pcall(function()
-	TweenService:Create(blur, TweenInfo.new(1), { Size = 18 }):Play()
-end)
 
 -- A slow, high orbit over the lobby tank, falling back to a sky-aim until the
 -- lobby streams in. At reveal the camera is handed back as Custom and
@@ -127,26 +185,106 @@ local function revealHiddenGuis()
 	end
 end
 
-local bar = loadingGui:FindFirstChild("Bar")
-local barFill = bar and bar:FindFirstChild("BarItself")
-local loadingText = loadingGui:FindFirstChild("Loading")
-local tipsLabel = loadingGui:FindFirstChild("Tips")
+local function playSound(name: string)
+	pcall(function()
+		require(ReplicatedStorage.Shared.Util.Sfx).Play(name)
+	end)
+end
 
 if barFill and barFill:IsA("GuiObject") then
 	local y = barFill.Size.Y
 	barFill.Size = UDim2.new(0, 0, y.Scale, y.Offset)
 end
 
--- The logo sways so the screen never reads as hung while the bar sits between
--- milestones. Rotation rather than a UIScale pulse: GFX is under a
--- UIAspectRatioConstraint, so anything touching Size fights the constraint every
--- frame. Seeded at -SWAY so the rock is symmetrical about upright.
-do
-	local gfx = loadingGui:FindFirstChild("GFX")
-	if gfx and gfx:IsA("GuiObject") then
-		local SWAY = 3.5   -- degrees either side of upright
-		local SWEEP = 1.6  -- seconds for one -SWAY -> +SWAY pass (3.2s round trip)
+-- `stuckMessage` overrides the tip rotation so a stalled stage explains itself
+-- instead of showing trivia over a frozen bar.
+local stuckMessage: string? = nil
 
+local TIP_PREFIX = '<font color="#FFD23F">TIP</font>   '
+local TIPS = {
+	"Check the wind arrow before every shot. It bends the shell the whole way.",
+	"A crater is cover, a trench and a trap. Dig deliberately.",
+	"Steeper angles fly higher and land softer. Flatter angles arrive faster.",
+	"Fuel is per turn. Spend it to get out of a rival's line, not just to get closer.",
+	"A blast hurts most at its centre. Near misses still count.",
+	"Bubble Trouble floats on the wind. Let it drift into a rival.",
+	"Hit a tank directly for the most damage. Every weapon rewards a perfect shot.",
+	"Low on health? Put a hill between you and your enemies.",
+	"Armor soaks up damage before health does. Break it first, then go for the finish.",
+	"Donut Dash rolls after it lands, and hits harder going downhill. Land it above a rival.",
+	"Every match starts with a weapon roll, so no two fights play the same.",
+	"Weapons level up from the damage they deal. Upgrade them in the Weapons panel.",
+	"Explosion styles change how your blasts look. Equip one in the Weapons panel.",
+	"Show off a new skin from the Garage.",
+	"Crates hold skins, weapons and explosion styles. Open them from your Inventory.",
+	"Practise your aim against a dummy in the Training Camp.",
+	"Invite friends to your party to queue into the same match.",
+	"Win in a row to build a streak and climb the leaderboards.",
+	"Quests and daily rewards refresh every day. Check in for free medals.",
+	"Send an emote from the sticker button to taunt your rivals mid-match.",
+}
+local tipIndex = math.random(#TIPS)
+local tipStroke = tipsLabel and tipsLabel:FindFirstChildOfClass("UIStroke")
+local tipHome = if tipsLabel and tipsLabel:IsA("GuiObject") then tipsLabel.Position else nil
+
+local function tipText(): string
+	return if stuckMessage then stuckMessage else TIP_PREFIX .. TIPS[tipIndex]
+end
+
+-- Set once the reveal starts, so a tip swap mid-fade cannot bring the text back.
+local leaving = false
+
+-- The old tip fades out, the new one fades in rising into place.
+local function swapTip()
+	if leaving or not tipsLabel or not tipsLabel:IsA("TextLabel") or not tipHome then return end
+	tween(tipsLabel, TIP_FADE_SECONDS, { TextTransparency = 1 })
+	if tipStroke then tween(tipStroke, TIP_FADE_SECONDS, { Transparency = 1 }) end
+	task.delay(TIP_FADE_SECONDS, function()
+		if leaving then return end
+		tipsLabel.Text = tipText()
+		tipsLabel.Position = tipHome + TIP_RISE
+		tween(tipsLabel, TIP_FADE_SECONDS, { TextTransparency = 0, Position = tipHome })
+		if tipStroke then tween(tipStroke, TIP_FADE_SECONDS, { Transparency = 0 }) end
+	end)
+end
+
+if tipsLabel and tipsLabel:IsA("TextLabel") then
+	tipsLabel.RichText = true
+	tipsLabel.Text = tipText()
+end
+
+local function setStuck(message: string?)
+	if stuckMessage == message then return end
+	stuckMessage = message
+	swapTip()
+end
+
+-- The logo, rays, bar, status and tip stay hidden over the shut doors until their art has loaded, then animate in
+-- one after another, so nothing pops in half-drawn.
+local function enterFromBelow(item: Instance?, delay: number)
+	if not item or not item:IsA("GuiObject") then return end
+	local home = item.Position
+	item.Position = home + ENTER_FROM
+	task.delay(delay, function()
+		tween(item, ENTER_SECONDS, { Position = home }, Enum.EasingStyle.Back)
+	end)
+end
+
+local function startIdle()
+	if rays and rays:IsA("GuiObject") then
+		pcall(function()
+			TweenService:Create(
+				rays,
+				TweenInfo.new(RAYS_TURN_SECONDS, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+				{ Rotation = 360 }
+			):Play()
+		end)
+	end
+	-- The logo sways so the screen never reads as hung while the bar sits between milestones. Rotation rather than
+	-- Size: GFX is under a UIAspectRatioConstraint, so anything touching Size fights the constraint every frame.
+	if gfx and gfx:IsA("GuiObject") then
+		local SWAY = 3.5
+		local SWEEP = 1.6
 		gfx.Rotation = -SWAY
 		pcall(function()
 			TweenService:Create(
@@ -158,24 +296,31 @@ do
 	end
 end
 
--- Pop in, breathe while waiting, punch out on reveal. A UIScale leaves Size alone, so
--- the aspect constraint has nothing to fight.
-local LOGO_POP_FROM = 0.6
 local LOGO_BREATHE = 1.04
-local LOGO_EXIT = 1.18
-local logoScale: UIScale? = nil
-do
-	local gfx = loadingGui:FindFirstChild("GFX")
+local function enterContent()
+	if content and content:IsA("GuiObject") then
+		content.Visible = true
+	end
+	if rays and rays:IsA("ImageLabel") then
+		local shown = rays.ImageTransparency
+		rays.ImageTransparency = 1
+		tween(rays, RAYS_FADE_SECONDS, { ImageTransparency = shown })
+	end
+	-- The logo drops in from big and bounces, then breathes. A UIScale leaves Size alone, so the aspect constraint
+	-- has nothing to fight.
 	if gfx and gfx:IsA("ImageLabel") then
 		local scale = Instance.new("UIScale")
-		scale.Scale = LOGO_POP_FROM
+		scale.Scale = LOGO_DROP_FROM
 		scale.Parent = gfx
-		logoScale = scale
 		gfx.ImageTransparency = 1
+		tween(gfx, LOGO_DROP_SECONDS * 0.4, { ImageTransparency = 0 })
 		pcall(function()
-			TweenService:Create(gfx, TweenInfo.new(0.35), { ImageTransparency = 0 }):Play()
-			local pop = TweenService:Create(scale, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
-			pop.Completed:Connect(function(state)
+			local drop = TweenService:Create(
+				scale,
+				TweenInfo.new(LOGO_DROP_SECONDS, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			drop.Completed:Connect(function(state)
 				if state == Enum.PlaybackState.Completed then
 					TweenService:Create(
 						scale,
@@ -184,41 +329,40 @@ do
 					):Play()
 				end
 			end)
-			pop:Play()
+			drop:Play()
 		end)
 	end
+	enterFromBelow(bar, LOGO_DROP_SECONDS * 0.5)
+	enterFromBelow(loadingText, LOGO_DROP_SECONDS * 0.5 + ENTER_STAGGER)
+	enterFromBelow(tipsLabel, LOGO_DROP_SECONDS * 0.5 + ENTER_STAGGER * 2)
+	startIdle()
 end
 
--- `stuckMessage` overrides the tip rotation so a stalled stage explains itself
--- instead of showing trivia over a frozen bar.
-local stuckMessage: string? = nil
-
-local TIPS = {
-	"Check the wind arrow before every shot. It bends the shell the whole way.",
-	"A crater is cover, a trench and a trap. Dig deliberately.",
-	"Steeper angles fly higher and land softer. Flatter angles arrive faster.",
-	"Fuel is per turn. Spend it to get out of a rival's line, not just to get closer.",
-	"A blast hurts most at its centre. Near misses still count.",
-	"Bubble Trouble floats on the wind. Let it drift into a rival.",
-	"Hit a tank directly for the most damage. Every weapon rewards a perfect shot.",
-	"Low on health? Put a hill between you and your enemies.",
-}
-do
-	local i = 0
-	local function nextTip()
-		i += 1
-		if i > #TIPS then i = 1 end
-		if tipsLabel and tipsLabel:IsA("TextLabel") then
-			tipsLabel.Text = stuckMessage or TIPS[i]
+if content and content:IsA("GuiObject") then
+	content.Visible = false
+end
+task.spawn(function()
+	preloadWithin({ loadingGui }, ART_WAIT_SECONDS)
+	enterContent()
+	while loadingGui.Parent and not leaving do
+		task.wait(TIP_SECONDS)
+		if not stuckMessage then
+			tipIndex = tipIndex % #TIPS + 1
+			swapTip()
 		end
 	end
-	nextTip()
-	task.spawn(function()
-		while loadingGui.Parent do
-			task.wait(2.5)
-			nextTip()
-		end
-	end)
+end)
+
+local function pop(item: Instance?, amount: number)
+	if not item or not item:IsA("GuiObject") then return end
+	local scale = item:FindFirstChild("Pop")
+	if not scale then
+		scale = Instance.new("UIScale")
+		scale.Name = "Pop"
+		scale.Parent = item
+	end
+	(scale :: UIScale).Scale = amount
+	tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
 end
 
 -- Each stage owns a [base, cap] band. While a stage is in flight the fill creeps
@@ -227,13 +371,30 @@ end
 local stageBase = 0
 local stageCap = 0.25
 local stageAt = os.clock()
+local stageLabel = "LOADING THE GAME"
 local shownProgress = 0
 local progressLoopActive = true
+local hopAt = -math.huge
 
-local function setStage(base: number, cap: number)
+local function setStage(base: number, cap: number, label: string)
 	stageBase = math.max(stageBase, base)
 	stageCap = cap
 	stageAt = os.clock()
+	if label ~= stageLabel then
+		stageLabel = label
+		hopAt = os.clock()
+		pop(loadingText, STAGE_POP)
+	end
+end
+
+local tankY = if tank and tank:IsA("GuiObject") then tank.Position.Y else UDim.new()
+
+local function placeTank(progress: number)
+	if not tank or not tank:IsA("GuiObject") then return end
+	-- A little hop each time the stage changes, as if the tank went over a bump.
+	local t = (os.clock() - hopAt) / TANK_HOP_SECONDS
+	local hop = if t < 1 then math.sin(t * math.pi) * TANK_HOP else 0
+	tank.Position = UDim2.new(progress, 0, tankY.Scale - hop, tankY.Offset)
 end
 
 task.spawn(function()
@@ -246,8 +407,12 @@ task.spawn(function()
 			local y = barFill.Size.Y
 			barFill.Size = UDim2.new(shownProgress, 0, y.Scale, y.Offset)
 		end
+		placeTank(shownProgress)
+		if tank and tank:IsA("GuiObject") then
+			tank.Rotation = math.sin(os.clock() * TANK_ROCK_SPEED) * TANK_ROCK_DEGREES
+		end
 		if loadingText and loadingText:IsA("TextLabel") then
-			loadingText.Text = ("Loading %d%%"):format(math.floor(shownProgress * 100))
+			loadingText.Text = ("%s... %d%%"):format(stageLabel, math.floor(shownProgress * 100))
 		end
 		RunService.RenderStepped:Wait()
 	end
@@ -257,14 +422,31 @@ local function finishProgressBar()
 	progressLoopActive = false
 	if barFill and barFill:IsA("GuiObject") then
 		local y = barFill.Size.Y
-		pcall(function()
-			TweenService:Create(barFill, TweenInfo.new(0.35), {
-				Size = UDim2.new(1, 0, y.Scale, y.Offset),
-			}):Play()
-		end)
+		tween(barFill, 0.35, { Size = UDim2.new(1, 0, y.Scale, y.Offset) })
+	end
+	if tank and tank:IsA("GuiObject") then
+		tween(tank, 0.35, { Position = UDim2.new(1, 0, tankY.Scale, tankY.Offset), Rotation = 0 })
 	end
 	if loadingText and loadingText:IsA("TextLabel") then
-		loadingText.Text = "Loading 100%"
+		loadingText.Text = "READY!"
+		pop(loadingText, STAGE_POP)
+	end
+end
+
+local function fadeOut(root: Instance, seconds: number)
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("GuiObject") then
+			tween(d, seconds, { BackgroundTransparency = 1 })
+		end
+		if d:IsA("ImageLabel") or d:IsA("ImageButton") then
+			tween(d, seconds, { ImageTransparency = 1 })
+		end
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			tween(d, seconds, { TextTransparency = 1 })
+		end
+		if d:IsA("UIStroke") then
+			tween(d, seconds, { Transparency = 1 })
+		end
 	end
 end
 
@@ -288,17 +470,38 @@ local revealed = false
 local function reveal()
 	if revealed then return end
 	revealed = true
+	leaving = true
 
 	for _, t in ipairs(sideThreads) do
 		pcall(task.cancel, t)
 	end
 
 	finishProgressBar()
+	task.wait(READY_HOLD_SECONDS)
 
-	-- Reveal the real UI and start fading everything out together, right now.
-	revealHiddenGuis()
+	-- The bar, logo and tip pop away, then the doors slide apart on the lobby.
+	if content and content:IsA("GuiObject") then
+		-- A UIScale grows from the AnchorPoint, so centre it (keeping the frame in place) to grow outward evenly.
+		local anchor, size = content.AnchorPoint, content.Size
+		content.Position += UDim2.new(
+			size.X.Scale * (0.5 - anchor.X),
+			size.X.Offset * (0.5 - anchor.X),
+			size.Y.Scale * (0.5 - anchor.Y),
+			size.Y.Offset * (0.5 - anchor.Y)
+		)
+		content.AnchorPoint = Vector2.new(0.5, 0.5)
+		local scale = Instance.new("UIScale")
+		scale.Parent = content
+		tween(scale, CONTENT_OUT_SECONDS, { Scale = CONTENT_OUT_SCALE })
+		fadeOut(content, CONTENT_OUT_SECONDS)
+	end
+	task.wait(CONTENT_OUT_SECONDS)
+	if content and content:IsA("GuiObject") then
+		content.Visible = false
+	end
 
-	-- Stop the orbit and hand the camera back; LobbyCameraController takes it from Custom.
+	-- Stop the orbit and hand the camera back; LobbyCameraController glides it down while the doors open. It only
+	-- glides while LoadingScreenDone is unset, so this comes first.
 	loadingDone = true
 	do
 		local cam = Workspace.CurrentCamera
@@ -307,33 +510,38 @@ local function reveal()
 		end
 	end
 
-	local FADE_OUT_TIME = 0.4
-	pcall(function()
-		TweenService:Create(blur, TweenInfo.new(FADE_OUT_TIME), { Size = 0 }):Play()
-		if logoScale then
-			TweenService:Create(logoScale, TweenInfo.new(FADE_OUT_TIME, Enum.EasingStyle.Quad), { Scale = LOGO_EXIT }):Play()
-		end
-	end)
-	for _, d in ipairs(loadingGui:GetDescendants()) do
-		if d:IsA("GuiObject") then
-			pcall(function() TweenService:Create(d, TweenInfo.new(FADE_OUT_TIME), { BackgroundTransparency = 1 }):Play() end)
-		end
-		if d:IsA("ImageLabel") or d:IsA("ImageButton") then
-			pcall(function() TweenService:Create(d, TweenInfo.new(FADE_OUT_TIME), { ImageTransparency = 1 }):Play() end)
-		end
-		if d:IsA("TextLabel") or d:IsA("TextButton") then
-			pcall(function() TweenService:Create(d, TweenInfo.new(FADE_OUT_TIME), { TextTransparency = 1 }):Play() end)
+	-- The seam stays hidden while the doors are shut, so the screen reads as one background; their edges show as
+	-- they part.
+	for _, door in { leftDoor, rightDoor } do
+		for _, name in { "edge", "rim" } do
+			local line = door and door:FindFirstChild(name)
+			if line and line:IsA("GuiObject") then
+				line.Visible = true
+			end
 		end
 	end
-	task.wait(FADE_OUT_TIME + 0.1)
-	blur:Destroy()
-	loadingGui:Destroy()
+	playSound("Transition_Open")
+	tween(blur, DOORS_OPEN_SECONDS, { Size = 0 })
+	if leftDoor then tween(leftDoor, DOORS_OPEN_SECONDS, { Position = LEFT_OPEN }) end
+	if rightDoor then tween(rightDoor, DOORS_OPEN_SECONDS, { Position = RIGHT_OPEN }) end
+	-- A template without doors fades away instead.
+	if not (leftDoor and rightDoor) then
+		fadeOut(loadingGui, DOORS_OPEN_SECONDS)
+	end
+	task.wait(HUD_DELAY_SECONDS)
 
-	-- The loading screen has fully handed off. `LoadingRevealSeconds` (client-local,
-	-- read by JoinTelemetryController -> server join funnel) records how long the
-	-- join FELT; `LoadingScreenDone` gates flows like the first-visit tutorial.
+	-- `LoadingRevealSeconds` (client-local, read by JoinTelemetryController -> server join funnel) records how long
+	-- the join FELT; `LoadingScreenDone` starts the lobby HUD's slide-in and the lobby tank's drive-in, and gates
+	-- flows like the first-visit tutorial.
 	player:SetAttribute("LoadingRevealSeconds", time())
 	player:SetAttribute("LoadingScreenDone", true)
+	-- One frame later the HUD has moved its parts off-screen, so showing it now never flashes it in place first.
+	task.wait()
+	revealHiddenGuis()
+
+	task.wait(math.max(0, DOORS_OPEN_SECONDS - HUD_DELAY_SECONDS) + 0.05)
+	blur:Destroy()
+	loadingGui:Destroy()
 end
 
 -- Absolute failsafe: if some milestone silently never resolves, don't trap the
@@ -348,44 +556,51 @@ task.delay(FAILSAFE_SECONDS, function()
 end)
 
 task.spawn(function()
-	setStage(0, 0.2)
+	setStage(0, 0.2, "LOADING THE GAME")
 	if not game:IsLoaded() then
 		game.Loaded:Wait()
 	end
-
 	-- ServerLoader sets this once every service has Init'd, so controllers and
 	-- their packets are live from here on.
-	setStage(0.2, 0.45)
+	setStage(0.2, 0.45, "WAKING THE SERVER")
 	sideThread(function()
 		task.wait(20)
 		if not ReplicatedStorage:GetAttribute("ServerFrameworkReady") then
-			stuckMessage = "Waking the server up — hang tight..."
+			setStuck("Waking the server up — hang tight...")
 		end
 	end)
 	while not ReplicatedStorage:GetAttribute("ServerFrameworkReady") do
 		ReplicatedStorage:GetAttributeChangedSignal("ServerFrameworkReady"):Wait()
 	end
-	stuckMessage = nil
+	setStuck(nil)
 
 	-- DataManager always resolves this attribute (true, or false right before it
 	-- kicks), so the wait is unbounded but safe. Fail closed: a slow save gets a
 	-- status line, never a dataless reveal.
-	setStage(0.45, 0.75)
+	setStage(0.45, 0.7, "LOADING YOUR SAVE")
 	sideThread(function()
 		task.wait(20)
 		if player:GetAttribute("DataLoaded") == nil then
-			stuckMessage = "Still loading your save — hang tight..."
+			setStuck("Still loading your save — hang tight...")
 		end
 	end)
 	waitAttr("DataLoaded", function(v) return v ~= nil end)
 	if player:GetAttribute("DataLoaded") ~= true then
 		-- DataManager is kicking us; the kick dialog takes over from here.
-		stuckMessage = "Couldn't load your save — please rejoin."
+		setStuck("Couldn't load your save — please rejoin.")
 		return
 	end
-	stuckMessage = nil
+	setStuck(nil)
 
-	setStage(0.75, 1)
+	-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
+	setStage(0.7, 1, "PREPARING THE LOBBY")
+	local revealGuis: { Instance } = {}
+	for _, gui in ipairs(hiddenGuis) do
+		if REVEAL_GUIS[gui.Name] then
+			table.insert(revealGuis, gui)
+		end
+	end
+	preloadWithin(revealGuis, ASSET_WAIT_SECONDS)
 
 	-- Everything's ready, but don't blink the screen away.
 	local remaining = MIN_SHOW_SECONDS - (os.clock() - shownAt)

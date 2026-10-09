@@ -50,6 +50,12 @@ local ITEMS = {
 	{ kind = "cmd", text = "⚡  +10 Min Boost",  cmd = "/boost 10",   color = PURPLE },
 	{ kind = "cmd", text = "🧹  Clear Items",    cmd = "/clearitems", color = PURPLE },
 
+	{ kind = "header", text = "PARTY (SIMULATED)" },
+	{ kind = "cmd", text = "👥  +3 Lobby Players", cmd = "/party fake 3", color = BLUE },
+	{ kind = "cmd", text = "🎉  Fill My Party",     cmd = "/party fill",   color = BLUE },
+	{ kind = "cmd", text = "📨  Get An Invite",     cmd = "/party invite", color = BLUE },
+	{ kind = "cmd", text = "🧹  Clear Simulated",   cmd = "/party clear",  color = BLUE },
+
 	{ kind = "header", text = "DAILY REWARDS" },
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
 	{ kind = "cmd", text = "🔁  Reset Daily Streak",  cmd = "/resetdaily", color = ORANGE },

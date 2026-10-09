@@ -30,6 +30,8 @@ local SOON_BLURB = "Contents coming soon"
 -- The details button names what the item's opener does.
 local VERBS: { [string]: string } = { Drops = "OPEN", PickCard = "PICK", CoinGacha = "SPIN", SkinTicket = "USE" }
 local UNSELECTED_DIM = 0.3
+local ACTION_HOVER = 1.1
+local CARD_HOVER = 1.08
 local SWIRL_SPEED = 12
 local SELECTED_SWIRL_SPEED = 40
 local ICON_BOB = 0.025
@@ -51,6 +53,7 @@ local details: GuiObject? = nil
 local cards: { [string]: GuiObject } = {}
 local cardColors: { [string]: Color3 } = {}
 local selectedId: string? = nil
+local breathing: Tween? = nil
 local inventory: { [string]: any }? = nil
 local inventoryAt = os.clock()
 local shownKey: string? = nil
@@ -126,6 +129,19 @@ local function paintDetails()
 	CardKit.SetButton(panel, verb, openable, function()
 		openItem(itemId)
 	end, detailJanitor)
+	local label = panel:FindFirstChild("button_text", true)
+	if label and label:IsA("GuiObject") then
+		if openable and not breathing then
+			breathing = UiMotion.Breathe(label)
+		elseif not openable and breathing then
+			breathing:Cancel()
+			breathing = nil
+			local scale = label:FindFirstChildOfClass("UIScale")
+			if scale then
+				scale.Scale = 1
+			end
+		end
+	end
 end
 
 local function paintSelection()
@@ -268,6 +284,14 @@ local function bind(): boolean
 	end
 	frame.Visible = false
 	card.Visible = false
+	-- Set before the panel's first open binds its buttons; an attribute authored in Studio wins.
+	if card:GetAttribute("HoverScale") == nil then
+		card:SetAttribute("HoverScale", CARD_HOVER)
+	end
+	local action = background:FindFirstChild("action_button", true)
+	if action and action:GetAttribute("HoverScale") == nil then
+		action:SetAttribute("HoverScale", ACTION_HOVER)
+	end
 	root = frame
 	scroll = scroller
 	template = card

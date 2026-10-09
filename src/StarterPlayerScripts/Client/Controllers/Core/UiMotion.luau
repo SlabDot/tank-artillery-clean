@@ -241,8 +241,11 @@ function UiMotion.Button(button: GuiButton)
 	scale.Name = "Press"
 	scale.Parent = button
 	local hovered, pressed = false, false
+	-- A main call-to-action can ask for a bigger hover with a `HoverScale` attribute.
+	local custom = button:GetAttribute("HoverScale")
+	local hoverScale = if type(custom) == "number" then custom else HOVER_SCALE
 	local function settle()
-		local target = if pressed then PRESS_SCALE elseif hovered then HOVER_SCALE else 1
+		local target = if pressed then PRESS_SCALE elseif hovered then hoverScale else 1
 		tween(scale, FEEDBACK_SECONDS, { Scale = target }, if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back)
 	end
 	button.MouseEnter:Connect(function()
@@ -362,10 +365,12 @@ function UiMotion.Pop(target: GuiObject, amount: number?)
 end
 
 -- A slow, endless swell for the one thing the player should press next (the Play button).
-function UiMotion.Breathe(target: GuiObject)
+function UiMotion.Breathe(target: GuiObject): Tween
 	local scale = scaleOf(target)
 	local info = TweenInfo.new(BREATHE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-	TweenService:Create(scale, info, { Scale = BREATHE_SCALE }):Play()
+	local breathing = TweenService:Create(scale, info, { Scale = BREATHE_SCALE })
+	breathing:Play()
+	return breathing
 end
 
 -- A short side-to-side wobble for something that failed. Rotation, because layouts own Position.

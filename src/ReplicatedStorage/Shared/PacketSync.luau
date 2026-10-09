@@ -126,5 +126,6 @@ Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt }
 Packet("PartyManage", Packet.Any) -- client -> server { action = "kick" | "promote" | "cancel", userId }
 Packet("RequestWeaponPreview", Packet.Any) -- client -> server { weaponId }
 Packet("WeaponPreview", Packet.Any) -- server -> client { weaponId, level, shooterId, targetId, heights, tanks, shot, events = { { at, blast? , tanks? } }, duration } or { weaponId, failed }
+Packet("ResetDailyQuests", Packet.Any) -- client -> server {} (swap in new daily quests once every one is claimed)
 
 return {}

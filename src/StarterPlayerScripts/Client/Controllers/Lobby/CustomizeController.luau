@@ -40,6 +40,11 @@ local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local TANK_FILL_ATTRIBUTE = "TankFill"
 local TANK_SCREEN_ATTRIBUTE = "TankScreen"
 local TANK_VIEW_NAME = "PlayerTankView"
+-- The tank turns three-quarter on, so its whole length (barrel included) must fit across this share of the screen.
+local TANK_WIDTH_SHARE = 0.5
+-- Dragging across the world spins the tank; a drag this many pixels long no longer counts as a click on it.
+local DRAG_RADIANS_PER_PIXEL = 0.012
+local DRAG_CLICK_PIXELS = 8
 local ZOOM = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SCROLL = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 -- Set on the tabs frame in Studio: the open tab swaps to this image.
@@ -50,6 +55,15 @@ local INACTIVE_TAB_SCALE = 0.92
 local TAB_SECONDS = 0.18
 local NAME_POP = 1.08
 local EQUIP_POP = 1.12
+-- Each part of the screen slides in from (and back out to) this offset from its edge.
+local SLIDES: { [string]: UDim2 } = {
+	info_card = UDim2.fromScale(-0.45, 0),
+	dock = UDim2.fromScale(0, 0.35),
+	action_button = UDim2.fromScale(0.35, 0),
+	buy_button = UDim2.fromScale(0.35, 0),
+	close = UDim2.fromScale(0, -0.2),
+}
+local SLIDE_STEP = 0.05
 local CARD_TANK_DISTANCE = 1.3
 local LOCKED_DARKEN = 0.45
 local LOCKED_GLYPH = 0.6
@@ -94,7 +108,6 @@ type Details = {
 	status: TextLabel?,
 	lockIcon: GuiObject?,
 	ownedIcon: GuiObject?,
-	parts: { GuiObject },
 }
 
 local CustomizeController = {}
@@ -120,6 +133,7 @@ local buyButton: GuiButton? = nil
 local buying: string? = nil
 local zoomTween: Tween? = nil
 local restore: { fov: number, cframe: CFrame }? = nil
+local drag = { active = false, lastX = 0, travelled = 0 }
 
 local function tabInfo(tab: TabId): TabInfo
 	for _, info in TABS do
@@ -526,17 +540,18 @@ local function zoomTo(camera: Camera, fov: number, cframe: CFrame?): Tween
 	return tween
 end
 
--- The tank's middle and height: it stands on its marker, sized by its own model when that is built.
-local function tankBounds(): (Vector3?, number)
+-- The tank's middle, height and longest reach across (its footprint's diagonal, so any turn fits): it stands on its
+-- marker, sized by its own model when that is built.
+local function tankBounds(): (Vector3?, number, number)
 	local spot = Maps.LobbyPlayerTank()
 	if not spot then
-		return nil, 0
+		return nil, 0, 0
 	end
 	local view = Workspace:FindFirstChild(TANK_VIEW_NAME)
 	local mesh = view and view:FindFirstChildOfClass("Model")
-	local height = if mesh then mesh:GetExtentsSize().Y else spot.Size.X * 0.6
+	local size = if mesh then mesh:GetExtentsSize() else Vector3.new(spot.Size.X, spot.Size.X * 0.6, spot.Size.Z)
 	local base = spot.Position - Vector3.new(0, spot.Size.Y / 2, 0)
-	return base + Vector3.new(0, height / 2, 0), height
+	return base + Vector3.new(0, size.Y / 2, 0), size.Y, math.sqrt(size.X * size.X + size.Z * size.Z)
 end
 
 -- Keeps the lobby view's direction and moves the camera so the tank fills TankFill of the screen's height with its
@@ -545,16 +560,17 @@ local function framing(camera: Camera, fov: number): CFrame?
 	local frame = root
 	local fill = frame and frame:GetAttribute(TANK_FILL_ATTRIBUTE)
 	local screen = frame and frame:GetAttribute(TANK_SCREEN_ATTRIBUTE)
-	local center, height = tankBounds()
+	local center, height, reach = tankBounds()
 	if type(fill) ~= "number" or fill <= 0 or typeof(screen) ~= "Vector2" or not center then
 		return nil
 	end
 	local orientation = camera.CFrame.Rotation
 	local tanHalf = math.tan(math.rad(fov / 2))
-	local distance = height / (fill * 2 * tanHalf)
-	local viewHeight = 2 * distance * tanHalf
 	local viewport = camera.ViewportSize
-	local viewWidth = viewHeight * viewport.X / math.max(1, viewport.Y)
+	local aspect = viewport.X / math.max(1, viewport.Y)
+	local distance = math.max(height / (fill * 2 * tanHalf), reach / (TANK_WIDTH_SHARE * 2 * tanHalf * aspect))
+	local viewHeight = 2 * distance * tanHalf
+	local viewWidth = viewHeight * aspect
 	local aim = center
 		- orientation.RightVector * (screen.X - 0.5) * viewWidth
 		+ orientation.UpVector * (screen.Y - 0.5) * viewHeight
@@ -606,12 +622,20 @@ local function open()
 	end
 	CustomizeController:Refresh()
 	staggerCards()
-	local ui = details
-	if ui then
-		UiMotion.Stagger(ui.parts)
-	end
 	zoomIn()
 	scrollSoon(selected[currentTab])
+end
+
+local function slides(): { UiMotion.Slide }
+	local list: { UiMotion.Slide } = {}
+	local frame = root
+	for name, from in SLIDES do
+		local part = frame and frame:FindFirstChild(name)
+		if part and part:IsA("GuiObject") then
+			table.insert(list, { target = part, from = from, delay = #list * SLIDE_STEP })
+		end
+	end
+	return list
 end
 
 local function close()
@@ -619,9 +643,11 @@ local function close()
 	if root then
 		root.Visible = false
 	end
+	drag.active = false
 	local lobbyTank = Loader.LobbyTankController
 	if lobbyTank then
 		lobbyTank:Preview(nil)
+		lobbyTank:ResetSpin()
 	end
 end
 
@@ -690,13 +716,6 @@ local function bindDetails(frame: Instance): Details?
 		warn(`[CustomizeController] {GUI_NAME}/{ROOT_NAME} is missing info_card`)
 		return nil
 	end
-	local parts: { GuiObject } = { info }
-	for _, name in { "action_button", "buy_button", "dock" } do
-		local part = frame:FindFirstChild(name)
-		if part and part:IsA("GuiObject") then
-			table.insert(parts, part)
-		end
-	end
 	for direction, buttonName in { [-1] = "left_button", [1] = "right_button" } do
 		local arrow = frame:FindFirstChild(buttonName, true)
 		if arrow and arrow:IsA("GuiButton") then
@@ -715,7 +734,6 @@ local function bindDetails(frame: Instance): Details?
 		status = CardKit.Text(info, "status_text"),
 		lockIcon = info:FindFirstChild("lock_icon", true) :: GuiObject?,
 		ownedIcon = info:FindFirstChild("owned_icon", true) :: GuiObject?,
-		parts = parts,
 	}
 end
 
@@ -806,9 +824,41 @@ local function bind(): boolean
 end
 
 -- The lobby tank has no button of its own, so a click on it in the world opens the panel.
-local function onWorldClick(input: InputObject, processed: boolean)
+local function isPress(input: InputObject): boolean
 	local kind = input.UserInputType
-	if processed or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then
+	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
+end
+
+-- While the garage is open, dragging across the world (not over its panels) spins the tank.
+local function onWorldPress(input: InputObject, processed: boolean)
+	local frame = root
+	if processed or not isPress(input) or not frame or not frame.Visible then
+		return
+	end
+	drag.active, drag.lastX, drag.travelled = true, input.Position.X, 0
+end
+
+local function onWorldMove(input: InputObject)
+	local kind = input.UserInputType
+	if not drag.active or (kind ~= Enum.UserInputType.MouseMovement and kind ~= Enum.UserInputType.Touch) then
+		return
+	end
+	local dx = input.Position.X - drag.lastX
+	drag.lastX = input.Position.X
+	drag.travelled += math.abs(dx)
+	local lobbyTank = Loader.LobbyTankController
+	if lobbyTank then
+		lobbyTank:Spin(-dx * DRAG_RADIANS_PER_PIXEL)
+	end
+end
+
+local function onWorldClick(input: InputObject, processed: boolean)
+	if not isPress(input) then
+		return
+	end
+	local dragged = drag.travelled > DRAG_CLICK_PIXELS
+	drag.active, drag.travelled = false, 0
+	if processed or dragged then
 		return
 	end
 	local lobbyTank = Loader.LobbyTankController
@@ -832,6 +882,8 @@ function CustomizeController:Start()
 		cosmetics = data
 		CustomizeController:Refresh()
 	end), "Disconnect")
+	janitor:Add(UserInputService.InputBegan:Connect(onWorldPress), "Disconnect")
+	janitor:Add(UserInputService.InputChanged:Connect(onWorldMove), "Disconnect")
 	janitor:Add(UserInputService.InputEnded:Connect(onWorldClick), "Disconnect")
 	ShopText.OnPricesChanged(function()
 		CustomizeController:Refresh()
@@ -842,6 +894,7 @@ function CustomizeController:Start()
 		root = function()
 			return root
 		end,
+		slides = slides,
 		sharp = true,
 	})
 end

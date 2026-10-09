@@ -1,190 +1,1552 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ShopText = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild("ShopText"))
+local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
+local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 
 local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
 
-local Colors = UiTheme.Colors
-
-local DISPLAY_ORDER = 60
-local WINDOW_SIZE = UDim2.fromOffset(480, 320)
-local MAX_LINES = 8
+local GUI_NAME = "LobbyReveal"
+local ROOT_NAME = "Reveal"
+local FOCUS_KEY = "RewardReveal"
 local PICK_CARD_ID = "PickCard"
+local GACHA_ID = "CoinGacha"
+local WHEEL_ID = "WheelSpin"
+
+local TIERS = { "Common", "Rare", "Epic", "Legendary" }
+-- A reward this likely or less (its share of the roll it came from) reads as that tier.
+local RARE_CHANCE = 0.3
+local EPIC_CHANCE = 0.12
+local LEGENDARY_CHANCE = 0.05
+local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true }
+
+type TierStyle = { sparkles: number, confetti: number, flash: number, shake: number, sound: string, banner: string? }
+local TIER_STYLE: { [number]: TierStyle } = {
+	{ sparkles = 8, confetti = 0, flash = 0.55, shake = 5, sound = "Success" },
+	{ sparkles = 14, confetti = 0, flash = 0.4, shake = 7, sound = "Reveal_Chime", banner = "RARE!" },
+	{ sparkles = 22, confetti = 40, flash = 0.25, shake = 10, sound = "Reveal_Chime", banner = "EPIC!" },
+	{ sparkles = 30, confetti = 90, flash = 0.05, shake = 16, sound = "Reveal_Jackpot", banner = "LEGENDARY!" },
+}
+
+local BACKDROP_TRANSPARENCY = 0.3
+local FADE_SECONDS = 0.25
+local RAYS_BACK_SPEED = 8
+local RAYS_FRONT_SPEED = -14
+local GLOW_PULSE = 0.04
+
+local DROP_SECONDS = 0.6
+local DROP_FROM = 0.75
+local TAPS_TO_OPEN = 3
+local AUTO_SECONDS = 6
+local BOB_HEIGHT = 0.012
+local CLIMAX_SECONDS = 0.55
+-- The burst hides its cut under the white flash: up, a beat at white, then the cards are already flying as it fades.
+local COVER_IN_SECONDS = 0.08
+local COVER_HOLD_SECONDS = 0.06
+local COVER_OUT_SECONDS = 0.5
+local COVER_STRENGTH = 0.08
+local TITLE_DROP = 0.12
+local CARD_FLOAT = 4
+local HOVER_SCALE = 1.08
+local HUB_BREATHE = 0.05
+local DIMMED_DISC = Color3.fromRGB(125, 125, 140)
+local WIN_GLOW = 0.4
+local WIN_GLOW_PULSE = 0.15
+local PRIZE_FLY_SECONDS = 0.6
+local PRIZE_SETTLE = 0.45
+local PRIZE_BOB = 0.008
+local TEXT_FADE_SECONDS = 0.15
+local HERO_TITLE = "YOU GOT!"
+
+local CARD_STEP = 0.2
+local CARD_FLY_SECONDS = 0.45
+local COUNT_SECONDS = 0.6
+local SHINE_SECONDS = 0.7
+local BANNER_DELAY = 0.25
+local CLAIM_DELAY = 0.45
+local MAX_CARDS = 10
+
+local SPIN_SECONDS = 4.2
+local SPIN_TURNS = 6
+-- Lands somewhere inside the slice rather than dead centre, so every spin looks a little different.
+local SPIN_JITTER = 15
+local WINDUP_DEGREES = 20
+local WINDUP_SECONDS = 0.3
+local POINTER_KICK = 28
+local WIN_HOLD_SECONDS = 1.1
+local BULB_CHASE_SPEED = 6
+local BULB_OFF = Color3.fromRGB(90, 70, 40)
+local BULB_ON = Color3.fromRGB(255, 240, 190)
+
+local PICK_FAN = { -7, 0, 7 }
+local PICK_LIFT = 0.07
+local PICK_SHAKE_SECONDS = 0.45
+local PICK_DEAL_STEP = 0.12
+local FLIP_SECONDS = 0.13
+local OTHERS_FLIP_DELAY = 0.7
+local OTHERS_FLIP_STEP = 0.2
+local OTHERS_DIM = Color3.fromRGB(95, 95, 110)
+
+local COIN_COUNT = 6
+local COIN_SPREAD = 70
+local COIN_TARGET = Vector2.new(0.5, 0.04)
+local COIN_SECONDS = 0.55
+local CONFETTI_COLORS = {
+	Color3.fromRGB(255, 90, 120),
+	Color3.fromRGB(255, 200, 40),
+	Color3.fromRGB(70, 200, 255),
+	Color3.fromRGB(120, 230, 110),
+	Color3.fromRGB(190, 110, 255),
+}
+
+type Parts = {
+	root: Frame,
+	flash: Frame,
+	stage: Frame,
+	glow: ImageLabel,
+	raysBack: ImageLabel,
+	raysFront: ImageLabel,
+	title: TextLabel,
+	subtitle: TextLabel,
+	item: Frame,
+	itemScale: UIScale,
+	itemGlow: ImageLabel,
+	itemIcon: ImageLabel,
+	rewards: Frame,
+	grid: UIGridLayout,
+	cell: Frame,
+	picks: Frame,
+	wheel: Frame,
+	wheelScale: UIScale,
+	disc: ImageLabel,
+	win: ImageLabel,
+	bulbs: { Frame },
+	pointer: GuiObject,
+	hub: GuiButton,
+	hubScale: UIScale,
+	hubLabel: TextLabel,
+	hubIcon: ImageLabel,
+	ring: ImageLabel,
+	prize: Frame?,
+	fx: Frame,
+	sparkle: ImageLabel,
+	confetti: Frame,
+	coin: ImageLabel,
+	claim: GuiButton,
+}
 
 local RewardRevealController = {}
 
 local janitor = Janitor.new()
-local ui: { [string]: any }? = nil
-local cardButtons: { TextButton } = {}
+local flow = Janitor.new()
+local idle = Janitor.new()
+local parts: Parts? = nil
+local homes: { [GuiObject]: UDim2 } = {}
+local sizes: { [GuiObject]: UDim2 } = {}
+local tapHandler: (() -> ())? = nil
+local queue: { { [string]: any } } = {}
+local showing = false
+local fast = false
+-- The wheel plays its own finish sting, so the tier sound after its prize would only pile on top.
+local stingPlayed = false
+local claiming = false
+local pickButtons: { GuiButton } = {}
 local pickedIndex: number? = nil
+local pickReadyAt = 0
+local shownCards: { { face: GuiObject, kind: string } } = {}
+
+local function find(parent: Instance, name: string): any
+	return parent:FindFirstChild(name, true)
+end
+
+local function attribute(name: string): any
+	return if parts then parts.root:GetAttribute(name) else nil
+end
+
+local function play(name: string, speed: number?, volume: number?)
+	Sfx.Play(name, volume, speed)
+end
+
+local function tween(target: Instance, seconds: number, goal: { [string]: any }, style: Enum.EasingStyle?, direction: Enum.EasingDirection?): Tween
+	local info = TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
+	local playing = TweenService:Create(target, info, goal)
+	flow:Add(playing, "Cancel")
+	playing:Play()
+	return playing
+end
+
+local function after(seconds: number, callback: () -> ())
+	flow:Add(task.delay(seconds, callback), true)
+end
+
+-- Waits that collapse to nothing once the player taps to skip.
+local function pause(seconds: number)
+	if not fast then
+		task.wait(seconds)
+	end
+end
+
+local function scaleOf(object: GuiObject): UIScale
+	local scale = object:FindFirstChildOfClass("UIScale")
+	if scale then
+		return scale
+	end
+	local created = Instance.new("UIScale")
+	created.Parent = object
+	return created
+end
+
+local function tierColor(tier: number): Color3
+	local color = attribute(`Tier_{TIERS[tier]}`)
+	return if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
+end
+
+local function iconFor(reward: { [string]: any }): string
+	local kind, id = tostring(reward.kind), tostring(reward.id)
+	local art = ""
+	if kind == "Weapon" or kind == "WeaponXp" then
+		art = ImagesConfig.Weapon(id)
+	elseif kind == "Skin" then
+		art = ImagesConfig.Skin(id)
+	end
+	if art ~= "" then
+		return art
+	end
+	local fallback = attribute(`Icon_{kind}`) or attribute("Icon_Default")
+	return if type(fallback) == "string" then fallback else ""
+end
+
+local function colorFor(kind: string): Color3
+	local color = attribute(`Color_{kind}`) or attribute("Color_Default")
+	return if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
+end
+
+local function itemArt(sourceId: string): string
+	local art = attribute(`Icon_{sourceId}`)
+		or (if CrateConfig.Crates[sourceId] then attribute("Icon_Crate") else nil)
+		or attribute("Icon_Default")
+	return if type(art) == "string" then art else ""
+end
+
+local function rewardLines(reward: { [string]: any }): (string, string)
+	local kind, id = tostring(reward.kind), tostring(reward.id)
+	local weapon = WeaponConfig.Weapons[id]
+	if kind == "Medals" then
+		return "", if reward.duplicate == true then "MEDALS (DUPLICATE)" else "MEDALS"
+	elseif kind == "Keys" then
+		return "", "KEYS"
+	elseif kind == "WeaponXp" then
+		return "", `{string.upper(if weapon then weapon.name else id)} XP`
+	elseif kind == "Weapon" then
+		return "NEW!", string.upper(if weapon then weapon.name else id)
+	elseif kind == "Skin" or kind == "Explosion" then
+		return "NEW!", string.upper(ShopText.DropName(id))
+	end
+	return "", string.upper(kind)
+end
+
+local function rollChance(rolls: { RewardsConfig.CoinRoll }, amount: number): number?
+	local total = 0
+	for _, roll in rolls do
+		total += roll.weight
+	end
+	for _, roll in rolls do
+		if roll.amount == amount and total > 0 then
+			return roll.weight / total
+		end
+	end
+	return nil
+end
+
+local function dropsOf(sourceId: string): { CrateConfig.Drop }?
+	local item = CrateConfig.Items[sourceId]
+	if item and item.opener == "SkinTicket" then
+		local crate = CrateConfig.Crates[CrateConfig.SkinTicketCrate]
+		return if crate then crate.drops else nil
+	end
+	if item then
+		return item.drops
+	end
+	local crate = CrateConfig.Crates[sourceId]
+	return if crate then crate.drops else nil
+end
+
+-- The reward's share of the roll it came from, so the tier always matches the odds the server rolled.
+local function rewardChance(sourceId: string, reward: { [string]: any }): number?
+	local amount = tonumber(reward.amount) or 0
+	if sourceId == PICK_CARD_ID then
+		return rollChance(RewardsConfig.PickCard.Amounts, amount)
+	elseif sourceId == GACHA_ID then
+		return rollChance(RewardsConfig.CoinGacha, amount)
+	end
+	local drops = dropsOf(sourceId)
+	if not drops then
+		return nil
+	end
+	local total = CrateConfig.TotalWeight(drops)
+	for _, drop in drops do
+		local same = drop.id == reward.id or (drop.kind == reward.kind and (drop.amount or 1) == amount)
+		if same and total > 0 then
+			return drop.weight / total
+		end
+	end
+	return nil
+end
+
+local function tierOf(sourceId: string, reward: { [string]: any }): number
+	local chance = rewardChance(sourceId, reward)
+	local tier = 1
+	if chance then
+		tier = if chance <= LEGENDARY_CHANCE then 4 elseif chance <= EPIC_CHANCE then 3 elseif chance <= RARE_CHANCE then 2 else 1
+	end
+	if UNLOCK_KINDS[tostring(reward.kind)] then
+		tier = math.max(tier, 3)
+	end
+	if reward.duplicate == true then
+		tier = math.max(1, tier - 1)
+	end
+	return tier
+end
+
+local function topTier(sourceId: string, rewards: { any }): number
+	local tier = 1
+	for _, reward in rewards do
+		if type(reward) == "table" then
+			tier = math.max(tier, tierOf(sourceId, reward))
+		end
+	end
+	return tier
+end
+
+local function flash(strength: number)
+	local view = parts :: Parts
+	view.flash.BackgroundTransparency = strength
+	tween(view.flash, 0.45, { BackgroundTransparency = 1 })
+end
+
+local function shake(strength: number, seconds: number)
+	local stage = (parts :: Parts).stage
+	local started = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local left = 1 - (os.clock() - started) / seconds
+		if left <= 0 then
+			stage.Position = UDim2.new()
+			stage.Rotation = 0
+			connection:Disconnect()
+			return
+		end
+		local power = strength * left
+		stage.Position = UDim2.fromOffset((math.random() * 2 - 1) * power, (math.random() * 2 - 1) * power)
+		stage.Rotation = (math.random() * 2 - 1) * power * 0.08
+	end)
+	flow:Add(connection, "Disconnect")
+end
+
+local function toFx(point: Vector2): UDim2
+	local fx = (parts :: Parts).fx
+	local offset = point - fx.AbsolutePosition
+	return UDim2.fromOffset(offset.X, offset.Y)
+end
+
+local function centerOf(object: GuiObject): Vector2
+	return object.AbsolutePosition + object.AbsoluteSize / 2
+end
+
+-- UIStroke keeps its own transparency and thickness, so a text fade or shrink that leaves it behind shows bare
+-- outlines; every text fade here moves the outline (and a pill's fill) with the glyphs.
+local function textAlpha(root: Instance, transparency: number, seconds: number?)
+	local labels: { Instance } = root:GetDescendants()
+	table.insert(labels, root)
+	for _, label in labels do
+		if not label:IsA("TextLabel") then
+			continue
+		end
+		local goal: { [string]: any } = { TextTransparency = transparency }
+		if label.Name == "tier_text" then
+			goal.BackgroundTransparency = transparency
+		end
+		for _, child in label:GetChildren() do
+			if child:IsA("UIStroke") then
+				if seconds then
+					tween(child, seconds, { Transparency = transparency })
+				else
+					child.Transparency = transparency
+				end
+			end
+		end
+		if seconds then
+			tween(label, seconds, goal)
+		else
+			for key, value in goal do
+				(label :: any)[key] = value
+			end
+		end
+	end
+end
+
+local function shockwave(at: Vector2, color: Color3, size: number, seconds: number)
+	local view = parts :: Parts
+	local ring = view.ring:Clone()
+	ring.Position = toFx(at)
+	ring.Size = UDim2.fromOffset(size * 0.15, size * 0.15)
+	ring.ImageColor3 = color
+	ring.ImageTransparency = 0
+	ring.Visible = true
+	ring.Parent = view.fx
+	flow:Add(ring, "Destroy")
+	tween(ring, seconds, { Size = UDim2.fromOffset(size, size), ImageTransparency = 1 }, Enum.EasingStyle.Quart)
+end
+
+local function sparkles(from: Vector2, count: number, color: Color3, reach: number)
+	local view = parts :: Parts
+	for _ = 1, count do
+		local sparkle = view.sparkle:Clone()
+		local size = math.random(26, 64)
+		local angle = math.random() * math.pi * 2
+		local distance = reach * (0.45 + math.random() * 0.75)
+		local target = from + Vector2.new(math.cos(angle), math.sin(angle)) * distance
+		sparkle.Size = UDim2.fromOffset(size, size)
+		sparkle.Position = toFx(from)
+		sparkle.ImageColor3 = color:Lerp(Color3.new(1, 1, 1), math.random() * 0.5)
+		sparkle.Rotation = math.random(0, 90)
+		sparkle.Visible = true
+		sparkle.Parent = view.fx
+		flow:Add(sparkle, "Destroy")
+		local seconds = 0.5 + math.random() * 0.45
+		tween(sparkle, seconds, { Position = toFx(target), Rotation = sparkle.Rotation + math.random(-180, 180) }, Enum.EasingStyle.Quart)
+		tween(sparkle, seconds, { ImageTransparency = 1, Size = UDim2.fromOffset(size * 0.3, size * 0.3) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	end
+end
+
+local function twinkle(around: GuiObject, color: Color3, count: number)
+	local view = parts :: Parts
+	for index = 1, count do
+		after(index * 0.12 + math.random() * 0.2, function()
+			local box = around.AbsoluteSize
+			local point = around.AbsolutePosition + Vector2.new(math.random() * box.X, math.random() * box.Y)
+			local sparkle = view.sparkle:Clone()
+			sparkle.Size = UDim2.fromOffset(0, 0)
+			sparkle.Position = toFx(point)
+			sparkle.ImageColor3 = color:Lerp(Color3.new(1, 1, 1), 0.4)
+			sparkle.Visible = true
+			sparkle.Parent = view.fx
+			flow:Add(sparkle, "Destroy")
+			local size = math.random(30, 52)
+			tween(sparkle, 0.25, { Size = UDim2.fromOffset(size, size) }, Enum.EasingStyle.Back)
+			after(0.3, function()
+				tween(sparkle, 0.35, { Size = UDim2.fromOffset(0, 0), Rotation = 90 })
+			end)
+		end)
+	end
+end
+
+local function confettiRain(count: number)
+	local view = parts :: Parts
+	local width = view.fx.AbsoluteSize.X
+	local height = view.fx.AbsoluteSize.Y
+	for index = 1, count do
+		after(index * 0.02, function()
+			local piece = view.confetti:Clone()
+			local x = math.random() * width
+			piece.Position = UDim2.fromOffset(x, -20)
+			piece.Rotation = math.random(0, 360)
+			piece.BackgroundColor3 = CONFETTI_COLORS[math.random(#CONFETTI_COLORS)]
+			piece.Size = UDim2.fromOffset(math.random(8, 13), math.random(13, 20))
+			piece.Visible = true
+			piece.Parent = view.fx
+			flow:Add(piece, "Destroy")
+			local seconds = 1.6 + math.random() * 1.4
+			local drift = (math.random() * 2 - 1) * 160
+			tween(piece, seconds, {
+				Position = UDim2.fromOffset(x + drift, height + 30),
+				Rotation = piece.Rotation + math.random(-540, 540),
+			}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end)
+	end
+end
+
+local function tintBackdrop(color: Color3, visibility: number)
+	local view = parts :: Parts
+	tween(view.glow, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.7 })
+	tween(view.raysBack, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.4 })
+	tween(view.raysFront, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.75 })
+end
+
+local function showSubtitle(text: string, color: Color3?)
+	local subtitle = (parts :: Parts).subtitle
+	subtitle.Text = text
+	subtitle.TextColor3 = color or Color3.fromRGB(255, 226, 70)
+	subtitle.Visible = true
+	UiMotion.Pop(subtitle, 1.3)
+end
+
+local function countUp(label: TextLabel, target: number, sound: string)
+	if fast or target <= 3 then
+		label.Text = `+{Format.Comma(target)}`
+		return
+	end
+	local started = os.clock()
+	local shown = -1
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local t = math.min(1, (os.clock() - started) / COUNT_SECONDS)
+		if fast then
+			t = 1
+		end
+		local value = math.floor(target * (1 - (1 - t) ^ 3) + 0.5)
+		if value ~= shown then
+			shown = value
+			label.Text = `+{Format.Comma(value)}`
+			play(sound, 0.9 + t * 0.5, 0.25)
+		end
+		if t >= 1 then
+			connection:Disconnect()
+		end
+	end)
+	flow:Add(connection, "Disconnect")
+end
+
+local function shineSweep(face: GuiObject)
+	local shine = find(face, "shine")
+	local gradient = shine and shine:FindFirstChildOfClass("UIGradient")
+	if not gradient then
+		return
+	end
+	gradient.Offset = Vector2.new(-1, 0)
+	tween(gradient, SHINE_SECONDS, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+end
+
+local function showClaim()
+	local claim = (parts :: Parts).claim
+	claim.Visible = true
+	UiMotion.Pop(claim, 1.3)
+	play("UI_Pop", 1.1)
+end
+
+local function cellSizeFor(count: number): UDim2
+	if count <= 1 then
+		return UDim2.fromScale(0.3, 1)
+	elseif count <= 3 then
+		return UDim2.fromScale(0.25, 1)
+	elseif count <= 5 then
+		return UDim2.fromScale(0.18, 1)
+	end
+	return UDim2.fromScale(0.16, 1)
+end
+
+local function finishCards(tier: number)
+	local style = TIER_STYLE[tier]
+	pause(BANNER_DELAY)
+	if style.banner then
+		showSubtitle(style.banner, tierColor(tier))
+	end
+	if not stingPlayed then
+		play(style.sound)
+	end
+	if tier >= 3 then
+		flash(style.flash)
+		shake(style.shake * 0.6, 0.35)
+	end
+	if style.confetti > 0 then
+		confettiRain(style.confetti)
+	end
+	pause(CLAIM_DELAY)
+	showClaim()
+end
+
+local function swapTitle(text: string)
+	local title = (parts :: Parts).title
+	local home = homes[title]
+	textAlpha(title, 1, TEXT_FADE_SECONDS)
+	after(TEXT_FADE_SECONDS, function()
+		title.Text = text
+		title.Position = home - UDim2.fromScale(0, TITLE_DROP * 0.5)
+		tween(title, 0.4, { Position = home }, Enum.EasingStyle.Back)
+		textAlpha(title, 0, 0.25)
+	end)
+end
+
+-- One prize gets the stage to itself: it spins in big from `origin`, then its tag, amount and name appear.
+local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: any }, origin: Vector2?)
+	local tier = tierOf(sourceId, reward)
+	local icon = find(prize, "prize_icon") :: ImageLabel
+	local glow = find(prize, "prize_glow") :: ImageLabel
+	local tag = find(prize, "tier_text") :: TextLabel
+	local amountLabel = find(prize, "amount_text") :: TextLabel
+	local nameLabel = find(prize, "name_text") :: TextLabel
+	local amount, name = rewardLines(reward)
+	icon.Image = iconFor(reward)
+	glow.ImageColor3 = tierColor(tier)
+	amountLabel.Text = if amount ~= "" then amount else "+0"
+	nameLabel.Text = name
+	tag.Text = string.upper(TIERS[tier])
+	tag.BackgroundColor3 = tierColor(tier)
+	-- The tier banner under the title already names it; a pill on the prize would only repeat it.
+	tag.Visible = false
+	textAlpha(prize, 1)
+	swapTitle(HERO_TITLE)
+	table.clear(shownCards)
+	table.insert(shownCards, { face = prize :: GuiObject, kind = tostring(reward.kind) })
+	local home = homes[prize]
+	local scale = scaleOf(prize)
+	prize.Position = home
+	prize.Visible = true
+	if origin then
+		local center = centerOf(prize)
+		prize.Position = home + UDim2.fromOffset(origin.X - center.X, origin.Y - center.Y)
+	end
+	prize.Rotation = -200
+	scale.Scale = 0.15
+	tween(prize, PRIZE_FLY_SECONDS, { Position = home, Rotation = 0 }, Enum.EasingStyle.Back)
+	tween(scale, PRIZE_FLY_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+	play("Shell_Whoosh", 1.1, 0.3)
+	play("UI_Pop", 1)
+	after(PRIZE_SETTLE, function()
+		local style = TIER_STYLE[tier]
+		local center = centerOf(prize)
+		shockwave(center, tierColor(tier), prize.AbsoluteSize.X * 2.8, 0.7)
+		sparkles(center, style.sparkles, tierColor(tier), prize.AbsoluteSize.X * 1.2)
+		twinkle(prize, tierColor(tier), tier * 2 + 2)
+		textAlpha(prize, 0, TEXT_FADE_SECONDS)
+		if tag.Visible then
+			UiMotion.Pop(tag, 1.4)
+		end
+		if amount == "" then
+			local sound = if reward.kind == "Medals" then "MoneyLand" else "Timer_Tick"
+			countUp(amountLabel, tonumber(reward.amount) or 0, sound)
+		end
+		UiMotion.Pop(amountLabel, 1.35)
+		local glowSize = glow.Size
+		idle:Add(RunService.RenderStepped:Connect(function()
+			local t = os.clock() * 2
+			prize.Position = home + UDim2.fromScale(0, math.sin(t) * PRIZE_BOB)
+			icon.Rotation = math.sin(t * 0.65) * 4
+			local pulse = 1 + math.sin(t * 1.5) * 0.06
+			glow.Size = UDim2.fromScale(glowSize.X.Scale * pulse, glowSize.Y.Scale * pulse)
+		end), "Disconnect")
+		flow:Add(task.spawn(function()
+			task.wait(0.3)
+			finishCards(tier)
+		end), true)
+	end)
+end
+
+-- Every card flies out of `origin` to its place in the grid, then counts up its amount.
+local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
+	local view = parts :: Parts
+	local single = if #rewards == 1 and type(rewards[1]) == "table" then rewards[1] else nil
+	if single and view.prize then
+		heroReveal(view.prize, sourceId, single, origin)
+		return
+	end
+	view.rewards.Visible = true
+	view.grid.CellSize = cellSizeFor(math.min(#rewards, MAX_CARDS))
+	table.clear(shownCards)
+	local cells = {}
+	for index, reward in rewards do
+		if type(reward) ~= "table" or index > MAX_CARDS then
+			continue
+		end
+		local cell = view.cell:Clone()
+		cell.Name = "card"
+		cell.LayoutOrder = index
+		cell.Visible = true
+		local face = find(cell, "face") :: ImageLabel
+		local glow = find(cell, "glow") :: ImageLabel
+		face.Visible = false
+		glow.ImageTransparency = 1
+		local tier = tierOf(sourceId, reward)
+		face.ImageColor3 = colorFor(tostring(reward.kind))
+		glow.ImageColor3 = tierColor(tier)
+		local icon = find(face, "icon")
+		if icon and icon:IsA("ImageLabel") then
+			icon.Image = iconFor(reward)
+		end
+		local amount, name = rewardLines(reward)
+		local amountLabel = find(face, "amount_text") :: TextLabel
+		amountLabel.Text = if amount ~= "" then amount else "+0"
+		local nameLabel = find(face, "name_text")
+		if nameLabel and nameLabel:IsA("TextLabel") then
+			nameLabel.Text = name
+		end
+		local tag = find(face, "tier_text")
+		if tag and tag:IsA("TextLabel") then
+			tag.Visible = false
+			tag.Text = string.upper(TIERS[tier])
+			tag.BackgroundColor3 = tierColor(tier)
+		end
+		cell.Parent = view.rewards
+		flow:Add(cell, "Destroy")
+		table.insert(cells, { cell = cell, face = face, glow = glow, tier = tier, reward = reward, counted = amount == "" })
+		table.insert(shownCards, { face = face :: GuiObject, kind = tostring(reward.kind) })
+	end
+	local overall = topTier(sourceId, rewards)
+	tapHandler = function()
+		fast = true
+	end
+	flow:Add(task.spawn(function()
+		RunService.Heartbeat:Wait()
+		local from = origin or centerOf(view.rewards)
+		for index, entry in cells do
+			local face, cell = entry.face, entry.cell
+			local home = centerOf(cell)
+			local scale = scaleOf(face)
+			face.Position = UDim2.new(0.5, from.X - home.X, 0.5, from.Y - home.Y)
+			face.Rotation = math.random(-25, 25)
+			scale.Scale = 0.2
+			textAlpha(face, 1)
+			face.Visible = true
+			local seconds = if fast then 0.15 else CARD_FLY_SECONDS
+			tween(face, seconds, { Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 }, Enum.EasingStyle.Back)
+			tween(scale, seconds, { Scale = 1 }, Enum.EasingStyle.Back)
+			tween(entry.glow, seconds, { ImageTransparency = 0.25 })
+			play("UI_Pop", 0.95 + index * 0.07)
+			play("Shell_Whoosh", 1.3, 0.2)
+			after(seconds, function()
+				textAlpha(face, 0, TEXT_FADE_SECONDS)
+				local reward = entry.reward
+				if entry.counted then
+					local sound = if reward.kind == "Medals" then "MoneyLand" else "Timer_Tick"
+					countUp(find(face, "amount_text") :: TextLabel, tonumber(reward.amount) or 0, sound)
+				end
+				shineSweep(face)
+				if entry.tier >= 2 then
+					local tag = find(face, "tier_text")
+					if tag and tag:IsA("GuiObject") then
+						tag.Visible = true
+						UiMotion.Pop(tag, 1.4)
+					end
+					sparkles(centerOf(face), TIER_STYLE[entry.tier].sparkles // 2, tierColor(entry.tier), face.AbsoluteSize.X * 0.8)
+					twinkle(face, tierColor(entry.tier), entry.tier * 2)
+				end
+			end)
+			pause(CARD_STEP)
+		end
+		pause(CARD_FLY_SECONDS)
+		task.wait(0.2)
+		tapHandler = nil
+		idle:Add(RunService.RenderStepped:Connect(function()
+			local t = os.clock() * 2
+			for index, entry in cells do
+				entry.face.Position = UDim2.new(0.5, 0, 0.5, math.sin(t + index * 0.9) * CARD_FLOAT)
+				entry.glow.ImageTransparency = 0.3 + math.sin(t * 1.5 + index) * 0.1
+			end
+		end), "Disconnect")
+		finishCards(overall)
+	end), true)
+end
+
+local function startBackdropLoop()
+	local view = parts :: Parts
+	local glowSize = sizes[view.glow]
+	flow:Add(RunService.RenderStepped:Connect(function(dt: number)
+		view.raysBack.Rotation = (view.raysBack.Rotation + dt * RAYS_BACK_SPEED) % 360
+		view.raysFront.Rotation = (view.raysFront.Rotation + dt * RAYS_FRONT_SPEED) % 360
+		local pulse = 1 + math.sin(os.clock() * 3) * GLOW_PULSE
+		view.glow.Size = UDim2.fromScale(glowSize.X.Scale * pulse, glowSize.Y.Scale * pulse)
+	end), "Disconnect")
+end
+
+local function resetParts()
+	local view = parts :: Parts
+	for object, home in homes do
+		object.Position = home
+		object.Rotation = 0
+	end
+	for object, size in sizes do
+		object.Size = size
+	end
+	local sections: { GuiObject } = { view.item, view.rewards, view.picks, view.wheel, view.claim, view.subtitle, view.win, view.hubIcon }
+	for _, section in sections do
+		section.Visible = false
+	end
+	view.stage.Position = UDim2.new()
+	view.stage.Rotation = 0
+	view.flash.BackgroundTransparency = 1
+	view.glow.ImageTransparency = 1
+	view.raysBack.ImageTransparency = 1
+	view.raysFront.ImageTransparency = 1
+	view.itemScale.Scale = 1
+	view.itemIcon.ImageTransparency = 0
+	view.itemGlow.ImageTransparency = 0.45
+	view.wheelScale.Scale = 1
+	view.disc.Rotation = 0
+	view.pointer.Rotation = 0
+	view.disc.ImageColor3 = Color3.new(1, 1, 1)
+	view.hubScale.Scale = 1
+	view.hubLabel.Visible = true
+	textAlpha(view.stage, 0)
+	scaleOf(view.claim).Scale = 1
+	local prize = view.prize
+	if prize then
+		prize.Visible = false
+		scaleOf(prize).Scale = 1
+	end
+end
+
+local function open(title: string)
+	local view = parts :: Parts
+	flow:Cleanup()
+	idle:Cleanup()
+	resetParts()
+	fast, claiming, showing = false, false, true
+	stingPlayed = false
+	tapHandler = nil
+	table.clear(shownCards)
+	view.title.Text = string.upper(title)
+	view.root.BackgroundTransparency = 1
+	view.root.Visible = true
+	tween(view.root, FADE_SECONDS, { BackgroundTransparency = BACKDROP_TRANSPARENCY })
+	local titleHome = homes[view.title]
+	view.title.Position = titleHome - UDim2.fromScale(0, TITLE_DROP)
+	textAlpha(view.title, 1)
+	tween(view.title, 0.45, { Position = titleHome }, Enum.EasingStyle.Back)
+	textAlpha(view.title, 0, 0.3)
+	play("UI_Open")
+	UiFocus.Focus(FOCUS_KEY)
+	startBackdropLoop()
+end
+
+local onResult: (data: any) -> ()
 
 local function close()
-	if ui then
-		ui.backdrop.Visible = false
-	end
+	flow:Cleanup()
+	idle:Cleanup()
+	tapHandler = nil
 	pickedIndex = nil
-end
-
-local function ensureUi(): { [string]: any }
-	if ui then
-		return ui
+	showing = false
+	if parts then
+		parts.root.Visible = false
+		resetParts()
 	end
-	local gui = janitor:Add(UiTheme.Screen("RewardReveal", DISPLAY_ORDER, true), "Destroy") :: ScreenGui
-	local backdrop = UiTheme.Frame(gui, UDim2.fromScale(1, 1), nil, Color3.new(0, 0, 0), "Backdrop")
-	backdrop.BackgroundTransparency = 0.4
-	backdrop.Active = true
-	backdrop.Visible = false
-	local window = UiTheme.Card(backdrop, WINDOW_SIZE, UDim2.fromScale(0.5, 0.5), "Window")
-	window.AnchorPoint = Vector2.new(0.5, 0.5)
-	UiTheme.BindScale(window)
-	local title = UiTheme.Label(window, {
-		size = UDim2.new(1, -24, 0, 40),
-		position = UDim2.fromOffset(12, 8),
-		textSize = 24,
-		font = UiTheme.TitleFont,
-		color = Colors.Accent,
-	})
-	local body = UiTheme.Label(window, {
-		size = UDim2.new(1, -24, 1, -120),
-		position = UDim2.fromOffset(12, 52),
-		textSize = 17,
-		font = UiTheme.BodyFont,
-		valign = Enum.TextYAlignment.Top,
-		wrap = true,
-	})
-	local cards = UiTheme.Frame(window, UDim2.new(1, -24, 1, -120), UDim2.fromOffset(12, 52), nil, "Cards")
-	cards.BackgroundTransparency = 1
-	UiTheme.New("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 12),
-	}, cards)
-	local ok = UiTheme.Button(window, {
-		text = "Nice!",
-		color = Colors.Good,
-		size = UDim2.fromOffset(160, 44),
-		position = UDim2.new(0.5, 0, 1, -12),
-		anchor = Vector2.new(0.5, 1),
-		onClick = close,
-	})
-	ui = { backdrop = backdrop, title = title, body = body, cards = cards, ok = ok }
-	return ui :: { [string]: any }
-end
-
-local function showList(title: string, lines: { string })
-	local view = ensureUi()
-	view.cards.Visible = false
-	view.body.Visible = true
-	view.ok.Visible = true
-	view.title.Text = title
-	if #lines > MAX_LINES then
-		local more = #lines - MAX_LINES + 1
-		lines = table.move(lines, 1, MAX_LINES - 1, 1, {})
-		table.insert(lines, `...and {more} more`)
+	UiFocus.Unfocus(FOCUS_KEY)
+	local nextResult = table.remove(queue, 1)
+	if nextResult then
+		task.defer(onResult, nextResult)
 	end
-	view.body.Text = table.concat(lines, "\n")
-	view.backdrop.Visible = true
-	Sfx.Play("Success")
 end
 
-local function onCardPicked(index: number)
-	if pickedIndex then
+local function flyCoins(from: Vector2)
+	local view = parts :: Parts
+	local screen = view.fx.AbsoluteSize
+	local to = view.fx.AbsolutePosition + Vector2.new(screen.X * COIN_TARGET.X, screen.Y * COIN_TARGET.Y)
+	for index = 1, COIN_COUNT do
+		local coin = view.coin:Clone()
+		coin.Position = toFx(from)
+		coin.Visible = true
+		coin.Parent = view.fx
+		flow:Add(coin, "Destroy")
+		local scatter = Vector2.new(math.random(-COIN_SPREAD, COIN_SPREAD), math.random(-COIN_SPREAD, COIN_SPREAD) / 2)
+		tween(coin, 0.25, { Position = toFx(from + scatter) }, Enum.EasingStyle.Quad)
+		after(0.25 + index * 0.05, function()
+			tween(coin, COIN_SECONDS, { Position = toFx(to), Size = UDim2.fromOffset(26, 26) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			after(COIN_SECONDS, function()
+				coin.Visible = false
+				play("MoneyLand", 1 + index * 0.05, 0.3)
+			end)
+		end)
+	end
+end
+
+local function claim()
+	local view = parts :: Parts
+	if claiming or not view.claim.Visible then
+		return
+	end
+	claiming = true
+	tapHandler = nil
+	play("Chaching")
+	tween(scaleOf(view.claim), 0.15, { Scale = 0 })
+	UiFocus.Unfocus(FOCUS_KEY)
+	local longest = 0.3
+	for index, entry in shownCards do
+		if entry.kind == "Medals" then
+			flyCoins(centerOf(entry.face))
+			longest = 0.25 + COIN_COUNT * 0.05 + COIN_SECONDS
+		end
+		textAlpha(entry.face, 1, TEXT_FADE_SECONDS)
+		after(TEXT_FADE_SECONDS + index * 0.05, function()
+			tween(scaleOf(entry.face), 0.25, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		end)
+	end
+	if view.picks.Visible then
+		for _, button in pickButtons do
+			textAlpha(button, 1, TEXT_FADE_SECONDS)
+			after(TEXT_FADE_SECONDS, function()
+				tween(button, 0.3, { Position = homes[button] + UDim2.fromScale(0, 1) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			end)
+		end
+	end
+	textAlpha(view.subtitle, 1, 0.2)
+	after(longest, function()
+		tween(view.root, FADE_SECONDS, { BackgroundTransparency = 1 })
+		tween(view.raysBack, FADE_SECONDS, { ImageTransparency = 1 })
+		tween(view.raysFront, FADE_SECONDS, { ImageTransparency = 1 })
+		tween(view.glow, FADE_SECONDS, { ImageTransparency = 1 })
+		textAlpha(view.title, 1, FADE_SECONDS)
+		after(FADE_SECONDS, close)
+	end)
+end
+
+local function startBob(object: GuiObject, home: UDim2, phase: number, wobble: number)
+	idle:Add(RunService.RenderStepped:Connect(function()
+		local t = os.clock() * 2 + phase
+		object.Position = home + UDim2.fromScale(0, math.sin(t) * BOB_HEIGHT)
+		object.Rotation = math.sin(t * 0.75) * wobble
+	end), "Disconnect")
+end
+
+local function dropIn(object: GuiObject)
+	local home = homes[object]
+	object.Position = home - UDim2.fromScale(0, DROP_FROM)
+	object.Visible = true
+	tween(object, DROP_SECONDS, { Position = home }, Enum.EasingStyle.Bounce)
+	play("Transition_Close", 1.2, 0.35)
+	after(DROP_SECONDS * 0.36, function()
+		play("Transition_Slam", 1.1, 0.3)
+		shake(5, 0.15)
+	end)
+end
+
+local function burst(sourceId: string, rewards: { any }, tier: number)
+	local view = parts :: Parts
+	local style = TIER_STYLE[tier]
+	idle:Cleanup()
+	play("Reveal_Burst")
+	play("Blast_Small", 1.3, 0.3)
+	tween(view.itemScale, COVER_IN_SECONDS, { Scale = 2.2 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	tween(view.itemIcon, COVER_IN_SECONDS, { ImageTransparency = 1 })
+	tween(view.itemGlow, COVER_IN_SECONDS, { ImageTransparency = 1 })
+	view.flash.BackgroundTransparency = 1
+	tween(view.flash, COVER_IN_SECONDS, { BackgroundTransparency = COVER_STRENGTH }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	after(COVER_IN_SECONDS + COVER_HOLD_SECONDS, function()
+		local center = centerOf(view.item)
+		local size = view.item.AbsoluteSize.X
+		view.item.Visible = false
+		tintBackdrop(tierColor(tier), 1)
+		shake(style.shake, 0.45)
+		shockwave(center, tierColor(tier), size * 3.4, 0.7)
+		after(0.1, function()
+			shockwave(center, Color3.new(1, 1, 1), size * 2.3, 0.55)
+		end)
+		sparkles(center, style.sparkles, tierColor(tier), size * 1.4)
+		revealCards(sourceId, rewards, nil)
+		tween(view.flash, COVER_OUT_SECONDS, { BackgroundTransparency = 1 })
+	end)
+end
+
+-- The item rattles harder and harder, then bursts.
+local function climax(sourceId: string, rewards: { any }, tier: number)
+	local view = parts :: Parts
+	idle:Cleanup()
+	tapHandler = nil
+	view.subtitle.Visible = false
+	play("Transition_Open", 1, 0.5)
+	local started = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local t = math.min(1, (os.clock() - started) / CLIMAX_SECONDS)
+		view.item.Rotation = (math.random() * 2 - 1) * (6 + t * 16)
+		view.itemScale.Scale = 1.15 + t * 0.25
+		if t >= 1 then
+			connection:Disconnect()
+			burst(sourceId, rewards, tier)
+		end
+	end)
+	flow:Add(connection, "Disconnect")
+end
+
+local function crateFlow(sourceId: string, rewards: { any })
+	local view = parts :: Parts
+	local tier = topTier(sourceId, rewards)
+	view.itemIcon.Image = itemArt(sourceId)
+	view.itemGlow.ImageColor3 = tierColor(1)
+	dropIn(view.item)
+	local taps = 0
+	local opened = false
+	local function openNow()
+		if opened then
+			return
+		end
+		opened = true
+		climax(sourceId, rewards, tier)
+	end
+	local function onTap()
+		taps += 1
+		local progress = taps / TAPS_TO_OPEN
+		local color = tierColor(1):Lerp(tierColor(tier), progress)
+		local glowSize = sizes[view.itemGlow]
+		tween(view.itemGlow, 0.2, {
+			ImageColor3 = color,
+			ImageTransparency = 0.45 - progress * 0.4,
+			Size = UDim2.fromScale(glowSize.X.Scale * (1 + progress * 0.45), glowSize.Y.Scale * (1 + progress * 0.45)),
+		})
+		tintBackdrop(color, progress * 0.6)
+		view.itemScale.Scale = 0.8
+		tween(view.itemScale, 0.3, { Scale = 1 + taps * 0.06 }, Enum.EasingStyle.Back)
+		view.item.Rotation = if taps % 2 == 0 then 12 else -12
+		play("Pop_Small", 0.8 + taps * 0.18)
+		play("UI_Pop", 0.9 + taps * 0.15, 0.35)
+		sparkles(centerOf(view.item), 3 + taps * 2, color, view.item.AbsoluteSize.X * 0.8)
+		shockwave(centerOf(view.item), color, view.item.AbsoluteSize.X * (1.3 + progress * 0.6), 0.4)
+		shake(2 + taps * 2, 0.12)
+		if taps >= TAPS_TO_OPEN then
+			openNow()
+		end
+	end
+	after(DROP_SECONDS, function()
+		startBob(view.item, homes[view.item], 0, 3)
+		showSubtitle("TAP TO OPEN!")
+		tapHandler = onTap
+		after(AUTO_SECONDS, openNow)
+	end)
+end
+
+local function sliceFor(reward: { [string]: any }): number
+	local item = CrateConfig.Items[WHEEL_ID]
+	local drops = item and item.drops
+	if not drops then
+		return 1
+	end
+	for index, drop in drops do
+		if drop.kind == reward.kind and (drop.amount or 1) == tonumber(reward.amount) then
+			return index
+		end
+	end
+	return 1
+end
+
+local function labelWheel()
+	local disc = (parts :: Parts).disc
+	local item = CrateConfig.Items[WHEEL_ID]
+	local drops = item and item.drops
+	if not drops then
+		return
+	end
+	for index, drop in drops do
+		local slice = disc:FindFirstChild(`slice_{index}`)
+		if not slice then
+			continue
+		end
+		local label = find(slice, "amount_text")
+		if label and label:IsA("TextLabel") then
+			label.Text = Format.Comma(drop.amount or 1)
+		end
+		local icon = find(slice, "icon")
+		if icon and icon:IsA("ImageLabel") then
+			icon.Image = iconFor({ kind = drop.kind, id = drop.id })
+		end
+	end
+end
+
+local function chaseBulbs(speed: () -> number, color: Color3)
+	local view = parts :: Parts
+	local phase = 0
+	idle:Add(RunService.RenderStepped:Connect(function(dt: number)
+		phase += dt * speed()
+		local step = math.floor(phase)
+		for index, bulb in view.bulbs do
+			bulb.BackgroundColor3 = if (index + step) % 2 == 0 then color else BULB_OFF
+		end
+	end), "Disconnect")
+end
+
+local function wheelWin(rewards: { any }, tier: number, slice: number, sliceAngle: number)
+	local view = parts :: Parts
+	local style = TIER_STYLE[tier]
+	idle:Cleanup()
+	view.pointer.Rotation = 0
+	tween(view.disc, 0.3, { ImageColor3 = DIMMED_DISC })
+	local reward = rewards[1]
+	if type(reward) == "table" then
+		view.hubIcon.Image = iconFor(reward)
+		view.hubIcon.Visible = true
+		view.hubLabel.Visible = false
+		UiMotion.Pop(view.hubIcon, 1.5)
+	end
+	view.hubScale.Scale = 0.8
+	tween(view.hubScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+	-- The spin lands off-centre on purpose, so the glow follows the slice's real angle, not the pointer's.
+	view.win.Rotation = view.disc.Rotation + (slice - 1) * sliceAngle
+	view.win.ImageColor3 = Color3.new(1, 1, 1)
+	view.win.ImageTransparency = 1
+	view.win.Visible = true
+	idle:Add(RunService.RenderStepped:Connect(function()
+		view.win.ImageTransparency = WIN_GLOW + math.sin(os.clock() * 8) * WIN_GLOW_PULSE
+	end), "Disconnect")
+	chaseBulbs(function()
+		return BULB_CHASE_SPEED * 3
+	end, tierColor(tier))
+	stingPlayed = true
+	play("Wheel_Win")
+	play("Pierce_Ding", 1.2, 0.4)
+	shake(style.shake * 0.5, 0.3)
+	tintBackdrop(tierColor(tier), 1)
+	local top = view.wheel.AbsolutePosition + Vector2.new(view.wheel.AbsoluteSize.X / 2, view.wheel.AbsoluteSize.Y * 0.18)
+	sparkles(top, style.sparkles, tierColor(tier), view.wheel.AbsoluteSize.X * 0.4)
+	shockwave(top, tierColor(tier), view.wheel.AbsoluteSize.X * 0.9, 0.6)
+	shockwave(centerOf(view.hub), tierColor(tier), view.hub.AbsoluteSize.X * 3, 0.6)
+	after(WIN_HOLD_SECONDS, function()
+		idle:Cleanup()
+		tween(view.wheelScale, 0.3, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		play("Transition_Close", 1.4, 0.25)
+		after(0.3, function()
+			view.wheel.Visible = false
+			revealCards(WHEEL_ID, rewards, top)
+		end)
+	end)
+end
+
+local function spinWheel(rewards: { any }, tier: number)
+	local view = parts :: Parts
+	local reward = rewards[1]
+	if type(reward) ~= "table" then
+		return
+	end
+	tapHandler = nil
+	idle:Cleanup()
+	view.subtitle.Visible = false
+	view.hubLabel.Visible = false
+	view.hubScale.Scale = 0.85
+	tween(view.hubScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	local item = CrateConfig.Items[WHEEL_ID]
+	local slices = if item and item.drops then #item.drops else 8
+	local sliceAngle = 360 / math.max(slices, 1)
+	local jitter = (math.random() * 2 - 1) * math.min(SPIN_JITTER, sliceAngle / 3)
+	-- Slice 1 sits under the pointer at rest and slices run clockwise, so turning back by a slice's angle brings it up.
+	local target = SPIN_TURNS * 360 - (sliceFor(reward) - 1) * sliceAngle + jitter
+	play("Angle_Adjust", 0.7)
+	tween(view.disc, WINDUP_SECONDS, { Rotation = -WINDUP_DEGREES }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+	local lastRotation = -WINDUP_DEGREES
+	local speedNow = 0
+	after(WINDUP_SECONDS, function()
+		play("Transition_Open", 0.8, 0.3)
+		tween(view.disc, SPIN_SECONDS, { Rotation = target }, Enum.EasingStyle.Quart)
+		local lastSlice = math.floor((view.disc.Rotation + sliceAngle / 2) / sliceAngle)
+		local kick = 0
+		chaseBulbs(function()
+			return BULB_CHASE_SPEED * (0.5 + speedNow / 400)
+		end, BULB_ON)
+		flow:Add(RunService.RenderStepped:Connect(function(dt: number)
+			local rotation = view.disc.Rotation
+			speedNow = math.abs(rotation - lastRotation) / math.max(dt, 1e-3)
+			lastRotation = rotation
+			local slice = math.floor((rotation + sliceAngle / 2) / sliceAngle)
+			if slice ~= lastSlice then
+				lastSlice = slice
+				kick = POINTER_KICK
+				play("Angle_Adjust", 1 + math.random() * 0.15, 0.6)
+			end
+			kick *= 0.8
+			view.pointer.Rotation = -kick
+		end), "Disconnect")
+		after(SPIN_SECONDS, function()
+			wheelWin(rewards, tier, sliceFor(reward), sliceAngle)
+		end)
+	end)
+end
+
+local function wheelFlow(rewards: { any })
+	local view = parts :: Parts
+	local tier = topTier(WHEEL_ID, rewards)
+	labelWheel()
+	view.wheel.Visible = true
+	view.wheelScale.Scale = 0
+	view.wheel.Rotation = -120
+	tween(view.wheelScale, 0.55, { Scale = 1 }, Enum.EasingStyle.Back)
+	tween(view.wheel, 0.55, { Rotation = 0 }, Enum.EasingStyle.Back)
+	play("Transition_Close", 1.1, 0.35)
+	tintBackdrop(tierColor(1), 0.5)
+	chaseBulbs(function()
+		return BULB_CHASE_SPEED * 0.5
+	end, BULB_ON)
+	local spun = false
+	local function spin()
+		if spun then
+			return
+		end
+		spun = true
+		spinWheel(rewards, tier)
+	end
+	after(0.55, function()
+		showSubtitle("TAP TO SPIN!")
+		tapHandler = spin
+		idle:Add(RunService.RenderStepped:Connect(function()
+			view.hubScale.Scale = 1 + math.sin(os.clock() * 5) * HUB_BREATHE
+		end), "Disconnect")
+		after(AUTO_SECONDS, spin)
+	end)
+	flow:Add(view.hub.Activated:Connect(spin), "Disconnect")
+end
+
+local function resetPicks()
+	local view = parts :: Parts
+	for index, button in pickButtons do
+		local back = find(button, "back_text")
+		local front = find(button, "front")
+		if back and back:IsA("GuiObject") then
+			back.Visible = true
+		end
+		if front and front:IsA("GuiObject") then
+			front.Visible = false
+		end
+		local color = button:GetAttribute("BackColor")
+		if button:IsA("ImageButton") and typeof(color) == "Color3" then
+			button.ImageColor3 = color
+		end
+		button.Size = sizes[button]
+		button.Position = homes[button]
+		button.Rotation = PICK_FAN[index] or 0
+		button.Active = true
+		scaleOf(button).Scale = 1
+		textAlpha(button, 0)
+	end
+	view.picks.Visible = true
+end
+
+local choosing = false
+
+local function choosePick(index: number)
+	local view = parts :: Parts
+	if pickedIndex or not choosing then
 		return
 	end
 	pickedIndex = index
-	for _, button in cardButtons do
-		UiTheme.SetButton(button, button.Text, Colors.Neutral, false)
+	choosing = false
+	idle:Cleanup()
+	view.subtitle.Visible = false
+	local button = pickButtons[index]
+	for other, card in pickButtons do
+		card.Active = false
+		tween(scaleOf(card), 0.15, { Scale = if other == index then HOVER_SCALE else 1 })
+		if other ~= index then
+			tween(card, 0.3, { Position = homes[card] + UDim2.fromScale(0, 0.05), Rotation = PICK_FAN[other] or 0 })
+		end
 	end
+	tween(button, 0.3, { Position = homes[button] - UDim2.fromScale(0, PICK_LIFT), Rotation = 0 }, Enum.EasingStyle.Back)
+	play("UI_Pop", 1.2)
+	pickReadyAt = os.clock() + PICK_SHAKE_SECONDS
+	local started = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local t = (os.clock() - started) / PICK_SHAKE_SECONDS
+		if t >= 1 then
+			button.Rotation = 0
+			connection:Disconnect()
+			return
+		end
+		button.Rotation = (math.random() * 2 - 1) * 4 * t
+	end)
+	flow:Add(connection, "Disconnect")
 	OpenCrate:Fire({ crateId = PICK_CARD_ID, count = 1 })
 end
 
 -- Face-down cards. The server rolls every card; the pick only chooses which one is turned first.
 function RewardRevealController:PickCard()
-	local view = ensureUi()
-	UiTheme.ClearChildren(view.cards)
-	table.clear(cardButtons)
-	pickedIndex = nil
-	for index = 1, RewardsConfig.PickCard.Cards do
-		cardButtons[index] = UiTheme.Button(view.cards, {
-			text = "?",
-			color = Colors.Blue,
-			size = UDim2.fromOffset(120, 150),
-			textSize = 44,
-			layoutOrder = index,
-			onClick = function()
-				onCardPicked(index)
-			end,
-		})
+	if not parts then
+		OpenCrate:Fire({ crateId = PICK_CARD_ID, count = 1 })
+		return
 	end
-	view.title.Text = "Pick any card!"
-	view.cards.Visible = true
-	view.body.Visible = false
-	view.ok.Visible = false
-	view.backdrop.Visible = true
+	open(ShopText.SourceName(PICK_CARD_ID))
+	resetPicks()
+	pickedIndex = nil
+	choosing = false
+	tintBackdrop(tierColor(1), 0.5)
+	for index, button in pickButtons do
+		local home = homes[button]
+		button.Position = home + UDim2.fromScale(0, 1)
+		button.Rotation = math.random(-30, 30)
+		after((index - 1) * PICK_DEAL_STEP, function()
+			tween(button, 0.5, { Position = home, Rotation = PICK_FAN[index] or 0 }, Enum.EasingStyle.Back)
+			play("Shell_Whoosh", 1 + index * 0.1, 0.4)
+		end)
+		flow:Add(button.Activated:Connect(function()
+			choosePick(index)
+		end), "Disconnect")
+		flow:Add(button.MouseEnter:Connect(function()
+			if choosing then
+				tween(scaleOf(button), 0.15, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
+				play("UI_Hover")
+			end
+		end), "Disconnect")
+		flow:Add(button.MouseLeave:Connect(function()
+			if choosing then
+				tween(scaleOf(button), 0.15, { Scale = 1 })
+			end
+		end), "Disconnect")
+	end
+	after(#pickButtons * PICK_DEAL_STEP + 0.4, function()
+		if pickedIndex then
+			return
+		end
+		choosing = true
+		for index, button in pickButtons do
+			startBob(button, homes[button], index, 0)
+		end
+		showSubtitle("PICK A CARD!")
+	end)
 end
 
-local function revealCards(data: { [string]: any })
-	local view = ensureUi()
+local function flipCard(button: GuiButton, amount: number, color: Color3?, onShown: (() -> ())?)
+	local size = sizes[button]
+	textAlpha(button, 1, FLIP_SECONDS * 0.6)
+	tween(button, FLIP_SECONDS, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	play("Shell_Whoosh", 1.5, 0.3)
+	after(FLIP_SECONDS, function()
+		local back = find(button, "back_text")
+		local front = find(button, "front")
+		if back and back:IsA("GuiObject") then
+			back.Visible = false
+		end
+		if front and front:IsA("GuiObject") then
+			front.Visible = true
+		end
+		local label = find(button, "amount_text")
+		if label and label:IsA("TextLabel") then
+			label.Text = `+{Format.Comma(amount)}`
+		end
+		local icon = find(button, "icon")
+		if icon and icon:IsA("ImageLabel") then
+			icon.Image = iconFor({ kind = "Medals", id = "Medals" })
+		end
+		if color and button:IsA("ImageButton") then
+			button.ImageColor3 = color
+		end
+		tween(button, FLIP_SECONDS * 1.6, { Size = size }, Enum.EasingStyle.Back)
+		textAlpha(button, 0, FLIP_SECONDS * 2)
+		if onShown then
+			onShown()
+		end
+	end)
+end
+
+local function revealPick(data: { [string]: any })
+	local view = parts :: Parts
 	local picked = pickedIndex or 1
 	local reward = if type(data.rewards) == "table" then data.rewards[1] else nil
 	local amount = if type(reward) == "table" then tonumber(reward.amount) or 0 else 0
 	local others = if type(data.unpicked) == "table" then data.unpicked else {}
-	local otherIndex = 1
-	for index, button in cardButtons do
-		if index == picked then
-			UiTheme.SetButton(button, Format.Comma(amount), Colors.Accent, true)
-		else
-			UiTheme.SetButton(button, Format.Comma(tonumber(others[otherIndex]) or 0), Colors.Neutral, false)
-			otherIndex += 1
-		end
-		button.TextSize = 26
+	local tier = if type(reward) == "table" then tierOf(PICK_CARD_ID, reward) else 1
+	local button = pickButtons[picked]
+	if not button then
+		return
 	end
-	view.title.Text = `You won {Format.Comma(amount)} Medals!`
-	view.ok.Visible = true
-	Sfx.Play("Success")
+	local best = true
+	for _, other in others do
+		if (tonumber(other) or 0) > amount then
+			best = false
+		end
+	end
+	after(math.max(0, pickReadyAt - os.clock()), function()
+		flipCard(button, amount, colorFor("Medals"):Lerp(tierColor(tier), 0.5), function()
+			local style = TIER_STYLE[tier]
+			play("UI_Pop", 1.3)
+			play(style.sound)
+			flash(math.max(style.flash, 0.35))
+			shake(style.shake * 0.6, 0.3)
+			tintBackdrop(tierColor(tier), 1)
+			sparkles(centerOf(button), style.sparkles, tierColor(tier), button.AbsoluteSize.X)
+			shockwave(centerOf(button), tierColor(tier), button.AbsoluteSize.X * 2.6, 0.6)
+			twinkle(button, tierColor(tier), tier * 2)
+			swapTitle(`YOU WON {Format.Comma(amount)} MEDALS!`)
+			table.insert(shownCards, { face = button :: GuiObject, kind = "Medals" })
+			if style.confetti > 0 then
+				confettiRain(style.confetti)
+			end
+		end)
+		after(OTHERS_FLIP_DELAY, function()
+			local otherIndex = 1
+			local step = 0
+			for index, card in pickButtons do
+				if index ~= picked then
+					local value = tonumber(others[otherIndex]) or 0
+					otherIndex += 1
+					after(step * OTHERS_FLIP_STEP, function()
+						flipCard(card, value, OTHERS_DIM, function()
+							play("UI_Pop", 0.8, 0.3)
+						end)
+					end)
+					step += 1
+				end
+			end
+			after(step * OTHERS_FLIP_STEP + FLIP_SECONDS * 2, function()
+				if best and #others > 0 then
+					showSubtitle("BEST PICK!", tierColor(4))
+					play("Reveal_Chime", 1.2)
+					twinkle(button, tierColor(4), 6)
+				end
+				after(CLAIM_DELAY, showClaim)
+			end)
+		end)
+	end)
 end
 
-local function onResult(data: any)
+onResult = function(data: any)
 	if type(data) ~= "table" then
 		return
 	end
+	local sourceId = tostring(data.crateId)
 	if data.ok ~= true then
-		if data.crateId == PICK_CARD_ID then
+		if sourceId == PICK_CARD_ID and pickedIndex then
 			close()
 		end
-		Loader.NotificationController:Show(ShopText.Reason(data.reason), "error")
-		return
-	end
-	if data.crateId == PICK_CARD_ID and pickedIndex then
-		revealCards(data)
-		return
-	end
-	local lines = {}
-	for _, reward in (if type(data.rewards) == "table" then data.rewards else {}) do
-		if type(reward) == "table" then
-			table.insert(lines, ShopText.Reward(reward))
+		local notifications = Loader.NotificationController
+		if notifications then
+			notifications:Show(ShopText.Reason(data.reason), "error")
 		end
+		return
+	end
+	local rewards = if type(data.rewards) == "table" then data.rewards else {}
+	if sourceId == PICK_CARD_ID and pickedIndex then
+		revealPick(data)
+		return
+	end
+	if not parts then
+		return
+	end
+	if showing then
+		table.insert(queue, data)
+		return
 	end
 	local count = tonumber(data.count) or 1
-	local name = ShopText.SourceName(tostring(data.crateId))
-	showList(if count > 1 then `{count} x {name}` else name, lines)
+	local name = ShopText.SourceName(sourceId)
+	open(if count > 1 then `{count} x {name}` else name)
+	if sourceId == WHEEL_ID then
+		wheelFlow(rewards)
+	else
+		crateFlow(sourceId, rewards)
+	end
+end
+
+local function remember(object: GuiObject)
+	homes[object] = object.Position
+	sizes[object] = object.Size
+end
+
+local function collect(root: Frame): Parts
+	local stage = root:FindFirstChild("stage") :: Frame
+	local item = stage:FindFirstChild("item") :: Frame
+	local rewards = stage:FindFirstChild("rewards") :: Frame
+	local wheel = stage:FindFirstChild("wheel") :: Frame
+	local fx = stage:FindFirstChild("fx") :: Frame
+	local hub = wheel:FindFirstChild("hub") :: GuiButton
+	local bulbs: { Frame } = {}
+	for _, bulb in (wheel:FindFirstChild("bulbs") :: Frame):GetChildren() do
+		if bulb:IsA("Frame") then
+			table.insert(bulbs, bulb)
+		end
+	end
+	table.sort(bulbs, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	return {
+		root = root,
+		flash = root:FindFirstChild("flash") :: Frame,
+		stage = stage,
+		glow = stage:FindFirstChild("glow") :: ImageLabel,
+		raysBack = stage:FindFirstChild("rays_back") :: ImageLabel,
+		raysFront = stage:FindFirstChild("rays_front") :: ImageLabel,
+		title = stage:FindFirstChild("title") :: TextLabel,
+		subtitle = stage:FindFirstChild("subtitle") :: TextLabel,
+		item = item,
+		itemScale = item:FindFirstChildOfClass("UIScale") :: UIScale,
+		itemGlow = item:FindFirstChild("item_glow") :: ImageLabel,
+		itemIcon = item:FindFirstChild("item_icon") :: ImageLabel,
+		rewards = rewards,
+		grid = rewards:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout,
+		cell = rewards:FindFirstChild("reward_card") :: Frame,
+		picks = stage:FindFirstChild("pick_cards") :: Frame,
+		wheel = wheel,
+		wheelScale = wheel:FindFirstChildOfClass("UIScale") :: UIScale,
+		disc = wheel:FindFirstChild("disc") :: ImageLabel,
+		win = wheel:FindFirstChild("win") :: ImageLabel,
+		bulbs = bulbs,
+		pointer = wheel:FindFirstChild("pointer") :: GuiObject,
+		hub = hub,
+		hubScale = hub:FindFirstChildOfClass("UIScale") :: UIScale,
+		hubLabel = hub:FindFirstChild("label") :: TextLabel,
+		hubIcon = hub:FindFirstChild("icon") :: ImageLabel,
+		ring = fx:FindFirstChild("ring") :: ImageLabel,
+		prize = stage:FindFirstChild("prize") :: Frame?,
+		fx = fx,
+		sparkle = fx:FindFirstChild("sparkle") :: ImageLabel,
+		confetti = fx:FindFirstChild("confetti") :: Frame,
+		coin = fx:FindFirstChild("coin") :: ImageLabel,
+		claim = stage:FindFirstChild("claim_button") :: GuiButton,
+	}
+end
+
+local function bind()
+	local gui = ClientReady.WaitForGui(GUI_NAME)
+	local root = gui:FindFirstChild(ROOT_NAME)
+	if not root or not root:IsA("Frame") then
+		warn(`[RewardRevealController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		return
+	end
+	local ok, built = pcall(collect, root)
+	if not ok then
+		warn(`[RewardRevealController] {GUI_NAME} is missing a part: {built}`)
+		return
+	end
+	parts = built
+	root.Visible = false
+	built.cell.Visible = false
+	local remembered: { GuiObject } = { built.item, built.wheel, built.glow, built.itemGlow, built.title }
+	for _, object in remembered do
+		remember(object)
+	end
+	if built.prize then
+		remember(built.prize)
+	end
+	for _, card in built.picks:GetChildren() do
+		if card.Name == "pick_card" and card:IsA("GuiButton") then
+			table.insert(pickButtons, card)
+			remember(card)
+			if card:IsA("ImageButton") then
+				card:SetAttribute("BackColor", card.ImageColor3)
+			end
+		end
+	end
+	table.sort(pickButtons, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	resetParts()
+	janitor:Add(built.claim.Activated:Connect(claim), "Disconnect")
+	janitor:Add(root.InputBegan:Connect(function(input: InputObject)
+		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+		local handler = tapHandler
+		if press and handler then
+			handler()
+		end
+	end), "Disconnect")
+	UiMotion.Buttons(root)
 end
 
 function RewardRevealController:Init() end
 
 function RewardRevealController:Start()
-	janitor:Add(CrateResult.OnClientEvent:Connect(onResult), "Disconnect")
+	janitor:Add(flow, "Destroy")
+	janitor:Add(idle, "Destroy")
+	janitor:Add(CrateResult.OnClientEvent:Connect(function(data: any)
+		onResult(data)
+	end), "Disconnect")
+	bind()
 end
 
 return RewardRevealController

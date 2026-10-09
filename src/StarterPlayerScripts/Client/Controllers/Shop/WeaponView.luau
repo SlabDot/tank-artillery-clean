@@ -1,6 +1,6 @@
 --!strict
--- Shared by the Weapons panel and the weapon base: their card strip, a weapon's authored model shown in a
--- ViewportFrame, and its stats at a level as bar fractions.
+-- The Weapons panel's card strip, a weapon's authored model shown in a ViewportFrame, and its stats at a
+-- level as bar fractions.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")

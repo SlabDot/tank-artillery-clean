@@ -26,7 +26,7 @@ local TIME_TAB_SHADE = 0.55
 -- Gifts not reached yet sink toward this slate so the ones you can get stand out.
 local LOCKED_SLATE = Color3.fromRGB(50, 52, 62)
 local LOCKED_SHADE = 0.6
-local LOCKED_ICON_TINT = Color3.fromRGB(130, 130, 130)
+local LOCKED_ICON_TINT = Color3.fromRGB(90, 90, 90)
 local LOCKED_TEXT_FADE = 0.3
 local COUNTDOWN_COLOR = Color3.fromRGB(255, 214, 64)
 local CLAIMED_TEXT = "CLAIMED"
@@ -52,6 +52,7 @@ type Gift = {
 	badge: GuiObject?,
 	rewardText: TextLabel?,
 	done: GuiObject?,
+	lock: GuiObject?,
 	breathing: boolean,
 }
 
@@ -144,6 +145,9 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.done then
 		gift.done.Visible = claimed
 	end
+	if gift.lock then
+		gift.lock.Visible = locked
+	end
 	local button = gift.button
 	if button then
 		button.Visible = ready
@@ -233,6 +237,7 @@ local function bindGift(background: Instance, index: number): Gift?
 		badge = child(card, "boost_badge", "GuiObject"),
 		rewardText = child(card, "reward_text", "TextLabel"),
 		done = child(card, "done_icon", "GuiObject"),
+		lock = child(card, "lock_icon", "GuiObject"),
 		breathing = false,
 	}
 	if button then

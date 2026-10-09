@@ -30,6 +30,8 @@ local FxArena = {
 	wind = 0,
 	slowUntil = 0,
 	lastShooter = 0,
+	-- Explosion ids for shooters that are not players, such as the lobby range's demo tank.
+	explosionFor = {} :: { [number]: string },
 	rng = Random.new(),
 	quality = { low = false, countScale = 1 } :: FxQuality.Profile,
 	folders = nil :: Folders?,

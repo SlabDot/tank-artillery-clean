@@ -382,7 +382,7 @@ local function studsForPopSize(hull: BasePart): number
 	return POP.Size / camera.ViewportSize.Y * visibleStuds
 end
 
-local function playEffect(userId: number, id: string, hull: BasePart): boolean
+local function playEffect(userId: number, id: string, hull: BasePart, scale: number): boolean
 	local name = effects[id]
 	local assets = ReplicatedStorage:FindFirstChild(VFX_ASSETS)
 	local folder = assets and assets:FindFirstChild(VFX_FOLDER)
@@ -392,11 +392,11 @@ local function playEffect(userId: number, id: string, hull: BasePart): boolean
 		return false
 	end
 	local effect = attachment:Clone()
-	local emojiStuds = studsForPopSize(hull)
+	local emojiStuds = studsForPopSize(hull) * scale
 	local factor = emojiStuds / VFX_EMOJI_STUDS
 	local lifetime = 0
 	local streams: { ParticleEmitter } = {}
-	effect.Position = Vector3.new(0, POP.StudsOffsetY, 0)
+	effect.Position = Vector3.new(0, POP.StudsOffsetY * scale, 0)
 	effect.Parent = hull
 	pops:Add(effect, "Destroy", userId)
 	for _, emitter in effect:GetDescendants() do
@@ -432,29 +432,22 @@ local function playEffect(userId: number, id: string, hull: BasePart): boolean
 	return true
 end
 
-local function showSticker(data: any)
-	if type(data) ~= "table" or type(data.userId) ~= "number" or type(data.id) ~= "string" then
+-- Pops sticker `id` over `hull` at `scale` of its match size; `key` names the pop, so a new one on the same tank
+-- replaces the old.
+local function popOn(key: number, id: string, hull: BasePart, size: number)
+	local image = images[id]
+	if not image or not hull.Parent then
 		return
 	end
-	if not ClientSettings.Get("Stickers") then
-		return
-	end
-	local image = images[data.id]
-	local tank = ArenaContext.tanks[data.userId]
-	local model = if tank then tank.model else nil
-	local hull = if model then model.hull else nil
-	if not image or not hull or not hull.Parent then
-		return
-	end
-	Sfx.Play(sounds[data.id] or POP.Sound, emojiVolume())
-	if playEffect(data.userId, data.id, hull) then
+	Sfx.Play(sounds[id] or POP.Sound, emojiVolume())
+	if playEffect(key, id, hull, size) then
 		return
 	end
 
 	local gui = UiTheme.New("BillboardGui", {
 		Name = "StickerPop",
-		Size = UDim2.fromOffset(POP.Size, POP.Size),
-		StudsOffset = Vector3.new(0, POP.StudsOffsetY, 0),
+		Size = UDim2.fromOffset(POP.Size * size, POP.Size * size),
+		StudsOffset = Vector3.new(0, POP.StudsOffsetY * size, 0),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
 		Adornee = hull,
@@ -470,11 +463,11 @@ local function showSticker(data: any)
 	}, gui) :: ImageLabel
 	local scale = UiTheme.New("UIScale", { Scale = 0 }, label) :: UIScale
 	gui.Parent = hull
-	pops:Add(gui, "Destroy", data.userId)
+	pops:Add(gui, "Destroy", key)
 
 	UiTheme.Tween(scale, POP.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
 	UiTheme.Tween(gui, StickerConfig.ShowSeconds, {
-		StudsOffset = Vector3.new(0, POP.StudsOffsetY + POP.FloatStuds, 0),
+		StudsOffset = Vector3.new(0, (POP.StudsOffsetY + POP.FloatStuds) * size, 0),
 	}, Enum.EasingStyle.Sine)
 	task.delay(math.max(0, StickerConfig.ShowSeconds - POP.FadeSeconds), function()
 		if gui.Parent then
@@ -482,10 +475,30 @@ local function showSticker(data: any)
 		end
 	end)
 	task.delay(StickerConfig.ShowSeconds, function()
-		if pops:Get(data.userId) == gui then
-			pops:Remove(data.userId)
+		if pops:Get(key) == gui then
+			pops:Remove(key)
 		end
 	end)
+end
+
+local function showSticker(data: any)
+	if type(data) ~= "table" or type(data.userId) ~= "number" or type(data.id) ~= "string" then
+		return
+	end
+	if not ClientSettings.Get("Stickers") then
+		return
+	end
+	local tank = ArenaContext.tanks[data.userId]
+	local model = if tank then tank.model else nil
+	local hull = if model then model.hull else nil
+	if hull then
+		popOn(data.userId, data.id, hull, 1)
+	end
+end
+
+-- Plays a sticker over any tank at `scale` of its match size, as the lobby range's emote preview does.
+function StickerController:Preview(id: string, hull: BasePart, key: number, scale: number)
+	popOn(key, id, hull, scale)
 end
 
 -- A particle emitted before its texture has loaded shows nothing, and panel icons first appear blurry,

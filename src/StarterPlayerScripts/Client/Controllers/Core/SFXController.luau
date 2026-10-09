@@ -56,6 +56,10 @@ local VOLUME_NORMALIZE: { [string]: number } = {
 	Drill = 0.35,
 	Pop_Small = 0.6,
 	Shell_Whoosh = 0.2,
+	Reveal_Chime = 0.45,
+	Reveal_Burst = 0.6,
+	Reveal_Jackpot = 0.5,
+	Wheel_Win = 0.5,
 }
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
@@ -121,6 +125,11 @@ local DEFINED: { [string]: string } = {
 	Blast_Doom = "94978851787238",
 	Tank_Hit = "9119072660",
 	Shell_Whoosh = "9126229715",
+	Claim = "129022784031041",
+	Reveal_Chime = "9048764475",
+	Reveal_Burst = "9117841338",
+	Reveal_Jackpot = "1848281810",
+	Wheel_Win = "9038314266",
 }
 
 local player = Players.LocalPlayer

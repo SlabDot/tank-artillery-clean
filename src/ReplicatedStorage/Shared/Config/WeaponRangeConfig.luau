@@ -41,6 +41,8 @@ WeaponRangeConfig.RestAngle = 12
 WeaponRangeConfig.GlideSeconds = 1.1
 WeaponRangeConfig.AimSeconds = 0.7
 WeaponRangeConfig.HoldSeconds = 1.6
+-- After each reset the tanks idle this long before the next shot, blast or emote, so the loop never feels like spam.
+WeaponRangeConfig.RestSeconds = 4
 WeaponRangeConfig.FadeSeconds = 0.45
 WeaponRangeConfig.RecoilStuds = 1.2
 WeaponRangeConfig.RecoilSeconds = 0.25

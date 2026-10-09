@@ -49,6 +49,13 @@ end
 
 function CardKit.Clone(template: GuiObject, parent: Instance, order: number, janitor: Janitor): GuiObject
 	local card = template:Clone()
+	-- The panel's hover binding may already sit on the template; a clone carrying its marker and UIScale would be
+	-- skipped by UiMotion and never react to the mouse.
+	card:SetAttribute("UiMotion", nil)
+	local press = card:FindFirstChild("Press")
+	if press and press:IsA("UIScale") then
+		press:Destroy()
+	end
 	card.Name = "card"
 	card.LayoutOrder = order
 	card.Visible = true
@@ -66,7 +73,8 @@ function CardKit.SetButton(card: Instance, text: string, active: boolean, onClic
 	end
 	CardKit.SetText(button, "button_text", text)
 	button.Active = active
-	button.AutoButtonColor = active
+	-- UiMotion gives the hover and press feedback; the engine's tint on top washes the colour out and edges it.
+	button.AutoButtonColor = false
 	local art: ImageButton? = if button:IsA("ImageButton") and button.Image ~= "" then button else nil
 	local authored = authoredColors[button] or if art then art.ImageColor3 else button.BackgroundColor3
 	authoredColors[button] = authored

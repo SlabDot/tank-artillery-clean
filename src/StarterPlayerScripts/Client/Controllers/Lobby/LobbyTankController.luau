@@ -43,6 +43,11 @@ local SETTLE_FREQUENCY = 14
 local RAISE_DELAY = 0.25
 local RAISE_SECONDS = 0.7
 local REST_ANGLE = 4
+-- The tank stands three-quarter on: its cannon points to one side of the screen (-1 left, 1 right) and this far
+-- toward the camera, so the barrel reads in profile instead of looming at the lens.
+local SHOW_SIDE = -1
+local SHOW_TOWARD_CAMERA = math.rad(35)
+local SPIN_FOLLOW = 12
 local LOADING_ATTRIBUTE = "LoadingScreenDone"
 
 local LobbyTankController = {}
@@ -53,6 +58,8 @@ local view: TankModel.Model? = nil
 local previewId: string? = nil
 local swap = { at = -math.huge, from = 0, skinId = SkinConfig.Default, landed = true }
 local introAt: number? = nil
+local showYaw = 0
+local spin = { current = 0, goal = 0, lastFrame = os.clock() }
 
 local function equippedSkin(): string
 	local id = Players.LocalPlayer:GetAttribute(SKIN_ATTRIBUTE)
@@ -144,6 +151,26 @@ local function show()
 	end
 end
 
+local function flat(direction: Vector3): Vector3
+	local level = Vector3.new(direction.X, 0, direction.Z)
+	return if level.Magnitude > 0 then level.Unit else Vector3.xAxis
+end
+
+-- The turn about the marker's up axis that points the tank's cannon (its +X) to the SHOW_SIDE of the view, leaning
+-- toward the camera.
+local function yawFor(spot: BasePart): number
+	local view = Maps.LobbyCameraView()
+	if not view then
+		return 0
+	end
+	local wanted = (
+		flat(view.CFrame.RightVector) * SHOW_SIDE * math.cos(SHOW_TOWARD_CAMERA)
+		- flat(view.CFrame.LookVector) * math.sin(SHOW_TOWARD_CAMERA)
+	).Unit
+	local forward = flat(spot.CFrame.XVector)
+	return math.atan2(forward:Cross(wanted).Y, forward:Dot(wanted))
+end
+
 -- The tank waits off its spot behind the loading screen, then rolls in, rocks on the brake and raises the cannon.
 -- Returns how far back along the track it is, the nose pitch, and how far the cannon has raised (0..1).
 local function intro(now: number): (number, number, number)
@@ -177,6 +204,9 @@ local function animate()
 		return
 	end
 	local now = os.clock()
+	local dt = math.min(now - spin.lastFrame, 0.1)
+	spin.lastFrame = now
+	spin.current += (spin.goal - spin.current) * (1 - math.exp(-SPIN_FOLLOW * dt))
 	local turn, height, landPitch, swapRaise = swapPose(now)
 	if now - swap.at >= LIFT_SECONDS and model.skinId ~= swap.skinId then
 		TankModel.SetSkin(model, swap.skinId)
@@ -186,7 +216,8 @@ local function animate()
 		puffDust(spot)
 	end
 	local back, pitch, raise = intro(now)
-	model.origin = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0) * CFrame.Angles(0, turn, pitch + landPitch)
+	local yaw = showYaw + spin.current + turn
+	model.origin = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0) * CFrame.Angles(0, yaw, pitch + landPitch)
 	local aim = AIM_ANGLE + math.sin(now * AIM_SPEED) * AIM_SWAY
 	local angle = REST_ANGLE + (aim - REST_ANGLE) * math.min(raise, swapRaise)
 	TankModel.Pose(model, Vector3.new(back, height, 0), 0, 0, angle, false)
@@ -216,6 +247,18 @@ function LobbyTankController:HitTest(point: Vector2): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
+-- Turns the tank by `radians` on top of its standing angle, as when a viewer drags it round.
+function LobbyTankController:Spin(radians: number)
+	spin.goal += radians
+end
+
+-- Eases the tank back to its standing angle the short way round.
+function LobbyTankController:ResetSpin()
+	local turns = math.floor(spin.current / (math.pi * 2) + 0.5)
+	spin.current -= turns * math.pi * 2
+	spin.goal = 0
+end
+
 -- Shows `skinId` on the lobby tank without equipping it; nil goes back to the equipped skin.
 function LobbyTankController:Preview(skinId: string?)
 	previewId = if skinId and SkinConfig.Exists(skinId) then skinId else nil
@@ -237,6 +280,7 @@ function LobbyTankController:Start()
 	local spot = awaitMarker()
 	spot.Transparency = 1
 	marker = spot
+	showYaw = yawFor(spot)
 	show()
 	local player = Players.LocalPlayer
 	local function startIntro()

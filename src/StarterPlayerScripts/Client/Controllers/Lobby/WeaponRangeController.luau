@@ -1,5 +1,7 @@
 --!strict
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,13 +14,17 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
+local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponRangeConfig = require(ReplicatedStorage.Shared.Config.WeaponRangeConfig)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TankModel = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
 local RangeGround = require(script.Parent:WaitForChild("RangeGround"))
+local FxArena = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("Fx"):WaitForChild("FxArena"))
 
 local RequestWeaponPreview = Packet("RequestWeaponPreview")
 local WeaponPreview = Packet("WeaponPreview")
@@ -30,6 +36,16 @@ local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local CAMERA_BIND = "WeaponRangeCamera"
 local VIEW_NAME = "WeaponRangeView"
 local HALF_BODY = TankConfig.BodySize.X / 2
+-- The camera never travels between the lobby and the range in view: it cuts while the window's `doors` are shut,
+-- and they slide open a beat later, like the match transition's doors.
+local CUT_SECONDS = 0.001
+local DOORS_HOLD = 0.15
+local DOORS_SECONDS = 0.45
+-- An explosion is shown on the default weapon's plain shot; an emote pops over your tank on a loop, as in a match.
+local EXPLOSION_WEAPON = WeaponConfig.Default
+-- The range window is half the screen's height, so an emote pops at this share of its match size, kept in frame.
+local EMOTE_SCALE = 0.55
+local EMOTE_HEADROOM = 4
 
 type Timeline = { [string]: any }
 type RangeTank = {
@@ -56,6 +72,7 @@ type Shot = {
 	weightTo: number,
 }
 type FocusHome = { effect: DepthOfFieldEffect, distance: number, radius: number, far: number, near: number }
+type Region = { Left: number, Right: number, Top: number, Bottom: number }
 type Stage = {
 	folder: Folder,
 	origin: Vector3,
@@ -74,11 +91,14 @@ local stageJanitor = Janitor.new()
 local timelines: { [string]: Timeline } = {}
 local stage: Stage? = nil
 local owner: string? = nil
+local window: GuiObject? = nil
+local doorsToken = 0
 local wantedId: string? = nil
+local stickerId: string? = nil
+local lastTimeline: Timeline? = nil
 local loopToken = 0
 local inMatch = false
 local shot: Shot? = nil
-local leaving = false
 local homeFov: number? = nil
 local focusHome: FocusHome? = nil
 local focusWeight = 0
@@ -107,7 +127,7 @@ local function aimCamera(to: CFrame, fov: number, seconds: number, focus: Vector
 		seconds = seconds,
 		focus = focus,
 		weightFrom = focusWeight,
-		weightTo = if leaving then 0 else 1,
+		weightTo = 1,
 	}
 end
 
@@ -166,7 +186,6 @@ end
 local function stopCamera()
 	RunService:UnbindFromRenderStep(CAMERA_BIND)
 	shot = nil
-	leaving = false
 	releaseFocus()
 end
 
@@ -182,10 +201,6 @@ local function driveCamera()
 	camera.FieldOfView = current.fromFov + (current.toFov - current.fromFov) * t
 	focusWeight = current.weightFrom + (current.weightTo - current.weightFrom) * t
 	driveFocus(camera, current.focus, focusWeight)
-	if leaving and t >= 1 then
-		stopCamera()
-		homeFov = nil
-	end
 end
 
 local function bindCamera()
@@ -323,11 +338,34 @@ local function addPoint(bounds: { number }, x: number, y: number, pad: number)
 	bounds[4] = math.max(bounds[4], y + pad)
 end
 
+-- The part of the screen the shot is framed into: the showing panel's window (fractions of the viewport) when it has
+-- one, else ClearRegion.
+local function clearRegion(camera: Camera?): Region
+	local frame = window
+	if not frame or not camera or frame.AbsoluteSize.X <= 0 or frame.AbsoluteSize.Y <= 0 then
+		return RANGE.ClearRegion
+	end
+	local viewport = camera.ViewportSize
+	local gui = frame:FindFirstAncestorOfClass("ScreenGui")
+	local inset = if gui and not gui.IgnoreGuiInset then GuiService:GetGuiInset() else Vector2.zero
+	local topLeft = frame.AbsolutePosition + inset
+	local bottomRight = topLeft + frame.AbsoluteSize
+	return {
+		Left = topLeft.X / viewport.X,
+		Right = bottomRight.X / viewport.X,
+		Top = topLeft.Y / viewport.Y,
+		Bottom = bottomRight.Y / viewport.Y,
+	}
+end
+
 -- Frames the shot's whole path, every blast and both tanks into the clear region, along the authored view's direction.
-local function framing(current: Stage, timeline: Timeline?): (CFrame, Vector3)
+local function framing(current: Stage, timeline: Timeline?, above: number?): (CFrame, Vector3)
 	local bounds = { math.huge, -math.huge, math.huge, -math.huge }
 	for _, tank in { current.shooter, current.target } do
 		addPoint(bounds, tank.x, tank.y + TankConfig.BodySize.Y, RANGE.FitPadding)
+	end
+	if above then
+		addPoint(bounds, current.shooter.x, current.shooter.y + above, 0)
 	end
 	local events = if timeline and type(timeline.events) == "table" then timeline.events else {}
 	local projectiles = if timeline and type(timeline.shot) == "table" then timeline.shot.projectiles else nil
@@ -348,7 +386,7 @@ local function framing(current: Stage, timeline: Timeline?): (CFrame, Vector3)
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(16, 9)
 	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else 16 / 9
-	local clear = RANGE.ClearRegion
+	local clear = clearRegion(camera)
 	local tanHeight = math.tan(math.rad(rangeFov(current.view)) / 2)
 	local tanWidth = tanHeight * aspect
 	local halfWidth, halfHeight = (bounds[2] - bounds[1]) / 2, (bounds[4] - bounds[3]) / 2
@@ -412,11 +450,14 @@ local function playLoop(timeline: Timeline, token: number)
 	local remaining = if gliding then gliding.seconds - (os.clock() - gliding.startedAt) else 0
 	local view, focus = framing(current, timeline)
 	aimCamera(view, rangeFov(current.view), math.max(RANGE.FitSeconds, remaining), focus)
+	lastTimeline = timeline
+	local rest = 0
 	while loopToken == token and stage == current do
 		resetStage(current, timeline)
 		local fxId = current.fxId
 		current.shooter.angle = RANGE.RestAngle
-		task.wait(RANGE.FadeSeconds)
+		task.wait(RANGE.FadeSeconds + rest)
+		rest = RANGE.RestSeconds
 		aim(current.shooter, tonumber(timeline.shot.angle) or TankConfig.AngleStart, RANGE.AimSeconds, token)
 		if loopToken ~= token then
 			return
@@ -503,6 +544,45 @@ local function buildStage(): Stage?
 	return { folder = folder, origin = origin, view = view, ground = ground, shooter = shooter, target = target, fxId = 0 }
 end
 
+local function doorParts(): (GuiObject?, GuiObject?, GuiObject?)
+	local doors = window and window:FindFirstChild("doors")
+	local left = doors and doors:FindFirstChild("left_door")
+	local right = doors and doors:FindFirstChild("right_door")
+	if not doors or not doors:IsA("GuiObject") or not left or not left:IsA("GuiObject") then
+		return nil, nil, nil
+	end
+	if not right or not right:IsA("GuiObject") then
+		return nil, nil, nil
+	end
+	return doors, left, right
+end
+
+-- Shuts the window's doors at once and slides them open after the cut has landed.
+local function openDoors()
+	local doors, left, right = doorParts()
+	if not doors or not left or not right then
+		return
+	end
+	doorsToken += 1
+	local token = doorsToken
+	left.Position, right.Position = UDim2.fromScale(0.5, 0), UDim2.fromScale(0.5, 0)
+	doors.Visible = true
+	task.delay(DOORS_HOLD, function()
+		if doorsToken ~= token then
+			return
+		end
+		Sfx.Play("Transition_Open")
+		local info = TweenInfo.new(DOORS_SECONDS, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		TweenService:Create(left, info, { Position = UDim2.fromScale(0, 0) }):Play()
+		TweenService:Create(right, info, { Position = UDim2.fromScale(1, 0) }):Play()
+		task.delay(DOORS_SECONDS, function()
+			if doorsToken == token then
+				doors.Visible = false
+			end
+		end)
+	end)
+end
+
 local function enter(): boolean
 	local camera = scriptableCamera()
 	if stage then
@@ -528,34 +608,39 @@ local function enter(): boolean
 		tanks = {},
 		parent = built.folder,
 	})
-	leaving = false
 	local view, focus = framing(built, nil)
-	aimCamera(view, rangeFov(built.view), RANGE.GlideSeconds, focus)
+	openDoors()
+	aimCamera(view, rangeFov(built.view), CUT_SECONDS, focus)
 	bindCamera()
 	return true
 end
 
--- `glide` takes the camera back to the lobby view; a match starting cuts away instead, since it owns the camera.
-local function leave(glide: boolean)
+-- `restore` puts the camera back on the lobby view; a match starting leaves it alone, since it owns the camera.
+local function leave(restore: boolean)
 	loopToken += 1
 	local current = stage
 	stage = nil
 	wantedId = nil
+	stickerId = nil
 	owner = nil
+	FxArena.explosionFor[RANGE.ShooterId] = nil
 	if current then
 		Loader.ProjectileFxController:EndStage(current.fxId)
 	end
 	stageJanitor:Cleanup()
-	local home = Maps.LobbyCameraView()
-	if not glide or not scriptableCamera() or not home then
-		stopCamera()
-		homeFov = nil
-		return
+	doorsToken += 1
+	local doors = doorParts()
+	if doors then
+		doors.Visible = false
 	end
-	local focus = if shot then shot.focus else home.Position
-	leaving = true
-	aimCamera(home.CFrame, homeFov or 70, RANGE.GlideSeconds, focus)
-	bindCamera()
+	local home = Maps.LobbyCameraView()
+	local camera = scriptableCamera()
+	stopCamera()
+	if restore and camera and home then
+		camera.CFrame = home.CFrame
+		camera.FieldOfView = homeFov or camera.FieldOfView
+	end
+	homeFov = nil
 end
 
 -- Whether the lobby has a range to show; without one the panels keep their spinning ViewportFrame showcase.
@@ -564,17 +649,44 @@ function WeaponRangeController:Available(): boolean
 	return marker ~= nil and view ~= nil and not inMatch
 end
 
--- `who` names the panel asking, so a panel closing late (after the next one opened) cannot end the other's range.
-function WeaponRangeController:Show(who: string, weaponId: string)
-	if inMatch or not WeaponConfig.Weapons[weaponId] then
+local function emoteLoop(id: string, token: number)
+	local current = stage
+	if not current then
 		return
+	end
+	if lastTimeline then
+		resetStage(current, lastTimeline)
+	end
+	current.shooter.angle = RANGE.RestAngle
+	local pop = StickerConfig.Pop
+	local view, focus = framing(current, nil, (pop.StudsOffsetY + pop.FloatStuds) * EMOTE_SCALE + EMOTE_HEADROOM)
+	aimCamera(view, rangeFov(current.view), RANGE.FitSeconds, focus)
+	while loopToken == token and stage == current do
+		local stickers = Loader.StickerController
+		if stickers then
+			stickers:Preview(id, current.shooter.model.hull, RANGE.ShooterId, EMOTE_SCALE)
+		end
+		task.wait(StickerConfig.ShowSeconds + RANGE.RestSeconds)
+	end
+end
+
+-- `who` names the panel asking, so a panel closing late (after the next one opened) cannot end the other's range.
+local function begin(who: string, frame: GuiObject?): boolean
+	if inMatch then
+		return false
 	end
 	owner = who
+	window = frame
 	if not enter() then
 		owner = nil
-		return
+		return false
 	end
-	if wantedId == weaponId then
+	return true
+end
+
+local function play(weaponId: string, restart: boolean)
+	stickerId = nil
+	if wantedId == weaponId and not restart then
 		return
 	end
 	wantedId = weaponId
@@ -586,8 +698,42 @@ function WeaponRangeController:Show(who: string, weaponId: string)
 	end
 end
 
+-- `frame` is the panel's window the range shows through; the camera frames each shot into it.
+function WeaponRangeController:Show(who: string, weaponId: string, frame: GuiObject?)
+	if not WeaponConfig.Weapons[weaponId] or not begin(who, frame) then
+		return
+	end
+	-- Coming back from an explosion preview replays at once, so its style never lingers on the next shot.
+	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil
+	FxArena.explosionFor[RANGE.ShooterId] = nil
+	play(weaponId, styled)
+end
+
+-- Plays the default weapon's shot with its blast in explosion `explosionId`'s style.
+function WeaponRangeController:ShowExplosion(who: string, explosionId: string, frame: GuiObject?)
+	if not ExplosionConfig.Get(explosionId) or not begin(who, frame) then
+		return
+	end
+	local changed = FxArena.explosionFor[RANGE.ShooterId] ~= explosionId
+	FxArena.explosionFor[RANGE.ShooterId] = explosionId
+	play(EXPLOSION_WEAPON, changed)
+end
+
+-- Pops sticker `id` over your tank on a loop, with its sound.
+function WeaponRangeController:ShowEmote(who: string, id: string, frame: GuiObject?)
+	if stickerId == id or not begin(who, frame) then
+		return
+	end
+	FxArena.explosionFor[RANGE.ShooterId] = nil
+	stickerId = id
+	wantedId = nil
+	loopToken += 1
+	task.spawn(emoteLoop, id, loopToken)
+end
+
 function WeaponRangeController:Hide(who: string)
 	if owner == who and stage then
+		window = nil
 		leave(true)
 	end
 end

@@ -5,11 +5,14 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local FxArena = require(script.Parent.FxArena)
 local FxQuality = require(script.Parent.FxQuality)
 
 local CAMERA = SceneryConfig.Fx.Camera
 local SHAKE_BIND = "ArenaFxShake"
 local WHITE = Color3.new(1, 1, 1)
+local SCALE_MIN = 0.4
+local SCALE_MAX = 3
 local FLASH_TWEEN = TweenInfo.new(CAMERA.ScreenFlashSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local FxCamera = {}
@@ -46,12 +49,17 @@ local function step()
 	end
 	local phase = (now - shake.startedAt) * CAMERA.ShakeFrequency
 	local amount = shake.amplitude * shaking ^ 2
+	-- Amplitudes are authored in studs at the arena's usual camera distance; a zoomed-out view shakes as much on
+	-- screen as a close one.
+	local depth = math.abs(camera.CFrame.Position.Z - FxArena.origin.Z)
+	local scale = math.clamp(depth / CAMERA.ShakeDistance, SCALE_MIN, SCALE_MAX)
 	local offset = Vector3.new(
-		math.noise(phase, 1.7) * 2 * amount,
-		math.noise(phase, 8.3) * 2 * amount,
-		-punch.amount * punching ^ 3
+		math.noise(phase, 1.7) * 2 * amount * scale,
+		math.noise(phase, 8.3) * 2 * amount * scale,
+		-punch.amount * punching ^ 3 * scale
 	)
-	camera.CFrame = camera.CFrame * CFrame.new(offset)
+	local roll = math.rad(math.noise(phase, 4.1) * 2 * amount * CAMERA.ShakeRoll)
+	camera.CFrame = camera.CFrame * CFrame.new(offset) * CFrame.Angles(0, 0, roll)
 end
 
 local function bind()
@@ -67,8 +75,10 @@ function FxCamera.Shake(amplitude: number)
 	end
 	local now = os.clock()
 	local remaining = if bound then shake.amplitude * shakeLeft(now) else 0
-	shake.amplitude = math.max(math.min(amplitude, CAMERA.ShakeMax), remaining)
+	local strength = math.min(amplitude, CAMERA.ShakeMax)
+	shake.amplitude = math.max(strength, remaining)
 	shake.startedAt = now
+	FxCamera.Punch(strength * CAMERA.ShakePunch)
 	bind()
 end
 

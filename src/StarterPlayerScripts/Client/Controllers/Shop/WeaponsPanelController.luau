@@ -1,6 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
@@ -13,58 +13,107 @@ local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local Format = require(ReplicatedStorage.Shared.Util.Format)
+local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
+local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
+local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
 local EquipLoadout = Packet("EquipLoadout")
+local UpgradeWeapon = Packet("UpgradeWeapon")
+local UpgradeResult = Packet("UpgradeResult")
+local PromptProduct = Packet("PromptProduct")
 
 local PANEL_NAME = "Weapons"
 local GUI_NAME = "LobbyWeapons"
 local ROOT_NAME = "Weapons"
-local ASSETS = "Assets"
-local WEAPON_MODELS = "WeaponModels"
 local CARD_MARKER = "weapon_name"
-local DEFAULT_CARD_ASPECT = 1.02
 -- A press that moves further than this is a scroll drag, not a click.
 local CLICK_SLOP = 12
 local LOCKED_DIM = 0.55
 local LOCKED_ICON_TRANSPARENCY = 0.5
 local LOCKED_MODEL_COLOR = Color3.fromRGB(55, 55, 66)
-local DISABLED_BUTTON_COLOR = Color3.fromRGB(140, 140, 150)
-local GLOW_TRANSPARENCY = 0.8
-local TAB_DIM = 0.45
+local INACTIVE_COLOR_ATTRIBUTE = "InactiveColor"
+local DEFAULT_INACTIVE_COLOR = Color3.fromRGB(140, 140, 150)
+-- Set on the tabs frame in Studio: the art the open tab and the other tabs swap to.
+local ACTIVE_IMAGE_ATTRIBUTE = "ActiveImage"
+local INACTIVE_IMAGE_ATTRIBUTE = "InactiveImage"
+local ACTIVE_OUTLINE_NAME = "ActiveOutline"
+local INACTIVE_TAB_DARKEN = 0.35
+local INACTIVE_TAB_SCALE = 0.92
+local TAB_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+local NAME_POP = 1.08
+local CARD_POP = 1.08
+-- Cards sit in a clipped strip, so hover lightens and outlines them instead of growing them.
+local CARD_HOVER_LIGHTEN = 0.2
+local CARD_HOVER_STROKE = 0.55
+local CARD_PRESS = 0.95
 local BLACK = Color3.new(0, 0, 0)
 local WHITE = Color3.new(1, 1, 1)
-local VIEW_FOV = 30
 local CARD_DISTANCE = 2.3
-local SHOWCASE_DISTANCE = 2.9
+local SHOWCASE_DISTANCE = 2.6
 local CARD_YAW = math.rad(-20)
-local SPIN_SPEED = 0.9
-local BOB_HEIGHT = 0.06
-local BOB_SPEED = 2
 -- The bar mask's hard edge sits at 0.496, so an Offset of (fraction - 0.496) reveals exactly `fraction` of it.
 local BAR_EDGE = 0.496
-local STAT_MAX = { damage = 120, radius = 24, ammo = 5 }
+-- Each part of the screen slides in from (and back out to) this offset from its edge.
+local SLIDES: { [string]: UDim2 } = {
+	info_slot = UDim2.fromScale(-0.45, 0),
+	dock = UDim2.fromScale(0, 0.35),
+	action_button = UDim2.fromScale(0.35, 0),
+	close = UDim2.fromScale(0, -0.2),
+}
+local SLIDE_STEP = 0.05
+local TAG_POP = 0.6
 local STAT_NAMES = { "stat_damage", "stat_radius", "stat_ammo" }
+-- Upgrading happens right here on the Weapons tab: the stat rows show the next level's gain, the level track lights
+-- the levels reached, and the big button upgrades once the weapon has the XP (or the Robux SKIP buys the level).
+-- Level steps are coloured by state; `buttons_frame` can override each colour with an attribute of the same name.
+local TRACK_COLORS = {
+	ReachedColor = Color3.fromRGB(95, 200, 75),
+	NextColor = Color3.fromRGB(55, 140, 235),
+	ReadyColor = Color3.fromRGB(255, 185, 35),
+	LockedColor = Color3.fromRGB(52, 58, 76),
+	LockedTextColor = Color3.fromRGB(150, 158, 178),
+}
+-- A step's rim is its fill this much darker.
+local RIM_SHADE = 0.45
+-- The rarity name is a top-to-bottom gradient from its colour lightened this much down to the colour itself.
+local TIER_LIGHTEN = 0.55
+local GAIN_COLOR = "#8CFF5A"
+local FILL_SECONDS = 0.35
+local PIP_POP = 1.3
+-- A dropped reply must not lock the upgrade button for the rest of the session.
+local PENDING_TIMEOUT = 4
+local BAR_MASK = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0),
+	NumberSequenceKeypoint.new(0.494, 0),
+	NumberSequenceKeypoint.new(0.498, 1),
+	NumberSequenceKeypoint.new(1, 1),
+})
 local TABS = {
-	{ button = "first_button", id = "Weapons" },
-	{ button = "second_button", id = "Explosions" },
-	{ button = "third_button", id = "Emotes" },
+	{ button = "tab_weapons", id = "Weapons" },
+	{ button = "tab_explosions", id = "Explosions" },
+	{ button = "tab_emotes", id = "Emotes" },
 }
 
-type Stat = { label: string, value: string, fraction: number }
-
-type Showcase = {
+type Info = {
 	subtitle: string,
 	blurb: string,
-	stats: { Stat }?,
-	action: string,
+	detail: string,
+	stats: { WeaponView.Stat }?,
+	-- The same stats a level up, for a weapon that can still level.
+	nextStats: { WeaponView.Stat }?,
+	-- An unlocked weapon's level, which shows its level chip, track and XP row.
+	level: number?,
+	-- The big button's label, shown only when `onAction` gives it something to do.
+	action: string?,
 	onAction: (() -> ())?,
 }
 
@@ -76,47 +125,86 @@ type Entry = {
 	dimmed: boolean,
 	image: string?,
 	model: string?,
-	showcase: Showcase,
+	glyph: string?,
+	glyphColor: Color3?,
+	info: Info,
 }
 
-type Grid = { scroller: ScrollingFrame, layout: UIGridLayout, card: GuiObject, aspect: number }
+type StatUi = { root: GuiObject, title: TextLabel?, number: TextLabel?, mask: UIGradient?, nextMask: UIGradient? }
+type Pip = { item: GuiObject, isPip: boolean, fill: GuiObject?, text: TextLabel?, lock: GuiObject? }
+type Palette = { reached: Color3, next: Color3, ready: Color3, locked: Color3, lockedText: Color3 }
+type Upgrade = {
+	panel: GuiObject?,
+	track: GuiObject?,
+	pips: { Pip },
+	palette: Palette,
+	row: GuiObject?,
+	xpRow: GuiObject?,
+	xpText: TextLabel?,
+	xpMask: UIGradient?,
+	skip: GuiObject?,
+	skipText: TextLabel?,
+	press: Press?,
+	maxText: GuiObject?,
+}
 
-type StatUi = { root: GuiObject, title: TextLabel?, number: TextLabel?, mask: UIGradient? }
-
-type ShowcaseUi = {
-	glow: GuiObject?,
-	glowStroke: UIStroke?,
+type Details = {
+	card: GuiObject,
+	name: TextLabel?,
+	tier: TextLabel?,
+	tierGradient: UIGradient?,
+	heroIcon: ImageLabel?,
+	heroGlyph: TextLabel?,
+	glow: ImageLabel?,
+	blurb: TextLabel?,
+	statusStrip: GuiObject?,
+	status: TextLabel?,
+	lockIcon: GuiObject?,
+	ownedIcon: GuiObject?,
+	showcase: GuiObject?,
 	view: ViewportFrame?,
 	icon: ImageLabel?,
-	name: TextLabel?,
-	subtitle: TextLabel?,
-	blurb: TextLabel?,
+	glyph: TextLabel?,
 	statsFrame: GuiObject?,
 	stats: { StatUi },
-	button: GuiButton?,
-	buttonText: TextLabel?,
 }
 
-type Tab = { id: string, button: GuiObject, color: Color3 }
+type Press = { button: GuiButton, text: TextLabel?, color: Color3, inactive: Color3 }
+
+type Tab = { id: string, button: GuiButton, color: Color3, scale: UIScale }
 
 local WeaponsPanelController = {}
 
 local janitor = Janitor.new()
-local gridJanitor = Janitor.new()
+local stripJanitor = Janitor.new()
 local spinJanitor = Janitor.new()
 local root: GuiObject? = nil
 local countLabel: TextLabel? = nil
-local grid: Grid? = nil
-local showcase: ShowcaseUi = { stats = {} }
+local strip: WeaponView.Strip? = nil
+local details: Details? = nil
+-- While the range plays it shows through `range_window`, the rest of the screen covered by `range_view`'s backdrop.
+local rangeView: GuiObject? = nil
+local rangeWindow: GuiObject? = nil
+local actionUi: Press? = nil
+local rangeShown = false
 local tabs: { Tab } = {}
+local activeImage: string? = nil
+local inactiveImage: string? = nil
 local currentTab = "Weapons"
 local cosmetics: { [string]: any } = {}
 local entries: { Entry } = {}
 local cards: { [string]: GuiObject } = {}
 local selected: { [string]: string } = {}
+local shownCards = ""
+local showcaseModel: string? = nil
+local upgrade: Upgrade? = nil
+local pending = false
+local pendingToken = 0
+local hoveredId: string? = nil
 
+-- Searches the whole subtree, so the authored art can wrap the parts the code fills in.
 local function child(parent: Instance?, name: string): Instance?
-	return if parent then parent:FindFirstChild(name) else nil
+	return if parent then parent:FindFirstChild(name, true) else nil
 end
 
 local function textOf(parent: Instance?, name: string): TextLabel?
@@ -124,18 +212,88 @@ local function textOf(parent: Instance?, name: string): TextLabel?
 	return if found and found:IsA("TextLabel") then found else nil
 end
 
-local function setText(parent: Instance, name: string, text: string)
-	local found = textOf(parent, name)
-	if found then
-		found.Text = text
+local function guiOf(parent: Instance?, name: string): GuiObject?
+	local found = child(parent, name)
+	return if found and found:IsA("GuiObject") then found else nil
+end
+
+local function setText(label: TextLabel?, text: string, color: Color3?)
+	if not label then
+		return
+	end
+	label.Text = text
+	if color then
+		label.TextColor3 = color
 	end
 end
 
-local function colorOf(target: Instance): Color3
-	if target:IsA("ImageLabel") or target:IsA("ImageButton") then
-		return (target :: any).ImageColor3
+local function show(item: GuiObject?, visible: boolean)
+	if item then
+		item.Visible = visible
 	end
-	return if target:IsA("GuiObject") then target.BackgroundColor3 else WHITE
+end
+
+local function paintGlyph(label: TextLabel?, entry: Entry, visible: boolean)
+	if not label then
+		return
+	end
+	label.Visible = visible and entry.glyph ~= nil
+	label.Text = entry.glyph or ""
+	if entry.glyphColor then
+		label.TextColor3 = entry.glyphColor
+	end
+	label.TextTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
+end
+
+local function paintPress(ui: Press, enabled: boolean)
+	ui.button.Active = enabled
+	if ui.button:IsA("ImageButton") then
+		ui.button.ImageColor3 = if enabled then ui.color else ui.inactive
+	end
+end
+
+local function paintAction(entry: Entry?)
+	local ui = actionUi
+	if not ui then
+		return
+	end
+	local action = if entry and entry.info.onAction then entry.info.action else nil
+	ui.button.Visible = action ~= nil
+	if action then
+		paintPress(ui, true)
+		setText(ui.text, action)
+	end
+end
+
+local function fill(mask: UIGradient?, fraction: number)
+	if mask then
+		UiMotion.Fill(mask, Vector2.new(math.clamp(fraction, 0, 1) - BAR_EDGE, 0), FILL_SECONDS)
+	end
+end
+
+local function paintStats(ui: Details, stats: { WeaponView.Stat }?, nextStats: { WeaponView.Stat }?)
+	show(ui.statsFrame, stats ~= nil)
+	for index, row in ui.stats do
+		local stat = if stats then stats[index] else nil
+		row.root.Visible = stat ~= nil
+		if not stat then
+			continue
+		end
+		local after = if nextStats then nextStats[index] else nil
+		local gain = if after then (tonumber(after.value) or 0) - (tonumber(stat.value) or 0) else 0
+		setText(row.title, stat.label)
+		setText(row.number, if gain > 0 then `{stat.value} <font color="{GAIN_COLOR}">+{gain}</font>` else stat.value)
+		fill(row.mask, stat.fraction)
+		fill(row.nextMask, if after then after.fraction else stat.fraction)
+	end
+end
+
+local function levelOf(id: string): number
+	return Loader.WeaponLevelsController:GetLevel(id)
+end
+
+local function xpOf(id: string): number
+	return Loader.WeaponLevelsController:GetXp(id)
 end
 
 local function tint(target: Instance, color: Color3)
@@ -146,149 +304,192 @@ local function tint(target: Instance, color: Color3)
 	end
 end
 
-local function isCard(item: Instance): boolean
-	return item:IsA("GuiObject") and item:FindFirstChild(CARD_MARKER) ~= nil
-end
-
--- The grid's cell width is a share of the list; the height follows the card's aspect, so rows never leave gaps.
-local function sizeCells(layout: Grid)
-	local width = layout.scroller.AbsoluteWindowSize.X * layout.layout.CellSize.X.Scale
-	if width > 0 then
-		layout.layout.CellSize = UDim2.new(layout.layout.CellSize.X.Scale, 0, 0, width / layout.aspect)
-	end
-end
-
-local function captureGrid(scroller: ScrollingFrame): Grid?
-	local layout = scroller:FindFirstChildOfClass("UIGridLayout")
-	local template: GuiObject? = nil
-	for _, item in scroller:GetChildren() do
-		if isCard(item) then
-			template = template or item :: GuiObject
-		end
-	end
-	if not layout or not template then
-		return nil
-	end
-	local card = template:Clone()
-	for _, item in scroller:GetChildren() do
-		if isCard(item) then
-			item:Destroy()
-		end
-	end
-	local ratio = card:FindFirstChildOfClass("UIAspectRatioConstraint")
-	return {
-		scroller = scroller,
-		layout = layout,
-		card = card,
-		aspect = if ratio then ratio.AspectRatio else DEFAULT_CARD_ASPECT,
-	}
-end
-
--- Puts the weapon's authored model in a ViewportFrame, framed by its size; nil clears the frame.
-local function fillView(view: ViewportFrame, weaponId: string?, distance: number, yaw: number): Model?
-	for _, item in view:GetChildren() do
-		if item:IsA("Model") or item:IsA("Camera") then
-			item:Destroy()
-		end
-	end
-	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
-	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
-	local source = if weaponId and models then models:FindFirstChild(weaponId) else nil
-	if not source or not source:IsA("Model") then
-		return nil
-	end
-	local model = source:Clone()
-	model:PivotTo(CFrame.Angles(0, yaw, 0))
-	model.Parent = view
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = VIEW_FOV
-	local extents = model:GetExtentsSize()
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, math.max(extents.X, extents.Y, extents.Z) * distance), Vector3.zero)
-	camera.Parent = view
-	view.CurrentCamera = camera
-	return model
-end
-
-local function paintButton(text: string, enabled: boolean)
-	local button = showcase.button
-	if button then
-		tint(button, if enabled then WHITE else DISABLED_BUTTON_COLOR)
-		button.AutoButtonColor = enabled
-	end
-	if showcase.buttonText then
-		showcase.buttonText.Text = text
-	end
-end
-
-local function paintStats(stats: { Stat }?)
-	if showcase.statsFrame then
-		showcase.statsFrame.Visible = stats ~= nil
-	end
-	for index, ui in showcase.stats do
-		local stat = if stats then stats[index] else nil
-		ui.root.Visible = stat ~= nil
-		if not stat then
+-- Reached levels are green, the next one blue (gold READY! once it can be bought), and the ones after it locked;
+-- a link between two reached levels is lit.
+local function paintTrack(ui: Upgrade, level: number, ready: boolean)
+	local palette = ui.palette
+	local seen = 0
+	for _, pip in ui.pips do
+		if not pip.isPip then
+			pip.item.Visible = seen >= 1 and seen < WeaponUpgradeConfig.MaxLevel
+			tint(pip.item, if seen < level then palette.reached else palette.locked)
 			continue
 		end
-		if ui.title then
-			ui.title.Text = stat.label
+		seen += 1
+		pip.item.Visible = seen <= WeaponUpgradeConfig.MaxLevel
+		local isNext = seen == level + 1
+		local locked = seen > level + 1
+		local color = if seen <= level
+			then palette.reached
+			elseif isNext and ready then palette.ready
+			elseif isNext then palette.next
+			else palette.locked
+		if pip.fill then
+			tint(pip.fill, color)
 		end
-		if ui.number then
-			ui.number.Text = stat.value
-		end
-		if ui.mask then
-			ui.mask.Offset = Vector2.new(math.clamp(stat.fraction, 0, 1) - BAR_EDGE, 0)
-		end
+		tint(pip.item, color:Lerp(BLACK, RIM_SHADE))
+		show(pip.lock, locked)
+		setText(pip.text, if isNext and ready then "READY!" else `LV {seen}`, if locked then palette.lockedText else WHITE)
 	end
 end
 
-local function paintShowcase(entry: Entry?)
-	spinJanitor:Cleanup()
-	local view, icon = showcase.view, showcase.icon
-	if not entry then
-		if view then
-			fillView(view, nil, SHOWCASE_DISTANCE, 0)
-		end
+-- An unlocked weapon shows its level chip, track and XP row with the Robux SKIP, and the upgrade button in the XP
+-- row's place once it has the XP; anything else hides them.
+local function paintUpgrade(entry: Entry)
+	local ui = upgrade
+	if not ui then
 		return
 	end
-	local info = entry.showcase
-	if showcase.name then
-		showcase.name.Text = string.upper(entry.name)
+	local level = if currentTab == "Weapons" then entry.info.level else nil
+	show(ui.panel, level ~= nil)
+	show(ui.track, level ~= nil)
+	show(ui.row, level ~= nil)
+	if not level then
+		return
 	end
-	if showcase.subtitle then
-		showcase.subtitle.Text = info.subtitle
-		showcase.subtitle.TextColor3 = entry.color
+	local id = entry.id
+	local needed = WeaponLevel.XpForNext(level)
+	local xp = xpOf(id)
+	local ready = needed ~= nil and xp >= needed
+	paintTrack(ui, level, ready)
+	show(ui.maxText, needed == nil)
+	show(ui.xpRow, needed ~= nil and not ready)
+	if needed then
+		setText(ui.xpText, `{Format.Comma(xp)}/{Format.Comma(needed)}`)
+		fill(ui.xpMask, xp / needed)
 	end
-	if showcase.blurb then
-		showcase.blurb.Text = info.blurb
+	local step = WeaponUpgradeConfig.Levels[level + 1]
+	show(ui.skip, not ready and step ~= nil and step.robux ~= nil)
+	if step and step.robux then
+		setText(ui.skipText, `SKIP {Format.Comma(step.robux)}`)
 	end
-	if showcase.glow then
-		showcase.glow.BackgroundColor3 = entry.color
-		showcase.glow.BackgroundTransparency = GLOW_TRANSPARENCY
+	local press = ui.press
+	if press then
+		press.button.Visible = ready
+		paintPress(press, not pending)
+		setText(press.text, if pending then "UPGRADING..." else `UPGRADE TO LV {level + 1}`)
 	end
-	if showcase.glowStroke then
-		showcase.glowStroke.Color = entry.color
-	end
-	paintStats(info.stats)
-	paintButton(info.action, info.onAction ~= nil)
+end
 
-	local model = if view then fillView(view, entry.model, SHOWCASE_DISTANCE, 0) else nil
-	if view then
-		view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
+-- The model is only swapped when the shown weapon changes, so a refresh does not restart its spin.
+local function showcaseView(modelId: string?): boolean
+	local view = details and details.view
+	if not view then
+		return false
 	end
+	if modelId ~= nil and modelId == showcaseModel then
+		return view:FindFirstChildOfClass("Model") ~= nil
+	end
+	showcaseModel = modelId
+	spinJanitor:Cleanup()
+	local model = WeaponView.Fill(view, modelId, SHOWCASE_DISTANCE, 0)
+	if model then
+		spinJanitor:Add(WeaponView.Spin(model), "Disconnect")
+	end
+	return model ~= nil
+end
+
+-- While the lobby range plays the selection (a weapon's shot, an explosion's blast or an emote's pop), the info card
+-- drops its showcase.
+local function rangeLive(): boolean
+	local range = Loader.WeaponRangeController
+	local frame = root
+	return frame ~= nil and frame.Visible and range ~= nil and range:Available()
+end
+
+local function showRangeView(on: boolean)
+	local view = rangeView
+	if not view or rangeShown == on then
+		return
+	end
+	rangeShown = on
+	-- Shown at once, so nothing behind it flashes while the camera cuts to the range; it fades on the way out.
+	UiMotion.Reveal(view, on, if on then 0 else nil)
+	local tag = if on and rangeWindow then rangeWindow:FindFirstChild("live_tag") else nil
+	if tag and tag:IsA("GuiObject") then
+		UiMotion.Pop(tag, TAG_POP)
+	end
+end
+
+local function syncRange(entry: Entry?)
+	local range = Loader.WeaponRangeController
+	if not range then
+		return
+	end
+	local live = entry ~= nil and rangeLive()
+	showRangeView(live)
+	if not entry or not live then
+		range:Hide(PANEL_NAME)
+	elseif currentTab == "Explosions" then
+		range:ShowExplosion(PANEL_NAME, entry.id, rangeWindow)
+	elseif currentTab == "Emotes" then
+		range:ShowEmote(PANEL_NAME, entry.id, rangeWindow)
+	else
+		range:Show(PANEL_NAME, entry.id, rangeWindow)
+	end
+end
+
+local function paintShowcase(ui: Details, entry: Entry)
+	-- A weapon already shows its render in the header and plays in the range, so its showcase stays empty.
+	local live = rangeLive() or (currentTab == "Weapons" and entry.image ~= nil)
+	local hasModel = showcaseView(if live then nil else entry.model)
+	if ui.view then
+		ui.view.Visible = hasModel
+		ui.view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
+	end
+	local hasIcon = not live and not hasModel and entry.image ~= nil
+	local icon = ui.icon
 	if icon then
 		icon.Image = entry.image or ""
-		icon.Visible = model == nil and entry.image ~= nil
+		icon.Visible = hasIcon
 		icon.ImageTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
 	end
-	if model then
-		local started = os.clock()
-		local bob = BOB_HEIGHT * model:GetExtentsSize().Y
-		spinJanitor:Add(RunService.RenderStepped:Connect(function()
-			local t = os.clock() - started
-			model:PivotTo(CFrame.new(0, math.sin(t * BOB_SPEED) * bob, 0) * CFrame.Angles(0, t * SPIN_SPEED, 0))
-		end), "Disconnect")
+	local hasGlyph = not live and not hasModel and entry.glyph ~= nil
+	paintGlyph(ui.glyph, entry, hasGlyph)
+	show(ui.showcase, hasModel or hasIcon or hasGlyph)
+end
+
+local function paintDetails(entry: Entry?)
+	local ui = details
+	paintAction(entry)
+	if not ui then
+		return
 	end
+	ui.card.Visible = entry ~= nil
+	if not entry then
+		showcaseView(nil)
+		syncRange(nil)
+		return
+	end
+	local info = entry.info
+	setText(ui.name, string.upper(entry.name))
+	local tierColor = if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color
+	if ui.tierGradient then
+		setText(ui.tier, info.subtitle, WHITE)
+		ui.tierGradient.Color = ColorSequence.new(tierColor:Lerp(WHITE, TIER_LIGHTEN), tierColor)
+	else
+		setText(ui.tier, info.subtitle, tierColor)
+	end
+	if ui.glow then
+		ui.glow.ImageColor3 = entry.color
+	end
+	local heroIcon = ui.heroIcon
+	if heroIcon then
+		heroIcon.Image = entry.image or ""
+		heroIcon.Visible = entry.image ~= nil
+		heroIcon.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
+	end
+	paintGlyph(ui.heroGlyph, entry, entry.image == nil)
+	setText(ui.blurb, info.blurb)
+	-- A weapon's level reads from its chip and level panel, so the status strip is only for everything else.
+	show(ui.statusStrip, info.level == nil)
+	setText(ui.status, info.detail)
+	show(ui.lockIcon, entry.dimmed)
+	show(ui.ownedIcon, not entry.dimmed)
+	paintStats(ui, info.stats, info.nextStats)
+	paintUpgrade(entry)
+	paintShowcase(ui, entry)
+	syncRange(entry)
 end
 
 local function entryById(id: string?): Entry?
@@ -300,12 +501,39 @@ local function entryById(id: string?): Entry?
 	return nil
 end
 
+-- The selected card has a solid outline; a hovered one lightens and shows it faintly.
+local function paintFrame(card: GuiObject, entry: Entry)
+	local hovered = hoveredId == entry.id
+	local chosen = selected[currentTab] == entry.id
+	local base = if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color
+	if card:IsA("ImageButton") or card:IsA("ImageLabel") then
+		(card :: any).ImageColor3 = if hovered then base:Lerp(WHITE, CARD_HOVER_LIGHTEN) else base
+	end
+	local stroke = card:FindFirstChild("select_stroke")
+	if stroke and stroke:IsA("UIStroke") then
+		stroke.Enabled = chosen or hovered
+		stroke.Transparency = if chosen then 0 else CARD_HOVER_STROKE
+	end
+end
+
 local function markSelected()
-	local current = selected[currentTab]
 	for id, card in cards do
-		local stroke = card:FindFirstChild("select_stroke")
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Enabled = id == current
+		local entry = entryById(id)
+		if entry then
+			paintFrame(card, entry)
+		end
+	end
+end
+
+-- Touch never sends MouseLeave, so the last hovered card is repainted when another takes over.
+local function setHovered(id: string?)
+	local previous = hoveredId
+	hoveredId = id
+	for _, key in { previous, id } do
+		local card = if key then cards[key] else nil
+		local entry = entryById(key)
+		if card and entry then
+			paintFrame(card, entry)
 		end
 	end
 end
@@ -313,29 +541,58 @@ end
 local function selectEntry(id: string)
 	selected[currentTab] = id
 	markSelected()
-	paintShowcase(entryById(id))
+	paintDetails(entryById(id))
 end
 
-local function onCardClicked(entry: Entry, card: GuiObject)
+local function pick(id: string)
+	if selected[currentTab] == id then
+		return
+	end
+	selectEntry(id)
+	local layout, card = strip, cards[id]
+	if layout and card then
+		UiMotion.Pop(card, CARD_POP)
+		WeaponView.ScrollTo(layout.scroller, card)
+	end
+	local name = details and details.name
+	if name then
+		UiMotion.Pop(name, NAME_POP)
+	end
+end
+
+local function step(delta: number)
+	local count = #entries
+	if count == 0 then
+		return
+	end
+	local index = 1
+	for i, entry in entries do
+		if entry.id == selected[currentTab] then
+			index = i
+		end
+	end
+	pick(entries[(index - 1 + delta) % count + 1].id)
+end
+
+local function onCardClicked(entry: Entry)
 	if selected[currentTab] == entry.id then
-		local action = entry.showcase.onAction
+		local action = entry.info.onAction
 		if action then
 			action()
 		end
 		return
 	end
-	UiMotion.Pop(card, 1.08)
-	selectEntry(entry.id)
+	pick(entry.id)
 end
 
 local function paintCard(card: GuiObject, entry: Entry)
-	setText(card, "weapon_name", string.upper(entry.name))
-	setText(card, "weapon_lvl", entry.status)
-	tint(card, if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color)
+	setText(textOf(card, "weapon_name"), string.upper(entry.name))
+	setText(textOf(card, "weapon_lvl"), entry.status)
+	paintFrame(card, entry)
 	local view = child(card, "weapon_view")
-	local model = if view and view:IsA("ViewportFrame") then fillView(view, entry.model, CARD_DISTANCE, CARD_YAW) else nil
+	local hasModel = false
 	if view and view:IsA("ViewportFrame") then
-		view.Visible = model ~= nil
+		hasModel = view.Visible
 		view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
 	end
 	local icon = child(card, "weapon_icon")
@@ -343,46 +600,75 @@ local function paintCard(card: GuiObject, entry: Entry)
 		if entry.image then
 			icon.Image = entry.image
 		end
-		icon.Visible = model == nil
+		icon.Visible = not hasModel and entry.glyph == nil
 		icon.ImageTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
 	end
-	local lock = child(card, "lock_icon")
-	if lock and lock:IsA("GuiObject") then
-		lock.Visible = entry.dimmed
+	paintGlyph(textOf(card, "glyph_text"), entry, true)
+	show(guiOf(card, "lock_icon"), entry.dimmed)
+end
+
+local function bindCard(card: GuiObject, entry: Entry)
+	local view = child(card, "weapon_view")
+	if view and view:IsA("ViewportFrame") then
+		-- A weapon with a render shows the picture; its 3D model is the fallback.
+		view.Visible = entry.image == nil and WeaponView.Fill(view, entry.model, CARD_DISTANCE, CARD_YAW) ~= nil
 	end
+	local id = entry.id
+	UiMotion.Hoverable(card, 1, CARD_PRESS)
+	stripJanitor:Add(card.MouseEnter:Connect(function()
+		setHovered(id)
+	end), "Disconnect")
+	stripJanitor:Add(card.MouseLeave:Connect(function()
+		if hoveredId == id then
+			setHovered(nil)
+		end
+	end), "Disconnect")
 	local pressedAt: Vector3? = nil
-	card.InputBegan:Connect(function(input: InputObject)
+	stripJanitor:Add(card.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			pressedAt = input.Position
 		end
-	end)
-	card.InputEnded:Connect(function(input: InputObject)
+	end), "Disconnect")
+	stripJanitor:Add(card.InputEnded:Connect(function(input: InputObject)
 		local start = pressedAt
 		pressedAt = nil
 		local kind = input.UserInputType
 		local pointer = kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
-		if pointer and start and (input.Position - start).Magnitude <= CLICK_SLOP then
-			onCardClicked(entry, card)
+		local current = entryById(id)
+		if pointer and start and current and (input.Position - start).Magnitude <= CLICK_SLOP then
+			onCardClicked(current)
 		end
-	end)
+	end), "Disconnect")
 end
 
-local function fillGrid()
-	gridJanitor:Cleanup()
-	table.clear(cards)
-	local layout = grid
+-- Cards are only rebuilt when the tab's list changes, so the replies to the requests made on open repaint them
+-- in place instead of flickering the strip and cutting its stagger short.
+local function fillStrip()
+	local layout = strip
 	if not layout then
 		return
 	end
-	for index, entry in entries do
-		local card = layout.card:Clone()
-		card.Name = `card_{index}`
-		card.LayoutOrder = index
-		paintCard(card, entry)
-		card.Parent = layout.scroller
-		gridJanitor:Add(card, "Destroy")
-		cards[entry.id] = card
+	local ids = {}
+	for _, entry in entries do
+		table.insert(ids, entry.id)
+	end
+	local key = `{currentTab}:{table.concat(ids, ",")}`
+	if key ~= shownCards then
+		shownCards = key
+		stripJanitor:Cleanup()
+		table.clear(cards)
+		for index, entry in entries do
+			local card = CardKit.Clone(layout.card, layout.scroller, index, stripJanitor)
+			bindCard(card, entry)
+			cards[entry.id] = card
+		end
+	end
+	for _, entry in entries do
+		local card = cards[entry.id]
+		if card then
+			paintCard(card, entry)
+		end
 	end
 end
 
@@ -394,25 +680,31 @@ local function isUnlocked(id: string): boolean
 	return (not weapon.paid and weapon.unlockLevel <= ArenaArsenal.level) or ArenaArsenal.unlocked[id] == true
 end
 
-local function rarityName(id: string): string
-	local weapon = WeaponConfig.Weapons[id]
-	return string.upper(if weapon then weapon.rarity else "")
+local render: () -> ()
+
+local function notify(text: string, kind: string)
+	local notifications = Loader.NotificationController
+	if notifications then
+		notifications:Show(text, kind)
+	end
 end
 
-local function weaponStats(weapon: WeaponConfig.Weapon, level: number): { Stat }
-	local damageMul, blastMul = WeaponLevel.Multipliers(weapon.id, level)
-	local damage = math.floor(weapon.maxDamage * damageMul + 0.5)
-	local radius = math.floor(weapon.radius * blastMul + 0.5)
-	local ammo = weapon.ammo
-	return {
-		{ label = "DAMAGE", value = tostring(damage), fraction = damage / STAT_MAX.damage },
-		{ label = "RADIUS", value = tostring(radius), fraction = radius / STAT_MAX.radius },
-		{
-			label = "AMMO",
-			value = if ammo then tostring(ammo) else "INF",
-			fraction = if ammo then ammo / STAT_MAX.ammo else 1,
-		},
-	}
+local function requestUpgrade(id: string)
+	local needed = WeaponLevel.XpForNext(levelOf(id))
+	if pending or not needed or xpOf(id) < needed then
+		return
+	end
+	pending = true
+	pendingToken += 1
+	local token = pendingToken
+	task.delay(PENDING_TIMEOUT, function()
+		if pendingToken == token then
+			pending = false
+			render()
+		end
+	end)
+	UpgradeWeapon:Fire({ weaponId = id })
+	render()
 end
 
 local function weaponEntries(): ({ Entry }, string)
@@ -426,25 +718,27 @@ local function weaponEntries(): ({ Entry }, string)
 		if unlocked then
 			unlockedCount += 1
 		end
-		local lockedText = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
+		local lockedTag = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
+		local lockedDetail = if weapon.paid then "WIN IT FROM WAR CRATES" else `REACH LEVEL {weapon.unlockLevel}`
+		local needed = WeaponLevel.XpForNext(level)
+		local ready = needed ~= nil and xpOf(id) >= needed
 		table.insert(list, {
 			id = id,
 			name = weapon.name,
-			status = if unlocked then `LV {level}/{WeaponUpgradeConfig.MaxLevel}` else lockedText,
+			status = if not unlocked then lockedTag
+				elseif ready then "READY!"
+				else `LV {level}/{WeaponUpgradeConfig.MaxLevel}`,
 			color = ArenaArsenal.RarityColor(id),
 			dimmed = not unlocked,
 			image = if icon ~= "" then icon else nil,
 			model = id,
-			showcase = {
-				subtitle = if unlocked then `{rarityName(id)}  |  LV {level}` else rarityName(id),
+			info = {
+				subtitle = string.upper(weapon.rarity),
 				blurb = weapon.blurb,
-				stats = weaponStats(weapon, level),
-				action = if unlocked then "UPGRADE" else lockedText,
-				onAction = if unlocked
-					then function()
-						Loader.WeaponBaseController:Show(id)
-					end
-					else nil,
+				detail = if unlocked then `LEVEL {level} OF {WeaponUpgradeConfig.MaxLevel}` else lockedDetail,
+				stats = WeaponView.Stats(weapon, level),
+				nextStats = if unlocked and needed then WeaponView.Stats(weapon, level + 1) else nil,
+				level = if unlocked then level else nil,
 			},
 		})
 	end
@@ -483,16 +777,23 @@ local function explosionEntries(): ({ Entry }, string)
 		if owned then
 			ownedCount += 1
 		end
+		local glyph, glyphColor = CardKit.BlastGlyphs(id)
+		local lockedDetail = if explosion.unlockLevel
+			then `REACH LEVEL {explosion.unlockLevel}`
+			else "WIN IT FROM BLAST CRATES"
 		table.insert(list, {
 			id = id,
 			name = explosion.name,
 			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else "LOCKED",
 			color = SkinConfig.TierColors[explosion.tier] or WHITE,
 			dimmed = not owned,
-			showcase = {
+			glyph = if glyph ~= "" then glyph else nil,
+			glyphColor = glyphColor,
+			info = {
 				subtitle = string.upper(explosion.tier),
 				blurb = explosion.description,
-				action = if equipped then "EQUIPPED" elseif owned then "EQUIP" else "LOCKED",
+				detail = if equipped then "EQUIPPED" elseif owned then "OWNED" else lockedDetail,
+				action = "EQUIP",
 				onAction = if owned and not equipped
 					then function()
 						EquipLoadout:Fire({ kind = "Explosion", id = id })
@@ -506,25 +807,25 @@ end
 
 local function emoteEntries(): ({ Entry }, string)
 	local list: { Entry } = {}
-	for index, sticker in StickerConfig.List do
+	for _, sticker in StickerConfig.List do
 		table.insert(list, {
 			id = sticker.id,
-			name = `Sticker {index}`,
+			name = sticker.name,
 			status = "OWNED",
 			color = WeaponConfig.Rarities[1].color,
 			dimmed = false,
 			image = sticker.image,
-			showcase = {
+			info = {
 				subtitle = "EMOTE",
-				blurb = "Send it from the sticker button during a match.",
-				action = "OWNED",
+				blurb = sticker.blurb,
+				detail = "OWNED",
 			},
 		})
 	end
 	return list, `{#list} EMOTES`
 end
 
-local function render()
+function render()
 	local frame = root
 	if not frame or not frame.Visible then
 		return
@@ -537,10 +838,8 @@ local function render()
 	else
 		entries, count = weaponEntries()
 	end
-	if countLabel then
-		countLabel.Text = count
-	end
-	fillGrid()
+	setText(countLabel, count)
+	fillStrip()
 	local current = selected[currentTab]
 	if not entryById(current) then
 		local first = entries[1]
@@ -555,20 +854,43 @@ local function render()
 	if current then
 		selectEntry(current)
 	else
-		paintShowcase(nil)
+		paintDetails(nil)
+	end
+end
+
+local function paintTabs()
+	for _, tab in tabs do
+		local active = tab.id == currentTab
+		local outline = tab.button:FindFirstChild(ACTIVE_OUTLINE_NAME)
+		if outline and outline:IsA("UIStroke") then
+			outline.Enabled = active
+		end
+		if tab.button:IsA("ImageButton") then
+			local image = if active then activeImage else inactiveImage
+			if image then
+				tab.button.Image = image
+			else
+				local color = if active then tab.color else tab.color:Lerp(BLACK, INACTIVE_TAB_DARKEN)
+				TweenService:Create(tab.button, TAB_TWEEN, { ImageColor3 = color }):Play()
+			end
+		end
+		TweenService:Create(tab.scale, TAB_TWEEN, { Scale = if active then 1 else INACTIVE_TAB_SCALE }):Play()
 	end
 end
 
 local function selectTab(id: string)
 	currentTab = id
-	for _, tab in tabs do
-		tint(tab.button, if tab.id == id then tab.color else tab.color:Lerp(BLACK, TAB_DIM))
-	end
-	render()
-	local layout = grid
+	paintTabs()
+	local layout = strip
 	if layout then
 		layout.scroller.CanvasPosition = Vector2.zero
+	end
+	render()
+	if layout then
 		UiMotion.StaggerChildren(layout.scroller)
+		WeaponView.ScrollSoon(layout.scroller, function()
+			return cards[selected[currentTab]]
+		end)
 	end
 end
 
@@ -583,104 +905,338 @@ local function open()
 	selectTab(currentTab)
 end
 
+local function slides(): { UiMotion.Slide }
+	local list: { UiMotion.Slide } = {}
+	local frame = root
+	for name, from in SLIDES do
+		local part = guiOf(frame, name)
+		if part then
+			table.insert(list, { target = part, from = from, delay = #list * SLIDE_STEP })
+		end
+	end
+	return list
+end
+
 local function close()
 	if root then
 		root.Visible = false
 	end
 	spinJanitor:Cleanup()
-	gridJanitor:Cleanup()
+	stripJanitor:Cleanup()
 	table.clear(cards)
+	shownCards = ""
+	showcaseModel = nil
+	syncRange(nil)
 end
 
-local function bindTabs(buttonFrame: Instance?)
-	if not buttonFrame then
+local function bindTabs(tabsFrame: Instance?)
+	if not tabsFrame then
 		return
 	end
+	local active, inactive = tabsFrame:GetAttribute(ACTIVE_IMAGE_ATTRIBUTE), tabsFrame:GetAttribute(INACTIVE_IMAGE_ATTRIBUTE)
+	activeImage = if type(active) == "string" and active ~= "" then active else nil
+	inactiveImage = if type(inactive) == "string" and inactive ~= "" then inactive else nil
 	for _, spec in TABS do
-		local button = buttonFrame:FindFirstChild(spec.button)
-		if button and button:IsA("GuiButton") then
-			table.insert(tabs, { id = spec.id, button = button :: GuiObject, color = colorOf(button) })
-			janitor:Add(button.Activated:Connect(function()
-				selectTab(spec.id)
-			end), "Disconnect")
+		local button = tabsFrame:FindFirstChild(spec.button)
+		if not button or not button:IsA("GuiButton") then
+			continue
 		end
+		-- Its own UIScale also keeps UiMotion's hover grow off the tab, as on the garage tabs.
+		local scale = button:FindFirstChildOfClass("UIScale")
+		if not scale then
+			local created = Instance.new("UIScale")
+			created.Name = "Tab"
+			created.Parent = button
+			scale = created
+		end
+		table.insert(tabs, {
+			id = spec.id,
+			button = button,
+			color = if button:IsA("ImageButton") then button.ImageColor3 else WHITE,
+			scale = scale :: UIScale,
+		})
+		janitor:Add(button.Activated:Connect(function()
+			selectTab(spec.id)
+		end), "Disconnect")
 	end
 end
 
-local function bindShowcase(preview: Instance?)
-	local glow = child(preview, "preview_glow")
-	local view = child(preview, "preview_view")
-	local icon = child(preview, "preview_icon")
-	local statsFrame = child(preview, "preview_stats")
-	local button = child(preview, "preview_button")
-	showcase.glow = if glow and glow:IsA("GuiObject") then glow else nil
-	local glowStroke = glow and glow:FindFirstChildOfClass("UIStroke")
-	showcase.glowStroke = glowStroke
-	showcase.view = if view and view:IsA("ViewportFrame") then view else nil
-	showcase.icon = if icon and icon:IsA("ImageLabel") then icon else nil
-	showcase.name = textOf(preview, "preview_name")
-	showcase.subtitle = textOf(preview, "preview_rarity")
-	showcase.blurb = textOf(preview, "preview_blurb")
-	showcase.statsFrame = if statsFrame and statsFrame:IsA("GuiObject") then statsFrame else nil
+local function barMask(row: Instance, name: string): UIGradient?
+	local bar = child(row, "ProgressBar/barbkg")
+	local target = bar and bar:FindFirstChild(name)
+	if not target then
+		return nil
+	end
+	local mask = target:FindFirstChildWhichIsA("UIGradient") or UiTheme.New("UIGradient", { Name = "Fill" }, target)
+	mask.Transparency = BAR_MASK
+	mask.Rotation = 0
+	mask.Offset = Vector2.new(-BAR_EDGE, 0)
+	return mask
+end
+
+-- The level track's pips and the arrows between them, in their authored order.
+local function bindPips(track: Instance?): { Pip }
+	local items: { GuiObject } = {}
+	local children: { Instance } = if track then track:GetChildren() else {}
+	for _, item in children do
+		if item:IsA("GuiObject") and (item.Name == "button_background" or item.Name == "next_text") then
+			table.insert(items, item)
+		end
+	end
+	table.sort(items, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	local pips: { Pip } = {}
+	for _, item in items do
+		local button = item:FindFirstChild("level_button")
+		local lock = button and button:FindFirstChild("lock_icon")
+		table.insert(pips, {
+			item = item,
+			isPip = item.Name == "button_background",
+			fill = if button and button:IsA("GuiObject") then button else nil,
+			text = textOf(button, "button_text"),
+			lock = if lock and lock:IsA("GuiObject") then lock else nil,
+		})
+	end
+	return pips
+end
+
+local function paletteOf(track: Instance?): Palette
+	local function color(name: string): Color3
+		local value = if track then track:GetAttribute(name) else nil
+		return if typeof(value) == "Color3" then value else TRACK_COLORS[name]
+	end
+	return {
+		reached = color("ReachedColor"),
+		next = color("NextColor"),
+		ready = color("ReadyColor"),
+		locked = color("LockedColor"),
+		lockedText = color("LockedTextColor"),
+	}
+end
+
+-- The usual hover grow and press squash, bound before UiMotion.Buttons(frame) so it is not bound twice.
+local function bindPress(button: GuiButton): Press
+	local inactive = button:GetAttribute(INACTIVE_COLOR_ATTRIBUTE)
+	button.AutoButtonColor = false
+	UiMotion.Hoverable(button)
+	local scale = button:FindFirstChildOfClass("UIScale")
+	-- A button hidden under the mouse never gets MouseLeave, so it would come back grown.
+	janitor:Add(button:GetPropertyChangedSignal("Visible"):Connect(function()
+		if scale and not button.Visible then
+			scale.Scale = 1
+		end
+	end), "Disconnect")
+	return {
+		button = button,
+		text = textOf(button, "button_text"),
+		color = if button:IsA("ImageButton") then button.ImageColor3 else WHITE,
+		inactive = if typeof(inactive) == "Color3" then inactive else DEFAULT_INACTIVE_COLOR,
+	}
+end
+
+local function bindUpgrade(card: GuiObject): Upgrade
+	local row = guiOf(card, "upgrade_buttons")
+	local xpRow = guiOf(row, "xp_row")
+	local skip = guiOf(row, "upgrade_button_red")
+	if skip and skip:IsA("GuiButton") then
+		janitor:Add(skip.Activated:Connect(function()
+			local id = selected.Weapons
+			if currentTab == "Weapons" and id and WeaponLevel.XpForNext(levelOf(id)) then
+				PromptProduct:Fire({ kind = "weaponUpgrade", weaponId = id })
+			end
+		end), "Disconnect")
+	end
+	local found = child(row, "upgrade_button")
+	local press = if found and found:IsA("GuiButton") then bindPress(found) else nil
+	if press then
+		janitor:Add(press.button.Activated:Connect(function()
+			local id = selected.Weapons
+			if currentTab == "Weapons" and id then
+				requestUpgrade(id)
+			end
+		end), "Disconnect")
+	end
+	local track = guiOf(card, "buttons_frame")
+	return {
+		panel = guiOf(card, "level_panel"),
+		track = track,
+		pips = bindPips(track),
+		palette = paletteOf(track),
+		row = row,
+		xpRow = xpRow,
+		xpText = textOf(xpRow, "info_number"),
+		xpMask = if xpRow then barMask(xpRow, "BarMoving") else nil,
+		skip = skip,
+		skipText = textOf(skip, "button_text"),
+		press = press,
+		maxText = guiOf(row, "max_text"),
+	}
+end
+
+local function celebrate(weaponId: string, level: number)
+	local ui = upgrade
+	if not ui or currentTab ~= "Weapons" or selected.Weapons ~= weaponId then
+		return
+	end
+	local seen = 0
+	for _, pip in ui.pips do
+		if pip.isPip then
+			seen += 1
+			if seen == level then
+				UiMotion.Pop(pip.item, PIP_POP)
+			end
+		end
+	end
+	local card = cards[weaponId]
+	if card then
+		UiMotion.Pop(card, CARD_POP)
+	end
+end
+
+local function onUpgradeResult(data: any)
+	if type(data) ~= "table" then
+		return
+	end
+	pending = false
+	pendingToken += 1
+	render()
+	if data.ok ~= true then
+		notify(tostring(data.reason or "Upgrade failed"), "error")
+		return
+	end
+	local weapon = if type(data.weaponId) == "string" then WeaponConfig.Weapons[data.weaponId] else nil
+	if not weapon then
+		return
+	end
+	local level = tonumber(data.level) or levelOf(weapon.id)
+	notify(`{weapon.name} upgraded to LVL {level}`, "success")
+	if root and root.Visible then
+		celebrate(weapon.id, level)
+	end
+end
+
+local function bindDetails(card: GuiObject): Details
+	local view = child(card, "preview_view")
+	-- The sample model left in the showcase for editing in Studio must never show in game.
+	if view and view:IsA("ViewportFrame") then
+		WeaponView.Fill(view, nil, SHOWCASE_DISTANCE, 0)
+	end
+	local icon = child(card, "preview_icon")
+	local heroIcon = child(card, "hero_icon")
+	local glow = child(card, "glow")
+	local statsFrame = guiOf(card, "stats")
+	local stats: { StatUi } = {}
 	for _, name in STAT_NAMES do
-		local row = child(statsFrame, name)
-		if not row or not row:IsA("GuiObject") then
+		local row = guiOf(statsFrame, name)
+		if not row then
 			continue
 		end
 		local bar = child(child(row, "ProgressBar/barbkg"), "BarMoving")
-		local mask = bar and bar:FindFirstChildWhichIsA("UIGradient")
-		table.insert(showcase.stats, {
+		local number = textOf(row, "info_number")
+		if number then
+			number.RichText = true
+		end
+		table.insert(stats, {
 			root = row,
 			title = textOf(row, "info_text"),
-			number = textOf(row, "info_number"),
-			mask = mask,
+			number = number,
+			mask = bar and bar:FindFirstChildWhichIsA("UIGradient"),
+			nextMask = barMask(row, "BarNext"),
 		})
 	end
+	local statusStrip = guiOf(card, "status_strip")
+	local tier = textOf(card, "tier_text")
+	return {
+		card = card,
+		name = textOf(card, "name_text"),
+		tier = tier,
+		tierGradient = if tier then tier:FindFirstChildOfClass("UIGradient") else nil,
+		heroIcon = if heroIcon and heroIcon:IsA("ImageLabel") then heroIcon else nil,
+		heroGlyph = textOf(card, "hero_glyph"),
+		glow = if glow and glow:IsA("ImageLabel") then glow else nil,
+		blurb = textOf(card, "blurb_text"),
+		statusStrip = statusStrip,
+		status = textOf(statusStrip, "status_text"),
+		lockIcon = guiOf(statusStrip, "lock_icon"),
+		ownedIcon = guiOf(statusStrip, "owned_icon"),
+		showcase = guiOf(card, "showcase"),
+		view = if view and view:IsA("ViewportFrame") then view else nil,
+		icon = if icon and icon:IsA("ImageLabel") then icon else nil,
+		glyph = textOf(card, "preview_glyph"),
+		statsFrame = statsFrame,
+		stats = stats,
+	}
+end
+
+local function bindAction(button: Instance?)
+	if not button or not button:IsA("GuiButton") then
+		return
+	end
+	actionUi = bindPress(button)
+	janitor:Add(button.Activated:Connect(function()
+		local entry = entryById(selected[currentTab])
+		local action = if entry then entry.info.onAction else nil
+		if action then
+			action()
+		end
+	end), "Disconnect")
+end
+
+local function connectButton(frame: Instance, name: string, onClick: () -> ())
+	local button = child(frame, name)
 	if button and button:IsA("GuiButton") then
-		showcase.button = button
-		showcase.buttonText = textOf(button, "button_text")
-		janitor:Add(button.Activated:Connect(function()
-			local entry = entryById(selected[currentTab])
-			local action = if entry then entry.showcase.onAction else nil
-			if action then
-				action()
-			end
-		end), "Disconnect")
+		janitor:Add(button.Activated:Connect(onClick), "Disconnect")
 	end
 end
 
 local function bind(): boolean
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui:FindFirstChild(ROOT_NAME)
-	local background = frame and frame:FindFirstChild("background")
-	local scroller = background and background:FindFirstChild("weapons_scrolling")
-	if not frame or not frame:IsA("GuiObject") or not background or not scroller or not scroller:IsA("ScrollingFrame") then
-		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+	local scroller = child(frame, "list")
+	local card = guiOf(frame, "info_card")
+	if not frame or not frame:IsA("GuiObject") or not scroller or not scroller:IsA("ScrollingFrame") or not card then
+		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME} is missing its list or info_card`)
 		return false
 	end
-	local layout = captureGrid(scroller)
+	local layout = WeaponView.CaptureStrip(scroller, CARD_MARKER)
 	if not layout then
-		warn(`[WeaponsPanelController] {GUI_NAME} weapons_scrolling needs a UIGridLayout and a weapon card`)
+		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME}/list has no card holding {CARD_MARKER}`)
 		return false
 	end
-	grid = layout
-	sizeCells(layout)
-	janitor:Add(scroller:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
-		sizeCells(layout)
-	end), "Disconnect")
+	janitor:Add(layout.card, "Destroy")
+	-- A card's own UIScale keeps UiMotion.Buttons' hover grow off it; bindCard gives it the strip's hover instead.
+	UiTheme.New("UIScale", { Name = "Motion" }, layout.card)
+	strip = layout
 	frame.Visible = false
 	root = frame
-	local count = background:FindFirstChild("weapons_text")
-	countLabel = if count and count:IsA("TextLabel") then count else nil
-	bindTabs(background:FindFirstChild("button_frame"))
-	bindShowcase(background:FindFirstChild("dark_preview"))
-
-	local closeButton = background:FindFirstChild("close")
-	if closeButton and closeButton:IsA("GuiButton") then
-		janitor:Add(closeButton.Activated:Connect(function()
-			LobbyPanels.Close(PANEL_NAME)
-		end), "Disconnect")
+	rangeView = guiOf(frame, "range_view")
+	rangeWindow = guiOf(frame, "range_window")
+	if rangeView then
+		rangeView.Visible = false
 	end
+	countLabel = textOf(frame, "summary_text")
+	details = bindDetails(card)
+	upgrade = bindUpgrade(card)
+	bindAction(child(frame, "action_button"))
+	bindTabs(child(frame, "tabs"))
+	for _, connection in WeaponView.FitSlices(frame) do
+		janitor:Add(connection, "Disconnect")
+	end
+	local fit = WeaponView.FitCanvas(scroller)
+	if fit then
+		janitor:Add(fit, "Disconnect")
+	end
+	UiMotion.Buttons(frame)
+	connectButton(frame, "left_button", function()
+		step(-1)
+	end)
+	connectButton(frame, "right_button", function()
+		step(1)
+	end)
+	connectButton(frame, "close", function()
+		LobbyPanels.Close(PANEL_NAME)
+	end)
 	return true
 end
 
@@ -690,7 +1246,7 @@ function WeaponsPanelController:Start()
 	if not bind() then
 		return
 	end
-	janitor:Add(gridJanitor, "Destroy")
+	janitor:Add(stripJanitor, "Destroy")
 	janitor:Add(spinJanitor, "Destroy")
 	janitor:Add(ArsenalSnapshot.OnClientEvent:Connect(function(data: any)
 		ArenaArsenal.Apply(data)
@@ -703,6 +1259,7 @@ function WeaponsPanelController:Start()
 		end
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
+	janitor:Add(UpgradeResult.OnClientEvent:Connect(onUpgradeResult), "Disconnect")
 
 	LobbyPanels.Register(PANEL_NAME, {
 		open = open,
@@ -710,6 +1267,9 @@ function WeaponsPanelController:Start()
 		root = function()
 			return root
 		end,
+		slides = slides,
+		-- The weapon range plays in the world in the middle of the screen, so the world stays unblurred.
+		sharp = true,
 	})
 end
 

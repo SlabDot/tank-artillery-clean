@@ -44,6 +44,12 @@ local ITEMS = {
 	{ kind = "cmd", text = "💰  +10K",  cmd = "/currency 10000",  color = GREEN },
 	{ kind = "cmd", text = "💰  +100K", cmd = "/currency 100000", color = GREEN },
 
+	{ kind = "header", text = "INVENTORY" },
+	{ kind = "cmd", text = "🎁  +1 Every Item", cmd = "/item all 1", color = PURPLE },
+	{ kind = "cmd", text = "🔑  +10 Keys",      cmd = "/keys 10",    color = PURPLE },
+	{ kind = "cmd", text = "⚡  +10 Min Boost",  cmd = "/boost 10",   color = PURPLE },
+	{ kind = "cmd", text = "🧹  Clear Items",    cmd = "/clearitems", color = PURPLE },
+
 	{ kind = "header", text = "DAILY REWARDS" },
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
 	{ kind = "cmd", text = "🔁  Reset Daily Streak",  cmd = "/resetdaily", color = ORANGE },

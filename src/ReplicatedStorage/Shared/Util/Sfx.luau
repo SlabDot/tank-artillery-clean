@@ -23,15 +23,15 @@ local Sfx = {}
 
 --[[
 	Play a named sound. `volume` is optional and, when given, overrides the
-	sound's configured volume for this one play.
+	sound's configured volume for this one play; `speed` sets its PlaybackSpeed (pitch).
 ]]
-function Sfx.Play(name: string, volume: number?)
+function Sfx.Play(name: string, volume: number?, speed: number?)
 	local SFXController = Loader.SFXController
 	if not (SFXController and typeof(SFXController.Play) == "function") then
 		return
 	end
 	pcall(function()
-		SFXController:Play(name, volume and { Volume = volume } or nil)
+		SFXController:Play(name, if volume or speed then { Volume = volume, PlaybackSpeed = speed } else nil)
 	end)
 end
 

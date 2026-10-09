@@ -9,6 +9,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
+local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
@@ -47,7 +48,8 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win"
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /keys n, "
+	.. "/boost [minutes]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -307,6 +309,60 @@ handlers["win"] = function(player)
 		count += 1
 	end
 	reply(player, `Destroyed {count} enemy tank(s)`, "success")
+end
+
+local function itemIds(): string
+	local ids = {}
+	for id in CrateConfig.Items do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	return table.concat(ids, ", ")
+end
+
+handlers["item"] = function(player, args)
+	local query = args[1]
+	local count = math.max(1, math.floor(tonumber(args[2]) or 1))
+	if not query then
+		reply(player, "Usage: /item <id|all> [count]. Ids: " .. itemIds(), "error")
+		return
+	end
+	local Inventory = Loader.InventoryService
+	if query:lower() == "all" then
+		for id in CrateConfig.Items do
+			Inventory:AddItem(player, id, count)
+		end
+		reply(player, `Added {count} of every item`, "success")
+		return
+	end
+	for id in CrateConfig.Items do
+		if id:lower() == query:lower() then
+			Inventory:AddItem(player, id, count)
+			reply(player, `Added {count} {id}`, "success")
+			return
+		end
+	end
+	reply(player, `Unknown item '{query}'. Ids: {itemIds()}`, "error")
+end
+
+handlers["clearitems"] = function(player)
+	DataManager = DataManager or Loader.DataManager
+	DataManager:SetValue(player, "Items", {})
+	reply(player, "Items cleared", "success")
+end
+
+handlers["keys"] = function(player, args)
+	local n = tonumber(args[1])
+	if not n then reply(player, "Usage: /keys <number>", "error") return end
+	DataManager = DataManager or Loader.DataManager
+	DataManager:AdjustValue(player, "Keys", math.floor(n))
+	reply(player, `Added {math.floor(n)} keys`, "success")
+end
+
+handlers["boost"] = function(player, args)
+	local minutes = tonumber(args[1]) or 10
+	Loader.InventoryService:AddCoinBoost(player, math.floor(minutes * 60))
+	reply(player, `Medal boost +{minutes} min`, "success")
 end
 
 handlers["reset"] = doReset

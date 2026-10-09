@@ -77,6 +77,36 @@ local WEAPON_XP_DROPS: { Drop } = {
 	{ kind = "WeaponXp", id = "Xp2500", name = "2,500 Weapon XP", weight = 5, amount = 2500 },
 }
 
+-- Free reward items pay at the same scale as Pick Any Card and the Medal Ball (a few Medals), not crate prices.
+local CARDBOARD_DROPS: { Drop } = {
+	{ kind = "Medals", id = "Medals1", name = "1 Medal", weight = 35, amount = 1 },
+	{ kind = "Medals", id = "Medals2", name = "2 Medals", weight = 25, amount = 2 },
+	{ kind = "Medals", id = "Medals3", name = "3 Medals", weight = 12, amount = 3 },
+	{ kind = "Keys", id = "Keys1", name = "1 Key", weight = 15, amount = 1 },
+	{ kind = "WeaponXp", id = "Xp250", name = "250 Weapon XP", weight = 13, amount = 250 },
+}
+
+local PURPLE_DROPS: { Drop } = {
+	{ kind = "Medals", id = "Medals3", name = "3 Medals", weight = 30, amount = 3 },
+	{ kind = "Medals", id = "Medals5", name = "5 Medals", weight = 22, amount = 5 },
+	{ kind = "Medals", id = "Medals10", name = "10 Medals", weight = 8, amount = 10 },
+	{ kind = "Keys", id = "Keys3", name = "3 Keys", weight = 17, amount = 3 },
+	{ kind = "WeaponXp", id = "Xp500", name = "500 Weapon XP", weight = 18, amount = 500 },
+	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 5, duplicateMedals = 5 },
+}
+
+-- In wheel order, clockwise from the top: the reveal wheel lands on the slice the server rolled.
+local WHEEL_DROPS: { Drop } = {
+	{ kind = "Medals", id = "Medals1", name = "1 Medal", weight = 22, amount = 1 },
+	{ kind = "Keys", id = "Keys1", name = "1 Key", weight = 15, amount = 1 },
+	{ kind = "Medals", id = "Medals2", name = "2 Medals", weight = 18, amount = 2 },
+	{ kind = "WeaponXp", id = "Xp250", name = "250 Weapon XP", weight = 14, amount = 250 },
+	{ kind = "Medals", id = "Medals3", name = "3 Medals", weight = 12, amount = 3 },
+	{ kind = "Keys", id = "Keys3", name = "3 Keys", weight = 8, amount = 3 },
+	{ kind = "Medals", id = "Medals5", name = "5 Medals", weight = 8, amount = 5 },
+	{ kind = "Medals", id = "Medals25", name = "25 Medals", weight = 3, amount = 25 },
+}
+
 local MEDAL_PACKS: { Pack } = {
 	{ count = 1, medals = 500 },
 	{ count = 10, medals = 5000 },
@@ -138,10 +168,10 @@ CrateConfig.Items = {
 	SkinTicket = { name = "Skin Ticket", blurb = "Free skins!", order = 1, opener = "SkinTicket" },
 	PickCard = { name = "Pick Any Card", blurb = "Pick 1 of 3 cards", order = 2, opener = "PickCard" },
 	CoinGacha = { name = "Medal Ball Gacha", blurb = "Random medal ball", order = 3, opener = "CoinGacha" },
-	CardboardCrate = { name = "Cardboard Crate", order = 4 },
+	CardboardCrate = { name = "Cardboard Crate", blurb = "A little surprise!", order = 4, opener = "Drops", drops = CARDBOARD_DROPS },
 	WeaponCrate = { name = "Weapon Crate", blurb = "Free weapon XP!", order = 5, opener = "Drops", drops = WEAPON_XP_DROPS },
-	WheelSpin = { name = "Wheel Spin", order = 6 },
-	PurplePack = { name = "Purple Pack", blurb = "Super cool!", order = 7 },
+	WheelSpin = { name = "Wheel Spin", blurb = "Spin to win!", order = 6, opener = "Drops", drops = WHEEL_DROPS },
+	PurplePack = { name = "Purple Pack", blurb = "Super cool!", order = 7, opener = "Drops", drops = PURPLE_DROPS },
 	ExplosionCrate = { name = "Effect Crate", blurb = "Free effect!", order = 8, opener = "Drops", drops = EXPLOSION_DROPS },
 } :: { [string]: Item }
 

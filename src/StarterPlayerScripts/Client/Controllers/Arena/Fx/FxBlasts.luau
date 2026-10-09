@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local FxArena = require(script.Parent.FxArena)
 local FxBits = require(script.Parent.FxBits)
 local FxBursts = require(script.Parent.FxBursts)
@@ -15,6 +16,8 @@ local FX = SceneryConfig.Fx
 local BLAST = FX.Blast
 local DEBRIS = FX.Debris
 local KILL = FX.Kill
+local SPECIAL = FX.Special
+local VISUALS = WeaponConfig.Visuals
 local WHITE = Color3.new(1, 1, 1)
 local CORE_COLOR = Color3.fromRGB(255, 250, 230)
 local SMOKE_DARK = Color3.fromRGB(70, 66, 64)
@@ -24,9 +27,22 @@ local HULL_LIFT = 1.5
 local QUAD = Enum.EasingStyle.Quad
 local OUT = Enum.EasingDirection.Out
 
+-- A blast is only handed its weapon's look, so the weapon is found back from it.
+local WEAPON_OF_STYLE: { [FxArena.Style]: string } = {}
+for _, weaponId in WeaponConfig.Order do
+	local look = FxArena.StyleOf(weaponId)
+	WEAPON_OF_STYLE[look] = WEAPON_OF_STYLE[look] or weaponId
+end
+
 local FxBlasts = {}
 
 local pool: FxPartPool.Pool? = nil
+
+local function behaviorOf(style: FxArena.Style): WeaponConfig.Behavior?
+	local weaponId = WEAPON_OF_STYLE[style]
+	local weapon = if weaponId then WeaponConfig.Weapons[weaponId] else nil
+	return if weapon then weapon.behavior else nil
+end
 
 function FxBlasts.GlowBall(position: Vector3, diameter: number, color: Color3, lifetime: number): Part?
 	local owner = pool
@@ -182,8 +198,81 @@ function FxBlasts.Reset(folder: Folder?)
 	pool = if folder then FxPartPool.new(folder, "Glow") else nil
 end
 
-function FxBlasts.Blast(x: number, y: number, radius: number, crater: number, style: FxArena.Style, delay: number)
+local function grow(position: Vector3, radius: number, crater: number, delay: number)
+	local seconds = VISUALS.GrowSeconds
+	local puff = FxBlasts.GlowBall(position, radius * 0.3, SPECIAL.GrowColor, delay + seconds + 0.1)
+	if puff then
+		puff.Transparency = 0.5
+		FxArena.Tween(puff, seconds, { Size = Vector3.one * radius * 1.4, Transparency = 1 }, QUAD, OUT, delay)
+	end
+	FxLabels.Ring(position, {
+		from = radius * 0.4,
+		to = crater * 2.4,
+		color = SPECIAL.GrowColor,
+		seconds = seconds,
+		thickness = BLAST.RingStroke,
+		delay = delay,
+	})
+	FxBursts.Emit(position, SPECIAL.GrowPuff, {
+		color = ColorSequence.new(DEBRIS.Colors[1]:Lerp(WHITE, 0.25)),
+		size = FxArena.Fade(1.5, 5),
+		transparency = FxArena.Fade(0.35, 1),
+		lifetime = NumberRange.new(0.6, 1.2),
+		speed = NumberRange.new(6, 14),
+		spread = Vector2.new(50, 50),
+		drag = 3,
+	}, Vector3.yAxis)
+	local rng = FxArena.rng
+	for _ = 1, FxArena.Count(SPECIAL.GrowLeaves) do
+		local size = rng:NextNumber(0.4, 0.8)
+		FxBits.Spawn({
+			position = position + Vector3.new(rng:NextNumber(-0.5, 0.5) * crater, crater * 0.5, rng:NextNumber(-1, 1)),
+			velocity = Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(12, 22), 0),
+			size = Vector3.new(size, size * 0.3, size),
+			color = SPECIAL.GrowColor:Lerp(FxArena.grassColor, rng:NextNumber()),
+			life = DEBRIS.Life,
+			gravity = DEBRIS.Gravity * 0.3,
+			neon = false,
+			grounded = true,
+		})
+	end
+end
+
+local function hollowPuff(position: Vector3, radius: number, crater: number, color: Color3, delay: number)
+	local size = radius * BLAST.RingPop
+	local puff = FxBlasts.GlowBall(position, size * 0.4, color, delay + BLAST.FireballSeconds + 0.1)
+	if puff then
+		puff.Transparency = 0.35
+		FxArena.Tween(puff, BLAST.FireballSeconds, { Size = Vector3.one * size * 2, Transparency = 1 }, QUAD, OUT, delay)
+	end
+	chunks(position, size, crater)
+	dust(position, size / 12)
+	smoke(position, size / 12, math.ceil(BLAST.SmokePuffs / 2), ColorSequence.new(color, SMOKE_LIGHT))
+end
+
+function FxBlasts.Blast(
+	x: number,
+	y: number,
+	radius: number,
+	crater: number,
+	style: FxArena.Style,
+	delay: number,
+	mound: boolean?
+)
+	local behavior = behaviorOf(style)
+	-- A cone's fire is drawn from the barrel by FxFlame, and a fizzled shot has nothing to show.
+	if radius <= 0 or behavior == "Cone" then
+		return
+	end
 	local position = FxArena.World(x, y, 0)
+	if mound then
+		grow(position, radius, crater, delay)
+		return
+	end
+	if behavior == "Ring" then
+		hollowPuff(position, radius, crater, style.color, delay)
+		return
+	end
 	local look = FxExplosionStyle.For(FxArena.lastShooter, style.color, BLAST.FireballHot)
 	local authored = FxVfx.Explosion(look.explosion.id, position, radius, delay)
 	if not authored then

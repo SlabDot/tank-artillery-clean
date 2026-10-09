@@ -124,5 +124,7 @@ Packet("RequestPartyState", Packet.Any) -- client -> server {}
 Packet("FieldState", Packet.Any) -- server -> all { round, objects = { { id, kind, x, y, x2?, y2?, dirX?, dirY?, roundsLeft } } }
 Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt }
 Packet("PartyManage", Packet.Any) -- client -> server { action = "kick" | "promote" | "cancel", userId }
+Packet("RequestWeaponPreview", Packet.Any) -- client -> server { weaponId }
+Packet("WeaponPreview", Packet.Any) -- server -> client { weaponId, level, shooterId, targetId, heights, tanks, shot, events = { { at, blast? , tanks? } }, duration } or { weaponId, failed }
 
 return {}

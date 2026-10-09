@@ -9,12 +9,14 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local DraftConfig = require(ReplicatedStorage.Shared.Config.DraftConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local HudWeapons = require(script.Parent:WaitForChild("Hud"):WaitForChild("HudWeapons"))
+local WeaponView = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild("WeaponView"))
 
 local DraftOffer = Packet("DraftOffer")
 local DraftPick = Packet("DraftPick")
@@ -30,33 +32,51 @@ local TITLE_TEXT = "WEAPON ROLLING"
 local FREE_TEXT = "FREE"
 local DIM_FRACTION = 0.55
 
-local OPEN_FROM = 0.94
-local OPEN_RISE = UDim2.fromScale(0, 0.04)
+local OPEN_FROM = 0.88
+local OPEN_RISE = UDim2.fromScale(0, 0.06)
 local OPEN_SECONDS = 0.4
 local FADE_IN_SECONDS = 0.25
 local CLOSE_TO = 0.96
 local CLOSE_DROP = UDim2.fromScale(0, 0.03)
 local CLOSE_SECONDS = 0.2
-local TITLE_DROP = UDim2.fromScale(0, -0.05)
-local BUTTONS_RISE = UDim2.fromScale(0, 0.08)
-local PART_SECONDS = 0.4
-local PART_DELAY = 0.1
+local TITLE_DROP = UDim2.fromScale(0, -0.04)
+local TITLE_DELAY = 0.12
+local BUTTONS_RISE = UDim2.fromScale(0, 0.3)
+local BUTTONS_DELAY = 0.35
+local PART_SECONDS = 0.5
+local RAYS_SPEED = 14
 
-local DEAL_DELAY = 0.08
-local DEAL_STEP = 0.07
-local DEAL_FROM = 0.85
-local DEAL_TILT = 4
-local DEAL_SECONDS = 0.35
+local DEAL_DELAY = 0.12
+local DEAL_STEP = 0.1
+local DEAL_TILT = 16
+local DEAL_SECONDS = 0.45
 
-local CARD_SECONDS = 0.14
-local CARD_HOVER = 1.03
+-- Each card spins through random weapon names like a slot reel, then lands on its real pick, left to right.
+local ROLL_SECONDS = 0.6
+local ROLL_STEP = 0.25
+local ROLL_FAST = 0.045
+local ROLL_SLOW = 0.17
+local ROLL_RATTLE = 7
+local ROLLING_TEXT = "..."
+local LAND_SECONDS = 0.35
+local LAND_POP = 1.14
+local LAND_MODEL_POP = 0.4
+local STAT_SECONDS = 0.45
+local STAT_MIN = 0.04
+local VIEW_DISTANCE = 2.4
+local VIEW_YAW = math.rad(-20)
+
+-- A hovered card lifts, grows and takes a white outline; the others sink into a darker shade of their rarity.
+local CARD_SECONDS = 0.16
+local CARD_HOVER = 1.06
 local CARD_PRESS = 0.97
-local CARD_PICKED = 1.08
+local CARD_PICKED = 1.1
 local CARD_DROPPED = 0.9
-local ICON_HOVER = 1.05
--- While one card is hovered the others dim a little, so the focus reads by colour rather than by motion.
-local CARD_LIT = Color3.new(1, 1, 1)
-local CARD_DIM = Color3.fromRGB(200, 200, 200)
+local CARD_LIFT = UDim2.fromScale(0, -0.035)
+local CARD_DIM = 0.35
+local STROKE_HOVER = 4
+local STROKE_HOVER_COLOR = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
 
 local BUTTON_HOVER = 1.06
 local BUTTON_PRESS = 0.93
@@ -64,13 +84,28 @@ local BUTTON_PRESS = 0.93
 local WARN_SECONDS = 3
 local WARN_POP = 1.15
 
+type Stat = { fill: GuiObject, value: TextLabel? }
+
 type Card = {
 	root: GuiObject,
+	home: UDim2,
+	art: ImageLabel?,
 	scale: UIScale,
 	icon: GuiObject?,
-	iconScale: UIScale?,
+	view: ViewportFrame?,
+	viewScale: UIScale?,
+	render: ImageLabel?,
+	renderScale: UIScale?,
+	stroke: UIStroke?,
+	strokeRest: { thickness: number, color: Color3 },
+	rays: GuiObject?,
 	title: TextLabel?,
+	rarity: TextLabel?,
+	level: TextLabel?,
 	description: TextLabel?,
+	stats: { Stat },
+	tint: Color3,
+	spin: RBXScriptConnection?,
 }
 
 type Faded = { object: Instance, key: string, base: number, group: GuiObject? }
@@ -89,6 +124,7 @@ type View = {
 	buttons: GuiObject?,
 	buttonsHome: UDim2,
 	cards: { Card },
+	rays: GuiObject?,
 	reroll: GuiObject?,
 	rerollCost: TextLabel?,
 	all: GuiObject?,
@@ -119,8 +155,11 @@ local hoveredCard: number? = nil
 local pressedCard: number? = nil
 local pickedCard: number? = nil
 local motionToken = 0
+local dealToken = 0
 local waitingForSplash = false
 local dimmed: { [GuiObject]: boolean } = {}
+local rolling: { [number]: boolean } = {}
+local reel: { WeaponConfig.Weapon } = {}
 
 local function tween(
 	target: Instance,
@@ -133,13 +172,13 @@ local function tween(
 	TweenService:Create(target, info, props):Play()
 end
 
-local function rarityColor(weapon: WeaponConfig.Weapon): Color3
+local function rarityOf(weapon: WeaponConfig.Weapon): WeaponConfig.RarityInfo
 	for _, info in WeaponConfig.Rarities do
 		if info.id == weapon.rarity then
-			return info.color
+			return info
 		end
 	end
-	return WeaponConfig.Rarities[1].color
+	return WeaponConfig.Rarities[1]
 end
 
 local function medals(): number
@@ -166,18 +205,6 @@ local function scaleOf(target: GuiObject): (UIScale, number)
 	return guiJanitor:Add(UiTheme.New("UIScale", { Name = "Motion" }, target)), 1
 end
 
--- Each card has two "Bk_icon" images: the full-card backdrop and the smaller weapon art on top of it.
-local function cardIcon(card: GuiObject): GuiObject?
-	local best: GuiObject? = nil
-	for _, child in card:GetChildren() do
-		if child.Name == "Bk_icon" and child:IsA("GuiObject") then
-			if not best or child.Size.X.Scale < best.Size.X.Scale then
-				best = child
-			end
-		end
-	end
-	return best
-end
 
 local function transparencyKeys(object: Instance): { string }
 	if object:IsA("UIStroke") then
@@ -260,9 +287,9 @@ local function cardTarget(index: number): number
 	return 1
 end
 
-local function cardColor(index: number): Color3
+local function cardColor(card: Card, index: number): Color3
 	local focus = pickedCard or hoveredCard
-	return if focus == nil or focus == index then CARD_LIT else CARD_DIM
+	return if focus == nil or focus == index then card.tint else card.tint:Lerp(BLACK, CARD_DIM)
 end
 
 local function settleCards()
@@ -272,31 +299,199 @@ local function settleCards()
 	end
 	for index, card in v.cards do
 		local style = if pickedCard == index then Enum.EasingStyle.Back else Enum.EasingStyle.Quad
+		local raised = pickedCard == index or (hoveredCard == index and not pickedCard)
 		tween(card.scale, CARD_SECONDS, { Scale = cardTarget(index) }, style)
-		if card.root:IsA("ImageLabel") then
-			tween(card.root, CARD_SECONDS, { ImageColor3 = cardColor(index) })
+		tween(card.root, CARD_SECONDS, { Position = if raised then card.home + CARD_LIFT else card.home }, style)
+		if card.art then
+			tween(card.art, CARD_SECONDS, { ImageColor3 = cardColor(card, index) })
 		end
-		local lifted = hoveredCard == index and not pickedCard
-		if card.iconScale then
-			tween(card.iconScale, CARD_SECONDS, { Scale = if lifted then ICON_HOVER else 1 })
+		local rest = card.strokeRest
+		if card.stroke then
+			tween(card.stroke, CARD_SECONDS, {
+				Thickness = if raised then STROKE_HOVER else rest.thickness,
+				Color = if raised then STROKE_HOVER_COLOR else rest.color,
+			})
 		end
 	end
 end
 
+local function setTint(card: Card, color: Color3)
+	card.tint = color
+	if card.art then
+		card.art.ImageColor3 = color
+	end
+	if card.rarity then
+		card.rarity.TextColor3 = color
+	end
+end
+
+-- What the reel flicks through: a weapon's name and rarity on its rarity's colour.
+local function showReel(card: Card, weapon: WeaponConfig.Weapon)
+	local rarity = rarityOf(weapon)
+	if card.title then
+		card.title.Text = string.upper(weapon.name)
+	end
+	if card.rarity then
+		card.rarity.Text = string.upper(rarity.name)
+	end
+	setTint(card, rarity.color)
+end
+
+-- A weapon with a render shows the picture; its spinning 3D model is the fallback.
+local function showModel(card: Card, weaponId: string?)
+	if card.spin then
+		card.spin:Disconnect()
+		card.spin = nil
+	end
+	local image = if weaponId then ImagesConfig.Weapon(weaponId) else ""
+	local render = card.render
+	local pictured = render ~= nil and image ~= ""
+	if render then
+		render.Visible = pictured
+		if pictured then
+			render.Image = image
+		end
+	end
+	local view = card.view
+	local model = if view then WeaponView.Fill(view, if pictured then nil else weaponId, VIEW_DISTANCE, VIEW_YAW) else nil
+	if view then
+		view.Visible = model ~= nil
+	end
+	if card.icon then
+		card.icon.Visible = model == nil and not pictured
+	end
+	if model then
+		card.spin = WeaponView.Spin(model)
+	end
+end
+
+local function paintCard(card: Card, weapon: WeaponConfig.Weapon)
+	showReel(card, weapon)
+	local levels = Loader.WeaponLevelsController
+	local level = if levels then levels:GetLevel(weapon.id) else 1
+	if card.level then
+		card.level.Text = `LV {level}`
+	end
+	local stats = WeaponView.Stats(weapon, level)
+	for index, stat in card.stats do
+		local shown = stats[index]
+		if shown then
+			local width = math.clamp(shown.fraction, STAT_MIN, 1)
+			tween(stat.fill, STAT_SECONDS, { Size = UDim2.fromScale(width, 1) }, Enum.EasingStyle.Back)
+			if stat.value then
+				stat.value.Text = shown.value
+			end
+		end
+	end
+	if card.description then
+		local shots = weapon.ammo or 1
+		card.description.Text = `{shots} shot{if shots == 1 then "" else "s"} · {weapon.blurb}`
+	end
+	showModel(card, weapon.id)
+end
+
+-- Before the reel spins the card shows its crate rattling, with empty bars and no model.
+local function blankCard(card: Card)
+	showModel(card, nil)
+	for _, stat in card.stats do
+		stat.fill.Size = UDim2.fromScale(0, 1)
+		if stat.value then
+			stat.value.Text = ""
+		end
+	end
+	if card.level then
+		card.level.Text = ""
+	end
+	if card.description then
+		card.description.Text = ROLLING_TEXT
+	end
+end
+
+local function landCard(card: Card, index: number)
+	rolling[index] = nil
+	local current = offer
+	local weapon = current and WeaponConfig.Weapons[current.choices[index] or ""]
+	if weapon then
+		paintCard(card, weapon)
+	end
+	if card.art then
+		card.art.ImageColor3 = cardColor(card, index)
+	end
+	card.scale.Scale = LAND_POP
+	tween(card.scale, LAND_SECONDS, { Scale = cardTarget(index) }, Enum.EasingStyle.Back)
+	if card.icon then
+		card.icon.Rotation = 0
+	end
+	local pops: { UIScale? } = { card.viewScale, card.renderScale }
+	for _, pop in pops do
+		if pop then
+			pop.Scale = LAND_MODEL_POP
+			tween(pop, LAND_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		end
+	end
+	Sfx.Play("UI_Pop")
+end
+
+-- The last card to land ticks for the whole reel, so the sound runs until every card has stopped.
+local function rollCard(card: Card, index: number, token: number, landAt: number, ticks: boolean)
+	local started = os.clock()
+	local last = 0
+	local rattle = 1
+	blankCard(card)
+	while token == dealToken do
+		local now = os.clock()
+		if now >= landAt then
+			landCard(card, index)
+			return
+		end
+		local pick = math.random(#reel)
+		if pick == last then
+			pick = pick % #reel + 1
+		end
+		last = pick
+		showReel(card, reel[pick])
+		rattle = -rattle
+		if card.icon then
+			card.icon.Rotation = rattle * ROLL_RATTLE
+		end
+		if ticks then
+			Sfx.Play("UI_Hover")
+		end
+		local progress = (now - started) / math.max(0.001, landAt - started)
+		task.wait(ROLL_FAST + (ROLL_SLOW - ROLL_FAST) * progress * progress)
+	end
+end
+
 local function dealCards(v: View)
+	dealToken += 1
+	local token = dealToken
+	local lastCard = 0
+	for index, card in v.cards do
+		if card.root.Visible then
+			lastCard = index
+		end
+	end
+	if #reel == 0 then
+		return
+	end
 	for index, card in v.cards do
 		if not card.root.Visible then
 			continue
 		end
-		card.scale.Scale = DEAL_FROM
-		card.root.Rotation = (index - (#v.cards + 1) / 2) * -DEAL_TILT
-		task.delay(DEAL_DELAY + (index - 1) * DEAL_STEP, function()
-			if view ~= v or not v.root.Visible then
+		local dealAt = DEAL_DELAY + (index - 1) * DEAL_STEP
+		card.scale.Scale = 0
+		card.root.Position = card.home
+		card.root.Rotation = if index % 2 == 0 then DEAL_TILT else -DEAL_TILT
+		rolling[index] = true
+		task.delay(dealAt, function()
+			if dealToken ~= token then
 				return
 			end
 			tween(card.scale, DEAL_SECONDS, { Scale = cardTarget(index) }, Enum.EasingStyle.Back)
 			tween(card.root, DEAL_SECONDS, { Rotation = 0 }, Enum.EasingStyle.Back)
 		end)
+		local landAt = os.clock() + dealAt + ROLL_SECONDS + (index - 1) * ROLL_STEP
+		task.spawn(rollCard, card, index, token, landAt, index == lastCard)
 	end
 end
 
@@ -335,15 +530,8 @@ local function paint()
 	for index, card in v.cards do
 		local weapon = WeaponConfig.Weapons[current.choices[index] or ""]
 		card.root.Visible = weapon ~= nil
-		if not weapon then
-			continue
-		end
-		if card.title then
-			card.title.Text = weapon.name
-			card.title.TextColor3 = rarityColor(weapon)
-		end
-		if card.description then
-			card.description.Text = `{DraftConfig.UsesPerCard} shot · {weapon.blurb}`
+		if weapon and not rolling[index] then
+			paintCard(card, weapon)
 		end
 	end
 	if v.rerollCost then
@@ -373,12 +561,30 @@ local function resetPose(v: View)
 	end
 	for _, card in v.cards do
 		card.scale.Scale = 1
+		card.root.Position = card.home
 		card.root.Rotation = 0
-		if card.iconScale then
-			card.iconScale.Scale = 1
+		if card.icon then
+			card.icon.Rotation = 0
 		end
-		if card.root:IsA("ImageLabel") then
-			card.root.ImageColor3 = CARD_LIT
+		local pops: { UIScale? } = { card.viewScale, card.renderScale }
+		for _, pop in pops do
+			if pop then
+				pop.Scale = 1
+			end
+		end
+		if card.stroke then
+			card.stroke.Thickness = card.strokeRest.thickness
+			card.stroke.Color = card.strokeRest.color
+		end
+		setTint(card, card.tint)
+	end
+end
+
+local function stopModels(v: View)
+	for _, card in v.cards do
+		if card.spin then
+			card.spin:Disconnect()
+			card.spin = nil
 		end
 	end
 end
@@ -394,6 +600,8 @@ local function hide()
 	end
 	UiFocus.Unfocus(FOCUS_KEY)
 	motionToken += 1
+	dealToken += 1
+	table.clear(rolling)
 	local token = motionToken
 	Sfx.Play("UI_Close")
 	local style, direction = Enum.EasingStyle.Quad, Enum.EasingDirection.In
@@ -406,7 +614,20 @@ local function hide()
 		end
 		v.root.Visible = false
 		pickedCard = nil
+		stopModels(v)
 		resetPose(v)
+	end)
+end
+
+local function slideIn(target: GuiObject?, home: UDim2, from: UDim2, delay: number, token: number)
+	if not target then
+		return
+	end
+	target.Position = home + from
+	task.delay(delay, function()
+		if motionToken == token then
+			tween(target, PART_SECONDS, { Position = home }, Enum.EasingStyle.Back)
+		end
 	end)
 end
 
@@ -435,26 +656,21 @@ local function show(rerolled: boolean)
 	tween(v.fade, FADE_IN_SECONDS, { Value = 1 })
 	tween(v.pop, OPEN_SECONDS, { Scale = v.popBase }, Enum.EasingStyle.Quint)
 	tween(v.root, OPEN_SECONDS, { Position = v.rootHome }, Enum.EasingStyle.Quint)
-	local token = motionToken
-	if v.header then
-		v.header.Position = v.headerHome + TITLE_DROP
-	end
-	if v.buttons then
-		v.buttons.Position = v.buttonsHome + BUTTONS_RISE
-	end
-	task.delay(PART_DELAY, function()
-		if motionToken ~= token then
-			return
-		end
-		if v.header then
-			tween(v.header, PART_SECONDS, { Position = v.headerHome }, Enum.EasingStyle.Quint)
-		end
-		if v.buttons then
-			tween(v.buttons, PART_SECONDS, { Position = v.buttonsHome }, Enum.EasingStyle.Quint)
-		end
-	end)
+	slideIn(v.header, v.headerHome, TITLE_DROP, TITLE_DELAY, motionToken)
+	slideIn(v.buttons, v.buttonsHome, BUTTONS_RISE, BUTTONS_DELAY, motionToken)
 	dealCards(v)
 	openJanitor:Add(RunService.Heartbeat:Connect(paintTimer))
+	openJanitor:Add(RunService.Heartbeat:Connect(function(dt: number)
+		local turn = RAYS_SPEED * dt
+		if v.rays then
+			v.rays.Rotation = (v.rays.Rotation + turn) % 360
+		end
+		for _, card in v.cards do
+			if card.rays then
+				card.rays.Rotation = (card.rays.Rotation - turn) % 360
+			end
+		end
+	end))
 end
 
 -- The first hand of a round arrives while the match-start splash is still leaving; it opens right after.
@@ -480,7 +696,7 @@ end
 local function pick(index: number)
 	local current = offer
 	local weaponId = current and current.choices[index]
-	if busy or not weaponId then
+	if busy or not weaponId or rolling[index] then
 		return
 	end
 	busy = true
@@ -628,15 +844,47 @@ local function bind(gui: Instance)
 			warn(`[DraftController] {ROOT_NAME}/Background/Cards_container/{name} is missing`)
 			continue
 		end
-		local icon = cardIcon(item)
+		-- The weapon's picture (its tinted art, sunburst, model and level tab) sits in `art` on the card's dark panel.
+		local art = item:FindFirstChild("art")
+		local picture = if art and art:IsA("ImageLabel") then art else nil
+		local weaponView = item:FindFirstChild("weapon_view", true)
+		local renderFound = item:FindFirstChild("weapon_icon", true)
+		local render = if renderFound and renderFound:IsA("ImageLabel") then renderFound else nil
+		local modelView = if weaponView and weaponView:IsA("ViewportFrame") then weaponView else nil
+		local found = item:FindFirstChild("hover_stroke")
+		local stroke = if found and found:IsA("UIStroke") then found else nil
+		local stats: { Stat } = {}
+		for _, statName in { "damage_stat", "radius_stat" } do
+			local row = item:FindFirstChild(statName, true)
+			local fill = row and row:FindFirstChild("fill", true)
+			if fill and fill:IsA("GuiObject") then
+				table.insert(stats, { fill = fill, value = textAt(row, "value_text") })
+			end
+		end
 		local card: Card = {
 			root = item,
+			home = item.Position,
+			art = picture,
 			scale = (scaleOf(item)),
-			icon = icon,
-			iconScale = if icon then (scaleOf(icon)) else nil,
+			icon = guiAt(picture, "crate_icon"),
+			view = modelView,
+			viewScale = if modelView then (scaleOf(modelView)) else nil,
+			render = render,
+			renderScale = if render then (scaleOf(render)) else nil,
+			stroke = stroke,
+			strokeRest = {
+				thickness = if stroke then stroke.Thickness else 0,
+				color = if stroke then stroke.Color else BLACK,
+			},
+			rays = guiAt(picture, "rays"),
 			title = textAt(item, "name_text"),
+			rarity = textAt(item, "rarity_text"),
+			level = textAt(item, "level_text"),
 			description = textAt(item, "description_text"),
+			stats = stats,
+			tint = if picture then picture.ImageColor3 else Color3.new(1, 1, 1),
 		}
+		showModel(card, nil)
 		table.insert(cards, card)
 		bindCard(card, #cards)
 	end
@@ -690,6 +938,7 @@ local function bind(gui: Instance)
 		buttons = buttons,
 		buttonsHome = if buttons then buttons.Position else UDim2.new(),
 		cards = cards,
+		rays = guiAt(root:FindFirstChild("Background"), "Bk_icon"),
 		reroll = rerollButton,
 		rerollCost = textAt(rerollHolder, "cost_text"),
 		all = allButton,
@@ -729,7 +978,11 @@ local function sameChoices(a: Offer?, b: Offer): boolean
 	return a ~= nil and table.concat(a.choices, ",") == table.concat(b.choices, ",")
 end
 
-function DraftController:Init() end
+function DraftController:Init()
+	for _, weapon in WeaponConfig.Weapons do
+		table.insert(reel, weapon)
+	end
+end
 
 function DraftController:Start()
 	janitor:Add(DraftOffer.OnClientEvent:Connect(function(data: any)

@@ -1,8 +1,9 @@
 --!strict
 local DraftConfig = {
 	-- Weapons in a hand, drawn with equal chance from the tank's unlocked limited weapons, no repeats.
-	-- Each comes with UsesPerCard shots; the unlimited default weapon is always available besides.
+	-- Each card comes with its weapon's ammo; the unlimited default weapon is always available besides.
 	Choices = 3,
+	-- Shots of each weapon that All Weapons gives.
 	UsesPerCard = 1,
 	-- A new hand replaces the old one at round start and then every this many of the tank's turns.
 	TurnsPerHand = 3,

@@ -8,11 +8,13 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local ShopText = require(script.Parent:WaitForChild("ShopText"))
@@ -36,13 +38,7 @@ local GUI_NAME = "LobbyShop"
 local ROOT_NAME = "Shop"
 local DIM = 0.45
 local CLAIM_POP = 1.25
-local ASSETS = "Assets"
-local TANK_MODELS = "TankModels"
-local SHOWN_ATTRIBUTE = "ShownDrop"
-local VIEW_FOV = 30
-local TANK_YAW = math.rad(-30)
 local TANK_DISTANCE = 1.55
-local TANK_LIFT = 0.3
 local CRATES_PAGE = "crates_page"
 local CRATES_TAB = "tab_crates"
 local DAILY_TAB = "tab_daily"
@@ -52,16 +48,6 @@ local TAB_DIM = 0.35
 -- A bulk pack shows its saving only from this many percent up.
 local MIN_SAVING = 5
 local SAVING_COLOR = "#FFE246"
-local MAX_GLYPHS = 2
--- The card font has no glyph for these blast symbols, so cards show an emoji that renders instead.
-local CARD_GLYPHS: { [string]: string } = {
-	["✦"] = "✨",
-	["○"] = "⚪",
-	["●"] = "🟢",
-	["❄"] = "❄️",
-	["✿"] = "🌸",
-	["❀"] = "🌼",
-}
 local OWNED_VIEW_COLOR = Color3.fromRGB(120, 120, 130)
 -- Each tab is a page: the crates tab shows the crates page, the rest show only their own list sections.
 local PAGES: { [string]: { string } } = {
@@ -233,36 +219,6 @@ local function oddsText(percent: number): string
 	return (if string.sub(text, -2) == ".0" then string.sub(text, 1, -3) else text) .. "%"
 end
 
--- Skins are shown as their tank model; a slot keeps its model while it still shows the same drop.
-local function showTank(view: ViewportFrame, skinId: string): boolean
-	if view:GetAttribute(SHOWN_ATTRIBUTE) == skinId then
-		return true
-	end
-	view:SetAttribute(SHOWN_ATTRIBUTE, nil)
-	for _, item in view:GetChildren() do
-		if item:IsA("Model") or item:IsA("Camera") then
-			item:Destroy()
-		end
-	end
-	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
-	local source = assets and child(child(assets, TANK_MODELS), skinId)
-	if not source or not source:IsA("Model") then
-		return false
-	end
-	local model = source:Clone()
-	model:PivotTo(CFrame.Angles(0, TANK_YAW, 0))
-	model.Parent = view
-	local box, size = model:GetBoundingBox()
-	local reach = math.max(size.X, size.Y, size.Z)
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = VIEW_FOV
-	camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0, reach * TANK_LIFT, reach * TANK_DISTANCE), box.Position)
-	camera.Parent = view
-	view.CurrentCamera = camera
-	view:SetAttribute(SHOWN_ATTRIBUTE, skinId)
-	return true
-end
-
 local function dropTitle(drop: CrateConfig.Drop): string
 	if drop.kind == "WeaponXp" and drop.amount then
 		return `{Format.Comma(drop.amount)} XP`
@@ -311,9 +267,22 @@ local function paintDrops(section: Instance, crate: CrateConfig.Crate)
 		if not drop then
 			continue
 		end
-		local view = child(row, "drop_view")
-		local shown = drop.kind == "Skin" and view ~= nil and view:IsA("ViewportFrame") and showTank(view, drop.id)
 		local owned = ownsDrop(drop)
+		local icon = child(row, "drop_icon")
+		local render = if drop.kind == "Skin"
+			then ImagesConfig.Skin(drop.id)
+			elseif drop.kind == "Weapon" then ImagesConfig.Weapon(drop.id)
+			else ""
+		local pictured = CardKit.Picture(icon, render)
+		if icon and icon:IsA("ImageLabel") then
+			icon.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
+		end
+		local view = child(row, "drop_view")
+		local shown = drop.kind == "Skin"
+			and not pictured
+			and view ~= nil
+			and view:IsA("ViewportFrame")
+			and CardKit.ShowTank(view, drop.id, TANK_DISTANCE)
 		if view and view:IsA("ViewportFrame") then
 			view.Visible = shown
 			view.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
@@ -419,8 +388,23 @@ local function paintBundles()
 	end
 end
 
+-- Colours are attributes (on the card, else on `days`) so they can be retuned in Studio.
+local function tint(target: Instance?, days: Instance?, key: string)
+	if not target or not target:IsA("GuiObject") then
+		return
+	end
+	local color = target:GetAttribute(key)
+	if typeof(color) ~= "Color3" and days then
+		color = days:GetAttribute(key)
+	end
+	if typeof(color) == "Color3" then
+		target.BackgroundColor3 = color
+	end
+end
+
 local function paintDays()
 	local status = daily
+	local days = child(scroll, "days")
 	for index, day in RewardsConfig.Daily.Days do
 		local card = scroll and scroll:FindFirstChild(`day_{index}`, true)
 		if not card then
@@ -431,8 +415,9 @@ local function paintDays()
 		local label = button and button:FindFirstChildOfClass("TextLabel")
 		local isToday = status ~= nil and status.day == index
 		local done = status ~= nil and index <= status.claimed
+		local ready = isToday and status ~= nil and status.canClaim
 		local text = day.text
-		if isToday and status and status.canClaim then
+		if ready then
 			text = "CLAIM"
 		elseif isToday and status then
 			text = Format.Clock(math.max(0, status.secondsLeft - (os.clock() - dailyAt)))
@@ -440,7 +425,9 @@ local function paintDays()
 			text = "CLAIMED"
 		end
 		setText(label, string.upper(text))
-		dim(button, not (isToday and status ~= nil and status.canClaim))
+		tint(card, days, if done then "ClaimedColor" elseif isToday then "TodayColor" else "LockedColor")
+		tint(button, days, if ready then "ReadyButtonColor" else "WaitButtonColor")
+		dim(button, not ready)
 	end
 end
 
@@ -473,13 +460,9 @@ local function paintExplosions()
 		tintGlow(card, if explosion.palette then explosion.palette.fireball else nil)
 		local glyph = child(card, "glyph_text")
 		if glyph and glyph:IsA("TextLabel") then
-			local shown = {}
-			for index = 1, math.min(#explosion.glyphs, MAX_GLYPHS) do
-				local symbol = explosion.glyphs[index]
-				shown[index] = CARD_GLYPHS[symbol] or symbol
-			end
-			glyph.Text = table.concat(shown, " ")
-			glyph.TextColor3 = explosion.glyphColors[1] or glyph.TextColor3
+			local text, color = CardKit.BlastGlyphs(explosion.id)
+			glyph.Text = text
+			glyph.TextColor3 = color or glyph.TextColor3
 		end
 		local button = child(card, "claim_button")
 		local label = button and button:FindFirstChildOfClass("TextLabel")
@@ -575,15 +558,23 @@ local function paintSkins()
 			else function()
 				PromptProduct:Fire({ kind = "skin", id = id })
 			end)
+		local icon = child(card, "skin_icon")
+		local pictured = CardKit.SkinIcon(icon, id)
+		if icon and icon:IsA("ImageLabel") then
+			icon.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
+		end
 		local view = child(card, "skin_view")
-		local shown = view ~= nil and view:IsA("ViewportFrame") and showTank(view, id)
+		local modelled = not pictured
+			and view ~= nil
+			and view:IsA("ViewportFrame")
+			and CardKit.ShowTank(view, id, TANK_DISTANCE)
 		if view and view:IsA("ViewportFrame") then
-			view.Visible = shown
+			view.Visible = modelled
 			view.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
 		end
 		local art = child(card, "ImageLabel")
 		if art and art:IsA("GuiObject") then
-			art.Visible = not shown
+			art.Visible = not pictured and not modelled
 		end
 	end
 end

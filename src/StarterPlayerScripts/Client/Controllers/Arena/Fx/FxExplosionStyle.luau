@@ -23,7 +23,9 @@ local FxExplosionStyle = {}
 
 local function explosionOf(userId: number): ExplosionConfig.Explosion
 	local player = Players:GetPlayerByUserId(userId)
-	local chosen = ExplosionConfig.Get(if player then player:GetAttribute("ExplosionId") else nil)
+	local chosen = ExplosionConfig.Get(
+		FxArena.explosionFor[userId] or (if player then player:GetAttribute("ExplosionId") else nil)
+	)
 	return (chosen or ExplosionConfig.Get(ExplosionConfig.Default)) :: ExplosionConfig.Explosion
 end
 

@@ -16,7 +16,7 @@ local SfxDebugOverlay = require(script.Parent:WaitForChild("SfxDebugOverlay"))
 local SfxThrottle = require(script.Parent:WaitForChild("SfxThrottle"))
 
 type ActiveEntry = SfxDebugOverlay.ActiveEntry
-type PlayProps = { Volume: number?, PlaybackSpeed: number?, MaxDistance: number? }
+type PlayProps = { Volume: number?, VolumeScale: number?, PlaybackSpeed: number?, MaxDistance: number? }
 
 local SFX_GROUP_NAME = "SfxGroup"
 local DEBUG_KEY = Enum.KeyCode.F9
@@ -46,11 +46,25 @@ local VOLUME_NORMALIZE: { [string]: number } = {
 	Turn_Start = 0.5,
 	Timer_Tick = 0.4,
 	Countdown_Beep = 0.35,
+	Transition_Close = 0.4,
+	Transition_Slam = 0.5,
+	Transition_Open = 0.4,
+	Tank_Hit = 0.45,
+	Mine_Beep = 0.3,
+	Pierce_Ding = 0.35,
+	Ghost_Wail = 0.35,
+	Drill = 0.35,
+	Pop_Small = 0.6,
+	Shell_Whoosh = 0.2,
+	Reveal_Chime = 0.45,
+	Reveal_Burst = 0.6,
+	Reveal_Jackpot = 0.5,
+	Wheel_Win = 0.5,
 }
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
 local VARIANTS: { [string]: { string } } = {
-	Whistle = { "135339776411761", "9120675895", "129175569741725" },
+	Shell_Whoosh = { "9126229715", "9126229267", "9126229700" },
 	Notification = { "136001454409424", "122293143209564" },
 	MoneyLand = { "74054153559436", "9113818926", "9113820124" },
 }
@@ -79,6 +93,9 @@ local DEFINED: { [string]: string } = {
 	Weapon_ConfirmedSelected = "117635669646572",
 	Match_Win = "79941156481977",
 	Match_Lose = "120165053094763",
+	Transition_Close = "9126229267",
+	Transition_Slam = "9120370628",
+	Transition_Open = "9125807267",
 	Sticker_EvilLaugh = "70727546055076",
 	Sticker_Angry = "71826219525600",
 	Sticker_HeartKiss = "92093682947551",
@@ -89,6 +106,30 @@ local DEFINED: { [string]: string } = {
 	Sticker_Sleepy = "105961832672397",
 	Sticker_Clown = "92958467708960",
 	Sticker_Shocked = "82532129109207",
+	Fire_Pop = "9117841602",
+	Fire_Heavy = "131068121289461",
+	Fire_Launcher = "12222065",
+	Flame_Whoosh = "7106659874",
+	Boing = "2772396665",
+	Bubble_Pop = "9117183955",
+	Pop_Small = "106984966606682",
+	Splat = "124719605934887",
+	Zap = "9114277757",
+	Drill = "9117875267",
+	Mine_Beep = "80890994815283",
+	Pierce_Ding = "9126073001",
+	Dirt_Mound = "9118617342",
+	Ghost_Wail = "129823359634605",
+	Blast_Small = "3149249837",
+	Blast_Big = "9114362626",
+	Blast_Doom = "94978851787238",
+	Tank_Hit = "9119072660",
+	Shell_Whoosh = "9126229715",
+	Claim = "129022784031041",
+	Reveal_Chime = "9048764475",
+	Reveal_Burst = "9117841338",
+	Reveal_Jackpot = "1848281810",
+	Wheel_Win = "9038314266",
 }
 
 local player = Players.LocalPlayer
@@ -185,6 +226,9 @@ local function prepareClone(sound: Sound, soundName: string, props: PlayProps?, 
 		end
 		if props.PlaybackSpeed then
 			clone.PlaybackSpeed = props.PlaybackSpeed
+		end
+		if props.VolumeScale then
+			clone.Volume *= props.VolumeScale
 		end
 	end
 	local scale = source and SOURCE_VOLUME_SCALE[source]

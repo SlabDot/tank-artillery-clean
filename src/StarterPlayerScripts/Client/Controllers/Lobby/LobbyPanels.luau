@@ -4,8 +4,16 @@
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
--- `root` returns the panel's frame, which then pops in and out and gets button feedback.
-export type Panel = { open: () -> (), close: () -> (), root: (() -> GuiObject?)? }
+-- `root` returns the panel's frame, which then pops in and out and gets button feedback; a full-screen panel gives
+-- `slides` instead, and its parts slide in and out from their edges. A `sharp` panel leaves the world unblurred, for
+-- panels that show the lobby tank beside them.
+export type Panel = {
+	open: () -> (),
+	close: () -> (),
+	root: (() -> GuiObject?)?,
+	slides: (() -> { UiMotion.Slide })?,
+	sharp: boolean?,
+}
 
 local LobbyPanels = {}
 
@@ -33,7 +41,7 @@ function LobbyPanels.Open(name: string)
 	current = name
 	UiFocus.Focus(`Panel:{name}`, function()
 		LobbyPanels.Close(name)
-	end)
+	end, panel.sharp)
 	panel.open()
 	local frame = frameOf(panel)
 	if frame then
@@ -44,7 +52,11 @@ function LobbyPanels.Open(name: string)
 			frame.Active = true
 			UiMotion.Buttons(frame)
 		end
-		UiMotion.Open(frame)
+		if panel.slides then
+			UiMotion.SlideIn(frame, panel.slides())
+		else
+			UiMotion.Open(frame)
+		end
 	end
 end
 
@@ -61,10 +73,15 @@ function LobbyPanels.Close(name: string?)
 	local key = `Panel:{target}`
 	local frame = if panel then frameOf(panel) else nil
 	if panel and frame then
-		UiMotion.Close(frame, function()
+		local function done()
 			panel.close()
 			UiFocus.Unfocus(key)
-		end)
+		end
+		if panel.slides then
+			UiMotion.SlideOut(frame, panel.slides(), done)
+		else
+			UiMotion.Close(frame, done)
+		end
 		return
 	end
 	if panel then

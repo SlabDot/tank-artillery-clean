@@ -28,12 +28,22 @@ local COUNT_SECONDS = 0.8
 local SHAKE_ANGLES = { -4, 4, -3, 2, 0 }
 local SHAKE_STEP = 0.05
 local BOUND_ATTRIBUTE = "UiMotion"
+local SLIDE_IN_SECONDS = 0.42
+local SLIDE_OUT_SECONDS = 0.22
+local REVEAL_SECONDS = 0.25
 
 type Panel = { scale: UIScale, base: number, home: UDim2, token: number }
+-- A part of a full-screen panel and the offset it slides in from (and back out to).
+export type Slide = { target: GuiObject, from: UDim2, delay: number? }
+type Faded = { object: Instance, key: string, base: number }
+type Reveal = { items: { Faded }, token: number }
 
 local UiMotion = {}
 
 local panels: { [GuiObject]: Panel } = setmetatable({} :: any, { __mode = "k" })
+local homes: { [GuiObject]: UDim2 } = setmetatable({} :: any, { __mode = "k" })
+local screens: { [GuiObject]: number } = setmetatable({} :: any, { __mode = "k" })
+local reveals: { [GuiObject]: Reveal } = setmetatable({} :: any, { __mode = "k" })
 
 local function tween(
 	target: Instance,
@@ -97,6 +107,123 @@ function UiMotion.Close(frame: GuiObject, done: () -> ())
 		done()
 		panel.scale.Scale = panel.base
 		frame.Position = panel.home
+	end)
+end
+
+local function homeOf(target: GuiObject): UDim2
+	local home = homes[target]
+	if not home then
+		home = target.Position
+		homes[target] = home
+	end
+	return home :: UDim2
+end
+
+-- Full-screen panels open by sliding each part in from its own edge; scaling the whole screen would pull its edges in.
+function UiMotion.SlideIn(frame: GuiObject, slides: { Slide })
+	screens[frame] = (screens[frame] or 0) + 1
+	frame.Visible = true
+	Sfx.Play("UI_Open")
+	for _, slide in slides do
+		local target, home = slide.target, homeOf(slide.target)
+		target.Position = home + slide.from
+		task.delay(slide.delay or 0, function()
+			tween(target, SLIDE_IN_SECONDS, { Position = home }, Enum.EasingStyle.Quint)
+		end)
+	end
+end
+
+-- Slides the parts back out to their edges, then calls `done`. A reopen during it cancels the rest.
+function UiMotion.SlideOut(frame: GuiObject, slides: { Slide }, done: () -> ())
+	if not frame.Visible then
+		done()
+		return
+	end
+	local token = (screens[frame] or 0) + 1
+	screens[frame] = token
+	Sfx.Play("UI_Close")
+	for _, slide in slides do
+		local home = homeOf(slide.target)
+		local away = { Position = home + slide.from }
+		tween(slide.target, SLIDE_OUT_SECONDS, away, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	end
+	task.delay(SLIDE_OUT_SECONDS, function()
+		if screens[frame] ~= token then
+			return
+		end
+		done()
+		for _, slide in slides do
+			slide.target.Position = homeOf(slide.target)
+		end
+	end)
+end
+
+local function fadeKeys(object: Instance): { string }
+	if object:IsA("UIStroke") then
+		return { "Transparency" }
+	end
+	if not object:IsA("GuiObject") then
+		return {}
+	end
+	local keys = { "BackgroundTransparency" }
+	if object:IsA("ImageLabel") or object:IsA("ImageButton") then
+		table.insert(keys, "ImageTransparency")
+	elseif object:IsA("TextLabel") or object:IsA("TextButton") then
+		table.insert(keys, "TextTransparency")
+	end
+	return keys
+end
+
+local function revealOf(group: GuiObject): Reveal
+	local entry = reveals[group]
+	if entry then
+		return entry
+	end
+	local items: { Faded } = {}
+	local all = group:GetDescendants()
+	table.insert(all, group)
+	for _, object in all do
+		for _, key in fadeKeys(object) do
+			local base = (object :: any)[key]
+			if base < 1 then
+				table.insert(items, { object = object, key = key, base = base })
+			end
+		end
+	end
+	local created: Reveal = { items = items, token = 0 }
+	reveals[group] = created
+	return created
+end
+
+-- Fades a group in from clear to its authored transparencies, or out and then hides it; `seconds` 0 is instant.
+function UiMotion.Reveal(group: GuiObject, show: boolean, seconds: number?)
+	local entry = revealOf(group)
+	entry.token += 1
+	local token = entry.token
+	local duration = seconds or REVEAL_SECONDS
+	if show then
+		group.Visible = true
+		for _, item in entry.items do
+			if duration > 0 then
+				(item.object :: any)[item.key] = 1
+				tween(item.object, duration, { [item.key] = item.base })
+			else
+				(item.object :: any)[item.key] = item.base
+			end
+		end
+		return
+	end
+	for _, item in entry.items do
+		tween(item.object, duration, { [item.key] = 1 })
+	end
+	task.delay(duration, function()
+		if entry.token ~= token then
+			return
+		end
+		group.Visible = false
+		for _, item in entry.items do
+			(item.object :: any)[item.key] = item.base
+		end
 	end)
 end
 

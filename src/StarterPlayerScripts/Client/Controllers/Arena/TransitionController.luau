@@ -119,6 +119,25 @@ function TransitionController:UncoverWhenDrawn(isDrawn: () -> boolean)
 	end)
 end
 
+-- Runs `callback` behind the doors: now if they are shut, or once they finish closing. Does nothing while they
+-- are open or opening, so a scene meant to be revealed by them is never shown early.
+function TransitionController:BehindDoors(callback: () -> ())
+	if state == "Shut" then
+		task.spawn(callback)
+	elseif state == "Closing" then
+		table.insert(onShut, callback)
+	end
+end
+
+-- Runs `callback` now if the doors are open or opening, or as they next begin to slide apart.
+function TransitionController:WhenOpening(callback: () -> ())
+	if state == "Open" or state == "Opening" then
+		callback()
+		return
+	end
+	table.insert(onOpening, callback)
+end
+
 -- Runs `callback` now if the doors are open, or once they next finish opening.
 function TransitionController:WhenOpen(callback: () -> ())
 	if state == "Open" then

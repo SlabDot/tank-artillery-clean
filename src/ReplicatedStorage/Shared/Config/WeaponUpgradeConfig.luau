@@ -10,7 +10,7 @@ local WeaponUpgradeConfig = {}
 WeaponUpgradeConfig.MaxLevel = 4
 
 -- Index = weapon level. xp is the weapon's total XP (1 per point of damage it deals) needed before
--- the player can upgrade to that level at the lobby's weapon base. The same for every weapon.
+-- the player can upgrade to that level on the Weapons panel. The same for every weapon.
 -- product (a DevProducts key) skips the XP for Robux; robux is the price shown until it has an id.
 WeaponUpgradeConfig.Levels = {
 	{ xp = 0 },

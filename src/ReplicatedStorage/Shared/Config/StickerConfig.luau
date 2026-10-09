@@ -2,6 +2,9 @@
 
 export type Sticker = {
 	id: string,
+	-- Shown on the Weapons panel's EMOTES tab.
+	name: string,
+	blurb: string,
 	image: string,
 	sound: string?,
 	-- A template in ReplicatedStorage.Assets.Emojis; shown instead of the flat sticker when present.
@@ -29,16 +32,86 @@ StickerConfig.Pop = {
 }
 
 StickerConfig.List = {
-	{ id = "Sticker1", image = "rbxassetid://123102584484633", sound = "Sticker_EvilLaugh", vfx = "devil" },
-	{ id = "Sticker2", image = "rbxassetid://96713847975417", sound = "Sticker_Angry", vfx = "angry" },
-	{ id = "Sticker3", image = "rbxassetid://108547708609649", sound = "Sticker_HeartKiss", vfx = "heart" },
-	{ id = "Sticker4", image = "rbxassetid://108921496459111", sound = "Sticker_SkullBruh", vfx = "skul" },
-	{ id = "Sticker5", image = "rbxassetid://92942361330627", sound = "Sticker_LoudLaugh", vfx = "joy" },
-	{ id = "Sticker6", image = "rbxassetid://105082890350262", sound = "Sticker_Sunglasses", vfx = "glasses" },
-	{ id = "Sticker7", image = "rbxassetid://104927182463906", sound = "Sticker_Crying", vfx = "sob" },
-	{ id = "Sticker8", image = "rbxassetid://121576874124151", sound = "Sticker_Sleepy", vfx = "zzz" },
-	{ id = "Sticker9", image = "rbxassetid://73261678279968", sound = "Sticker_Clown", vfx = "clown" },
-	{ id = "Sticker10", image = "rbxassetid://80061171672157", sound = "Sticker_Shocked", vfx = "SCREAM" },
+	{
+		id = "Sticker1",
+		name = "Evil Grin",
+		blurb = "Mwahaha! Let them know you have a sneaky plan.",
+		image = "rbxassetid://123102584484633",
+		sound = "Sticker_EvilLaugh",
+		vfx = "devil",
+	},
+	{
+		id = "Sticker2",
+		name = "Fuming",
+		blurb = "Steam out of your ears. Save it for a cheap shot.",
+		image = "rbxassetid://96713847975417",
+		sound = "Sticker_Angry",
+		vfx = "angry",
+	},
+	{
+		id = "Sticker3",
+		name = "Blown Kiss",
+		blurb = "Mwah! A little love before the shell lands.",
+		image = "rbxassetid://108547708609649",
+		sound = "Sticker_HeartKiss",
+		vfx = "heart",
+	},
+	{
+		id = "Sticker4",
+		name = "Bruh",
+		blurb = "For a shot so bad it was dead on arrival.",
+		image = "rbxassetid://108921496459111",
+		sound = "Sticker_SkullBruh",
+		vfx = "skul",
+	},
+	{
+		id = "Sticker5",
+		name = "Crying Laughing",
+		blurb = "Tears of joy after a perfect hit.",
+		image = "rbxassetid://92942361330627",
+		sound = "Sticker_LoudLaugh",
+		vfx = "joy",
+	},
+	{
+		id = "Sticker6",
+		name = "Too Cool",
+		blurb = "Deal with it. Nothing rattles you.",
+		image = "rbxassetid://105082890350262",
+		sound = "Sticker_Sunglasses",
+		vfx = "glasses",
+	},
+	{
+		id = "Sticker7",
+		name = "Big Sob",
+		blurb = "Lost your tank? Let it all out.",
+		image = "rbxassetid://104927182463906",
+		sound = "Sticker_Crying",
+		vfx = "sob",
+	},
+	{
+		id = "Sticker8",
+		name = "Snooze",
+		blurb = "Wake me up when it's my turn.",
+		image = "rbxassetid://121576874124151",
+		sound = "Sticker_Sleepy",
+		vfx = "zzz",
+	},
+	{
+		id = "Sticker9",
+		name = "Clown Shot",
+		blurb = "Honk honk! For a shot that missed by a mile.",
+		image = "rbxassetid://73261678279968",
+		sound = "Sticker_Clown",
+		vfx = "clown",
+	},
+	{
+		id = "Sticker10",
+		name = "Jaw Drop",
+		blurb = "Did that really just happen?!",
+		image = "rbxassetid://80061171672157",
+		sound = "Sticker_Shocked",
+		vfx = "SCREAM",
+	},
 } :: { Sticker }
 
 return StickerConfig

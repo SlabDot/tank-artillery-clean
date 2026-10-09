@@ -48,7 +48,7 @@ export type Weapon = {
 	-- Ground removed, or for a "Mound" weapon the radius of dirt added.
 	crater: number,
 	speedMul: number,
-	-- Shots per match; nil means unlimited.
+	-- Shots a drafted card of this weapon gives; nil means unlimited and always available.
 	ammo: number?,
 	behavior: Behavior,
 	-- Behaviour knobs. A `*Share` is the fraction of damage / maxDamage one sub-blast deals.
@@ -138,8 +138,14 @@ WeaponConfig.MaxBlasts = 40
 WeaponConfig.Visuals = {
 	RingSeconds = 0.8,
 	ChainSeconds = 0.45,
-	ConeSeconds = 0.35,
+	-- Dragon Sneeze's wind-up at the barrel before the fire comes out.
+	ConeSeconds = 0.25,
 	PullSeconds = 0.7,
+	SnapSeconds = 0.3,
+	PierceSeconds = 0.35,
+	LanceSeconds = 0.5,
+	GrowSeconds = 0.7,
+	GooSplatSeconds = 0.25,
 }
 
 WeaponConfig.Weapons = {
@@ -221,7 +227,7 @@ WeaponConfig.Weapons = {
 	DragonSneeze = {
 		id = "DragonSneeze",
 		name = "Dragon Sneeze",
-		blurb = "A short cone of fire straight from the barrel. Get close.",
+		blurb = "A gush of fire straight from the barrel. Power sets its reach; hills block it.",
 		rarity = "Uncommon",
 		unlockLevel = 12,
 		damage = 56,
@@ -231,7 +237,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 5,
 		behavior = "Cone",
-		tune = { halfAngle = 22, puffs = 4 },
+		tune = { halfAngle = 22, rays = 7, minRange = 0.4 },
 	},
 	BubbleTrouble = {
 		id = "BubbleTrouble",
@@ -246,7 +252,7 @@ WeaponConfig.Weapons = {
 		speedMul = 0.8,
 		ammo = 4,
 		behavior = "Float",
-		tune = { gravityMul = 0.3, windMul = 2, proximity = 10, life = 8, grace = 1 },
+		tune = { gravityMul = 0.3, windMul = 2, proximity = 10, life = 8, grace = 1, lunge = 0.2 },
 	},
 	YoYo = {
 		id = "YoYo",

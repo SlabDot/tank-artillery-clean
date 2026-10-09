@@ -20,9 +20,12 @@ local UiFocus = {}
 
 -- Each holder's value is how it closes when the shade is clicked; `true` means it cannot be dismissed that way.
 local holders: { [string]: (() -> ()) | boolean } = {}
+-- Holders that keep the world sharp, because the panel shows something in it (the lobby tank).
+local sharp: { [string]: boolean } = {}
 local parts: { Part } = {}
 local waiting: { () -> () } = {}
 local focused = false
+local blurred = false
 local blur: BlurEffect? = nil
 local shade: Frame? = nil
 
@@ -77,13 +80,26 @@ local function getShade(): Frame
 end
 
 
+local function wantsBlur(): boolean
+	for key in holders do
+		if not sharp[key] then
+			return true
+		end
+	end
+	return false
+end
+
 local function apply()
+	local wantBlur = wantsBlur()
+	if wantBlur ~= blurred then
+		blurred = wantBlur
+		tween(getBlur(), IN_SECONDS, { Size = if wantBlur then BLUR_SIZE else 0 }, Enum.EasingStyle.Quad)
+	end
 	local want = next(holders) ~= nil
 	if want == focused then
 		return
 	end
 	focused = want
-	tween(getBlur(), IN_SECONDS, { Size = if want then BLUR_SIZE else 0 }, Enum.EasingStyle.Quad)
 	getShade().Visible = want
 	for _, part in parts do
 		if want then
@@ -107,15 +123,17 @@ function UiFocus.RegisterHud(frame: GuiObject, away: UDim2)
 	table.insert(parts, { frame = frame, home = frame.Position, away = away })
 end
 
--- `onDismiss` closes this holder when the player clicks the shade outside the panel.
-function UiFocus.Focus(key: string, onDismiss: (() -> ())?)
+-- `onDismiss` closes this holder when the player clicks the shade outside the panel; `keepSharp` skips the blur.
+function UiFocus.Focus(key: string, onDismiss: (() -> ())?, keepSharp: boolean?)
 	holders[key] = onDismiss or true
+	sharp[key] = keepSharp == true
 	apply()
 end
 
 -- Deferred so that swapping one panel for another (close then open) never flickers the HUD back in.
 function UiFocus.Unfocus(key: string)
 	holders[key] = nil
+	sharp[key] = nil
 	task.defer(apply)
 end
 

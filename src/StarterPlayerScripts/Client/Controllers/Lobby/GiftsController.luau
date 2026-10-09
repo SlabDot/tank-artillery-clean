@@ -21,6 +21,13 @@ local ROOT_NAME = "Time_Rewards"
 local CLAIM_POP = 1.15
 local CLAIMED_TINT = Color3.fromRGB(120, 120, 130)
 local CLAIMED_ICON_FADE = 0.5
+-- The time tab is the card colour this much darker.
+local TIME_TAB_SHADE = 0.55
+-- Gifts not reached yet sink toward this slate so the ones you can get stand out.
+local LOCKED_SLATE = Color3.fromRGB(50, 52, 62)
+local LOCKED_SHADE = 0.6
+local LOCKED_ICON_TINT = Color3.fromRGB(130, 130, 130)
+local LOCKED_TEXT_FADE = 0.3
 local COUNTDOWN_COLOR = Color3.fromRGB(255, 214, 64)
 local CLAIMED_TEXT = "CLAIMED"
 local READY_TEXT = "GIFT READY!"
@@ -31,11 +38,14 @@ local MEDAL_KEY = "Medal"
 local MEDALS_KEY = "Medals"
 local BOOST_KIND = "CoinBoost"
 
+type GiftState = "Claimed" | "Ready" | "Counting" | "Locked"
+
 type Gift = {
 	root: GuiObject,
 	tint: Color3,
 	button: GuiButton?,
 	buttonText: GuiObject?,
+	timeTab: ImageLabel?,
 	timeText: TextLabel?,
 	timeColor: Color3,
 	icon: ImageLabel?,
@@ -88,13 +98,28 @@ local function artKey(reward: RewardsConfig.Gift): string?
 	return grant.kind
 end
 
-local function paintGift(gift: Gift, reward: RewardsConfig.Gift, claimed: boolean, counting: boolean, ready: boolean)
+local function giftTint(gift: Gift, state: GiftState): Color3
+	if state == "Claimed" then
+		return CLAIMED_TINT
+	elseif state == "Locked" then
+		return gift.tint:Lerp(LOCKED_SLATE, LOCKED_SHADE)
+	end
+	return gift.tint
+end
+
+local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftState)
+	local claimed, locked, ready = state == "Claimed", state == "Locked", state == "Ready"
 	gift.root.Visible = true
+	local tint = giftTint(gift, state)
 	if gift.root:IsA("ImageLabel") then
-		gift.root.ImageColor3 = if claimed then CLAIMED_TINT else gift.tint
+		gift.root.ImageColor3 = tint
+	end
+	if gift.timeTab then
+		gift.timeTab.ImageColor3 = tint:Lerp(Color3.new(0, 0, 0), TIME_TAB_SHADE)
 	end
 	local timeText = gift.timeText
 	if timeText then
+		local counting = state == "Counting"
 		timeText.Text = if counting then Format.Clock(secondsLeft()) else waitText(reward.minutes)
 		timeText.TextColor3 = if counting then COUNTDOWN_COLOR else gift.timeColor
 	end
@@ -106,6 +131,7 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, claimed: boolea
 			icon.Image = art
 		end
 		icon.ImageTransparency = if claimed then CLAIMED_ICON_FADE else 0
+		icon.ImageColor3 = if locked then LOCKED_ICON_TINT else Color3.new(1, 1, 1)
 	end
 	if gift.badge then
 		gift.badge.Visible = key == BOOST_KIND and not claimed
@@ -113,6 +139,7 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, claimed: boolea
 	if gift.rewardText then
 		gift.rewardText.Visible = not ready
 		gift.rewardText.Text = if claimed then CLAIMED_TEXT else string.upper(reward.text)
+		gift.rewardText.TextTransparency = if locked then LOCKED_TEXT_FADE else 0
 	end
 	if gift.done then
 		gift.done.Visible = claimed
@@ -140,8 +167,12 @@ local function paint()
 			gift.root.Visible = false
 			continue
 		end
-		local isNext = not completed and index == current
-		paintGift(gift, reward, completed or index < current, isNext and not ready, isNext and ready)
+		local state: GiftState = if completed or index < current
+			then "Claimed"
+			elseif index > current then "Locked"
+			elseif ready then "Ready"
+			else "Counting"
+		paintGift(gift, reward, state)
 	end
 	if nextText then
 		nextText.Text = if completed then DONE_TEXT elseif ready then READY_TEXT else string.format(NEXT_TEXT, Format.Clock(left))
@@ -186,12 +217,16 @@ local function bindGift(background: Instance, index: number): Gift?
 		return nil
 	end
 	local button: GuiButton? = child(card, "claim_button", "GuiButton")
-	local timeText: TextLabel? = child(card:FindFirstChild("time_label"), "time_text", "TextLabel")
+	local timeTab: ImageLabel? = child(card, "time_label", "ImageLabel")
+	local timeText: TextLabel? = child(timeTab, "time_text", "TextLabel")
+	local cardColor = card:GetAttribute("CardColor")
+	local authored = if card:IsA("ImageLabel") then card.ImageColor3 else Color3.new(1, 1, 1)
 	local gift: Gift = {
 		root = card,
-		tint = if card:IsA("ImageLabel") then card.ImageColor3 else Color3.new(1, 1, 1),
+		tint = if typeof(cardColor) == "Color3" then cardColor else authored,
 		button = button,
 		buttonText = child(button, "button_text", "GuiObject"),
+		timeTab = timeTab,
 		timeText = timeText,
 		timeColor = if timeText then timeText.TextColor3 else Color3.new(1, 1, 1),
 		icon = child(card, "reward_icon", "ImageLabel"),

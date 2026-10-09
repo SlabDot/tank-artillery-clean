@@ -195,7 +195,57 @@ ImagesConfig.Tanks = {
 	Marksman = url(139035890178693),
 } :: { [string]: string }
 
-ImagesConfig.Weapons = {} :: { [string]: string }
+ImagesConfig.Weapons = {
+	PopShot = url(85335393583716),
+	TripleScoop = url(127259993484408),
+	TickTock = url(116745056975057),
+	KittyLitter = url(76199844275597),
+	DonutDash = url(75725788854219),
+	DragonSneeze = url(133020646557451),
+	BubbleTrouble = url(90478108565180),
+	YoYo = url(90704266593756),
+	PopcornParty = url(86415284503607),
+	SproutScout = url(108146277579700),
+	BloomBoom = url(115229689426590),
+	KnockKnock = url(129821235144624),
+	PorcuPop = url(74652174643458),
+	ZippyZipper = url(99590514585588),
+	PencilPop = url(126569755502931),
+	GooBoo = url(78671579535382),
+	DirtShark = url(94067116495614),
+	BubblegumBoom = url(89464928549146),
+	DuckDrop = url(121375788735356),
+	SpringChicken = url(88913183863193),
+	CookieCrumble = url(74130683157301),
+	UnicornDart = url(104326112207892),
+	PuppyPatrol = url(106587748815610),
+	WheelieTrio = url(77846718234212),
+	StompStack = url(139885867208494),
+	CrayonRain = url(132536197554909),
+	ZapBug = url(73976045479190),
+	PiggyPlunge = url(93861019453262),
+	SpaceSnacks = url(82603939194325),
+	SpookySurprise = url(112056008186842),
+} :: { [string]: string }
+
+-- A render of each tank skin (SkinConfig id), for cards that show a skin without its 3D model.
+ImagesConfig.Skins = {
+	Cardboard = url(118714372416573),
+	Scrapyard = url(124343937922035),
+	Wooden = url(120431923262814),
+	Brick = url(120086346766436),
+	Pencil = url(86768247844117),
+	Garden = url(74170507687202),
+	Snow = url(134791052194332),
+	Burger = url(79070493395918),
+	Roadwork = url(127658194548516),
+	Bumper = url(84816975766127),
+	Pirate = url(92688493733938),
+	Balloon = url(127760674875367),
+	Pixel = url(121387259488404),
+	Arcade = url(113096298466526),
+	Dragon = url(117396954822078),
+} :: { [string]: string }
 
 function ImagesConfig.Backdrop(name: string): string
 	return ImagesConfig.Backdrops[name] or ""
@@ -219,6 +269,10 @@ end
 
 function ImagesConfig.Weapon(weaponId: string): string
 	return ImagesConfig.Weapons[weaponId] or ""
+end
+
+function ImagesConfig.Skin(skinId: string): string
+	return ImagesConfig.Skins[skinId] or ""
 end
 
 return ImagesConfig

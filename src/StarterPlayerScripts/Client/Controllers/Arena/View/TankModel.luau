@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 
@@ -10,6 +11,7 @@ local MODELS = "TankModels"
 local MESH_NAME = "Mesh"
 local TRACK_PART = "LeftWheel"
 local JOINT_PART = "HeadCannon"
+local TURRET_PART = "Head"
 local CANNON_PART = "Cannon"
 
 local CHAR_COLOR = Color3.fromRGB(38, 33, 31)
@@ -36,11 +38,40 @@ local SMOKE_SIZE_GROW = 2.2
 local SMOKE_START_TRANSPARENCY = 0.25
 local CHAR_BLEND = 0.8
 
-type Kind = "root" | "body" | "joint" | "cannon" | "wheel"
+-- A tank killed on screen shudders and flashes until the kill boom (FxBlasts.KillBoom), then chars: the hull
+-- jolts up, the turret is blown off in a backflip and lands askew on the wreck, and the wreck burns a while.
+local BOOM_DELAY = SceneryConfig.Fx.Kill.BoomDelay
+local FLASH_TRANSPARENCY = 0.15
+local FLASH_STEP = 0.06
+local SHUDDER_STUDS = 0.22
+local SHUDDER_SPEED = 75
+local JOLT_HEIGHT = 1.3
+local JOLT_SECONDS = 0.4
+local TOSS_HEIGHT = 6.5
+local TOSS_SECONDS = 0.75
+local TOSS_TURNS = 1
+local BOUNCE_HEIGHT = 0.7
+local BOUNCE_SECONDS = 0.22
+local TURRET_SLIDE = -0.7
+local TURRET_SINK = -0.15
+local TURRET_TILT = math.rad(10)
+local FLAME_PUFFS = 5
+local FLAME_RATE = 1.6
+local FLAME_RISE = 2.8
+local FLAME_SIZE = 2.2
+local FLAME_SPREAD = 0.7
+local FLAME_HOT = Color3.fromRGB(255, 214, 90)
+local FLAME_COOL = Color3.fromRGB(235, 70, 30)
+local BURN_SECONDS = 5
+local BURN_FADE = 1.5
+
+type Kind = "root" | "body" | "turret" | "joint" | "cannon" | "wheel"
+type Look = "alive" | "flash" | "charred"
 type Rig = { part: BasePart, offset: CFrame, kind: Kind, color: Color3, material: Enum.Material }
 
 export type Model = {
 	instance: Model,
+	world: WorldRoot,
 	hull: BasePart,
 	origin: CFrame,
 	skinId: string,
@@ -50,11 +81,19 @@ export type Model = {
 	parts: { BasePart },
 	cframes: { CFrame },
 	joint: Vector3,
+	jointPart: BasePart?,
+	cannon: BasePart?,
 	restPitch: number,
 	top: number,
 	smoke: { BasePart },
+	flames: { BasePart },
 	phase: number,
 	wrecked: boolean?,
+	posed: boolean,
+	diedAt: number?,
+	look: Look?,
+	flash: Highlight?,
+	burning: boolean,
 	lastX: number?,
 	lastTime: number,
 	spin: number,
@@ -91,11 +130,13 @@ local function makeBall(name: string, parent: Instance): Part
 	return part
 end
 
-local function kindOf(part: BasePart, joint: Instance?): Kind
+local function kindOf(part: BasePart, joint: Instance?, turret: Instance?): Kind
 	if part == joint then
 		return "joint"
 	elseif joint and part:IsDescendantOf(joint) then
 		return "cannon"
+	elseif turret and (part == turret or part:IsDescendantOf(turret)) then
+		return "turret"
 	elseif string.match(part.Name, "Wheel%d+$") then
 		return "wheel"
 	elseif string.find(part.Name, "Wheel", 1, true) then
@@ -123,9 +164,10 @@ local function rigMesh(model: Model, skinId: string)
 
 	local joint = mesh:FindFirstChild(JOINT_PART, true)
 	local cannon = mesh:FindFirstChild(CANNON_PART, true)
+	local turret = mesh:FindFirstChild(TURRET_PART, true)
 	for _, part in mesh:GetDescendants() do
 		if part:IsA("BasePart") then
-			local kind = kindOf(part, joint)
+			local kind = kindOf(part, joint, turret)
 			table.insert(model.rig, {
 				part = part,
 				offset = part.CFrame,
@@ -138,6 +180,8 @@ local function rigMesh(model: Model, skinId: string)
 		end
 	end
 	model.joint = if joint and joint:IsA("BasePart") then joint.Position else Vector3.zero
+	model.jointPart = if joint and joint:IsA("BasePart") then joint else nil
+	model.cannon = if cannon and cannon:IsA("BasePart") then cannon else nil
 	local reach = if cannon and cannon:IsA("BasePart") then cannon.Position - model.joint else Vector3.zero
 	model.restPitch = if reach.Magnitude > 0.5 then math.atan2(reach.Y, reach.X) else 0
 	local box, size = mesh:GetBoundingBox()
@@ -145,15 +189,39 @@ local function rigMesh(model: Model, skinId: string)
 	mesh.Parent = model.instance
 end
 
-local function applyState(model: Model, wrecked: boolean)
-	model.wrecked = wrecked
-	for _, rig in model.rig do
-		rig.part.Color = if wrecked then rig.color:Lerp(CHAR_COLOR, CHAR_BLEND) else rig.color
-		local glowing = rig.material == Enum.Material.Neon
-		rig.part.Material = if wrecked and glowing then Enum.Material.SmoothPlastic else rig.material
+local function hide(parts: { BasePart })
+	for _, part in parts do
+		part.Transparency = 1
 	end
-	for _, puff in model.smoke do
-		puff.Transparency = 1
+end
+
+local function paint(model: Model, look: Look)
+	if model.look == look then
+		return
+	end
+	model.look = look
+	local charred = look == "charred"
+	for _, rig in model.rig do
+		rig.part.Color = if charred then rig.color:Lerp(CHAR_COLOR, CHAR_BLEND) else rig.color
+		local glowing = rig.material == Enum.Material.Neon
+		rig.part.Material = if charred and glowing then Enum.Material.SmoothPlastic else rig.material
+	end
+	if not charred then
+		hide(model.smoke)
+	end
+	-- The skins take their colour from the mesh art, so a white part colour would not show; a highlight does.
+	local flash = model.flash
+	if look == "flash" and not flash then
+		local made = Instance.new("Highlight")
+		made.FillColor = Color3.new(1, 1, 1)
+		made.FillTransparency = FLASH_TRANSPARENCY
+		made.OutlineTransparency = 1
+		made.DepthMode = Enum.HighlightDepthMode.Occluded
+		made.Parent = model.instance
+		model.flash, flash = made, made
+	end
+	if flash then
+		flash.Enabled = look == "flash"
 	end
 end
 
@@ -176,9 +244,18 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 		puff.Color = SMOKE_COLOR
 		table.insert(smoke, puff)
 	end
+	local flames: { BasePart } = {}
+	for _ = 1, FLAME_PUFFS do
+		local flame = makeBall("Flame", instance)
+		flame.Material = Enum.Material.Neon
+		table.insert(flames, flame)
+	end
 
+	-- A tank can live in a ViewportFrame's WorldModel as well as in the Workspace; it is moved through its own world.
+	local world = if parent:IsA("WorldRoot") then parent else parent:FindFirstAncestorWhichIsA("WorldRoot")
 	local model: Model = {
 		instance = instance,
+		world = world or Workspace,
 		hull = hull,
 		origin = CFrame.identity,
 		skinId = skinId,
@@ -188,18 +265,26 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 		parts = {},
 		cframes = {},
 		joint = Vector3.zero,
+		jointPart = nil,
+		cannon = nil,
 		restPitch = 0,
 		top = TankConfig.BodySize.Y,
 		smoke = smoke,
+		flames = flames,
 		phase = math.random() * 10,
 		wrecked = nil,
+		posed = false,
+		diedAt = nil,
+		look = nil,
+		flash = nil,
+		burning = false,
 		lastX = nil,
 		lastTime = os.clock(),
 		spin = 0,
 		lean = 0,
 	}
 	rigMesh(model, skinId)
-	applyState(model, false)
+	paint(model, "alive")
 	instance.Parent = parent
 	return model
 end
@@ -213,7 +298,9 @@ function TankModel.SetSkin(model: Model, skinId: string)
 		old:Destroy()
 	end
 	rigMesh(model, skinId)
-	applyState(model, model.wrecked == true)
+	local look: Look = model.look or "alive"
+	model.look = nil
+	paint(model, look)
 end
 
 local function poseSmoke(model: Model, top: Vector3, now: number)
@@ -224,6 +311,44 @@ local function poseSmoke(model: Model, top: Vector3, now: number)
 		puff.Size = Vector3.one * (SMOKE_SIZE_MIN + t * SMOKE_SIZE_GROW)
 		puff.Transparency = SMOKE_START_TRANSPARENCY + (1 - SMOKE_START_TRANSPARENCY) * t
 	end
+end
+
+local function poseFlames(model: Model, top: Vector3, now: number, burnt: number)
+	local burning = burnt < BURN_SECONDS
+	if not burning then
+		if model.burning then
+			model.burning = false
+			hide(model.flames)
+		end
+		return
+	end
+	model.burning = true
+	local heat = math.clamp((BURN_SECONDS - burnt) / BURN_FADE, 0, 1)
+	for index, flame in model.flames do
+		local t = (now * FLAME_RATE + index / FLAME_PUFFS) % 1
+		local spread = (index - (FLAME_PUFFS + 1) / 2) * FLAME_SPREAD
+		local flicker = math.sin(now * 9 + index * 1.7) * 0.25
+		flame.Position = top + Vector3.new(spread + flicker, t * FLAME_RISE, 0)
+		flame.Size = Vector3.one * FLAME_SIZE * (1 - t * 0.6) * (0.4 + 0.6 * heat)
+		flame.Color = FLAME_HOT:Lerp(FLAME_COOL, t)
+		flame.Transparency = 1 - (1 - t) * heat
+	end
+end
+
+-- 0 at both ends and 1 in the middle of a hop; 0 outside it.
+local function arc(t: number): number
+	return if t <= 0 or t >= 1 then 0 else 4 * t * (1 - t)
+end
+
+-- Where the turret sits on the joint `after` seconds past the kill boom: flipping through the air, then askew.
+local function turretToss(after: number): CFrame
+	if after < 0 then
+		return CFrame.identity
+	end
+	local u = math.min(after / TOSS_SECONDS, 1)
+	local lift = arc(u) * TOSS_HEIGHT + arc((after - TOSS_SECONDS) / BOUNCE_SECONDS) * BOUNCE_HEIGHT
+	return CFrame.new(TURRET_SLIDE * u, lift + TURRET_SINK * u, 0)
+		* CFrame.Angles(0, 0, (TURRET_TILT - math.pi * 2 * TOSS_TURNS) * u)
 end
 
 -- The body follows the ground and turns to face the aim; the cannon keeps its world angle so aim reads the
@@ -241,8 +366,18 @@ function TankModel.Pose(
 	local dt = math.clamp(now - model.lastTime, 0, 0.1)
 	model.lastTime = now
 	if model.wrecked ~= wrecked then
-		applyState(model, wrecked)
+		model.wrecked = wrecked
+		-- A tank seen alive dies on screen; one already wrecked when first posed (a resync, the victory stage)
+		-- shows as the settled wreck.
+		model.diedAt = if wrecked and model.posed then now else nil
 	end
+	model.posed = true
+	local diedAt = model.diedAt
+	local died = if not wrecked then -1 elseif diedAt then now - diedAt else math.huge
+	local after = if wrecked then died - BOOM_DELAY else -1
+	local exploded = after >= 0
+	local flashing = wrecked and not exploded and (died // FLASH_STEP) % 2 == 0
+	paint(model, if exploded then "charred" elseif flashing then "flash" else "alive")
 
 	local facing = if angle > 90 then -1 else 1
 	local dx = base.X - (model.lastX or base.X)
@@ -260,14 +395,19 @@ function TankModel.Pose(
 	local flip = if facing == 1 then CFrame.identity else CFrame.Angles(0, math.pi, 0)
 	local root = model.origin * CFrame.new(base) * CFrame.Angles(0, 0, tilt) * flip
 	local bob = if wrecked then 0 else math.sin(now * BOB_SPEED + model.phase) * BOB_HEIGHT
-	local slump = if wrecked then WRECK_SLUMP else model.lean
-	local body = root * CFrame.new(0, bob, 0) * CFrame.Angles(0, 0, slump)
+	local shake = if wrecked and not exploded then math.sin(died * SHUDDER_SPEED) * SHUDDER_STUDS else 0
+	local jolt = if exploded then arc(after / JOLT_SECONDS) * JOLT_HEIGHT else 0
+	local slumped = if exploded then math.min(after / JOLT_SECONDS, 1) else 0
+	local slump = model.lean + (WRECK_SLUMP - model.lean) * slumped
+	local body = root * CFrame.new(shake, bob + jolt, 0) * CFrame.Angles(0, 0, slump)
 
-	local localAngle = if wrecked
+	local localAngle = if exploded
 		then WRECK_DROOP
 		elseif facing == 1 then angle - math.deg(tilt)
 		else 180 - angle + math.deg(tilt)
-	local aim = body * CFrame.new(model.joint) * CFrame.Angles(0, 0, math.rad(localAngle))
+	local tossed = body * CFrame.new(model.joint) * turretToss(after)
+	local turretFrame = tossed * CFrame.new(-model.joint)
+	local aim = tossed * CFrame.Angles(0, 0, math.rad(localAngle))
 	local unaim = CFrame.Angles(0, 0, -model.restPitch) * CFrame.new(-model.joint)
 	local jointFrame = aim * unaim
 	local cannonFrame = aim * CFrame.new(-model.recoil, 0, 0) * unaim
@@ -278,16 +418,41 @@ function TankModel.Pose(
 		model.cframes[index] = if kind == "root"
 			then root * offset
 			elseif kind == "wheel" then root * CFrame.new(offset.Position) * spin * offset.Rotation
+			elseif kind == "turret" then turretFrame * offset
 			elseif kind == "joint" then jointFrame * offset
 			elseif kind == "cannon" then cannonFrame * offset
 			else body * offset
 	end
-	Workspace:BulkMoveTo(model.parts, model.cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	model.world:BulkMoveTo(model.parts, model.cframes, Enum.BulkMoveMode.FireCFrameChanged)
 	model.hull.CFrame = body * CFrame.new(0, model.top - HULL_BELOW_TOP, 0)
 
-	if wrecked then
+	if exploded then
 		poseSmoke(model, (body * CFrame.new(0, model.top, 0)).Position, now)
+		poseFlames(model, (body * CFrame.new(0, model.joint.Y, 0)).Position, now, after)
+	elseif model.burning then
+		model.burning = false
+		hide(model.flames)
 	end
+end
+
+-- Where the barrel ends and the way it points, as last posed: the end of the cannon's long axis farthest from its
+-- joint.
+function TankModel.Muzzle(model: Model): (Vector3?, Vector3?)
+	local cannon, joint = model.cannon, model.jointPart
+	if not cannon then
+		return nil, nil
+	end
+	local size = cannon.Size
+	local axis = if size.X >= size.Y and size.X >= size.Z
+		then Vector3.xAxis
+		elseif size.Y >= size.Z then Vector3.yAxis
+		else Vector3.zAxis
+	local half = axis * size / 2
+	local a, b = cannon.CFrame:PointToWorldSpace(half), cannon.CFrame:PointToWorldSpace(-half)
+	local from = if joint then joint.Position else cannon.Position
+	local tip = if (a - from).Magnitude >= (b - from).Magnitude then a else b
+	local direction = tip - from
+	return tip, if direction.Magnitude > 0 then direction.Unit else nil
 end
 
 return TankModel

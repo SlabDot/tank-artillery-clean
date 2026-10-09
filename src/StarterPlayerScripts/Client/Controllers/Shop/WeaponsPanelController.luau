@@ -1,6 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
@@ -13,10 +13,11 @@ local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
+local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
+local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
@@ -27,43 +28,42 @@ local EquipLoadout = Packet("EquipLoadout")
 local PANEL_NAME = "Weapons"
 local GUI_NAME = "LobbyWeapons"
 local ROOT_NAME = "Weapons"
-local ASSETS = "Assets"
-local WEAPON_MODELS = "WeaponModels"
 local CARD_MARKER = "weapon_name"
-local DEFAULT_CARD_ASPECT = 1.02
 -- A press that moves further than this is a scroll drag, not a click.
 local CLICK_SLOP = 12
 local LOCKED_DIM = 0.55
 local LOCKED_ICON_TRANSPARENCY = 0.5
 local LOCKED_MODEL_COLOR = Color3.fromRGB(55, 55, 66)
-local DISABLED_BUTTON_COLOR = Color3.fromRGB(140, 140, 150)
-local GLOW_TRANSPARENCY = 0.8
-local TAB_DIM = 0.45
+local INACTIVE_COLOR_ATTRIBUTE = "InactiveColor"
+local DEFAULT_INACTIVE_COLOR = Color3.fromRGB(140, 140, 150)
+-- Set on the tabs frame in Studio: the art the open tab and the other tabs swap to.
+local ACTIVE_IMAGE_ATTRIBUTE = "ActiveImage"
+local INACTIVE_IMAGE_ATTRIBUTE = "InactiveImage"
+local ACTIVE_OUTLINE_NAME = "ActiveOutline"
+local INACTIVE_TAB_DARKEN = 0.35
+local INACTIVE_TAB_SCALE = 0.92
+local TAB_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+local NAME_POP = 1.08
+local CARD_POP = 1.08
 local BLACK = Color3.new(0, 0, 0)
 local WHITE = Color3.new(1, 1, 1)
-local VIEW_FOV = 30
 local CARD_DISTANCE = 2.3
-local SHOWCASE_DISTANCE = 2.9
+local SHOWCASE_DISTANCE = 2.6
 local CARD_YAW = math.rad(-20)
-local SPIN_SPEED = 0.9
-local BOB_HEIGHT = 0.06
-local BOB_SPEED = 2
 -- The bar mask's hard edge sits at 0.496, so an Offset of (fraction - 0.496) reveals exactly `fraction` of it.
 local BAR_EDGE = 0.496
-local STAT_MAX = { damage = 120, radius = 24, ammo = 5 }
 local STAT_NAMES = { "stat_damage", "stat_radius", "stat_ammo" }
 local TABS = {
-	{ button = "first_button", id = "Weapons" },
-	{ button = "second_button", id = "Explosions" },
-	{ button = "third_button", id = "Emotes" },
+	{ button = "tab_weapons", id = "Weapons" },
+	{ button = "tab_explosions", id = "Explosions" },
+	{ button = "tab_emotes", id = "Emotes" },
 }
 
-type Stat = { label: string, value: string, fraction: number }
-
-type Showcase = {
+type Info = {
 	subtitle: string,
 	blurb: string,
-	stats: { Stat }?,
+	detail: string,
+	stats: { WeaponView.Stat }?,
 	action: string,
 	onAction: (() -> ())?,
 }
@@ -76,47 +76,58 @@ type Entry = {
 	dimmed: boolean,
 	image: string?,
 	model: string?,
-	showcase: Showcase,
+	glyph: string?,
+	glyphColor: Color3?,
+	info: Info,
 }
-
-type Grid = { scroller: ScrollingFrame, layout: UIGridLayout, card: GuiObject, aspect: number }
 
 type StatUi = { root: GuiObject, title: TextLabel?, number: TextLabel?, mask: UIGradient? }
 
-type ShowcaseUi = {
-	glow: GuiObject?,
-	glowStroke: UIStroke?,
+type Details = {
+	card: GuiObject,
+	name: TextLabel?,
+	tier: TextLabel?,
+	blurb: TextLabel?,
+	status: TextLabel?,
+	lockIcon: GuiObject?,
+	ownedIcon: GuiObject?,
+	showcase: GuiObject?,
 	view: ViewportFrame?,
 	icon: ImageLabel?,
-	name: TextLabel?,
-	subtitle: TextLabel?,
-	blurb: TextLabel?,
+	glyph: TextLabel?,
 	statsFrame: GuiObject?,
 	stats: { StatUi },
-	button: GuiButton?,
-	buttonText: TextLabel?,
 }
 
-type Tab = { id: string, button: GuiObject, color: Color3 }
+type ActionUi = { button: GuiButton, text: TextLabel?, color: Color3, inactive: Color3 }
+
+type Tab = { id: string, button: GuiButton, color: Color3, scale: UIScale }
 
 local WeaponsPanelController = {}
 
 local janitor = Janitor.new()
-local gridJanitor = Janitor.new()
+local stripJanitor = Janitor.new()
 local spinJanitor = Janitor.new()
 local root: GuiObject? = nil
 local countLabel: TextLabel? = nil
-local grid: Grid? = nil
-local showcase: ShowcaseUi = { stats = {} }
+local strip: WeaponView.Strip? = nil
+local details: Details? = nil
+local actionUi: ActionUi? = nil
+local parts: { GuiObject } = {}
 local tabs: { Tab } = {}
+local activeImage: string? = nil
+local inactiveImage: string? = nil
 local currentTab = "Weapons"
 local cosmetics: { [string]: any } = {}
 local entries: { Entry } = {}
 local cards: { [string]: GuiObject } = {}
 local selected: { [string]: string } = {}
+local shownCards = ""
+local showcaseModel: string? = nil
 
+-- Searches the whole subtree, so the authored art can wrap the parts the code fills in.
 local function child(parent: Instance?, name: string): Instance?
-	return if parent then parent:FindFirstChild(name) else nil
+	return if parent then parent:FindFirstChild(name, true) else nil
 end
 
 local function textOf(parent: Instance?, name: string): TextLabel?
@@ -124,171 +135,150 @@ local function textOf(parent: Instance?, name: string): TextLabel?
 	return if found and found:IsA("TextLabel") then found else nil
 end
 
-local function setText(parent: Instance, name: string, text: string)
-	local found = textOf(parent, name)
-	if found then
-		found.Text = text
+local function guiOf(parent: Instance?, name: string): GuiObject?
+	local found = child(parent, name)
+	return if found and found:IsA("GuiObject") then found else nil
+end
+
+local function setText(label: TextLabel?, text: string, color: Color3?)
+	if not label then
+		return
+	end
+	label.Text = text
+	if color then
+		label.TextColor3 = color
 	end
 end
 
-local function colorOf(target: Instance): Color3
-	if target:IsA("ImageLabel") or target:IsA("ImageButton") then
-		return (target :: any).ImageColor3
-	end
-	return if target:IsA("GuiObject") then target.BackgroundColor3 else WHITE
-end
-
-local function tint(target: Instance, color: Color3)
-	if target:IsA("ImageLabel") or target:IsA("ImageButton") then
-		(target :: any).ImageColor3 = color
-	elseif target:IsA("GuiObject") then
-		target.BackgroundColor3 = color
+local function show(item: GuiObject?, visible: boolean)
+	if item then
+		item.Visible = visible
 	end
 end
 
-local function isCard(item: Instance): boolean
-	return item:IsA("GuiObject") and item:FindFirstChild(CARD_MARKER) ~= nil
+local function paintGlyph(label: TextLabel?, entry: Entry, visible: boolean)
+	if not label then
+		return
+	end
+	label.Visible = visible and entry.glyph ~= nil
+	label.Text = entry.glyph or ""
+	if entry.glyphColor then
+		label.TextColor3 = entry.glyphColor
+	end
+	label.TextTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
 end
 
--- The grid's cell width is a share of the list; the height follows the card's aspect, so rows never leave gaps.
-local function sizeCells(layout: Grid)
-	local width = layout.scroller.AbsoluteWindowSize.X * layout.layout.CellSize.X.Scale
-	if width > 0 then
-		layout.layout.CellSize = UDim2.new(layout.layout.CellSize.X.Scale, 0, 0, width / layout.aspect)
+local function paintAction(entry: Entry?)
+	local ui = actionUi
+	if not ui then
+		return
 	end
+	ui.button.Visible = entry ~= nil
+	if not entry then
+		return
+	end
+	local enabled = entry.info.onAction ~= nil
+	ui.button.Active = enabled
+	if ui.button:IsA("ImageButton") then
+		ui.button.ImageColor3 = if enabled then ui.color else ui.inactive
+	end
+	setText(ui.text, entry.info.action)
 end
 
-local function captureGrid(scroller: ScrollingFrame): Grid?
-	local layout = scroller:FindFirstChildOfClass("UIGridLayout")
-	local template: GuiObject? = nil
-	for _, item in scroller:GetChildren() do
-		if isCard(item) then
-			template = template or item :: GuiObject
-		end
-	end
-	if not layout or not template then
-		return nil
-	end
-	local card = template:Clone()
-	for _, item in scroller:GetChildren() do
-		if isCard(item) then
-			item:Destroy()
-		end
-	end
-	local ratio = card:FindFirstChildOfClass("UIAspectRatioConstraint")
-	return {
-		scroller = scroller,
-		layout = layout,
-		card = card,
-		aspect = if ratio then ratio.AspectRatio else DEFAULT_CARD_ASPECT,
-	}
-end
-
--- Puts the weapon's authored model in a ViewportFrame, framed by its size; nil clears the frame.
-local function fillView(view: ViewportFrame, weaponId: string?, distance: number, yaw: number): Model?
-	for _, item in view:GetChildren() do
-		if item:IsA("Model") or item:IsA("Camera") then
-			item:Destroy()
-		end
-	end
-	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
-	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
-	local source = if weaponId and models then models:FindFirstChild(weaponId) else nil
-	if not source or not source:IsA("Model") then
-		return nil
-	end
-	local model = source:Clone()
-	model:PivotTo(CFrame.Angles(0, yaw, 0))
-	model.Parent = view
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = VIEW_FOV
-	local extents = model:GetExtentsSize()
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, math.max(extents.X, extents.Y, extents.Z) * distance), Vector3.zero)
-	camera.Parent = view
-	view.CurrentCamera = camera
-	return model
-end
-
-local function paintButton(text: string, enabled: boolean)
-	local button = showcase.button
-	if button then
-		tint(button, if enabled then WHITE else DISABLED_BUTTON_COLOR)
-		button.AutoButtonColor = enabled
-	end
-	if showcase.buttonText then
-		showcase.buttonText.Text = text
-	end
-end
-
-local function paintStats(stats: { Stat }?)
-	if showcase.statsFrame then
-		showcase.statsFrame.Visible = stats ~= nil
-	end
-	for index, ui in showcase.stats do
+local function paintStats(ui: Details, stats: { WeaponView.Stat }?)
+	show(ui.statsFrame, stats ~= nil)
+	for index, row in ui.stats do
 		local stat = if stats then stats[index] else nil
-		ui.root.Visible = stat ~= nil
+		row.root.Visible = stat ~= nil
 		if not stat then
 			continue
 		end
-		if ui.title then
-			ui.title.Text = stat.label
-		end
-		if ui.number then
-			ui.number.Text = stat.value
-		end
-		if ui.mask then
-			ui.mask.Offset = Vector2.new(math.clamp(stat.fraction, 0, 1) - BAR_EDGE, 0)
+		setText(row.title, stat.label)
+		setText(row.number, stat.value)
+		if row.mask then
+			UiMotion.Fill(row.mask, Vector2.new(math.clamp(stat.fraction, 0, 1) - BAR_EDGE, 0))
 		end
 	end
 end
 
-local function paintShowcase(entry: Entry?)
+-- The model is only swapped when the shown weapon changes, so a refresh does not restart its spin.
+local function showcaseView(modelId: string?): boolean
+	local view = details and details.view
+	if not view then
+		return false
+	end
+	if modelId == showcaseModel then
+		return view:FindFirstChildOfClass("Model") ~= nil
+	end
+	showcaseModel = modelId
 	spinJanitor:Cleanup()
-	local view, icon = showcase.view, showcase.icon
-	if not entry then
-		if view then
-			fillView(view, nil, SHOWCASE_DISTANCE, 0)
-		end
+	local model = WeaponView.Fill(view, modelId, SHOWCASE_DISTANCE, 0)
+	if model then
+		spinJanitor:Add(WeaponView.Spin(model), "Disconnect")
+	end
+	return model ~= nil
+end
+
+-- While the lobby weapon range plays the selected weapon in the world, the info card drops its showcase.
+local function rangeLive(): boolean
+	local range = Loader.WeaponRangeController
+	local frame = root
+	return currentTab == "Weapons" and frame ~= nil and frame.Visible and range ~= nil and range:Available()
+end
+
+local function syncRange(entry: Entry?)
+	local range = Loader.WeaponRangeController
+	if not range then
 		return
 	end
-	local info = entry.showcase
-	if showcase.name then
-		showcase.name.Text = string.upper(entry.name)
+	if entry and rangeLive() then
+		range:Show(PANEL_NAME, entry.id)
+	else
+		range:Hide(PANEL_NAME)
 	end
-	if showcase.subtitle then
-		showcase.subtitle.Text = info.subtitle
-		showcase.subtitle.TextColor3 = entry.color
-	end
-	if showcase.blurb then
-		showcase.blurb.Text = info.blurb
-	end
-	if showcase.glow then
-		showcase.glow.BackgroundColor3 = entry.color
-		showcase.glow.BackgroundTransparency = GLOW_TRANSPARENCY
-	end
-	if showcase.glowStroke then
-		showcase.glowStroke.Color = entry.color
-	end
-	paintStats(info.stats)
-	paintButton(info.action, info.onAction ~= nil)
+end
 
-	local model = if view then fillView(view, entry.model, SHOWCASE_DISTANCE, 0) else nil
-	if view then
-		view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
+local function paintShowcase(ui: Details, entry: Entry)
+	local live = rangeLive()
+	local hasModel = showcaseView(if live then nil else entry.model)
+	if ui.view then
+		ui.view.Visible = hasModel
+		ui.view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
 	end
+	local hasIcon = not live and not hasModel and entry.image ~= nil
+	local icon = ui.icon
 	if icon then
 		icon.Image = entry.image or ""
-		icon.Visible = model == nil and entry.image ~= nil
+		icon.Visible = hasIcon
 		icon.ImageTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
 	end
-	if model then
-		local started = os.clock()
-		local bob = BOB_HEIGHT * model:GetExtentsSize().Y
-		spinJanitor:Add(RunService.RenderStepped:Connect(function()
-			local t = os.clock() - started
-			model:PivotTo(CFrame.new(0, math.sin(t * BOB_SPEED) * bob, 0) * CFrame.Angles(0, t * SPIN_SPEED, 0))
-		end), "Disconnect")
+	local hasGlyph = not live and not hasModel and entry.glyph ~= nil
+	paintGlyph(ui.glyph, entry, hasGlyph)
+	show(ui.showcase, hasModel or hasIcon or hasGlyph)
+end
+
+local function paintDetails(entry: Entry?)
+	local ui = details
+	paintAction(entry)
+	if not ui then
+		return
 	end
+	ui.card.Visible = entry ~= nil
+	if not entry then
+		showcaseView(nil)
+		syncRange(nil)
+		return
+	end
+	local info = entry.info
+	setText(ui.name, string.upper(entry.name))
+	setText(ui.tier, info.subtitle, entry.color)
+	setText(ui.blurb, info.blurb)
+	setText(ui.status, info.detail)
+	show(ui.lockIcon, entry.dimmed)
+	show(ui.ownedIcon, not entry.dimmed)
+	paintStats(ui, info.stats)
+	paintShowcase(ui, entry)
+	syncRange(entry)
 end
 
 local function entryById(id: string?): Entry?
@@ -313,29 +303,60 @@ end
 local function selectEntry(id: string)
 	selected[currentTab] = id
 	markSelected()
-	paintShowcase(entryById(id))
+	paintDetails(entryById(id))
 end
 
-local function onCardClicked(entry: Entry, card: GuiObject)
+local function pick(id: string)
+	if selected[currentTab] == id then
+		return
+	end
+	selectEntry(id)
+	local layout, card = strip, cards[id]
+	if layout and card then
+		UiMotion.Pop(card, CARD_POP)
+		WeaponView.ScrollTo(layout.scroller, card)
+	end
+	local name = details and details.name
+	if name then
+		UiMotion.Pop(name, NAME_POP)
+	end
+end
+
+local function step(delta: number)
+	local count = #entries
+	if count == 0 then
+		return
+	end
+	local index = 1
+	for i, entry in entries do
+		if entry.id == selected[currentTab] then
+			index = i
+		end
+	end
+	pick(entries[(index - 1 + delta) % count + 1].id)
+end
+
+local function onCardClicked(entry: Entry)
 	if selected[currentTab] == entry.id then
-		local action = entry.showcase.onAction
+		local action = entry.info.onAction
 		if action then
 			action()
 		end
 		return
 	end
-	UiMotion.Pop(card, 1.08)
-	selectEntry(entry.id)
+	pick(entry.id)
 end
 
 local function paintCard(card: GuiObject, entry: Entry)
-	setText(card, "weapon_name", string.upper(entry.name))
-	setText(card, "weapon_lvl", entry.status)
-	tint(card, if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color)
+	setText(textOf(card, "weapon_name"), string.upper(entry.name))
+	setText(textOf(card, "weapon_lvl"), entry.status)
+	if card:IsA("ImageButton") or card:IsA("ImageLabel") then
+		(card :: any).ImageColor3 = if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color
+	end
 	local view = child(card, "weapon_view")
-	local model = if view and view:IsA("ViewportFrame") then fillView(view, entry.model, CARD_DISTANCE, CARD_YAW) else nil
+	local hasModel = false
 	if view and view:IsA("ViewportFrame") then
-		view.Visible = model ~= nil
+		hasModel = view.Visible
 		view.ImageColor3 = if entry.dimmed then LOCKED_MODEL_COLOR else WHITE
 	end
 	local icon = child(card, "weapon_icon")
@@ -343,46 +364,66 @@ local function paintCard(card: GuiObject, entry: Entry)
 		if entry.image then
 			icon.Image = entry.image
 		end
-		icon.Visible = model == nil
+		icon.Visible = not hasModel and entry.glyph == nil
 		icon.ImageTransparency = if entry.dimmed then LOCKED_ICON_TRANSPARENCY else 0
 	end
-	local lock = child(card, "lock_icon")
-	if lock and lock:IsA("GuiObject") then
-		lock.Visible = entry.dimmed
+	paintGlyph(textOf(card, "glyph_text"), entry, true)
+	show(guiOf(card, "lock_icon"), entry.dimmed)
+end
+
+local function bindCard(card: GuiObject, entry: Entry)
+	local view = child(card, "weapon_view")
+	if view and view:IsA("ViewportFrame") then
+		-- A weapon with a render shows the picture; its 3D model is the fallback.
+		view.Visible = entry.image == nil and WeaponView.Fill(view, entry.model, CARD_DISTANCE, CARD_YAW) ~= nil
 	end
+	local id = entry.id
 	local pressedAt: Vector3? = nil
-	card.InputBegan:Connect(function(input: InputObject)
+	stripJanitor:Add(card.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			pressedAt = input.Position
 		end
-	end)
-	card.InputEnded:Connect(function(input: InputObject)
+	end), "Disconnect")
+	stripJanitor:Add(card.InputEnded:Connect(function(input: InputObject)
 		local start = pressedAt
 		pressedAt = nil
 		local kind = input.UserInputType
 		local pointer = kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
-		if pointer and start and (input.Position - start).Magnitude <= CLICK_SLOP then
-			onCardClicked(entry, card)
+		local current = entryById(id)
+		if pointer and start and current and (input.Position - start).Magnitude <= CLICK_SLOP then
+			onCardClicked(current)
 		end
-	end)
+	end), "Disconnect")
 end
 
-local function fillGrid()
-	gridJanitor:Cleanup()
-	table.clear(cards)
-	local layout = grid
+-- Cards are only rebuilt when the tab's list changes, so the replies to the requests made on open repaint them
+-- in place instead of flickering the strip and cutting its stagger short.
+local function fillStrip()
+	local layout = strip
 	if not layout then
 		return
 	end
-	for index, entry in entries do
-		local card = layout.card:Clone()
-		card.Name = `card_{index}`
-		card.LayoutOrder = index
-		paintCard(card, entry)
-		card.Parent = layout.scroller
-		gridJanitor:Add(card, "Destroy")
-		cards[entry.id] = card
+	local ids = {}
+	for _, entry in entries do
+		table.insert(ids, entry.id)
+	end
+	local key = `{currentTab}:{table.concat(ids, ",")}`
+	if key ~= shownCards then
+		shownCards = key
+		stripJanitor:Cleanup()
+		table.clear(cards)
+		for index, entry in entries do
+			local card = CardKit.Clone(layout.card, layout.scroller, index, stripJanitor)
+			bindCard(card, entry)
+			cards[entry.id] = card
+		end
+	end
+	for _, entry in entries do
+		local card = cards[entry.id]
+		if card then
+			paintCard(card, entry)
+		end
 	end
 end
 
@@ -392,27 +433,6 @@ local function isUnlocked(id: string): boolean
 		return false
 	end
 	return (not weapon.paid and weapon.unlockLevel <= ArenaArsenal.level) or ArenaArsenal.unlocked[id] == true
-end
-
-local function rarityName(id: string): string
-	local weapon = WeaponConfig.Weapons[id]
-	return string.upper(if weapon then weapon.rarity else "")
-end
-
-local function weaponStats(weapon: WeaponConfig.Weapon, level: number): { Stat }
-	local damageMul, blastMul = WeaponLevel.Multipliers(weapon.id, level)
-	local damage = math.floor(weapon.maxDamage * damageMul + 0.5)
-	local radius = math.floor(weapon.radius * blastMul + 0.5)
-	local ammo = weapon.ammo
-	return {
-		{ label = "DAMAGE", value = tostring(damage), fraction = damage / STAT_MAX.damage },
-		{ label = "RADIUS", value = tostring(radius), fraction = radius / STAT_MAX.radius },
-		{
-			label = "AMMO",
-			value = if ammo then tostring(ammo) else "INF",
-			fraction = if ammo then ammo / STAT_MAX.ammo else 1,
-		},
-	}
 end
 
 local function weaponEntries(): ({ Entry }, string)
@@ -426,20 +446,22 @@ local function weaponEntries(): ({ Entry }, string)
 		if unlocked then
 			unlockedCount += 1
 		end
-		local lockedText = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
+		local lockedTag = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
+		local lockedDetail = if weapon.paid then "WIN IT FROM WAR CRATES" else `REACH LEVEL {weapon.unlockLevel}`
 		table.insert(list, {
 			id = id,
 			name = weapon.name,
-			status = if unlocked then `LV {level}/{WeaponUpgradeConfig.MaxLevel}` else lockedText,
+			status = if unlocked then `LV {level}/{WeaponUpgradeConfig.MaxLevel}` else lockedTag,
 			color = ArenaArsenal.RarityColor(id),
 			dimmed = not unlocked,
 			image = if icon ~= "" then icon else nil,
 			model = id,
-			showcase = {
-				subtitle = if unlocked then `{rarityName(id)}  |  LV {level}` else rarityName(id),
+			info = {
+				subtitle = string.upper(weapon.rarity),
 				blurb = weapon.blurb,
-				stats = weaponStats(weapon, level),
-				action = if unlocked then "UPGRADE" else lockedText,
+				detail = if unlocked then `LEVEL {level} OF {WeaponUpgradeConfig.MaxLevel}` else lockedDetail,
+				stats = WeaponView.Stats(weapon, level),
+				action = if unlocked then "UPGRADE" else lockedTag,
 				onAction = if unlocked
 					then function()
 						Loader.WeaponBaseController:Show(id)
@@ -483,15 +505,22 @@ local function explosionEntries(): ({ Entry }, string)
 		if owned then
 			ownedCount += 1
 		end
+		local glyph, glyphColor = CardKit.BlastGlyphs(id)
+		local lockedDetail = if explosion.unlockLevel
+			then `REACH LEVEL {explosion.unlockLevel}`
+			else "WIN IT FROM BLAST CRATES"
 		table.insert(list, {
 			id = id,
 			name = explosion.name,
 			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else "LOCKED",
 			color = SkinConfig.TierColors[explosion.tier] or WHITE,
 			dimmed = not owned,
-			showcase = {
+			glyph = if glyph ~= "" then glyph else nil,
+			glyphColor = glyphColor,
+			info = {
 				subtitle = string.upper(explosion.tier),
 				blurb = explosion.description,
+				detail = if equipped then "EQUIPPED" elseif owned then "OWNED" else lockedDetail,
 				action = if equipped then "EQUIPPED" elseif owned then "EQUIP" else "LOCKED",
 				onAction = if owned and not equipped
 					then function()
@@ -514,9 +543,10 @@ local function emoteEntries(): ({ Entry }, string)
 			color = WeaponConfig.Rarities[1].color,
 			dimmed = false,
 			image = sticker.image,
-			showcase = {
+			info = {
 				subtitle = "EMOTE",
 				blurb = "Send it from the sticker button during a match.",
+				detail = "OWNED",
 				action = "OWNED",
 			},
 		})
@@ -537,10 +567,8 @@ local function render()
 	else
 		entries, count = weaponEntries()
 	end
-	if countLabel then
-		countLabel.Text = count
-	end
-	fillGrid()
+	setText(countLabel, count)
+	fillStrip()
 	local current = selected[currentTab]
 	if not entryById(current) then
 		local first = entries[1]
@@ -555,20 +583,43 @@ local function render()
 	if current then
 		selectEntry(current)
 	else
-		paintShowcase(nil)
+		paintDetails(nil)
+	end
+end
+
+local function paintTabs()
+	for _, tab in tabs do
+		local active = tab.id == currentTab
+		local outline = tab.button:FindFirstChild(ACTIVE_OUTLINE_NAME)
+		if outline and outline:IsA("UIStroke") then
+			outline.Enabled = active
+		end
+		if tab.button:IsA("ImageButton") then
+			local image = if active then activeImage else inactiveImage
+			if image then
+				tab.button.Image = image
+			else
+				local color = if active then tab.color else tab.color:Lerp(BLACK, INACTIVE_TAB_DARKEN)
+				TweenService:Create(tab.button, TAB_TWEEN, { ImageColor3 = color }):Play()
+			end
+		end
+		TweenService:Create(tab.scale, TAB_TWEEN, { Scale = if active then 1 else INACTIVE_TAB_SCALE }):Play()
 	end
 end
 
 local function selectTab(id: string)
 	currentTab = id
-	for _, tab in tabs do
-		tint(tab.button, if tab.id == id then tab.color else tab.color:Lerp(BLACK, TAB_DIM))
-	end
-	render()
-	local layout = grid
+	paintTabs()
+	local layout = strip
 	if layout then
 		layout.scroller.CanvasPosition = Vector2.zero
+	end
+	render()
+	if layout then
 		UiMotion.StaggerChildren(layout.scroller)
+		WeaponView.ScrollSoon(layout.scroller, function()
+			return cards[selected[currentTab]]
+		end)
 	end
 end
 
@@ -581,6 +632,7 @@ local function open()
 	RequestArsenal:Fire({})
 	RequestCosmetics:Fire({})
 	selectTab(currentTab)
+	UiMotion.Stagger(parts)
 end
 
 local function close()
@@ -588,99 +640,153 @@ local function close()
 		root.Visible = false
 	end
 	spinJanitor:Cleanup()
-	gridJanitor:Cleanup()
+	stripJanitor:Cleanup()
 	table.clear(cards)
+	shownCards = ""
+	showcaseModel = nil
+	syncRange(nil)
 end
 
-local function bindTabs(buttonFrame: Instance?)
-	if not buttonFrame then
+local function bindTabs(tabsFrame: Instance?)
+	if not tabsFrame then
 		return
 	end
+	local active, inactive = tabsFrame:GetAttribute(ACTIVE_IMAGE_ATTRIBUTE), tabsFrame:GetAttribute(INACTIVE_IMAGE_ATTRIBUTE)
+	activeImage = if type(active) == "string" and active ~= "" then active else nil
+	inactiveImage = if type(inactive) == "string" and inactive ~= "" then inactive else nil
 	for _, spec in TABS do
-		local button = buttonFrame:FindFirstChild(spec.button)
-		if button and button:IsA("GuiButton") then
-			table.insert(tabs, { id = spec.id, button = button :: GuiObject, color = colorOf(button) })
-			janitor:Add(button.Activated:Connect(function()
-				selectTab(spec.id)
-			end), "Disconnect")
+		local button = tabsFrame:FindFirstChild(spec.button)
+		if not button or not button:IsA("GuiButton") then
+			continue
 		end
+		-- Its own UIScale also keeps UiMotion's hover grow off the tab, as on the garage tabs.
+		local scale = button:FindFirstChildOfClass("UIScale")
+		if not scale then
+			local created = Instance.new("UIScale")
+			created.Name = "Tab"
+			created.Parent = button
+			scale = created
+		end
+		table.insert(tabs, {
+			id = spec.id,
+			button = button,
+			color = if button:IsA("ImageButton") then button.ImageColor3 else WHITE,
+			scale = scale :: UIScale,
+		})
+		janitor:Add(button.Activated:Connect(function()
+			selectTab(spec.id)
+		end), "Disconnect")
 	end
 end
 
-local function bindShowcase(preview: Instance?)
-	local glow = child(preview, "preview_glow")
-	local view = child(preview, "preview_view")
-	local icon = child(preview, "preview_icon")
-	local statsFrame = child(preview, "preview_stats")
-	local button = child(preview, "preview_button")
-	showcase.glow = if glow and glow:IsA("GuiObject") then glow else nil
-	local glowStroke = glow and glow:FindFirstChildOfClass("UIStroke")
-	showcase.glowStroke = glowStroke
-	showcase.view = if view and view:IsA("ViewportFrame") then view else nil
-	showcase.icon = if icon and icon:IsA("ImageLabel") then icon else nil
-	showcase.name = textOf(preview, "preview_name")
-	showcase.subtitle = textOf(preview, "preview_rarity")
-	showcase.blurb = textOf(preview, "preview_blurb")
-	showcase.statsFrame = if statsFrame and statsFrame:IsA("GuiObject") then statsFrame else nil
+local function bindDetails(card: GuiObject): Details
+	local view = child(card, "preview_view")
+	local icon = child(card, "preview_icon")
+	local statsFrame = guiOf(card, "stats")
+	local stats: { StatUi } = {}
 	for _, name in STAT_NAMES do
-		local row = child(statsFrame, name)
-		if not row or not row:IsA("GuiObject") then
+		local row = guiOf(statsFrame, name)
+		if not row then
 			continue
 		end
 		local bar = child(child(row, "ProgressBar/barbkg"), "BarMoving")
-		local mask = bar and bar:FindFirstChildWhichIsA("UIGradient")
-		table.insert(showcase.stats, {
+		table.insert(stats, {
 			root = row,
 			title = textOf(row, "info_text"),
 			number = textOf(row, "info_number"),
-			mask = mask,
+			mask = bar and bar:FindFirstChildWhichIsA("UIGradient"),
 		})
 	end
+	return {
+		card = card,
+		name = textOf(card, "name_text"),
+		tier = textOf(card, "tier_text"),
+		blurb = textOf(card, "blurb_text"),
+		status = textOf(card, "status_text"),
+		lockIcon = guiOf(card, "lock_icon"),
+		ownedIcon = guiOf(card, "owned_icon"),
+		showcase = guiOf(card, "showcase"),
+		view = if view and view:IsA("ViewportFrame") then view else nil,
+		icon = if icon and icon:IsA("ImageLabel") then icon else nil,
+		glyph = textOf(card, "preview_glyph"),
+		statsFrame = statsFrame,
+		stats = stats,
+	}
+end
+
+local function bindAction(button: Instance?)
+	if not button or not button:IsA("GuiButton") then
+		return
+	end
+	local inactive = button:GetAttribute(INACTIVE_COLOR_ATTRIBUTE)
+	actionUi = {
+		button = button,
+		text = textOf(button, "button_text"),
+		color = if button:IsA("ImageButton") then button.ImageColor3 else WHITE,
+		inactive = if typeof(inactive) == "Color3" then inactive else DEFAULT_INACTIVE_COLOR,
+	}
+	janitor:Add(button.Activated:Connect(function()
+		local entry = entryById(selected[currentTab])
+		local action = if entry then entry.info.onAction else nil
+		if action then
+			action()
+		end
+	end), "Disconnect")
+end
+
+local function connectButton(frame: Instance, name: string, onClick: () -> ())
+	local button = child(frame, name)
 	if button and button:IsA("GuiButton") then
-		showcase.button = button
-		showcase.buttonText = textOf(button, "button_text")
-		janitor:Add(button.Activated:Connect(function()
-			local entry = entryById(selected[currentTab])
-			local action = if entry then entry.showcase.onAction else nil
-			if action then
-				action()
-			end
-		end), "Disconnect")
+		janitor:Add(button.Activated:Connect(onClick), "Disconnect")
 	end
 end
 
 local function bind(): boolean
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui:FindFirstChild(ROOT_NAME)
-	local background = frame and frame:FindFirstChild("background")
-	local scroller = background and background:FindFirstChild("weapons_scrolling")
-	if not frame or not frame:IsA("GuiObject") or not background or not scroller or not scroller:IsA("ScrollingFrame") then
-		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+	local scroller = child(frame, "list")
+	local card = guiOf(frame, "info_card")
+	if not frame or not frame:IsA("GuiObject") or not scroller or not scroller:IsA("ScrollingFrame") or not card then
+		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME} is missing its list or info_card`)
 		return false
 	end
-	local layout = captureGrid(scroller)
+	local layout = WeaponView.CaptureStrip(scroller, CARD_MARKER)
 	if not layout then
-		warn(`[WeaponsPanelController] {GUI_NAME} weapons_scrolling needs a UIGridLayout and a weapon card`)
+		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME}/list has no card holding {CARD_MARKER}`)
 		return false
 	end
-	grid = layout
-	sizeCells(layout)
-	janitor:Add(scroller:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
-		sizeCells(layout)
-	end), "Disconnect")
+	janitor:Add(layout.card, "Destroy")
+	strip = layout
 	frame.Visible = false
 	root = frame
-	local count = background:FindFirstChild("weapons_text")
-	countLabel = if count and count:IsA("TextLabel") then count else nil
-	bindTabs(background:FindFirstChild("button_frame"))
-	bindShowcase(background:FindFirstChild("dark_preview"))
-
-	local closeButton = background:FindFirstChild("close")
-	if closeButton and closeButton:IsA("GuiButton") then
-		janitor:Add(closeButton.Activated:Connect(function()
-			LobbyPanels.Close(PANEL_NAME)
-		end), "Disconnect")
+	countLabel = textOf(frame, "summary_text")
+	details = bindDetails(card)
+	bindAction(child(frame, "action_button"))
+	bindTabs(child(frame, "tabs"))
+	for _, name in { "info_card", "action_button", "dock" } do
+		local part = guiOf(frame, name)
+		if part then
+			table.insert(parts, part)
+		end
 	end
+	for _, connection in WeaponView.FitSlices(frame) do
+		janitor:Add(connection, "Disconnect")
+	end
+	local fit = WeaponView.FitCanvas(scroller)
+	if fit then
+		janitor:Add(fit, "Disconnect")
+	end
+	-- Bound before the first open, so cards cloned in get their press scale before the stagger adds its own.
+	UiMotion.Buttons(frame)
+	connectButton(frame, "left_button", function()
+		step(-1)
+	end)
+	connectButton(frame, "right_button", function()
+		step(1)
+	end)
+	connectButton(frame, "close", function()
+		LobbyPanels.Close(PANEL_NAME)
+	end)
 	return true
 end
 
@@ -690,7 +796,7 @@ function WeaponsPanelController:Start()
 	if not bind() then
 		return
 	end
-	janitor:Add(gridJanitor, "Destroy")
+	janitor:Add(stripJanitor, "Destroy")
 	janitor:Add(spinJanitor, "Destroy")
 	janitor:Add(ArsenalSnapshot.OnClientEvent:Connect(function(data: any)
 		ArenaArsenal.Apply(data)
@@ -710,6 +816,8 @@ function WeaponsPanelController:Start()
 		root = function()
 			return root
 		end,
+		-- The weapon range plays in the world in the middle of the screen, so the world stays unblurred.
+		sharp = true,
 	})
 end
 

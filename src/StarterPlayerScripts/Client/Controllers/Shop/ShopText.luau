@@ -49,18 +49,22 @@ local function fetchPrice(id: number)
 end
 
 -- The Marketplace price once known, the config target price until then or while the id is 0.
-function ShopText.Robux(productKey: string, fallback: number): string
+function ShopText.RobuxPrice(productKey: string, fallback: number): number
 	local id = DevProducts.Pending[productKey] or 0
 	if id > 0 then
 		local known = prices[id]
 		if known then
-			return Format.Robux(known)
+			return known
 		end
 		if not fetching[id] then
 			fetchPrice(id)
 		end
 	end
-	return Format.Robux(fallback)
+	return fallback
+end
+
+function ShopText.Robux(productKey: string, fallback: number): string
+	return Format.Robux(ShopText.RobuxPrice(productKey, fallback))
 end
 
 function ShopText.Percent(value: number): string

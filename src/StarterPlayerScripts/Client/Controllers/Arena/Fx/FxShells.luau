@@ -43,6 +43,8 @@ local KIND_LOOKS: { [string]: KindLook } = {
 	Bore = BURIED_LOOK,
 	Cone = { scale = 2.2, trail = false, whistle = false, emitters = true },
 	Bubble = { scale = 1.8, trail = false, whistle = false, emitters = false },
+	-- Drops fall several at once; a whistle label on each would bury the strike under text.
+	Drop = { scale = 1.15, trail = true, whistle = false, emitters = true },
 }
 
 type Shell = {

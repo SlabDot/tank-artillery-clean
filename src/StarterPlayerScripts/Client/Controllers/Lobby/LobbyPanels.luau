@@ -4,8 +4,9 @@
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
--- `root` returns the panel's frame, which then pops in and out and gets button feedback.
-export type Panel = { open: () -> (), close: () -> (), root: (() -> GuiObject?)? }
+-- `root` returns the panel's frame, which then pops in and out and gets button feedback. A `sharp` panel
+-- leaves the world unblurred, for panels that show the lobby tank beside them.
+export type Panel = { open: () -> (), close: () -> (), root: (() -> GuiObject?)?, sharp: boolean? }
 
 local LobbyPanels = {}
 
@@ -33,7 +34,7 @@ function LobbyPanels.Open(name: string)
 	current = name
 	UiFocus.Focus(`Panel:{name}`, function()
 		LobbyPanels.Close(name)
-	end)
+	end, panel.sharp)
 	panel.open()
 	local frame = frameOf(panel)
 	if frame then

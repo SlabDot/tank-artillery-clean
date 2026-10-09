@@ -27,6 +27,7 @@ local SEARCH_GUI = "QueueSearching"
 local PANEL_NAME = "GameModes"
 -- Modes the designed screen has a card for, by card name.
 local CARD_MODES: { [string]: RoundConfig.ModeId } = {
+	Mode_FFA = "FFA",
 	Mode_Duel = "Duel",
 	Mode_Beginner = "Beginner",
 	Mode_Teams = "Teams",
@@ -38,8 +39,19 @@ local LOCKED_TRANSPARENCY = 0.55
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
 local DOTS_PER_SECOND = 2
+local SELECTED_SCALE = 1.05
+local HOVER_SCALE = 1.03
+local SELECTED_STROKE = 4
 
-type Card = { root: ImageLabel, check: GuiObject?, pop: UIScale }
+type Card = {
+	root: ImageLabel,
+	mode: RoundConfig.ModeId,
+	check: GuiObject?,
+	pop: UIScale,
+	stroke: UIStroke?,
+	info: TextLabel?,
+	lock: GuiObject?,
+}
 
 local QueueController = {}
 
@@ -55,23 +67,50 @@ local shownSize = 0
 local searchMode: TextLabel? = nil
 local searchTime: TextLabel? = nil
 local searchTitle: TextLabel? = nil
-local selected: RoundConfig.ModeId = "Duel"
+local selected: RoundConfig.ModeId = RoundConfig.DefaultMode :: RoundConfig.ModeId
 local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max = 0, startsIn = nil :: number?, since = 0 }
 local allowed: { [string]: boolean } = {}
+local queued: { [string]: number } = {}
+local hovered: RoundConfig.ModeId? = nil
 local inMatch = false
 
 local function child(parent: Instance?, name: string): any
 	return parent and parent:FindFirstChild(name)
 end
 
+local function describe(mode: RoundConfig.ModeId): string
+	local config = RoundConfig.Modes[mode]
+	if config.maxLevel then
+		return `LV {config.maxLevel} AND UNDER`
+	elseif config.teamSize > 1 then
+		return `TEAMS OF {config.teamSize}`
+	elseif config.teamSize == 0 and config.maxPlayers == 2 then
+		return "1 VS 1"
+	end
+	return `{config.minPlayers}-{config.maxPlayers} PLAYERS`
+end
+
 local function paintCards()
 	for mode, card in cards do
 		local open = allowed[mode] ~= false
+		local chosen = mode == selected
 		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
-		if card.check then
-			card.check.Visible = mode == selected
+		if card.lock then
+			card.lock.Visible = not open
 		end
-		UiTheme.Tween(card.pop, POP_SECONDS, { Scale = if mode == selected then 1.04 else 1 })
+		if card.check then
+			card.check.Visible = chosen
+		end
+		if card.stroke then
+			UiTheme.Tween(card.stroke, POP_SECONDS, { Thickness = if chosen then SELECTED_STROKE else 0 })
+		end
+		if card.info then
+			local waiting = queued[mode] or 0
+			local text = describe(card.mode)
+			card.info.Text = if waiting > 0 then `{text}  ·  {waiting} IN QUEUE` else text
+		end
+		local scale = if chosen then SELECTED_SCALE elseif hovered == mode and open then HOVER_SCALE else 1
+		UiTheme.Tween(card.pop, POP_SECONDS, { Scale = scale }, Enum.EasingStyle.Back)
 	end
 	if selectedLabel then
 		selectedLabel.Text = `SELECTED: {string.upper(GameModes.Name(selected))}`
@@ -162,6 +201,7 @@ local function play()
 	if allowed[selected] == false then
 		return
 	end
+	Sfx.Play("UI_Pop")
 	if queue.inQueue then
 		LeaveQueue:Fire({})
 	end
@@ -185,14 +225,42 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = card.ZIndex + 5,
 	}, card)
+	janitor:Add(hit.MouseEnter:Connect(function()
+		if allowed[mode] ~= false and mode ~= selected then
+			Sfx.Play("UI_Hover")
+		end
+		hovered = mode
+		paintCards()
+	end), "Disconnect")
+	janitor:Add(hit.MouseLeave:Connect(function()
+		if hovered == mode then
+			hovered = nil
+			paintCards()
+		end
+	end), "Disconnect")
 	janitor:Add(hit.Activated:Connect(function()
 		if allowed[mode] == false then
+			UiMotion.Shake(card)
+			Sfx.Play("ErrorSound")
 			return
+		end
+		if selected ~= mode then
+			Sfx.Play("UI_Pop")
 		end
 		selected = mode
 		paintCards()
 	end), "Disconnect")
-	cards[mode] = { root = card, check = check, pop = UiTheme.New("UIScale", { Name = "Selected" }, card) }
+	local stroke = card:FindFirstChild("select_stroke")
+	local info = card:FindFirstChild("info_text")
+	cards[mode] = {
+		root = card,
+		mode = mode,
+		check = check,
+		pop = UiTheme.New("UIScale", { Name = "Selected" }, card),
+		stroke = if stroke and stroke:IsA("UIStroke") then stroke else nil,
+		info = if info and info:IsA("TextLabel") then info else nil,
+		lock = card:FindFirstChild("lock_icon") :: GuiObject?,
+	}
 end
 
 local function bindModes()
@@ -273,6 +341,11 @@ local function applyQueue(data: any)
 	if type(data.allowed) == "table" then
 		for mode, ok in data.allowed do
 			allowed[mode] = ok == true
+		end
+	end
+	if type(data.sizes) == "table" then
+		for mode, size in data.sizes do
+			queued[mode] = if type(size) == "number" then size else 0
 		end
 	end
 	if queue.inQueue and CARD_MODES[`Mode_{queue.mode}`] ~= nil then

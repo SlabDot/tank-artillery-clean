@@ -63,8 +63,15 @@ pcall(function()
 	TweenService:Create(blur, TweenInfo.new(1), { Size = 18 }):Play()
 end)
 
--- Establishing shot over the spawn, falling back to a sky-aim until the
--- character exists. The camera is handed back to Custom at reveal.
+-- A slow, high orbit over the lobby tank, falling back to a sky-aim until the
+-- lobby streams in. At reveal the camera is handed back as Custom and
+-- LobbyCameraController glides it down from wherever the orbit left it.
+local DRIFT_FOCUS_AHEAD = 26
+local DRIFT_RADIUS = 70
+local DRIFT_HEIGHT = 32
+local DRIFT_START_YAW = math.rad(-35)
+local DRIFT_YAW_SPEED = math.rad(3)
+
 local loadingDone = false
 task.spawn(function()
 	local cam = Workspace.CurrentCamera
@@ -72,17 +79,20 @@ task.spawn(function()
 	cam.CameraType = Enum.CameraType.Scriptable
 
 	local skyDir = Vector3.new(0, 0.9, -0.45).Unit
+	local startedAt = os.clock()
 
 	while not loadingDone do
 		local cur = Workspace.CurrentCamera
 		if cur then
 			cur.CameraType = Enum.CameraType.Scriptable
-			local char = player.Character
-			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			if hrp and hrp:IsA("BasePart") then
-				local focus = hrp.Position
-				local camPos = focus + Vector3.new(0, 55, 70)
-				cur.CFrame = CFrame.lookAt(camPos, focus + Vector3.new(0, 5, 0))
+			local lobby = Workspace:FindFirstChild("Lobby")
+			local view = lobby and lobby:FindFirstChild("CameraView")
+			if view and view:IsA("BasePart") then
+				local focus = view.Position + view.CFrame.LookVector * DRIFT_FOCUS_AHEAD
+				local yaw = DRIFT_START_YAW + (os.clock() - startedAt) * DRIFT_YAW_SPEED
+				local back = -view.CFrame.LookVector * Vector3.new(1, 0, 1)
+				local away = CFrame.Angles(0, yaw, 0) * (if back.Magnitude > 0 then back.Unit else Vector3.zAxis)
+				cur.CFrame = CFrame.lookAt(focus + away * DRIFT_RADIUS + Vector3.yAxis * DRIFT_HEIGHT, focus)
 			else
 				local pos = cur.CFrame.Position
 				cur.CFrame = CFrame.lookAt(pos, pos + skyDir)
@@ -288,15 +298,12 @@ local function reveal()
 	-- Reveal the real UI and start fading everything out together, right now.
 	revealHiddenGuis()
 
-	-- Stop the establishing shot and hand the camera back to the player.
+	-- Stop the orbit and hand the camera back; LobbyCameraController takes it from Custom.
 	loadingDone = true
 	do
 		local cam = Workspace.CurrentCamera
-		local char = player.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if cam then
 			cam.CameraType = Enum.CameraType.Custom
-			if hum then cam.CameraSubject = hum end
 		end
 	end
 

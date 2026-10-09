@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
@@ -214,6 +215,22 @@ local function paintIcon(parent: Instance, color: Color3)
 	end
 end
 
+-- A weapon's render (an authored `weapon_image`) replaces the crosshair ring on its tile and on the selected weapon.
+local function paintRender(parent: Instance, id: string, fade: number)
+	local picture = parent:FindFirstChild("weapon_image")
+	if not picture or not picture:IsA("ImageLabel") then
+		return
+	end
+	local image = ImagesConfig.Weapon(id)
+	picture.Visible = image ~= ""
+	picture.Image = image
+	picture.ImageTransparency = fade
+	local ring = parent:FindFirstChild("weapon_icon")
+	if ring and ring:IsA("GuiObject") then
+		ring.Visible = image == ""
+	end
+end
+
 local function rarityName(weapon: WeaponConfig.Weapon): string
 	for _, info in WeaponConfig.Rarities do
 		if info.id == weapon.rarity then
@@ -250,6 +267,7 @@ local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 	end
 	name.Text = string.upper(weapon.name)
 	name.TextScaled = true
+	paintRender(root, id, 0)
 	local hit: TextButton = UiTheme.New("TextButton", {
 		Name = "Hit",
 		Text = "",
@@ -562,6 +580,7 @@ local function paintTiles(weaponId: string)
 		tile.root.ImageTransparency = fade
 		tile.name.TextTransparency = fade
 		tile.count.TextTransparency = fade
+		paintRender(tile.root, id, fade)
 		if id ~= hoveredId then
 			tile.root.ImageColor3 = restingColor(id)
 		end
@@ -582,6 +601,7 @@ function HudWeapons.Paint(view: HudTypes.View)
 	local fade = if HudWeapons.HasAmmo(weapon.id) then 0 else Inventory.EmptyFade
 	if ui.face then
 		paintIcon(ui.face, tileColor(weapon.id))
+		paintRender(ui.face, weapon.id, fade)
 	end
 	if ui.tint then
 		ui.tint(buttonHovered)

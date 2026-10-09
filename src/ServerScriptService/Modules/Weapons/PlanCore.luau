@@ -145,6 +145,16 @@ function PlanCore.Surface(ctx: Ctx, x: number): number
 	return Terrain.HeightAt(ctx.heights, math.clamp(x, 0, Terrain.Width()))
 end
 
+-- A shell stops once inside a tank's hit radius, which reaches above the roof; its blast belongs on the hull.
+function PlanCore.OnHull(ctx: Ctx, userId: number?, x: number, y: number): (number, number)
+	local tank = PlanCore.Tank(ctx, userId)
+	if not tank then
+		return x, y
+	end
+	local half = TankConfig.BodySize.X / 2
+	return math.clamp(x, tank.x - half, tank.x + half), math.clamp(y, tank.y, tank.y + TankConfig.BodySize.Y)
+end
+
 function PlanCore.Direction(shot: Ballistics.Shot, fallback: number): number
 	if math.abs(shot.vx) > 1e-3 then
 		return math.sign(shot.vx)
@@ -324,13 +334,18 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 	table.insert(ctx.ops, { at = ctx.now, blast = blast })
 end
 
--- The ordinary end of a shell: a blast where it stopped, direct on the tank it hit.
+-- The ordinary end of a shell: a blast where it stopped, direct on the tank it hit. A shell that left the
+-- map makes none, or it would burst in the sky past the edge.
 function PlanCore.Impact(ctx: Ctx, shot: Ballistics.Shot, share: number?, extra: BlastSpec?)
+	if shot.kind == "Out" then
+		return
+	end
 	local spec: BlastSpec = extra or { x = 0, y = 0 }
 	spec.x, spec.y = shot.impactX, shot.impactY
 	spec.share = share or spec.share
 	if shot.kind == "Tank" then
 		spec.directId = shot.hitId
+		spec.x, spec.y = PlanCore.OnHull(ctx, shot.hitId, shot.impactX, shot.impactY)
 	end
 	PlanCore.Blast(ctx, spec)
 end

@@ -1,19 +1,35 @@
 --!strict
--- Shared fill-in for the authored card grids (inventory, customize): clone a hidden card template,
--- set its texts, its action button and its colour swatch.
+-- Shared fill-in for the authored card grids (inventory, customize, weapons, shop): clone a hidden card template,
+-- set its texts and its action button, and show a blast's glyphs or a skin's tank.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 
 export type Janitor = { Add: (self: any, item: any, method: any?) -> any }
 export type CosmeticKind = "Skin" | "Explosion"
-export type CosmeticLook = { name: string, tier: string, tierColor: Color3, outer: Color3, inner: Color3 }
 
 local DIM = 0.45
-local FALLBACK = Color3.fromRGB(165, 174, 194)
+local MAX_GLYPHS = 2
+-- The card font has no glyph for these blast symbols, so cards show an emoji that renders instead.
+local CARD_GLYPHS: { [string]: string } = {
+	["✦"] = "✨",
+	["○"] = "⚪",
+	["●"] = "🟢",
+	["❄"] = "❄️",
+	["✿"] = "🌸",
+	["❀"] = "🌼",
+}
+local ASSETS = "Assets"
+local TANK_MODELS = "TankModels"
+local SHOWN_ATTRIBUTE = "ShownSkin"
+local VIEW_FOV = 30
+local TANK_YAW = math.rad(-30)
+local TANK_LIFT = 0.3
 
 local CardKit = {}
+
+local authoredColors: { [GuiButton]: Color3 } = setmetatable({} :: any, { __mode = "k" })
 
 function CardKit.Text(parent: Instance, name: string): TextLabel?
 	local found = parent:FindFirstChild(name, true)
@@ -41,7 +57,8 @@ function CardKit.Clone(template: GuiObject, parent: Instance, order: number, jan
 	return card
 end
 
--- An inactive button takes the template's `InactiveColor` attribute, or is dimmed when it has none.
+-- An inactive button takes the template's `InactiveColor` attribute (its art is tinted, or its fill recoloured when
+-- it has no art), or is dimmed when it has none.
 function CardKit.SetButton(card: Instance, text: string, active: boolean, onClick: () -> (), janitor: Janitor)
 	local button = card:FindFirstChild("action_button")
 	if not button or not button:IsA("GuiButton") then
@@ -50,9 +67,17 @@ function CardKit.SetButton(card: Instance, text: string, active: boolean, onClic
 	CardKit.SetText(button, "button_text", text)
 	button.Active = active
 	button.AutoButtonColor = active
+	local art: ImageButton? = if button:IsA("ImageButton") and button.Image ~= "" then button else nil
+	local authored = authoredColors[button] or if art then art.ImageColor3 else button.BackgroundColor3
+	authoredColors[button] = authored
 	local inactiveColor = button:GetAttribute("InactiveColor")
-	if not active and typeof(inactiveColor) == "Color3" then
-		button.BackgroundColor3 = inactiveColor
+	if typeof(inactiveColor) == "Color3" then
+		local color = if active then authored else inactiveColor
+		if art then
+			art.ImageColor3 = color
+		else
+			button.BackgroundColor3 = color
+		end
 	elseif button:IsA("ImageButton") then
 		button.ImageTransparency = if active then 0 else DIM
 	end
@@ -91,46 +116,67 @@ function CardKit.OnClick(card: GuiObject, onClick: () -> (), janitor: Janitor)
 	end), "Disconnect")
 end
 
-function CardKit.CosmeticLook(kind: CosmeticKind, id: string): CosmeticLook?
-	if kind == "Skin" then
-		local skin = SkinConfig.Get(id)
-		if not skin then
-			return nil
-		end
-		return {
-			name = skin.name,
-			tier = skin.tier,
-			tierColor = SkinConfig.TierColors[skin.tier] or FALLBACK,
-			outer = skin.scheme.hull,
-			inner = skin.scheme.turret,
-		}
-	end
+-- A blast's first glyphs as card text, and the colour they are drawn in.
+function CardKit.BlastGlyphs(id: string): (string, Color3?)
 	local blast = ExplosionConfig.Get(id)
 	if not blast then
-		return nil
+		return "", nil
 	end
-	local tierColor = SkinConfig.TierColors[blast.tier] or FALLBACK
-	local palette = blast.palette
-	local outer = if palette then palette.fireball else blast.glyphColors[1] or tierColor
-	return {
-		name = blast.name,
-		tier = blast.tier,
-		tierColor = tierColor,
-		outer = outer,
-		inner = if palette then palette.ring else blast.glyphColors[2] or outer,
-	}
+	local shown = {}
+	for index = 1, math.min(#blast.glyphs, MAX_GLYPHS) do
+		local symbol = blast.glyphs[index]
+		shown[index] = CARD_GLYPHS[symbol] or symbol
+	end
+	return table.concat(shown, " "), blast.glyphColors[1]
 end
 
-function CardKit.PaintSwatch(card: Instance, outer: Color3, inner: Color3)
-	local swatch = card:FindFirstChild("swatch", true)
-	if not swatch or not swatch:IsA("GuiObject") then
-		return
+-- Puts the skin's tank model in `view`, framed from `distance` model lengths away. A view that already shows the
+-- skin is left alone, so repainting a card never rebuilds its model.
+-- Puts `image` on `icon` (an authored ImageLabel) and returns true; hides the icon and returns false when the card
+-- has no icon or there is no image, so the caller falls back to its 3D view.
+function CardKit.Picture(icon: Instance?, image: string): boolean
+	if not icon or not icon:IsA("ImageLabel") then
+		return false
 	end
-	swatch.BackgroundColor3 = outer
-	local core = swatch:FindFirstChild("inner")
-	if core and core:IsA("GuiObject") then
-		core.BackgroundColor3 = inner
+	icon.Visible = image ~= ""
+	if image ~= "" then
+		icon.Image = image
 	end
+	return image ~= ""
+end
+
+function CardKit.SkinIcon(icon: Instance?, skinId: string?): boolean
+	return CardKit.Picture(icon, if skinId then ImagesConfig.Skin(skinId) else "")
+end
+
+function CardKit.ShowTank(view: ViewportFrame, skinId: string, distance: number): boolean
+	if view:GetAttribute(SHOWN_ATTRIBUTE) == skinId then
+		return true
+	end
+	view:SetAttribute(SHOWN_ATTRIBUTE, nil)
+	for _, item in view:GetChildren() do
+		if item:IsA("Model") or item:IsA("Camera") then
+			item:Destroy()
+		end
+	end
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local models = assets and assets:FindFirstChild(TANK_MODELS)
+	local source = models and models:FindFirstChild(skinId)
+	if not source or not source:IsA("Model") then
+		return false
+	end
+	local model = source:Clone()
+	model:PivotTo(CFrame.Angles(0, TANK_YAW, 0))
+	model.Parent = view
+	local box, size = model:GetBoundingBox()
+	local reach = math.max(size.X, size.Y, size.Z)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = VIEW_FOV
+	camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0, reach * TANK_LIFT, reach * distance), box.Position)
+	camera.Parent = view
+	view.CurrentCamera = camera
+	view:SetAttribute(SHOWN_ATTRIBUTE, skinId)
+	return true
 end
 
 function CardKit.Cards(scroll: Instance): { GuiObject }

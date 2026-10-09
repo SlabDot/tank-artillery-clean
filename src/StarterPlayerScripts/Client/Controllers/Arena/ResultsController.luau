@@ -1,4 +1,5 @@
 --!strict
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -64,12 +65,20 @@ local REWARD_STAGGER = 0.12
 local ROW_DELAY = 0.55
 local ROW_STAGGER = 0.08
 local BUTTON_DELAY = 0.8
+local PULSE_SCALE = 1.05
+local PULSE_SECONDS = 0.7
+-- A lost round has no splash of its own: the final blast and your tank's death play out while the world drains
+-- of colour, then the results card comes in over it.
+local DEFEAT_HOLD = 1.8
+local DEFEAT_FADE = 1.2
+local DEFEAT_SATURATION = -0.75
+local DEFEAT_BRIGHTNESS = -0.06
+local DEFEAT_TINT = Color3.fromRGB(255, 226, 226)
 -- The authored XP bar masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
 local MASK_EDGE = 0.496
 local XP_BAR = "ProgressBar/barbkg"
 local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } = {
 	Won = { gui = "MatchRoundWon", root = "Round_Won", level = { "Background", "level_icon", "Number_label" } },
-	Lost = { gui = "MatchRoundLost", root = "Round_Lost", level = { "Background", "level_image", "number_text" } },
 }
 
 type Splash = {
@@ -92,7 +101,9 @@ type Screen = {
 	standings: Instance?,
 	template: ImageLabel?,
 	footer: TextLabel?,
+	actions: GuiObject?,
 	timer: TextLabel?,
+	timerFill: GuiObject?,
 	play: ImageButton?,
 	playText: TextLabel?,
 }
@@ -107,6 +118,8 @@ local splashToken = 0
 local rows: { ImageLabel } = {}
 local stats: { StatRow } = {}
 local lastResult: { [string]: any }? = nil
+local pulse: Tween? = nil
+local defeatGrade: ColorCorrectionEffect? = nil
 
 local endingTimer: TimerKit.Timer? = nil
 -- The server's queue snapshot for this player: queued, a Play Again waiting for the lobby, and whether this
@@ -144,6 +157,24 @@ local function footerText(data: { [string]: any }): string
 	return if award then `{name}  ·  {string.upper(award.title)}: {award.name}` else name
 end
 
+local function setPulse(button: GuiObject, on: boolean)
+	if (pulse ~= nil) == on then
+		return
+	end
+	local factor = HudFx.Factor(button, "Pulse")
+	if pulse then
+		pulse:Cancel()
+		pulse = nil
+	end
+	factor.Value = 1
+	if on then
+		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		local created = TweenService:Create(factor, info, { Value = PULSE_SCALE })
+		created:Play()
+		pulse = created
+	end
+end
+
 local function paintPlayAgain()
 	local current = screen
 	if not current or not current.play then
@@ -152,6 +183,7 @@ local function paintPlayAgain()
 	local labels = ResultsConfig.PlayAgain
 	local waiting = queue.queued or queue.again or not queue.leader
 	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
+	setPulse(current.play, not waiting and current.root.Visible)
 	if current.playText then
 		current.playText.Text = if queue.queued
 			then string.format(labels.Queued, queue.size)
@@ -162,12 +194,21 @@ local function paintPlayAgain()
 end
 
 local function paintTimer()
-	local label = screen and screen.timer
-	if not label then
+	local current = screen
+	if not current then
 		return
 	end
-	local left = if endingTimer then math.ceil(TimerKit.Remaining(endingTimer)) else 0
-	label.Text = if left > 0 then string.format(ResultsConfig.Timer.Text, left) else ResultsConfig.Timer.Done
+	local timer = endingTimer
+	local remaining = if timer then TimerKit.Remaining(timer) else 0
+	local left = math.ceil(remaining)
+	if current.timer then
+		current.timer.Text = if left > 0 then string.format(ResultsConfig.Timer.Text, left) else ResultsConfig.Timer.Done
+	end
+	local fill = current.timerFill
+	if fill then
+		local fraction = if timer and timer.duration > 0 then math.clamp(remaining / timer.duration, 0, 1) else 0
+		UiTheme.Tween(fill, REPAINT_SECONDS, { Size = UDim2.fromScale(fraction, 1) }, Enum.EasingStyle.Linear)
+	end
 end
 
 local function countUp(label: TextLabel, target: number, delay: number)
@@ -330,8 +371,9 @@ local function playEntrance(current: Screen)
 			HudFx.Pop(slot.tile, 0, REWARD_DELAY + (index - 1) * REWARD_STAGGER)
 		end
 	end
-	if current.play then
-		HudFx.Pop(current.play, 0, BUTTON_DELAY)
+	local actions = current.actions or current.play
+	if actions then
+		HudFx.Pop(actions, 0, BUTTON_DELAY)
 	end
 end
 
@@ -369,6 +411,7 @@ local function show(data: { [string]: any }, withSound: boolean)
 
 	if firstShow then
 		current.root.Visible = true
+		paintPlayAgain()
 		if withSound then
 			playResultSound(key)
 		end
@@ -381,6 +424,10 @@ end
 local function hideSplashes()
 	splashToken += 1
 	VictoryStage.Hide()
+	if defeatGrade then
+		defeatGrade:Destroy()
+		defeatGrade = nil
+	end
 	for _, splash in splashes do
 		ResultSplash.Hide(splash.motion)
 		if splash.banner then
@@ -394,6 +441,9 @@ local function hide()
 	lastResult = nil
 	if screen then
 		screen.root.Visible = false
+		if screen.play then
+			setPulse(screen.play, false)
+		end
 	end
 	clearRows()
 end
@@ -520,17 +570,35 @@ local function playVictory(splash: Splash, data: { [string]: any }, token: numbe
 	end)
 end
 
+local function playDefeat(data: { [string]: any }, token: number)
+	local grade = Instance.new("ColorCorrectionEffect")
+	grade.Name = "DefeatGrade"
+	grade.Parent = Lighting
+	defeatGrade = grade
+	UiTheme.Tween(grade, DEFEAT_FADE, {
+		Saturation = DEFEAT_SATURATION,
+		Brightness = DEFEAT_BRIGHTNESS,
+		TintColor = DEFEAT_TINT,
+	})
+	task.delay(DEFEAT_HOLD, function()
+		if splashToken == token then
+			show(data, true)
+		end
+	end)
+end
+
 local function showSplash(key: string, data: { [string]: any }): boolean
+	if key == "Lost" then
+		hideSplashes()
+		playDefeat(data, splashToken)
+		return true
+	end
 	local splash = splashes[key]
 	if not splash then
 		return false
 	end
 	hideSplashes()
 	local token = splashToken
-	if key ~= "Won" then
-		playSplash(key, splash, data, token, ResultsConfig.Splash.Seconds)
-		return true
-	end
 	if not VictoryStage.CanShow() then
 		return false
 	end
@@ -565,7 +633,8 @@ local function bindScreen(gui: Instance)
 	local banner = find(root, "banner")
 	local panel = find(root, "panel")
 	local template = find(panel, `standings/{ROW_TEMPLATE}`)
-	local play = find(root, "play_button")
+	local actions = find(root, "footer")
+	local play = find(actions, "play_button")
 	local rewards = {}
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
@@ -589,7 +658,9 @@ local function bindScreen(gui: Instance)
 		standings = template and template.Parent,
 		template = if template and template:IsA("ImageLabel") then template else nil,
 		footer = textAt(panel, "mode_frame/info_text"),
-		timer = textAt(root, "timer_text"),
+		actions = actions,
+		timer = textAt(actions, "timer_bar/timer_text"),
+		timerFill = find(actions, "timer_bar/fill"),
 		play = if play and play:IsA("ImageButton") then play else nil,
 		playText = textAt(play, "play_text"),
 	}

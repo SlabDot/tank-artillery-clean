@@ -1,5 +1,8 @@
 --!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 export type Wipe = {
 	root: GuiObject,
@@ -56,12 +59,14 @@ function ScreenWipe.Close(wipe: Wipe, seconds: number, onShut: () -> ())
 		pop.Scale = 0
 	end
 	wipe.root.Visible = true
+	Sfx.Play("Transition_Close")
 	local quad, inward = Enum.EasingStyle.Quad, Enum.EasingDirection.In
 	tween(wipe.left, seconds, { Position = SHUT }, quad, inward)
 	tween(wipe.right, seconds, { Position = SHUT }, quad, inward).Completed:Once(function()
 		if wipe.token ~= token then
 			return
 		end
+		Sfx.Play("Transition_Slam")
 		if pop then
 			tween(pop, seconds, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end
@@ -72,6 +77,7 @@ end
 function ScreenWipe.Open(wipe: Wipe, seconds: number, onOpen: () -> ())
 	wipe.token += 1
 	local token = wipe.token
+	Sfx.Play("Transition_Open")
 	if wipe.pop then
 		tween(wipe.pop, seconds * EMBLEM_OUT, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 	end

@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local HudFx = require(script.Parent.HudFx)
@@ -114,7 +115,10 @@ function HudTop.PaintTurn(view: HudTypes.View)
 			Sfx.Play("Timer_Tick")
 		end
 	end
-	if title == COUNTDOWN_TITLE and count and changed("countdown", count) then
+	-- The round countdown runs under the match-start splash, which keeps its own time; beeping there is off-beat.
+	local versus = Loader.VersusController
+	local splash = versus ~= nil and versus:IsShowing()
+	if title == COUNTDOWN_TITLE and count and changed("countdown", count) and not splash then
 		Sfx.Play("Countdown_Beep")
 	end
 	if changed("myTurn", view.myTurn) and view.myTurn and view.alive then

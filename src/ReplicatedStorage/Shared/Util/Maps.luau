@@ -48,6 +48,17 @@ function Maps.LobbyPlayerTank(): BasePart?
 	return if spot and spot:IsA("BasePart") then spot else nil
 end
 
+-- The lobby's weapon firing range (docs/WORLD.md): `Stage` marks the strip, `CameraView` the default shot.
+function Maps.LobbyWeaponRange(): (BasePart?, BasePart?)
+	local range = resolve("Lobby/WeaponRange")
+	local stage = range and range:FindFirstChild("Stage")
+	local view = range and range:FindFirstChild("CameraView")
+	if stage and stage:IsA("BasePart") and view and view:IsA("BasePart") then
+		return stage, view
+	end
+	return nil, nil
+end
+
 function Maps.Origin(name: OriginName): Vector3?
 	local value = Workspace:GetAttribute(`{name}Origin`)
 	return if typeof(value) == "Vector3" then value else nil

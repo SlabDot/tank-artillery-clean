@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -14,9 +15,35 @@ local VIEW_NAME = "PlayerTankView"
 local AIM_ANGLE = 35
 local AIM_SWAY = 12
 local AIM_SPEED = 0.7
-local HOP_SECONDS = 0.45
-local HOP_HEIGHT = 1.6
-local SPIN_SECONDS = 0.6
+-- A new skin swaps in like a drop: the old tank is yanked up out of view, the new one falls in spinning, lands
+-- with a bounce and a dust puff, rocks on its tracks and raises its cannon.
+local LIFT_SECONDS = 0.2
+local LIFT_HEIGHT = 24
+local LIFT_TURN = math.pi / 2
+local DROP_SECONDS = 0.45
+local DROP_TURNS = 1
+local BOUNCE_SECONDS = 0.25
+local BOUNCE_HEIGHT = 0.6
+local LAND_PITCH = math.rad(5)
+local LAND_ROCK_SECONDS = 1.5
+local SWAP_RAISE_DELAY = 0.1
+local SWAP_RAISE_SECONDS = 0.5
+local DUST_PUFFS = 10
+local DUST_SIZE = 1.4
+local DUST_GROW = 3.2
+local DUST_SPREAD = 1.7
+local DUST_RISE = 0.9
+local DUST_SECONDS = 0.6
+local DUST_COLOR = Color3.fromRGB(214, 196, 160)
+local DRIVE_DISTANCE = 34
+local DRIVE_SECONDS = 2.2
+local SETTLE_PITCH = math.rad(4)
+local SETTLE_DAMPING = 5
+local SETTLE_FREQUENCY = 14
+local RAISE_DELAY = 0.25
+local RAISE_SECONDS = 0.7
+local REST_ANGLE = 4
+local LOADING_ATTRIBUTE = "LoadingScreenDone"
 
 local LobbyTankController = {}
 
@@ -24,7 +51,8 @@ local janitor = Janitor.new()
 local marker: BasePart? = nil
 local view: TankModel.Model? = nil
 local previewId: string? = nil
-local swappedAt = -math.huge
+local swap = { at = -math.huge, from = 0, skinId = SkinConfig.Default, landed = true }
+local introAt: number? = nil
 
 local function equippedSkin(): string
 	local id = Players.LocalPlayer:GetAttribute(SKIN_ATTRIBUTE)
@@ -35,21 +63,102 @@ local function shownSkin(): string
 	return previewId or equippedSkin()
 end
 
+local function easeOut(t: number): number
+	return 1 - (1 - math.clamp(t, 0, 1)) ^ 3
+end
+
+local function easeIn(t: number): number
+	local clamped = math.clamp(t, 0, 1)
+	return clamped * clamped
+end
+
+-- Returns the skin swap's turn, height, nose pitch and how far the cannon has raised (0..1).
+local function swapPose(now: number): (number, number, number, number)
+	local t = now - swap.at
+	if t < LIFT_SECONDS then
+		local u = easeIn(t / LIFT_SECONDS)
+		return u * LIFT_TURN, swap.from + (LIFT_HEIGHT - swap.from) * u, 0, 0
+	end
+	local fall = (t - LIFT_SECONDS) / DROP_SECONDS
+	if fall < 1 then
+		return (1 - fall) ^ 2 * math.pi * 2 * DROP_TURNS, LIFT_HEIGHT * (1 - easeIn(fall)), 0, 0
+	end
+	local landed = t - LIFT_SECONDS - DROP_SECONDS
+	local bounce = if landed < BOUNCE_SECONDS then math.sin(landed / BOUNCE_SECONDS * math.pi) * BOUNCE_HEIGHT else 0
+	local pitch = if landed < LAND_ROCK_SECONDS
+		then -LAND_PITCH * math.exp(-landed * SETTLE_DAMPING) * math.sin(landed * SETTLE_FREQUENCY)
+		else 0
+	return 0, bounce, pitch, easeOut((landed - SWAP_RAISE_DELAY) / SWAP_RAISE_SECONDS)
+end
+
+local function puffDust(spot: BasePart)
+	local ground = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0)
+	local info = TweenInfo.new(DUST_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	for index = 1, DUST_PUFFS do
+		local around = index / DUST_PUFFS * math.pi * 2
+		local edge = Vector3.new(math.cos(around) * spot.Size.X / 2, 0.3, math.sin(around) * spot.Size.Z / 2)
+		local puff = Instance.new("Part")
+		puff.Name = "Dust"
+		puff.Shape = Enum.PartType.Ball
+		puff.Anchored = true
+		puff.CanCollide = false
+		puff.CanQuery = false
+		puff.CanTouch = false
+		puff.CastShadow = false
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Color = DUST_COLOR
+		puff.Transparency = 0.2
+		puff.Size = Vector3.one * DUST_SIZE
+		puff.CFrame = ground * CFrame.new(edge)
+		puff.Parent = Workspace
+		local out = edge * Vector3.new(DUST_SPREAD, 1, DUST_SPREAD) + Vector3.new(0, DUST_RISE, 0)
+		TweenService:Create(puff, info, {
+			CFrame = ground * CFrame.new(out),
+			Size = Vector3.one * DUST_GROW,
+			Transparency = 1,
+		}):Play()
+		task.delay(DUST_SECONDS, puff.Destroy, puff)
+	end
+end
+
 local function show()
 	local spot = marker
 	if not spot then
 		return
 	end
 	local skinId = shownSkin()
-	if view then
-		if view.skinId == skinId then
-			return
-		end
-		TankModel.SetSkin(view, skinId)
-	else
+	if not view then
 		view = TankModel.Build(skinId, Workspace, VIEW_NAME, spot.Size.X)
+		swap.skinId = skinId
+		return
 	end
-	swappedAt = os.clock()
+	if swap.skinId == skinId then
+		return
+	end
+	swap.skinId = skinId
+	-- Mid-lift the new pick just replaces the one waiting to drop; otherwise the tank lifts from where it is.
+	local now = os.clock()
+	if now - swap.at >= LIFT_SECONDS then
+		local _, height = swapPose(now)
+		swap.from, swap.at, swap.landed = height, now, false
+	end
+end
+
+-- The tank waits off its spot behind the loading screen, then rolls in, rocks on the brake and raises the cannon.
+-- Returns how far back along the track it is, the nose pitch, and how far the cannon has raised (0..1).
+local function intro(now: number): (number, number, number)
+	local started = introAt
+	if not started then
+		return -DRIVE_DISTANCE, 0, 0
+	end
+	local t = now - started
+	local back = -DRIVE_DISTANCE * (1 - easeOut(t / DRIVE_SECONDS))
+	local stopped = t - DRIVE_SECONDS
+	local pitch = if stopped > 0
+		then -SETTLE_PITCH * math.exp(-stopped * SETTLE_DAMPING) * math.sin(stopped * SETTLE_FREQUENCY)
+		else 0
+	local raise = easeOut((stopped - RAISE_DELAY) / RAISE_SECONDS)
+	return back, pitch, raise
 end
 
 -- The marker is the tank's footprint: its bottom face is the ground and its length is the track length.
@@ -68,12 +177,19 @@ local function animate()
 		return
 	end
 	local now = os.clock()
-	local since = now - swappedAt
-	local hop = if since < HOP_SECONDS then math.sin(since / HOP_SECONDS * math.pi) * HOP_HEIGHT else 0
-	local turn = if since < SPIN_SECONDS then (1 - since / SPIN_SECONDS) ^ 2 * math.pi * 2 else 0
-	model.origin = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0) * CFrame.Angles(0, turn, 0)
-	local angle = AIM_ANGLE + math.sin(now * AIM_SPEED) * AIM_SWAY
-	TankModel.Pose(model, Vector3.new(0, hop, 0), 0, 0, angle, false)
+	local turn, height, landPitch, swapRaise = swapPose(now)
+	if now - swap.at >= LIFT_SECONDS and model.skinId ~= swap.skinId then
+		TankModel.SetSkin(model, swap.skinId)
+	end
+	if not swap.landed and now - swap.at >= LIFT_SECONDS + DROP_SECONDS then
+		swap.landed = true
+		puffDust(spot)
+	end
+	local back, pitch, raise = intro(now)
+	model.origin = spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0) * CFrame.Angles(0, turn, pitch + landPitch)
+	local aim = AIM_ANGLE + math.sin(now * AIM_SPEED) * AIM_SWAY
+	local angle = REST_ANGLE + (aim - REST_ANGLE) * math.min(raise, swapRaise)
+	TankModel.Pose(model, Vector3.new(back, height, 0), 0, 0, angle, false)
 end
 
 -- The tank's parts are not queryable, so a click is tested against its box projected onto the screen.
@@ -122,7 +238,15 @@ function LobbyTankController:Start()
 	spot.Transparency = 1
 	marker = spot
 	show()
-	janitor:Add(Players.LocalPlayer:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(show), "Disconnect")
+	local player = Players.LocalPlayer
+	local function startIntro()
+		if not introAt and player:GetAttribute(LOADING_ATTRIBUTE) == true then
+			introAt = os.clock()
+		end
+	end
+	janitor:Add(player:GetAttributeChangedSignal(LOADING_ATTRIBUTE):Connect(startIntro), "Disconnect")
+	startIntro()
+	janitor:Add(player:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(show), "Disconnect")
 	janitor:Add(RunService.RenderStepped:Connect(animate), "Disconnect")
 end
 

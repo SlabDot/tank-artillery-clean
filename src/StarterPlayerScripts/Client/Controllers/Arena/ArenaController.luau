@@ -37,6 +37,7 @@ local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 
 local BLAST_HOLD_SECONDS = 1.2
+local CAMERA_BIND = "ArenaCamera"
 local SCENERY_FOLDER = "ArenaScenery"
 
 type Flight = { samples: { { number } }, delay: number, seconds: number }
@@ -331,7 +332,6 @@ local function onRenderStep(dt: number)
 	end
 	ArenaInput.Step(dt)
 	TankViews.Animate(dt)
-	ArenaCamera.Update(dt)
 	TankViews.UpdateOverlays()
 	AimGuide.Update()
 	refreshHud()
@@ -404,6 +404,9 @@ function ArenaController:Start()
 	end)
 
 	ArenaInput.Connect()
+	-- Bound steps run before RenderStepped connections, so the camera is posed here and the effects shake bound
+	-- after it (Fx/FxCamera, at Last) moves the final view instead of being overwritten.
+	RunService:BindToRenderStep(CAMERA_BIND, Enum.RenderPriority.Camera.Value + 1, ArenaCamera.Update)
 	RunService.RenderStepped:Connect(onRenderStep)
 
 	RequestRoundState:Fire({})

@@ -23,8 +23,11 @@ local function inside(x: number): boolean
 	return x >= 0 and x <= Terrain.Width()
 end
 
--- Where a landed shell rests: on the tank it hit, or on the ground.
+-- Where a landed shell rests: on the hull of the tank it hit, or on the ground.
 local function restingPoint(ctx: Ctx, shot: Shot): (number, number)
+	if shot.kind == "Tank" then
+		return PlanCore.OnHull(ctx, shot.hitId, shot.impactX, shot.impactY)
+	end
 	local x = math.clamp(shot.impactX, 0, Terrain.Width())
 	return x, math.max(shot.impactY, PlanCore.Surface(ctx, x))
 end
@@ -157,8 +160,12 @@ end
 function FamilyCluster.Shower(ctx: Ctx)
 	local tune = ctx.tune
 	PlanCore.Fly(ctx, PlanCore.Muzzle(ctx), "Shell", function(inner: Ctx, shot: Shot)
+		if shot.kind == "Out" then
+			return
+		end
 		-- The shower is this weapon's direct-hit bonus, so the impact itself deals only A.
-		PlanCore.Blast(inner, { x = shot.impactX, y = shot.impactY })
+		local x, y = PlanCore.OnHull(inner, shot.hitId, shot.impactX, shot.impactY)
+		PlanCore.Blast(inner, { x = x, y = y })
 		local target = if shot.kind == "Tank" then PlanCore.Tank(inner, shot.hitId) else nil
 		if not target then
 			return

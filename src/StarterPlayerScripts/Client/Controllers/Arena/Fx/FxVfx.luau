@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local FxArena = require(script.Parent.FxArena)
 local FxQuality = require(script.Parent.FxQuality)
 
@@ -269,7 +270,7 @@ local function playBeam(beam: Beam): number
 	return delay + seconds
 end
 
-local function play(template: Instance, position: Vector3, radius: number)
+local function play(template: Instance, position: Vector3, radius: number, turn: CFrame?)
 	local container = parent
 	if not container then
 		return
@@ -277,7 +278,15 @@ local function play(template: Instance, position: Vector3, radius: number)
 	local effect = template:Clone() :: Model
 	local authored = template:GetAttribute(RADIUS_ATTRIBUTE)
 	effect:ScaleTo(radius / (if type(authored) == "number" then authored else AUTHORED_RADIUS))
-	effect:PivotTo(CFrame.new(position))
+	effect:PivotTo(CFrame.new(position) * (turn or CFrame.identity))
+	if turn then
+		-- Emitter acceleration is in world space, so it has to be turned with the effect by hand.
+		for _, emitter in effect:GetDescendants() do
+			if emitter:IsA("ParticleEmitter") then
+				emitter.Acceleration = turn:VectorToWorldSpace(emitter.Acceleration)
+			end
+		end
+	end
 	effect.Parent = container
 	local seconds = 0
 	for _, model in effect:GetDescendants() do
@@ -296,12 +305,17 @@ local function play(template: Instance, position: Vector3, radius: number)
 	task.delay(math.min(seconds, MAX_SECONDS), effect.Destroy, effect)
 end
 
-local function playLater(template: Instance, position: Vector3, radius: number, delay: number)
+local function playLater(template: Instance, position: Vector3, radius: number, delay: number, turn: CFrame?)
 	if delay > 0 then
-		task.delay(delay, play, template, position, radius)
+		task.delay(delay, play, template, position, radius, turn)
 	else
-		play(template, position, radius)
+		play(template, position, radius, turn)
 	end
+end
+
+local function variants(weaponId: any): { Instance }
+	local folder = source(IMPACTS, weaponId)
+	return if folder then folder:GetChildren() else {}
 end
 
 function FxVfx.Reset(folder: Folder?)
@@ -311,11 +325,23 @@ function FxVfx.Reset(folder: Folder?)
 end
 
 -- Plays the weapon's own impact; weapons with several variants (flavours, colours) pick one each blast.
+-- A cone's impact is aimed from the barrel by FxFlame instead, and a fizzled shot (radius 0) shows none.
 function FxVfx.Impact(weaponId: any, position: Vector3, radius: number, delay: number)
-	local variants = source(IMPACTS, weaponId)
-	local list = if variants then variants:GetChildren() else {}
+	local weapon = if type(weaponId) == "string" then WeaponConfig.Weapons[weaponId] else nil
+	if radius <= 0 or (weapon and weapon.behavior == "Cone") then
+		return
+	end
+	local list = variants(weaponId)
 	if #list > 0 then
 		playLater(FxArena.Pick(list), position, radius, delay)
+	end
+end
+
+-- Plays the weapon's impact turned to `angle` degrees; `facing` is the direction the template was authored in.
+function FxVfx.Aimed(weaponId: any, position: Vector3, radius: number, angle: number, facing: number, delay: number)
+	local list = variants(weaponId)
+	if #list > 0 and radius > 0 then
+		playLater(FxArena.Pick(list), position, radius, delay, CFrame.Angles(0, 0, math.rad(angle - facing)))
 	end
 end
 

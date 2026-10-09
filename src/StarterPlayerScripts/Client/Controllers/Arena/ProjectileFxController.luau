@@ -4,11 +4,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local WeaponSoundConfig = require(ReplicatedStorage.Shared.Config.WeaponSoundConfig)
 
 local ArenaFx = script.Parent:WaitForChild("Fx")
 local FxArena = require(ArenaFx.FxArena)
@@ -42,12 +43,65 @@ local CAMERA = FX.Camera
 local MAX_SAMPLES = 2000
 -- A projectile starting this close to its shooter came out of the barrel, so it gets a muzzle flash.
 local MUZZLE_REACH = 14
+local SOUNDS = WeaponSoundConfig
+local NO_SOUND: WeaponSoundConfig.WeaponSound = {}
+
+type SoundProps = { VolumeScale: number?, PlaybackSpeed: number? }
+type Owner = "arena" | "range"
+-- A stage the lobby's weapon range plays shots on: the same Fx, pointed at its own strip.
+export type Stage = { origin: Vector3, heights: { number }, tanks: { any }, parent: Instance? }
 
 local ProjectileFxController = {}
 
 local player = Players.LocalPlayer
 local janitor = Janitor.new()
 local lastStyle: FxArena.Style = FX.Weapons[FX.DefaultWeapon]
+local lastImpactAt = 0
+-- Bumped on every clear, so a caller holding an old stage id (and delayed blasts) can never draw into a newer one.
+local stageId = 0
+local owner: Owner? = nil
+
+local function earPosition(world: Vector3): Vector3?
+	local camera = Workspace.CurrentCamera
+	if not camera or camera.ViewportSize.X <= 0 or camera.ViewportSize.Y <= 0 then
+		return nil
+	end
+	local relative = camera.CFrame:PointToObjectSpace(world)
+	local depth = -relative.Z
+	if depth <= 0 then
+		return nil
+	end
+	local halfHeight = depth * math.tan(math.rad(camera.FieldOfView / 2))
+	local halfWidth = halfHeight * camera.ViewportSize.X / camera.ViewportSize.Y
+	local reach = SOUNDS.EarReach
+	local screenX = math.clamp(relative.X / halfWidth, -reach, reach)
+	local screenY = math.clamp(relative.Y / halfHeight, -reach, reach)
+	local offset = Vector3.new(screenX * SOUNDS.EarSpread, screenY * SOUNDS.EarSpread, -SOUNDS.EarDepth)
+	return camera.CFrame:PointToWorldSpace(offset)
+end
+
+local function playSound(name: string, world: Vector3?, props: SoundProps?)
+	local sfx = Loader.SFXController
+	if not sfx then
+		return
+	end
+	local ear = if world then earPosition(world) else nil
+	pcall(function()
+		if ear then
+			sfx:PlayAt(name, ear, props, "arena")
+		else
+			sfx:Play(name, props, "arena")
+		end
+	end)
+end
+
+local function soundOf(weaponId: any): WeaponSoundConfig.WeaponSound
+	return if type(weaponId) == "string" then SOUNDS.Weapons[weaponId] or NO_SOUND else NO_SOUND
+end
+
+local function spotPosition(spot: FxArena.TankSpot?): Vector3?
+	return if spot then FxArena.World(spot.x, spot.y, 0) else nil
+end
 
 local function readSamples(data: any): { { number } }?
 	if type(data) ~= "table" or #data < 2 or #data > MAX_SAMPLES then
@@ -75,6 +129,8 @@ local function resetHelpers(folders: FxArena.Folders?)
 end
 
 local function clear()
+	stageId += 1
+	owner = nil
 	janitor:Cleanup()
 	FxCamera.Stop()
 	FxMover.Discard()
@@ -112,7 +168,7 @@ local function isParticipant(tankData: { any }): boolean
 	return false
 end
 
-local function makeFolders(): FxArena.Folders
+local function makeFolders(parent: Instance?): FxArena.Folders
 	local root = Instance.new("Folder")
 	root.Name = "ArenaFx"
 	janitor:Add(root, "Destroy")
@@ -127,7 +183,7 @@ local function makeFolders(): FxArena.Folders
 		scorches = SceneryParts.Folder("Scorches", root),
 		wind = SceneryParts.Folder("Wind", root),
 	}
-	root.Parent = Workspace
+	root.Parent = parent or Workspace
 	return folders
 end
 
@@ -139,14 +195,16 @@ local function buildFlash()
 end
 
 local function build(data: { [string]: any })
-	clear()
 	local heightsData, originData, tankData = data.heights, data.origin, data.tanks
-	if type(heightsData) ~= "table" or typeof(originData) ~= "Vector3" or type(tankData) ~= "table" then
+	local valid = type(heightsData) == "table" and typeof(originData) == "Vector3" and type(tankData) == "table"
+	-- Someone else's match starting must not wipe the lobby range this player is watching.
+	if not valid or not isParticipant(tankData) then
+		if owner ~= "range" then
+			clear()
+		end
 		return
 	end
-	if not isParticipant(tankData) then
-		return
-	end
+	clear()
 
 	FxArena.origin = originData
 	FxArena.heights = table.clone(heightsData)
@@ -166,6 +224,7 @@ local function build(data: { [string]: any })
 	local folders = makeFolders()
 	FxArena.folders = folders
 	FxArena.active = true
+	owner = "arena"
 	resetHelpers(folders)
 	FxMover.Flush()
 	buildFlash()
@@ -181,7 +240,33 @@ local function fromBarrel(userId: number, samples: { { number } }): boolean
 	return dx * dx + dy * dy <= MUZZLE_REACH * MUZZLE_REACH
 end
 
-local function launch(data: { [string]: any }, row: any, style: FxArena.Style, lead: boolean, root: Folder)
+local function scheduleWhoosh(samples: { { number } }, flight: number, root: Folder)
+	if flight < SOUNDS.ShellWhooshMinFlight then
+		return
+	end
+	local start = flight - SOUNDS.ShellWhooshLeadSeconds
+	local index = math.floor(start / (flight / (#samples - 1))) + 1
+	local here, after, last = samples[index], samples[index + 1], samples[#samples]
+	if not here or not after or after[2] >= here[2] or here[2] - last[2] < SOUNDS.ShellWhooshMinDrop then
+		return
+	end
+	local landing = FxArena.World(last[1], last[2], 0)
+	task.delay(start, function()
+		local folders = FxArena.folders
+		if FxArena.active and folders and folders.root == root then
+			playSound(SOUNDS.ShellWhoosh, landing)
+		end
+	end)
+end
+
+local function launch(
+	data: { [string]: any },
+	row: any,
+	style: FxArena.Style,
+	lead: boolean,
+	root: Folder,
+	drop: { played: boolean }
+)
 	local samples = if type(row) == "table" then readSamples(row.samples) else nil
 	if not samples or type(row.flightSeconds) ~= "number" or not FxArena.active or FxArena.folders == nil then
 		return
@@ -190,8 +275,15 @@ local function launch(data: { [string]: any }, row: any, style: FxArena.Style, l
 		return
 	end
 	local kind = if type(row.kind) == "string" then row.kind else nil
+	local incoming = soundOf(data.weaponId).incoming
 	if fromBarrel(data.userId, samples) then
 		FxMuzzle.Fire(data.userId, samples, data.angle, style)
+		if lead then
+			scheduleWhoosh(samples, row.flightSeconds, root)
+		end
+	elseif incoming and not drop.played then
+		drop.played = true
+		playSound(incoming, FxArena.World(samples[1][1], samples[1][2], 0))
 	end
 	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId)
 	FxWeapons.Launch(data.weaponId, samples, style)
@@ -209,13 +301,19 @@ local function onShot(data: any)
 	local style = FxArena.StyleOf(data.weaponId)
 	lastStyle = style
 	FxArena.lastShooter = data.userId
-	Sfx.Play("Tank_Shot")
+	local sound = soundOf(data.weaponId)
+	playSound(
+		sound.fire or SOUNDS.DefaultFire,
+		spotPosition(FxArena.tankSpots[data.userId]),
+		{ VolumeScale = sound.volume, PlaybackSpeed = sound.firePitch }
+	)
+	local drop = { played = false }
 	for index, row in rows do
 		local delay = if type(row) == "table" and type(row.delay) == "number" then row.delay else 0
 		if delay > 0 then
-			task.delay(delay, launch, data, row, style, index == 1, folders.root)
+			task.delay(delay, launch, data, row, style, index == 1, folders.root, drop)
 		else
-			launch(data, row, style, index == 1, folders.root)
+			launch(data, row, style, index == 1, folders.root, drop)
 		end
 	end
 end
@@ -242,6 +340,43 @@ local function hitstopFor(rows: { FxHits.HitRow }, direct: boolean): number
 	return if killed then CAMERA.KillHitstopSeconds elseif big then CAMERA.HitstopSeconds else 0
 end
 
+local function playImpact(data: { [string]: any }, where: Vector3, radius: number)
+	local index = if type(data.index) == "number" then data.index else 1
+	local first, final = index <= 1, data.final ~= false
+	local now = os.clock()
+	if not first and not final and now - lastImpactAt < SOUNDS.SubBlastGap then
+		return
+	end
+	lastImpactAt = now
+
+	local sound = soundOf(data.weaponId)
+	local ratio = math.max(radius, 1) / SOUNDS.ReferenceRadius
+	local volume = math.clamp(math.sqrt(ratio), SOUNDS.RadiusVolumeMin, SOUNDS.RadiusVolumeMax)
+		* (sound.volume or 1)
+		* (if first or final then 1 else SOUNDS.SubBlastVolume)
+	local pitch = math.clamp(ratio ^ -0.25, SOUNDS.RadiusPitchMin, SOUNDS.RadiusPitchMax) * (sound.impactPitch or 1)
+	playSound(sound.impact or SOUNDS.DefaultImpact, where, { VolumeScale = volume, PlaybackSpeed = pitch })
+	if first and sound.layer then
+		playSound(sound.layer, where, { VolumeScale = sound.volume })
+	end
+end
+
+local function playTankHit(rows: { FxHits.HitRow })
+	local worst: FxHits.HitRow? = nil
+	for _, row in rows do
+		if row.lethal then
+			playSound(SOUNDS.TankKill, spotPosition(row.spot))
+			return
+		end
+		if row.damage > 0 and (not worst or row.damage > worst.damage) then
+			worst = row
+		end
+	end
+	if worst then
+		playSound(SOUNDS.TankHit, spotPosition(worst.spot))
+	end
+end
+
 local function onBlast(data: any)
 	if not FxArena.active or type(data) ~= "table" then
 		return
@@ -252,7 +387,8 @@ local function onBlast(data: any)
 	end
 
 	local rows, hitIds, direct = FxHits.Read(data.hits, x, y)
-	local closeSpots = FxHits.CloseCalls(x, y, radius, hitIds)
+	-- A cone's x, y is the shooter's muzzle, so a radius check around it would call the shooter's own neighbours close.
+	local closeSpots = if data.shape == "Cone" then {} else FxHits.CloseCalls(x, y, radius, hitIds)
 	applySlice(data)
 	if type(data.tanks) == "table" then
 		for _, row in data.tanks do
@@ -266,20 +402,16 @@ local function onBlast(data: any)
 	end
 	local crater = if type(data.crater) == "number" then data.crater else radius
 	local style = if type(data.weaponId) == "string" then FxArena.StyleOf(data.weaponId) else lastStyle
-	FxBlasts.Blast(x, y, radius, crater, style, hitstop)
+	local mound = data.mound == true
+	FxBlasts.Blast(x, y, radius, crater, style, hitstop, mound)
 	FxWeapons.Blast(data, style)
 	FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), radius, hitstop)
-	if FxArena.scorches then
+	if FxArena.scorches and not mound then
 		FxScorches.Lay(x, crater)
 	end
 	FxCamera.Shake(radius * CAMERA.ShakePerRadius * (if hitstop > 0 then CAMERA.ShakeBigBonus else 1))
-	Sfx.Play("Explosion")
-	for _, row in rows do
-		if row.lethal then
-			Sfx.Play("Tank_Kill")
-			break
-		end
-	end
+	playImpact(data, FxArena.World(x, y, 0), radius)
+	playTankHit(rows)
 
 	if hitstop > 0 then
 		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct)
@@ -309,6 +441,63 @@ local function onHeartbeat(dt: number)
 	FxScorches.Step(dt)
 end
 
+local function fromArena<T...>(handler: (T...) -> ()): (T...) -> ()
+	return function(...)
+		if owner == "arena" then
+			handler(...)
+		end
+	end
+end
+
+-- Points the Fx at a stage of the caller's own (the lobby weapon range) and returns its id. The arena taking over,
+-- or another BeginStage, ends it; calls with a stale id are ignored.
+function ProjectileFxController:BeginStage(stage: Stage): number
+	clear()
+	FxArena.origin = stage.origin
+	FxArena.heights = table.clone(stage.heights)
+	FxArena.quality = FxQuality.Read()
+	for _, row in stage.tanks do
+		rememberTank(row)
+	end
+	local folders = makeFolders(stage.parent)
+	FxArena.folders = folders
+	FxArena.active = true
+	owner = "range"
+	resetHelpers(folders)
+	FxMover.Flush()
+	return stageId
+end
+
+function ProjectileFxController:IsStage(id: number): boolean
+	return id == stageId and owner == "range"
+end
+
+-- `data` is a ShotFired payload.
+function ProjectileFxController:PlayShot(id: number, data: any)
+	if self:IsStage(id) then
+		onShot(data)
+	end
+end
+
+-- `data` is a BlastResolved payload.
+function ProjectileFxController:PlayBlast(id: number, data: any)
+	if self:IsStage(id) then
+		onBlast(data)
+	end
+end
+
+function ProjectileFxController:UpdateTank(id: number, row: any)
+	if self:IsStage(id) then
+		rememberTank(row)
+	end
+end
+
+function ProjectileFxController:EndStage(id: number)
+	if self:IsStage(id) then
+		clear()
+	end
+end
+
 function ProjectileFxController:Init() end
 
 function ProjectileFxController:Start()
@@ -317,12 +506,12 @@ function ProjectileFxController:Start()
 			build(data)
 		end
 	end)
-	ShotFired.OnClientEvent:Connect(onShot)
-	BlastResolved.OnClientEvent:Connect(onBlast)
-	TankUpdate.OnClientEvent:Connect(rememberTank)
-	TurnState.OnClientEvent:Connect(onTurn)
+	ShotFired.OnClientEvent:Connect(fromArena(onShot))
+	BlastResolved.OnClientEvent:Connect(fromArena(onBlast))
+	TankUpdate.OnClientEvent:Connect(fromArena(rememberTank))
+	TurnState.OnClientEvent:Connect(fromArena(onTurn))
 	RoundState.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" and data.phase == "Lobby" and FxArena.active then
+		if type(data) == "table" and data.phase == "Lobby" and owner == "arena" then
 			clear()
 		end
 	end)

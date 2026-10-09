@@ -38,7 +38,7 @@ local allUses: { [Tank]: number } = {}
 local function usesFor(tank: Tank, id: string): number
 	local base = WeaponConfig.Weapons[id].ammo or 0
 	local bonus = if base >= WeaponConfig.PerkAmmoMinBase then math.max(0, math.floor(tank.ammoAdd or 0)) else 0
-	return DraftConfig.UsesPerCard + bonus
+	return base + bonus
 end
 
 local function pool(tank: Tank): { string }
@@ -121,10 +121,10 @@ local function take(tank: Tank, ids: { string })
 	end
 end
 
-local function give(tank: Tank, ids: { string })
+local function give(tank: Tank, ids: { string }, uses: number?)
 	for _, id in ids do
 		tank.unlocked[id] = true
-		tank.ammo[id] = usesFor(tank, id)
+		tank.ammo[id] = uses or usesFor(tank, id)
 	end
 end
 
@@ -215,7 +215,7 @@ function DraftService:TakeAll(player: Player): boolean
 	end
 	take(tank, hand.granted)
 	hand.granted = pool(tank)
-	give(tank, hand.granted)
+	give(tank, hand.granted, DraftConfig.UsesPerCard)
 	hand.allUsed = true
 	allUses[tank] = (allUses[tank] or 0) + 1
 	hand.closed = true

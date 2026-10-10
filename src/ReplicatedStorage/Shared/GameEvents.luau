@@ -23,8 +23,10 @@ export type GameEvents = {
 	PlayerJoinedRound: Event<(Player, number)>,
 	TurnStarted: Event<(Player, number)>,
 	ShotFired: Event<(Player, string)>,
+	-- The victim of TankDamaged and TankDestroyed may be a bot's stand-in (RoundService.BotProxy: UserId, Name,
+	-- DisplayName); the attacker is only ever a Player.
 	TankDamaged: Event<(Player, Player?, number)>,
-	-- Attacker, weapon id, damage: only hits on an enemy player's tank, never self, teammate or bot.
+	-- Attacker, weapon id, damage: only hits on an enemy tank (a player or a queue-fill bot), never self or teammate.
 	WeaponDamage: Event<(Player, string, number)>,
 	TankDestroyed: Event<(Player, Player?)>,
 	CurrencyEarned: Event<(Player, number, string)>,
@@ -35,6 +37,9 @@ export type GameEvents = {
 	RankChanged: Event<(Player, number, number)>,
 	QuestCompleted: Event<(Player, number)>,
 	ShopPurchase: Event<(Player, string, number)>,
+	-- Every hit on a tank, bots included, by user id: victim, attacker (nil for self or teammate hits), damage,
+	-- whether it destroyed the tank.
+	TankHit: Event<(number, number?, number, boolean)>,
 }
 
 local function event(): any
@@ -59,6 +64,7 @@ local GameEvents: GameEvents = {
 	RankChanged = event(),
 	QuestCompleted = event(),
 	ShopPurchase = event(),
+	TankHit = event(),
 }
 
 return GameEvents

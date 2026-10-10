@@ -29,6 +29,11 @@ export type TagBar = {
 export type TankView = {
 	userId: number,
 	name: string,
+	-- Sent for every tank, players and bots alike; `look` is a bot's outfit (BotIdentity.Look).
+	level: number?,
+	skinId: string?,
+	explosionId: string?,
+	look: any?,
 	x: number,
 	y: number,
 	angle: number,

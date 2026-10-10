@@ -20,6 +20,7 @@ local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("
 local View = script.Parent:WaitForChild("View")
 local FxArena = require(script.Parent:WaitForChild("Fx"):WaitForChild("FxArena"))
 local ArenaContext = require(View:WaitForChild("ArenaContext"))
+local AvatarPortrait = require(View:WaitForChild("AvatarPortrait"))
 local DeathmatchBanner = require(View:WaitForChild("DeathmatchBanner"))
 local TankModel = require(View:WaitForChild("TankModel"))
 local TankPaint = require(View:WaitForChild("TankPaint"))
@@ -33,7 +34,6 @@ local ROOT_NAME = "Tank_vs_Tank"
 local DEATHMATCH_GUI = "MatchDeathmatch"
 local DEATHMATCH_ROOT = "Deathmatch"
 local DEATHMATCH_MODE = "FFA"
-local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
 
 -- The intro's beats, in seconds from the doors opening: the sides sweep in, the tanks drive on, the name cards
@@ -113,7 +113,7 @@ local SHELL_SECONDS = 0.6
 local CARD_MAX = 0.3
 local CARD_GAP = 0.025
 
-type Entry = { userId: number, name: string, team: number }
+type Entry = { userId: number, name: string, team: number, level: number?, look: any? }
 type Side = {
 	root: GuiObject,
 	home: UDim2,
@@ -200,7 +200,7 @@ end
 local function entries(data: { [string]: any }): { Entry }
 	local list: { Entry } = {}
 	for _, tank in ArenaContext.tankOrder do
-		table.insert(list, { userId = tank.userId, name = tank.name, team = tank.team })
+		table.insert(list, { userId = tank.userId, name = tank.name, team = tank.team, level = tank.level, look = tank.look })
 	end
 	if #list > 0 or type(data.players) ~= "table" then
 		return list
@@ -305,7 +305,7 @@ local function fillCard(card: GuiObject, entry: Entry)
 			name.TextColor3 = MY_NAME_COLOR
 		end
 	end
-	local value = levelOf(entry.userId)
+	local value = levelOf(entry.userId) or entry.level
 	local badge = card:FindFirstChild("level_badge", true)
 	if badge and badge:IsA("GuiObject") then
 		badge.Visible = value ~= nil
@@ -316,7 +316,7 @@ local function fillCard(card: GuiObject, entry: Entry)
 	end
 	local avatar = card:FindFirstChild("avatar", true)
 	if avatar and avatar:IsA("ImageLabel") then
-		avatar.Image = if entry.userId > 0 then string.format(HEADSHOT, entry.userId) else ""
+		AvatarPortrait.Fill(avatar, entry.userId, entry.look)
 	end
 end
 

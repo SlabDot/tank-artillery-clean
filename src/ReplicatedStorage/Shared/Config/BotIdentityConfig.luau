@@ -1,0 +1,67 @@
+--!strict
+-- How queue-fill bots present themselves: usernames built from these parts in the styles real players use, a level
+-- near the players they fill in for, and an outfit of free, Roblox-made catalog items (never another user's).
+
+local BotIdentityConfig = {}
+
+BotIdentityConfig.Words = {
+	"Shadow", "Blaze", "Pixel", "Turbo", "Frost", "Storm", "Ninja", "Ghost", "Rocket", "Viper",
+	"Nova", "Bolt", "Toast", "Noodle", "Pickle", "Waffle", "Mango", "Cookie", "Bacon", "Taco",
+	"Dragon", "Tiger", "Wolf", "Panda", "Fox", "Shark", "Eagle", "Cobra", "Bunny", "Duck",
+	"Sky", "Lava", "Ice", "Moon", "Star", "Cosmic", "Neon", "Crystal", "Thunder", "Ember",
+	"Sniper", "Tank", "Cannon", "Boom", "Blast", "Gunner", "Rogue", "Ace", "Chief", "Captain",
+	"Lucky", "Sneaky", "Crazy", "Silent", "Epic", "Mega", "Super", "Hyper", "Golden", "Dark",
+}
+BotIdentityConfig.Tails = {
+	"Gamer", "Master", "King", "Queen", "Pro", "Kid", "Boy", "Girl", "Dude", "Player",
+	"YT", "Plays", "Hunter", "Slayer", "Legend", "Squad", "Buddy", "Guy", "Bro", "Lord",
+}
+-- Username shapes: Word, Tail, a number (two or four digits) and separators, as real names mix them.
+BotIdentityConfig.Patterns = {
+	"{Word}{Tail}{n2}",
+	"{Word}_{Tail}",
+	"{word}{n4}",
+	"{Word}{Word}{n2}",
+	"xX{Word}Xx",
+	"{word}_{word}{n2}",
+	"{Word}{n4}",
+	"its{Word}{Tail}",
+	"{Word}{Tail}_{n2}",
+	"{word}{tail}{n4}",
+	"Not{Word}{n2}",
+	"{Word}_{n4}",
+}
+-- Display names are often just the username, sometimes the Word part or a lower-case nickname.
+BotIdentityConfig.DisplayAsUsername = 0.6
+
+-- A bot's level is the average level of the real players in its match, moved up or down by up to this much.
+BotIdentityConfig.LevelSpread = 4
+BotIdentityConfig.MinLevel = 1
+
+BotIdentityConfig.SkinTones = {
+	Color3.fromRGB(255, 204, 153),
+	Color3.fromRGB(234, 184, 146),
+	Color3.fromRGB(204, 142, 105),
+	Color3.fromRGB(175, 148, 131),
+	Color3.fromRGB(124, 92, 70),
+	Color3.fromRGB(86, 66, 54),
+	Color3.fromRGB(253, 234, 141),
+	Color3.fromRGB(242, 243, 243),
+}
+BotIdentityConfig.Hair = {
+	63690008, 451221329, 376526888, 376524487, 376548738, 376527350, 451220849, 3814474927, 3814476174, 62234425,
+	7193442167, 6993754725, 7193448258, 9244111257, 9174355709, 9243987340, 9244095135, 7193444640, 9243992729,
+	9244097555, 7193448988, 9244089488, 9244021842, 9174354743, 7193386173, 7193449810, 7193445686, 7193450455,
+	9174353649, 6993758617, 7193401217, 7193419595, 7193405096, 1103003368, 2956239660,
+}
+BotIdentityConfig.Hats = { 607702162, 417457461, 48474313, 2646473721, 607700713, 3403874988 }
+BotIdentityConfig.HatChance = 0.25
+BotIdentityConfig.Glasses = { 376526673, 376527500 }
+BotIdentityConfig.GlassesChance = 0.15
+BotIdentityConfig.Shirts = {
+	144076358, 607785314, 398633584, 144076436, 398634295, 3670737444, 382538059, 398635081, 382537702, 382537085,
+	382538295, 4047884939, 4047886060,
+}
+BotIdentityConfig.Pants = { 144076760, 398634487, 398633812, 398635338, 382537806, 382538503, 382537569, 382537950 }
+
+return BotIdentityConfig

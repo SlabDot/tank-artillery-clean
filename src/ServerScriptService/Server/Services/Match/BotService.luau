@@ -5,11 +5,24 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
+local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
 local SELF_HIT_PENALTY = 1000
+-- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
+local TRAINING_BOT = {
+	userId = BotConfig.UserId,
+	name = BotConfig.Name,
+	displayName = BotConfig.Name,
+	level = BotConfig.Level,
+	skinId = SkinConfig.Default,
+	explosionId = ExplosionConfig.Default,
+	classId = "Standard",
+}
 
 -- ArenaService.Tank; the bot's own tank has `bot = true` and no player.
 type Tank = any
@@ -24,12 +37,16 @@ local function stillTurn(tank: Tank, turn: number): boolean
 	return tank.alive and TurnService:CurrentTank() == tank and TurnService:TurnNumber() == turn
 end
 
+local function teammates(a: Tank, b: Tank): boolean
+	return a.team ~= 0 and a.team == b.team and GameModes.IsTeams(Loader.RoundService:GetMode())
+end
+
 local function pickTarget(tank: Tank): Tank?
 	local best: Tank? = nil
 	local bestGap = math.huge
 	for _, other in Loader.ArenaService:Tanks() do
 		local gap = math.abs(other.x - tank.x)
-		if other ~= tank and other.alive and gap < bestGap then
+		if other ~= tank and other.alive and not teammates(tank, other) and gap < bestGap then
 			best, bestGap = other, gap
 		end
 	end
@@ -77,7 +94,12 @@ local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angl
 		local blast = op.blast
 		if blast then
 			best = math.min(best, math.sqrt((blast.x - target.x) ^ 2 + (blast.y - aimY) ^ 2))
-			selfHit = selfHit or math.abs(blast.x - tank.x) < blast.radius + TankConfig.HitRadius
+			for _, other in Loader.ArenaService:Tanks() do
+				local own = other == tank or teammates(tank, other)
+				if own and other.alive and math.abs(blast.x - other.x) < blast.radius + TankConfig.HitRadius then
+					selfHit = true
+				end
+			end
 		end
 	end
 	return if selfHit then best + SELF_HIT_PENALTY else best
@@ -122,15 +144,33 @@ function BotService:StartDuel(player: Player): boolean
 	if player.Parent == nil then
 		return false
 	end
-	local started = Loader.RoundService:StartRound({ player }, nil, BotConfig.Mode :: any, true)
+	local seats: { any } = { { player = player, team = 0 }, { bot = TRAINING_BOT, team = 0 } }
+	local started = Loader.RoundService:StartMatch(BotConfig.Mode :: any, seats, "Bot")
 	if started then
 		log:Info("practice duel for %s", player.Name)
 	end
 	return started
 end
 
+-- Swings the barrel to its aim the way a player drags it, relayed so every client sees it move.
+local function sweep(tank: Tank, turn: number, angle: number, power: number)
+	local fromAngle, fromPower = tank.angle, tank.power
+	local started = os.clock()
+	while stillTurn(tank, turn) do
+		local t = math.min((os.clock() - started) / BotConfig.AimSweepSeconds, 1)
+		local eased = t * t * (3 - 2 * t)
+		tank.angle = fromAngle + (angle - fromAngle) * eased
+		tank.power = fromPower + (power - fromPower) * eased
+		Loader.ArenaService:BroadcastAim(tank)
+		if t >= 1 then
+			return
+		end
+		task.wait(BotConfig.AimSendGap)
+	end
+end
+
 function BotService:PlayTurn(tank: Tank, turn: number)
-	task.wait(BotConfig.ThinkSeconds)
+	task.wait(math.max(0.3, BotConfig.ThinkSeconds + jitter(BotConfig.ThinkJitter)))
 	if not stillTurn(tank, turn) then
 		return
 	end
@@ -144,8 +184,15 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 	if not stillTurn(tank, turn) then
 		return
 	end
-	tank.angle = math.clamp(angle + jitter(BotConfig.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax)
-	tank.power = math.clamp(power + jitter(BotConfig.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
+	sweep(
+		tank,
+		turn,
+		math.clamp(angle + jitter(BotConfig.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax),
+		math.clamp(power + jitter(BotConfig.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
+	)
+	if not stillTurn(tank, turn) then
+		return
+	end
 	Loader.ArenaService:SendTank(tank)
 
 	task.wait(BotConfig.AimSeconds)

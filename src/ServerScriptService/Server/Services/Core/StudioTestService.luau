@@ -44,7 +44,11 @@ local function tryStart()
 		end
 		return
 	end
-	if RoundService:StartRound(players, nil, "FFA") then
+	local seats = {}
+	for _, player in players do
+		table.insert(seats, { player = player, team = 0 })
+	end
+	if RoundService:StartMatch("FFA", seats) then
 		log:Info("auto free-for-all round for %d players", #players)
 	end
 end
@@ -66,11 +70,6 @@ end
 -- Queue and lobby waits are capped in Studio so a playtest reaches a match quickly.
 function StudioTestService:CapWait(seconds: number): number
 	return if RunService:IsStudio() then math.min(seconds, StudioConfig.QueueSeconds) else seconds
-end
-
--- What a lone queued player gets in Studio when the wait runs out, or nil for the live rule.
-function StudioTestService:SoloQueueKind(): string?
-	return if RunService:IsStudio() then StudioConfig.SoloQueueKind else nil
 end
 
 function StudioTestService:Init() end

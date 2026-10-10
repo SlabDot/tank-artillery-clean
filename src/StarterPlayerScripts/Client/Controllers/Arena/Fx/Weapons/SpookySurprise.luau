@@ -40,11 +40,11 @@ local function ringDots(x: number, y: number, inner: number, outer: number, seco
 	local count = FxArena.Count(RING_DOTS)
 	for index = 1, count do
 		local degrees = 360 * index / count
-		local dot = FxBlasts.GlowBall(onCircle(x, y, inner, degrees), RING_DOT_SIZE, LAVENDER, seconds + 0.1)
+		local dot = FxBlasts.GlowBall(onCircle(x, y, inner, degrees), RING_DOT_SIZE, LAVENDER, FxArena.Real(seconds) + 0.1)
 		if dot then
 			dot.Transparency = 0.2
-			FxArena.Tween(dot, seconds, { Position = onCircle(x, y, outer, degrees) }, LINEAR)
-			FxArena.Tween(dot, seconds, { Transparency = 0.7 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			FxArena.Tween(dot, FxArena.Real(seconds), { Position = onCircle(x, y, outer, degrees) }, LINEAR)
+			FxArena.Tween(dot, FxArena.Real(seconds), { Transparency = 0.7 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		end
 	end
 end
@@ -71,7 +71,7 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 	local from, to = onCircle(x, y, inner, degrees), onCircle(x, y, outer, degrees)
 	local parts = ghostFace(container, from)
 	for _, part in parts do
-		FxArena.Tween(part, seconds, { Position = part.Position + (to - from) }, LINEAR)
+		FxArena.Tween(part, FxArena.Real(seconds), { Position = part.Position + (to - from) }, LINEAR)
 	end
 	FxDraw.Later(seconds, function()
 		FxDraw.Spray(to, SPARKLE_COUNT, SPARKLES, SPARKLE_SPEED, true, SPARKLE_LIFE)
@@ -79,7 +79,7 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 			FxArena.Tween(part, SPECIAL.SpookSeconds * 0.5, { Transparency = 1 })
 		end
 	end)
-	task.delay(seconds + SPECIAL.SpookSeconds, function()
+	task.delay(FxArena.Real(seconds) + SPECIAL.SpookSeconds, function()
 		for _, part in parts do
 			part:Destroy()
 		end

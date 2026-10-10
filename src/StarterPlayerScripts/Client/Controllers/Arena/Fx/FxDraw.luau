@@ -47,7 +47,7 @@ end
 function FxDraw.Later(delay: number, run: () -> ())
 	local folders = FxArena.folders
 	local root = if folders then folders.root else nil
-	task.delay(delay, function()
+	task.delay(FxArena.Real(delay), function()
 		local now = FxArena.folders
 		if FxArena.active and now and now.root == root then
 			run()

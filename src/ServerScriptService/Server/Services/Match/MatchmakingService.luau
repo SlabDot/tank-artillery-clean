@@ -8,12 +8,14 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local Matchmaker = require(ServerScriptService.Modules.Matchmaker)
+local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.MatchmakingConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
-local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
@@ -25,13 +27,17 @@ local Notify = Packet("Notify")
 local TICK_SECONDS = 0.5
 local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
+-- Queue-fill bots take user ids from here down; BotConfig.UserId (-1) stays the practice duel's.
+local FILL_BOT_FIRST_ID = -100
+
+type RoundSeat = { player: Player?, bot: BotIdentity.Identity?, team: number }
 
 local MatchmakingService = {}
 
 local log = Log.new("MatchmakingService")
 local queues: { [RoundConfig.ModeId]: { Player } } = {}
-local fillTimers: { [RoundConfig.ModeId]: TimerKit.Timer? } = {}
-local soloTimer: TimerKit.Timer? = nil
+-- When each queued player's party joined its queue; the oldest party's wait decides when bots fill the seats.
+local queuedAt: { [Player]: number } = {}
 local queueMode: { [Player]: RoundConfig.ModeId } = {}
 local lastMode: { [Player]: RoundConfig.ModeId } = {}
 local open = true
@@ -48,9 +54,8 @@ local again: { [Player]: { mode: RoundConfig.ModeId, practice: string? } } = {}
 local function resetQueues()
 	for _, id in RoundConfig.ModeOrder do
 		queues[id] = {}
-		fillTimers[id] = nil
 	end
-	soloTimer = nil
+	table.clear(queuedAt)
 end
 
 local function notify(player: Player, text: string)
@@ -89,47 +94,70 @@ local function groupOf(player: Player): { Player }
 	return if PartyService then PartyService:GetGroup(player) else { player }
 end
 
--- Party members must share a team, so whole parties are packed into teams largest first; groups of the same size
--- are shuffled so solo players land on random teams. RoundService seats teams in this order.
-local function seatTeams(players: { Player }, teamSize: number): ({ Player }, boolean)
-	local groups: { { Player } } = {}
+local function botFillSeconds(): number
+	return Loader.StudioTestService:CapWait(MatchmakingConfig.BotFillSeconds)
+end
+
+local function ticketOf(group: { Player }, at: number): Matchmaker.Ticket
+	local members = {}
+	for _, member in group do
+		table.insert(members, member.UserId)
+	end
+	return { id = tostring(members[1]), members = members, queuedAt = at }
+end
+
+-- The queue for `mode` as tickets, oldest first: each queued party once, as it queued.
+local function ticketsFor(mode: RoundConfig.ModeId): { Matchmaker.Ticket }
+	local tickets: { Matchmaker.Ticket } = {}
 	local seen: { [Player]: boolean } = {}
-	for _, player in players do
+	for _, player in queues[mode] do
 		if not seen[player] then
-			local group = {}
-			for _, member in groupOf(player) do
-				if table.find(players, member) and not seen[member] then
-					seen[member] = true
-					table.insert(group, member)
-				end
+			local group = queuedGroup[player] or { player }
+			for _, member in group do
+				seen[member] = true
 			end
-			table.insert(groups, group)
+			table.insert(tickets, ticketOf(group, queuedAt[player] or os.clock()))
 		end
 	end
-	for index = #groups, 2, -1 do
-		local swap = math.random(index)
-		groups[index], groups[swap] = groups[swap], groups[index]
-	end
-	table.sort(groups, function(a, b)
-		return #a > #b
+	table.sort(tickets, function(a, b)
+		return a.queuedAt < b.queuedAt
 	end)
-	local teams: { { Player } } = { {}, {} }
-	for _, group in groups do
-		local target = if #teams[1] + #group <= teamSize and #teams[1] <= #teams[2] then teams[1] else teams[2]
-		if #target + #group > teamSize then
-			target = if target == teams[1] then teams[2] else teams[1]
+	return tickets
+end
+
+local function levelOf(player: Player): number
+	local xp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0
+	return (PlayerLevel.FromXp(xp))
+end
+
+-- The players and bots of `match` in seat order. Bots get believable names and levels around the players'.
+local function seatsOf(match: Matchmaker.Match): { RoundSeat }
+	local seats: { RoundSeat } = {}
+	local levels, botCount = 0, 0
+	for _, seat in match.seats do
+		local player = if seat.userId then Players:GetPlayerByUserId(seat.userId) else nil
+		if player then
+			levels += levelOf(player)
+		else
+			botCount += 1
 		end
-		table.move(group, 1, #group, #target + 1, target)
+		table.insert(seats, { player = player, team = seat.team })
 	end
-	local seating = table.clone(teams[1])
-	table.move(teams[2], 1, #teams[2], #seating + 1, seating)
-	return seating, #teams[1] <= teamSize and #teams[2] <= teamSize
+	local humans = #seats - botCount
+	local bots = BotIdentity.Make(botCount, if humans > 0 then levels / humans else 1, FILL_BOT_FIRST_ID)
+	local next = 1
+	for _, seat in seats do
+		if not seat.player then
+			seat.bot = bots[next]
+			next += 1
+		end
+	end
+	return seats
 end
 
 local function snapshotFor(player: Player): { [string]: any }
 	local mode = queueMode[player] or lastMode[player] or RoundConfig.DefaultMode
 	local config = RoundConfig.Modes[mode]
-	local timer = fillTimers[mode] or (if mode == RoundConfig.DefaultMode then soloTimer else nil)
 	local group = groupOf(player)
 	local sizes, allowed = {}, {}
 	for _, id in RoundConfig.ModeOrder do
@@ -145,7 +173,8 @@ local function snapshotFor(player: Player): { [string]: any }
 		needed = config.minPlayers,
 		max = config.maxPlayers,
 		open = open,
-		startsIn = if timer then TimerKit.Remaining(timer) else nil,
+		-- Seconds until bots fill the empty seats and the match starts.
+		startsIn = Matchmaker.BotFillIn(ticketsFor(mode), os.clock(), botFillSeconds()),
 		leader = group[1] == player,
 		party = #group,
 		again = again[group[1]] ~= nil,
@@ -193,29 +222,6 @@ local function broadcast()
 	end
 end
 
-local function refreshTimers(mode: RoundConfig.ModeId)
-	local config = RoundConfig.Modes[mode]
-	local size = #queues[mode]
-	if size >= config.minPlayers and size < config.maxPlayers then
-		soloTimer = nil
-		if not fillTimers[mode] then
-			fillTimers[mode] = TimerKit.Start(Loader.StudioTestService:CapWait(RoundConfig.Party.FillSeconds))
-		end
-		return
-	end
-
-	fillTimers[mode] = nil
-	if mode == RoundConfig.DefaultMode and size == 1 and RoundConfig.Party.AllowSolo then
-		if not soloTimer then
-			soloTimer = TimerKit.Start(Loader.StudioTestService:CapWait(RoundConfig.Party.SoloFallbackSeconds))
-		end
-		return
-	end
-	if mode == RoundConfig.DefaultMode then
-		soloTimer = nil
-	end
-end
-
 local function detach(player: Player): RoundConfig.ModeId?
 	local mode = queueMode[player]
 	if not mode then
@@ -227,7 +233,7 @@ local function detach(player: Player): RoundConfig.ModeId?
 	end
 	queueMode[player] = nil
 	queuedGroup[player] = nil
-	refreshTimers(mode)
+	queuedAt[player] = nil
 	return mode
 end
 
@@ -251,28 +257,20 @@ function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): bool
 			return false
 		end
 	end
-	local config = RoundConfig.Modes[target]
-	local seats = if config.teamSize > 0 then config.teamSize else config.maxPlayers
-	if #group > seats or #queues[target] + #group > config.maxPlayers then
+	-- A party alone must fit the mode; the queue itself can hold more players than one match seats.
+	if not Matchmaker.Fits(target, { ticketOf(group, 0) }) then
 		return false
 	end
-	if config.teamSize > 0 then
-		local trial = table.clone(queues[target])
-		table.move(group, 1, #group, #trial + 1, trial)
-		local _, fits = seatTeams(trial, config.teamSize)
-		if not fits then
-			return false
-		end
-	end
 
+	local now = os.clock()
 	for _, member in group do
 		detach(member)
 		queueMode[member] = target
 		queuedGroup[member] = group
+		queuedAt[member] = now
 		lastMode[member] = target
 		table.insert(queues[target], member)
 	end
-	refreshTimers(target)
 	broadcast()
 	return true
 end
@@ -366,36 +364,23 @@ function MatchmakingService:IsOpen(): boolean
 	return open
 end
 
--- The party and mode to start with, or nil if no queue is ready. A full queue starts immediately;
--- a partly filled one has to have its countdown expire.
-function MatchmakingService:TakeReadyParty(): ({ Player }?, RoundConfig.ModeId?)
+-- The match to start, or nil if no queue is ready: a full one at once, a partial one with bots in the empty seats
+-- once its oldest party has waited MatchmakingConfig.BotFillSeconds. One round runs per server, so starting one
+-- empties every queue.
+function MatchmakingService:TakeReadyMatch(): (RoundConfig.ModeId?, { RoundSeat }?)
 	if not open then
 		return nil, nil
 	end
-
 	for _, mode in RoundConfig.ModeOrder do
-		local config = RoundConfig.Modes[mode]
-		local size = #queues[mode]
-		local ready = false
-		if size >= config.maxPlayers then
-			ready = true
-		elseif size >= config.minPlayers then
-			local timer = fillTimers[mode]
-			ready = timer ~= nil and TimerKit.IsDone(timer)
-		elseif mode == RoundConfig.DefaultMode and size == 1 and RoundConfig.Party.AllowSolo then
-			ready = soloTimer ~= nil and TimerKit.IsDone(soloTimer)
-		end
-
-		if ready then
-			local party = if config.teamSize > 0
-				then (seatTeams(queues[mode], config.teamSize))
-				else table.clone(queues[mode])
+		local match = Matchmaker.Form(mode, ticketsFor(mode), os.clock(), botFillSeconds())
+		if match then
+			local seats = seatsOf(match)
 			resetQueues()
 			table.clear(queueMode)
 			table.clear(queuedGroup)
 			table.clear(zoneJoined)
 			broadcast()
-			return party, mode
+			return mode, seats
 		end
 	end
 	return nil, nil
@@ -485,7 +470,7 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 		return false
 	end
 	log:Info("starting a training round for %s", player.Name)
-	return RoundService:StartRound({ player }, nil, RoundConfig.DefaultMode)
+	return RoundService:StartMatch(RoundConfig.DefaultMode, { { player = player, team = 0 } }, "Solo")
 end
 
 function MatchmakingService:Init()
@@ -555,16 +540,12 @@ function MatchmakingService:Start()
 				continue
 			end
 
-			local party, mode = self:TakeReadyParty()
-			if not party or not mode then
+			local mode, seats = self:TakeReadyMatch()
+			if not mode or not seats then
 				continue
 			end
-			log:Info("starting a %s round with %d player(s)", mode, #party)
-			if #party == 1 and Loader.StudioTestService:SoloQueueKind() == "Bot" then
-				Loader.BotService:StartDuel(party[1])
-			else
-				RoundService:StartRound(party, nil, mode)
-			end
+			log:Info("starting a %s round with %d seat(s)", mode, #seats)
+			RoundService:StartMatch(mode, seats)
 		end
 	end)
 end

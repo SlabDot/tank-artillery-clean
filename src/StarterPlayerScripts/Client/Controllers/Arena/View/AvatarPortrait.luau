@@ -1,0 +1,115 @@
+--!strict
+-- Fills an avatar slot for anyone in a match. A player shows their headshot thumbnail; a bot has no account to
+-- thumbnail, so its outfit is built into the slot's authored `AvatarView` ViewportFrame and framed the same way.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
+
+local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
+local VIEW_NAME = "AvatarView"
+local SHOWN_ATTRIBUTE = "ShownLook"
+-- Framed like Roblox's headshots: straight on, a little above the eyes, head and shoulders in view.
+local CAMERA_FOV = 32
+local CAMERA_DISTANCE = 4.2
+local CAMERA_LIFT = 0.15
+local CAMERA_DROP = -0.35
+
+local AvatarPortrait = {}
+
+-- Built avatars by look, so every slot showing the same bot clones one rig instead of building its own.
+local rigs: { [string]: Model } = {}
+local building: { [string]: { () -> () } } = {}
+
+local function keyOf(look: any): string
+	return `{look.skin}:{look.hair}:{look.hat or 0}:{look.glasses or 0}:{look.shirt}:{look.pants}`
+end
+
+local function withRig(look: any, key: string, done: (Model) -> ())
+	local rig = rigs[key]
+	if rig then
+		done(rig)
+		return
+	end
+	local waiting = building[key]
+	if waiting then
+		table.insert(waiting, function()
+			done(rigs[key])
+		end)
+		return
+	end
+	building[key] = {}
+	task.spawn(function()
+		local description = BotIdentity.Description(look)
+		local ok, made = pcall(
+			Players.CreateHumanoidModelFromDescription,
+			Players,
+			description or Instance.new("HumanoidDescription"),
+			Enum.HumanoidRigType.R15
+		)
+		local queue = building[key]
+		building[key] = nil
+		if not ok then
+			warn(`[AvatarPortrait] could not build an avatar: {made}`)
+			return
+		end
+		local humanoid = made:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+		rigs[key] = made
+		done(made)
+		for _, callback in queue do
+			callback()
+		end
+	end)
+end
+
+local function show(view: ViewportFrame, rig: Model, key: string)
+	if view:GetAttribute(SHOWN_ATTRIBUTE) ~= key then
+		return
+	end
+	for _, item in view:GetChildren() do
+		if item:IsA("Model") or item:IsA("Camera") then
+			item:Destroy()
+		end
+	end
+	local copy = rig:Clone()
+	copy:PivotTo(CFrame.identity)
+	copy.Parent = view
+	local head = copy:FindFirstChild("Head")
+	local focus = if head and head:IsA("BasePart") then head.CFrame else CFrame.new(0, 4.5, 0)
+	local target = focus.Position + Vector3.new(0, CAMERA_DROP, 0)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = CAMERA_FOV
+	-- R15 rigs face -Z, so the camera sits in front of the face.
+	camera.CFrame = CFrame.lookAt(target + Vector3.new(0, CAMERA_LIFT, -CAMERA_DISTANCE), target)
+	camera.Parent = view
+	view.CurrentCamera = camera
+end
+
+-- `look` is the bot outfit from a tank row (nil for players).
+function AvatarPortrait.Fill(image: ImageLabel, userId: number, look: any?)
+	local view = image:FindFirstChild(VIEW_NAME)
+	local portrait = if view and view:IsA("ViewportFrame") then view else nil
+	if type(look) ~= "table" or not portrait then
+		image.Image = if userId > 0 then string.format(HEADSHOT, userId) else ""
+		if portrait then
+			portrait.Visible = false
+			portrait:SetAttribute(SHOWN_ATTRIBUTE, nil)
+		end
+		return
+	end
+	image.Image = ""
+	portrait.Visible = true
+	local key = keyOf(look)
+	if portrait:GetAttribute(SHOWN_ATTRIBUTE) == key then
+		return
+	end
+	portrait:SetAttribute(SHOWN_ATTRIBUTE, key)
+	withRig(look, key, function(rig)
+		show(portrait, rig, key)
+	end)
+end
+
+return AvatarPortrait

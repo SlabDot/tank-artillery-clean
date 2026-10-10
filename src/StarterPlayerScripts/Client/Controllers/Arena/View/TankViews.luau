@@ -231,6 +231,10 @@ local function readRow(row: any, index: number): TankView?
 	return {
 		userId = row.userId,
 		name = tostring(row.name or "Tank"),
+		level = if type(row.level) == "number" then row.level else nil,
+		skinId = if type(row.skinId) == "string" then row.skinId else nil,
+		explosionId = if type(row.explosionId) == "string" then row.explosionId else nil,
+		look = if type(row.look) == "table" then row.look else nil,
 		x = row.x,
 		y = row.y,
 		angle = row.angle,

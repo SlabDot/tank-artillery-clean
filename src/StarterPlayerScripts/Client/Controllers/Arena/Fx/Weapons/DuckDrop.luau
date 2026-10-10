@@ -104,7 +104,7 @@ local function target(x: number, seconds: number, delay: number)
 			FxArena.Tween(part, TARGET_POP_SECONDS, { Size = full }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			table.insert(parts, part)
 		end
-		task.delay(math.max(seconds - delay, TARGET_POP_SECONDS), fadeAway, parts)
+		task.delay(math.max(FxArena.Real(seconds - delay), TARGET_POP_SECONDS), fadeAway, parts)
 	end)
 end
 

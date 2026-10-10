@@ -70,11 +70,17 @@ local function targetX(weaponId: string): number
 	return if setup and setup.targetX then setup.targetX else RANGE.TargetX
 end
 
+-- The dummy, plus any further dummies the weapon needs to show its trick (ids count down from TargetId).
 local function freshTanks(heights: Terrain.Heights, weaponId: string): { PlanCore.SimTank }
-	return {
+	local tanks = {
 		newTank(RANGE.ShooterId, RANGE.ShooterX, heights),
 		newTank(RANGE.TargetId, targetX(weaponId), heights),
 	}
+	local setup = RANGE.Setups[weaponId]
+	for index, x in if setup and setup.extras then setup.extras else {} do
+		table.insert(tanks, newTank(RANGE.TargetId - index, x, heights))
+	end
+	return tanks
 end
 
 local function view(tank: PlanCore.SimTank): { [string]: any }
@@ -149,7 +155,7 @@ local function replay(input: PlanCore.Input, plan: PlanCore.Plan): ({ Timeline }
 			for _, hit in hits do
 				local tank = hit.tank
 				table.insert(rows, { userId = tank.userId, damage = hit.damage, health = tank.health })
-				if tank.userId == RANGE.TargetId then
+				if tank.userId ~= RANGE.ShooterId then
 					dealt += hit.damage
 				else
 					selfHurt += hit.damage

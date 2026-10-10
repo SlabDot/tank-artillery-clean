@@ -26,6 +26,7 @@ local FxMuzzle = require(ArenaFx.FxMuzzle)
 local FxQuality = require(ArenaFx.FxQuality)
 local FxScorches = require(ArenaFx.FxScorches)
 local FxShells = require(ArenaFx.FxShells)
+local FxTunnels = require(ArenaFx.FxTunnels)
 local FxVfx = require(ArenaFx.FxVfx)
 local FxWeaponKits = require(ArenaFx.FxWeaponKits)
 local FxWeapons = require(ArenaFx.FxWeapons)
@@ -51,7 +52,8 @@ local NO_SOUND: WeaponSoundConfig.WeaponSound = {}
 type SoundProps = { VolumeScale: number?, PlaybackSpeed: number? }
 type Owner = "arena" | "range"
 -- A stage the lobby's weapon range plays shots on: the same Fx, pointed at its own strip.
-export type Stage = { origin: Vector3, heights: { number }, tanks: { any }, parent: Instance? }
+-- `timeScale` slows the stage's shots down (1 = real time).
+export type Stage = { origin: Vector3, heights: { number }, tanks: { any }, parent: Instance?, timeScale: number? }
 
 local ProjectileFxController = {}
 
@@ -127,6 +129,7 @@ local function resetHelpers(folders: FxArena.Folders?)
 	FxBursts.Reset(folders and folders.emitters)
 	FxLabels.Reset(folders and folders.labels)
 	FxScorches.Reset(folders and folders.scorches)
+	FxTunnels.Reset(folders and folders.tunnels)
 	FxWind.Build(folders and folders.wind)
 end
 
@@ -140,6 +143,7 @@ local function clear()
 	FxArena.folders = nil
 	FxArena.wind = 0
 	FxArena.slowUntil = 0
+	FxArena.SetTimeScale(1)
 	FxArena.lastShooter = 0
 	FxArena.grassColor = FX.Debris.Colors[#FX.Debris.Colors]
 	FxArena.scorches = true
@@ -159,6 +163,10 @@ local function rememberTank(row: any)
 		alive = false
 	end
 	FxArena.tankSpots[row.userId] = { x = row.x, y = row.y, alive = alive }
+	-- Bots have no ExplosionId attribute to read, so their explosion travels on the tank row.
+	if row.userId < 0 and type(row.explosionId) == "string" then
+		FxArena.explosionFor[row.userId] = row.explosionId
+	end
 end
 
 local function isParticipant(tankData: { any }): boolean
@@ -183,6 +191,7 @@ local function makeFolders(parent: Instance?): FxArena.Folders
 		emitters = SceneryParts.Folder("Emitters", root),
 		labels = SceneryParts.Folder("Labels", root),
 		scorches = SceneryParts.Folder("Scorches", root),
+		tunnels = SceneryParts.Folder("Tunnels", root),
 		wind = SceneryParts.Folder("Wind", root),
 	}
 	root.Parent = parent or Workspace
@@ -253,7 +262,7 @@ local function scheduleWhoosh(samples: { { number } }, flight: number, root: Fol
 		return
 	end
 	local landing = FxArena.World(last[1], last[2], 0)
-	task.delay(start, function()
+	task.delay(FxArena.Real(start), function()
 		local folders = FxArena.folders
 		if FxArena.active and folders and folders.root == root then
 			playSound(SOUNDS.ShellWhoosh, landing)
@@ -313,7 +322,7 @@ local function onShot(data: any)
 	for index, row in rows do
 		local delay = if type(row) == "table" and type(row.delay) == "number" then row.delay else 0
 		if delay > 0 then
-			task.delay(delay, launch, data, row, style, index == 1, folders.root, drop)
+			task.delay(FxArena.Real(delay), launch, data, row, style, index == 1, folders.root, drop)
 		else
 			launch(data, row, style, index == 1, folders.root, drop)
 		end
@@ -331,6 +340,7 @@ local function applySlice(data: { [string]: any })
 			FxArena.heights[first + offset - 1] = height
 		end
 	end
+	FxTunnels.Reclip()
 end
 
 local function hitstopFor(rows: { FxHits.HitRow }, direct: boolean): number
@@ -471,6 +481,7 @@ end
 -- or another BeginStage, ends it; calls with a stale id are ignored.
 function ProjectileFxController:BeginStage(stage: Stage): number
 	clear()
+	FxArena.SetTimeScale(stage.timeScale or 1)
 	FxArena.origin = stage.origin
 	FxArena.heights = table.clone(stage.heights)
 	FxArena.quality = FxQuality.Read()

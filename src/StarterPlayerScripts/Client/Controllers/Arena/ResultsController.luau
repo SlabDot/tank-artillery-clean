@@ -23,6 +23,7 @@ local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
 local ResultSplash = require(script.Parent:WaitForChild("View"):WaitForChild("ResultSplash"))
 local VictoryBanner = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryBanner"))
 local VictoryStage = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryStage"))
+local AvatarPortrait = require(script.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
@@ -41,7 +42,6 @@ local ROW_TEMPLATE = "player_row"
 local WON_IMAGE = "WonImage"
 local LOST_IMAGE = "LostImage"
 local ENEMY_IMAGE = "EnemyImage"
-local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 local REWARDS = {
 	{ key = "currency", tile = "reward_medals" },
 	{ key = "xp", tile = "reward_tank_xp" },
@@ -107,7 +107,15 @@ type Screen = {
 	play: ImageButton?,
 	playText: TextLabel?,
 }
-type StatRow = { userId: number, name: string, team: number, damage: number, kills: number, deaths: number }
+type StatRow = {
+	userId: number,
+	name: string,
+	team: number,
+	damage: number,
+	kills: number,
+	deaths: number,
+	look: any?,
+}
 
 local ResultsController = {}
 
@@ -298,8 +306,8 @@ local function paintRows(data: { [string]: any }, animate: boolean)
 			end
 		end
 		local icon = find(row, "player_icon")
-		if icon and icon:IsA("ImageLabel") and stat.userId > 0 then
-			icon.Image = string.format(HEADSHOT, stat.userId)
+		if icon and icon:IsA("ImageLabel") then
+			AvatarPortrait.Fill(icon, stat.userId, stat.look)
 		end
 		row.Parent = template.Parent
 		table.insert(rows, row)
@@ -323,6 +331,7 @@ local function readStats(data: any)
 				damage = if type(row.damage) == "number" then math.floor(row.damage) else 0,
 				kills = if type(row.kills) == "number" then row.kills else 0,
 				deaths = if type(row.deaths) == "number" then row.deaths else 0,
+				look = if type(row.look) == "table" then row.look else nil,
 			})
 		end
 	end

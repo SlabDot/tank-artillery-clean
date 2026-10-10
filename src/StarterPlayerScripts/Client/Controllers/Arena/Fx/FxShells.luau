@@ -369,7 +369,7 @@ function FxShells.Launch(
 		light = if hidden then nil else addLight(tracer, style),
 		whistle = if look.whistle and not hidden then addWhistle(tracer, style) else nil,
 		samples = samples,
-		start = os.clock(),
+		start = FxArena.Clock(),
 		flight = flight,
 		style = style,
 		userId = userId,
@@ -382,7 +382,7 @@ function FxShells.Launch(
 end
 
 function FxShells.Step()
-	local now = os.clock()
+	local now = FxArena.Clock()
 	for index = #shells, 1, -1 do
 		local shell = shells[index]
 		local elapsed = now - shell.start

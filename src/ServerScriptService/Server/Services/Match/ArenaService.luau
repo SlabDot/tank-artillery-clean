@@ -13,7 +13,8 @@ local Log = require(ReplicatedStorage.Shared.Util.Log)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
-local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
+local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
@@ -34,6 +35,9 @@ local MOVE_BROADCAST_GAP = 0.1
 local SLOPE_LOOKAHEAD = 2
 local EDGE_MARGIN = 6
 
+-- Who sits in a tank: a player or a bot, on `team` (0 outside team modes).
+export type Seat = { player: Player?, bot: BotIdentity.Identity?, team: number }
+
 export type Tank = {
 	player: Player?,
 	bot: boolean,
@@ -41,6 +45,11 @@ export type Tank = {
 	userId: number,
 	team: number,
 	classId: string,
+	-- Shown on name cards and plates the same way for players and bots, so nothing tells them apart.
+	level: number,
+	skinId: string,
+	explosionId: string?,
+	look: BotIdentity.Look?,
 	x: number,
 	y: number,
 	angle: number,
@@ -91,6 +100,10 @@ local function view(tank: Tank): { [string]: any }
 		team = tank.team,
 		name = tank.name,
 		classId = tank.classId,
+		level = tank.level,
+		skinId = tank.skinId,
+		explosionId = tank.explosionId,
+		look = tank.look,
 		x = tank.x,
 		y = tank.y,
 		angle = tank.angle,
@@ -132,10 +145,10 @@ local function shuffle<T>(list: { T })
 	end
 end
 
-local function teamSeating(players: { Player }, teamOf: { [Player]: number }): { Player }
-	local sides: { { Player } } = { {}, {} }
-	for _, player in players do
-		table.insert(sides[if teamOf[player] == 2 then 2 else 1], player)
+local function teamSeating(seats: { Seat }): { Seat }
+	local sides: { { Seat } } = { {}, {} }
+	for _, seat in seats do
+		table.insert(sides[if seat.team == 2 then 2 else 1], seat)
 	end
 	shuffle(sides[1])
 	shuffle(sides[2])
@@ -181,14 +194,17 @@ local function baseFuel(level: number): number
 	return fuel
 end
 
-local function newTank(player: Player?, x: number, team: number): Tank
+local function newTank(seat: Seat, x: number): Tank
+	local player, bot = seat.player, seat.bot
 	local ClassService = if player then Loader.ClassService else nil
 	local perk = function(name: string): number
 		return if ClassService then ClassService:Perk(player, name) else (if string.sub(name, -3) == "Mul" then 1 else 0)
 	end
 
 	local maxHealth = math.floor(TankConfig.MaxHealth * perk("HealthMul"))
-	local level = if player then Arsenal.Level(player) else BotConfig.Level
+	local level = if player then Arsenal.Level(player) elseif bot then bot.level else 1
+	local skinId = if player then player:GetAttribute("SkinId") elseif bot then bot.skinId else nil
+	local explosionId = if player then player:GetAttribute("ExplosionId") elseif bot then bot.explosionId else nil
 	local maxFuel = baseFuel(level) * perk("FuelMul")
 	local arsenal: { string } = if player then Arsenal.ForPlayer(player) else Arsenal.Unlocked(level)
 	local unlocked: { [string]: boolean } = {}
@@ -201,10 +217,14 @@ local function newTank(player: Player?, x: number, team: number): Tank
 	return {
 		player = player,
 		bot = player == nil,
-		name = if player then player.DisplayName else BotConfig.Name,
-		userId = if player then player.UserId else BotConfig.UserId,
-		team = team,
-		classId = if ClassService then ClassService:Equipped(player) else "Standard",
+		name = if player then player.DisplayName elseif bot then bot.displayName else "?",
+		userId = if player then player.UserId elseif bot then bot.userId else 0,
+		team = seat.team,
+		classId = if ClassService then ClassService:Equipped(player) elseif bot then bot.classId else "Standard",
+		level = level,
+		skinId = if type(skinId) == "string" and SkinConfig.Exists(skinId) then skinId else SkinConfig.Default,
+		explosionId = if type(explosionId) == "string" then explosionId else nil,
+		look = if bot then bot.look else nil,
 		x = x,
 		y = Terrain.HeightAt(heights, x),
 		angle = if x < Terrain.Width() / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
@@ -278,9 +298,14 @@ function ArenaService:TankOf(player: Player): Tank?
 	return tankOf[player]
 end
 
-function ArenaService:BotTank(): Tank?
+-- Relays a tank's aim to every client the way a player's own aim is relayed, so a bot's barrel sweeps smoothly.
+function ArenaService:BroadcastAim(tank: Tank)
+	AimUpdate:Fire({ userId = tank.userId, angle = tank.angle, power = tank.power })
+end
+
+function ArenaService:TankById(userId: number): Tank?
 	for _, tank in tanks do
-		if tank.bot then
+		if tank.userId == userId then
 			return tank
 		end
 	end
@@ -330,18 +355,12 @@ function ArenaService:PinnedMap(): string?
 	return pinnedMap
 end
 
-function ArenaService:Build(
-	players: { Player },
-	matchId: number,
-	buildMode: RoundConfig.ModeId?,
-	teamOf: { [Player]: number }?,
-	withBot: boolean?
-): boolean
+function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundConfig.ModeId?): boolean
 	self:Teardown()
-	if #players < 1 then
+	if #seats < 1 then
 		return false
 	end
-	local tankCount = #players + (if withBot then 1 else 0)
+	local tankCount = #seats
 
 	seed = seedFor(math.random(1, 2 ^ 30))
 	heights = Terrain.Generate(seed, tankCount)
@@ -349,16 +368,14 @@ function ArenaService:Build(
 
 	mode = buildMode or RoundConfig.DefaultMode
 	local teamMode = GameModes.IsTeams(mode)
-	local teams = if teamMode and teamOf then teamOf else {}
-	local seating = if teamMode and teamOf then teamSeating(players, teamOf) else players
+	local seating: { Seat } = if teamMode then teamSeating(seats) else seats
 	local slots = spawnPositions(tankCount, not teamMode)
-	for index, player in seating do
-		local tank = newTank(player, slots[index], teams[player] or 0)
+	for index, seat in seating do
+		local tank = newTank(seat, slots[index])
 		table.insert(tanks, tank)
-		tankOf[player] = tank
-	end
-	if withBot then
-		table.insert(tanks, newTank(nil, slots[tankCount], 0))
+		if seat.player then
+			tankOf[seat.player] = tank
+		end
 	end
 	built = true
 

@@ -10,6 +10,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
+local AvatarPortrait = require(script.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
@@ -22,7 +23,6 @@ local GUI_NAME = "MatchScoreboard"
 local ROOT_NAME = "Match_Stats"
 -- Not Tab: Roblox keeps Tab permanently bound to its own player list.
 local TOGGLE_KEY = Enum.KeyCode.M
-local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 local POP_SECONDS = 0.25
 
 type Row = {
@@ -71,9 +71,6 @@ local function makeRow(userId: number): Row?
 		ping = label(frame, "player_ping_text"),
 		nameColor = if name then name.TextColor3 else Color3.new(1, 1, 1),
 	}
-	if row.icon then
-		row.icon.Image = string.format(HEADSHOT, math.max(1, userId))
-	end
 	frame.Parent = parent
 	return row
 end
@@ -116,6 +113,9 @@ local function paint()
 		end
 		rows[userId] = row
 		row.root.LayoutOrder = rank
+		if row.icon then
+			AvatarPortrait.Fill(row.icon, userId, entry.look)
+		end
 		if row.name then
 			row.name.Text = tostring(entry.name or "Player")
 			row.name.TextColor3 = if userId == Players.LocalPlayer.UserId then UiTheme.Colors.Accent else row.nameColor

@@ -6,8 +6,8 @@ local WeaponRangeConfig = {}
 WeaponRangeConfig.ShooterX = 220
 WeaponRangeConfig.TargetX = 270
 -- Only this stretch is drawn; shells that leave it fly on out of view.
-WeaponRangeConfig.DrawFrom = 196
-WeaponRangeConfig.DrawTo = 300
+WeaponRangeConfig.DrawFrom = 156
+WeaponRangeConfig.DrawTo = 340
 WeaponRangeConfig.GroundHeight = 20
 -- Smooth humps added to the flat strip, so ground weapons and lobs have something to work with.
 WeaponRangeConfig.Bumps = {
@@ -37,10 +37,14 @@ WeaponRangeConfig.MaxStages = 8
 WeaponRangeConfig.TouchStuds = 1.5
 -- Penalty per stud the shot goes past either end of the drawn strip.
 WeaponRangeConfig.OffStripWeight = 15
--- Per weapon: where the dummy stands (`targetX`, else TargetX) and its own `stageWeight`. Short reach weapons need the
--- dummy close; weapons that travel after landing need room to do it.
+-- Per weapon: where the dummy stands (`targetX`, else TargetX), its own `stageWeight`, and `extras`, the x of further
+-- dummies a weapon needs to show its trick. Short reach weapons need the dummy close; weapons that travel after landing
+-- need room to do it.
 WeaponRangeConfig.Setups = {
 	DragonSneeze = { targetX = 246 },
+	ZapBug = { targetX = 258, extras = { 286 } },
+	UnicornDart = { targetX = 255, extras = { 270, 285 } },
+	BubblegumBoom = { targetX = 262, extras = { 290 } },
 	YoYo = { targetX = 262 },
 	TickTock = { targetX = 282 },
 	DonutDash = { targetX = 282 },
@@ -50,8 +54,8 @@ WeaponRangeConfig.Setups = {
 	PiggyPlunge = { targetX = 284, stageWeight = 400 },
 	ZippyZipper = { targetX = 284 },
 	SteelStampede = { targetX = 284 },
-	SpookySurprise = { targetX = 262 },
-} :: { [string]: { targetX: number?, stageWeight: number? } }
+	SpookySurprise = { targetX = 258, extras = { 284 } },
+} :: { [string]: { targetX: number?, stageWeight: number?, extras: { number }? } }
 WeaponRangeConfig.RequestGap = 0.2
 WeaponRangeConfig.RequestTries = 3
 WeaponRangeConfig.RetrySeconds = 4
@@ -69,8 +73,15 @@ WeaponRangeConfig.FadeSeconds = 0.45
 WeaponRangeConfig.RecoilStuds = 1.2
 WeaponRangeConfig.RecoilSeconds = 0.25
 WeaponRangeConfig.SettleSpeed = 10
+-- Shots on the range play at this share of real time, so splits, bounces and drops can be read.
+WeaponRangeConfig.TimeScale = 0.7
+-- How fast a tank glides to a new spot (the next weapon's dummy spot, a loop reset, a pull) instead of popping there.
+WeaponRangeConfig.SlideSpeed = 6
 -- Camera framing: the shot's path, every blast and both tanks, padded, scaled by the margin, between the distances.
 WeaponRangeConfig.FitPadding = 8
+-- Studs above the ground the framing follows a lob; a taller apex leaves the frame for a moment instead of shrinking
+-- the whole shot.
+WeaponRangeConfig.FrameMaxHeight = 42
 WeaponRangeConfig.FitMargin = 1.15
 -- The part of the screen the panels leave clear while the range shows (fractions of the screen from its left and top
 -- edges); the shot is framed into it.

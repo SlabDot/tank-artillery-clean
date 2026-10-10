@@ -12,9 +12,6 @@ type Shot = Ballistics.Shot
 
 type Swim = { samples: { { number } }, endX: number, hitId: number? }
 
--- Samples per dig step: the tunnel groove opens behind the fin this often.
-local DIG_STRIDE = 2
-
 local function underTank(ctx: Ctx, x: number): number?
 	for _, tank in ctx.tanks do
 		if tank.alive and tank.userId ~= ctx.input.shooterId and math.abs(tank.x - x) <= TankConfig.HitRadius then
@@ -59,10 +56,6 @@ return function(ctx: Ctx)
 		local startX = math.clamp(shot.impactX, 0, Terrain.Width())
 		local y = math.max(ArenaConfig.MinHeight, PlanCore.Surface(inner, startX) - tune.depth)
 		local path = swim(inner, startX, y, PlanCore.Direction(shot, inner.input.angle))
-		local radius = tune.tunnel * inner.input.blastMul
-		PlanCore.Dig(inner, path.samples, DIG_STRIDE, function(x: number, depth: number): { { number } }
-			return { { x, depth, radius } }
-		end)
 		PlanCore.Follow(inner, path.samples, "Burrow", function()
 			PlanCore.Blast(inner, {
 				x = path.endX,

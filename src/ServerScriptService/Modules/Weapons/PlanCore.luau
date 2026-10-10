@@ -418,41 +418,6 @@ function PlanCore.PathEnd(ctx: Ctx, path: GroundMotion.Path, share: number?, bon
 	PlanCore.Blast(ctx, { x = path.endX, y = path.endY, share = share, bonus = bonus, directId = path.hitId })
 end
 
--- Opens the ground along a path while something travels it (from now): every `stride` samples a harmless blast that only
--- carves `circlesAt` for the samples passed, so the tunnel grows behind it instead of appearing at the end. Circles are
--- worked out when each step runs, against the ground as it is then.
-function PlanCore.Dig(
-	ctx: Ctx,
-	samples: { { number } },
-	stride: number,
-	circlesAt: (x: number, y: number) -> { { number } }
-)
-	local from = 1
-	while from <= #samples do
-		local upto = math.min(from + stride - 1, #samples)
-		local first, last = from, upto
-		PlanCore.At(ctx, (upto - 1) * Ballistics.SampleSeconds, function()
-			local carves = {}
-			for index = first, last do
-				for _, circle in circlesAt(samples[index][1], samples[index][2]) do
-					table.insert(carves, circle)
-				end
-			end
-			local point = samples[last]
-			PlanCore.Blast(ctx, {
-				x = point[1],
-				y = point[2],
-				share = 0,
-				radiusMul = 0,
-				craterMul = 0,
-				effect = "None",
-				carves = carves,
-			})
-		end)
-		from = upto + 1
-	end
-end
-
 function PlanCore.Pull(ctx: Ctx, pull: BlastOps.Pull)
 	BlastOps.ApplyPull(ctx.heights, ctx.tanks :: any, pull)
 	table.insert(ctx.ops, { at = ctx.now, pull = pull })

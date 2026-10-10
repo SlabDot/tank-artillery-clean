@@ -12,6 +12,7 @@ local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local TransitionConfig = require(ReplicatedStorage.Shared.Config.TransitionConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
+local AvatarPortrait = require(script.Parent:WaitForChild("AvatarPortrait"))
 local GroundView = require(script.Parent:WaitForChild("GroundView"))
 local TankModel = require(script.Parent:WaitForChild("TankModel"))
 local TankPaint = require(script.Parent:WaitForChild("TankPaint"))
@@ -61,7 +62,6 @@ local ROCKET_LAUNCH_HEIGHT = 2
 local ROCKET_SCATTER = 6
 local ROCKET_TRAIL_FADE = 0.5
 local VOLLEY_STAGGER = 0.15
-local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 -- The bot has no avatar, so its name and level take the card's full width.
 local NO_AVATAR_WIDTH = 0.9
 -- The stage is framed for 16:9; other screens move the camera along its view so the same width of ground fits.
@@ -111,7 +111,7 @@ local function fillCard(card: GuiObject, tank: TankView)
 		name.Text = tank.name
 	end
 	local levelText = card:FindFirstChild("level_text")
-	local level = levelOf(tank.userId)
+	local level = levelOf(tank.userId) or tank.level
 	if levelText and levelText:IsA("TextLabel") then
 		levelText.Visible = level ~= nil
 		levelText.Text = string.format(ResultsConfig.Stage.LevelText, level or 0)
@@ -120,8 +120,8 @@ local function fillCard(card: GuiObject, tank: TankView)
 	if not icon or not icon:IsA("ImageLabel") then
 		return
 	end
-	if tank.userId > 0 then
-		icon.Image = string.format(HEADSHOT, tank.userId)
+	if tank.userId > 0 or tank.look then
+		AvatarPortrait.Fill(icon, tank.userId, tank.look)
 		return
 	end
 	icon.Visible = false

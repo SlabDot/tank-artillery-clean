@@ -86,7 +86,7 @@ local function strip(x: number, width: number, seconds: number, delay: number)
 		FxArena.Tween(band, STRIP_POP_SECONDS, { Size = Vector3.new(width, STRIP_THICKNESS, STRIP_DEPTH) })
 		FxArena.Tween(beam, STRIP_POP_SECONDS, { Size = Vector3.new(width, BEAM_HEIGHT, BEAM_DEPTH) })
 		local parts: { BasePart } = { band, beam }
-		task.delay(math.max(seconds - delay, STRIP_POP_SECONDS), fadeAway, parts)
+		task.delay(math.max(FxArena.Real(seconds - delay), STRIP_POP_SECONDS), fadeAway, parts)
 	end)
 end
 

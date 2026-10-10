@@ -39,9 +39,11 @@ local LOCKED_TRANSPARENCY = 0.55
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
 local DOTS_PER_SECOND = 2
-local QUEUED_SCALE = 1.04
-local HOVER_SCALE = 1.07
-local PRESS_SCALE = 0.94
+-- Cards never change size on hover: a grown card slides under the next row. The art hops up inside it instead.
+local ART_LIFT = 0.04
+local ART_LIFT_SECONDS = 0.18
+local PRESS_SCALE = 0.96
+local PRESS_SECONDS = 0.08
 local DOT_PULSE_SECONDS = 0.8
 -- Cards show their `ColorImage` art; hovering one (or being queued in it) swaps in the lighter `HoverImage`.
 local HUD_NAME = "LobbyHud"
@@ -61,6 +63,8 @@ type Card = {
 	mode: RoundConfig.ModeId,
 	check: GuiObject?,
 	pop: UIScale,
+	art: GuiObject?,
+	artHome: UDim2,
 	stroke: UIStroke?,
 	info: TextLabel?,
 	lock: GuiObject?,
@@ -146,8 +150,13 @@ local function paintCards()
 				UiMotion.Pop(card.badge, 1.25)
 			end
 		end
-		local scale = if hovered == mode and open then HOVER_SCALE elseif chosen then QUEUED_SCALE else 1
-		UiTheme.Tween(card.pop, POP_SECONDS, { Scale = scale }, Enum.EasingStyle.Back)
+		if card.art then
+			local lift = if hovered == mode and open then ART_LIFT else 0
+			local home = card.artHome
+			UiTheme.Tween(card.art, ART_LIFT_SECONDS, {
+				Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale - lift, home.Y.Offset),
+			}, Enum.EasingStyle.Back)
+		end
 	end
 	if selectedLabel then
 		selectedLabel.Text = if queue.inQueue
@@ -321,6 +330,10 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		paintCards()
 	end), "Disconnect")
 	janitor:Add(hit.MouseLeave:Connect(function()
+		local entry = cards[mode]
+		if entry and entry.pop.Scale ~= 1 then
+			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = 1 })
+		end
 		if hovered == mode then
 			hovered = nil
 			paintCards()
@@ -329,7 +342,7 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	janitor:Add(hit.MouseButton1Down:Connect(function()
 		local entry = cards[mode]
 		if entry and allowed[mode] ~= false then
-			UiTheme.Tween(entry.pop, 0.08, { Scale = PRESS_SCALE })
+			UiTheme.Tween(entry.pop, PRESS_SECONDS, { Scale = PRESS_SCALE })
 		end
 	end), "Disconnect")
 	janitor:Add(hit.Activated:Connect(function()
@@ -342,7 +355,7 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		local entry = cards[mode]
 		if entry then
 			entry.pop.Scale = PRESS_SCALE
-			UiTheme.Tween(entry.pop, 0.3, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
+			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
 		end
 		play()
 	end), "Disconnect")
@@ -353,6 +366,8 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	local colorImage = card:GetAttribute("ColorImage")
 	local hoverImage = card:GetAttribute("HoverImage")
 	local dot = badge and badge:FindFirstChild("live_dot")
+	local art = card:FindFirstChild("art")
+	local artObject = if art and art:IsA("GuiObject") then art else nil
 	cards[mode] = {
 		root = card,
 		mode = mode,
@@ -366,6 +381,8 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		colorImage = if type(colorImage) == "string" then colorImage else card.Image,
 		hoverImage = if type(hoverImage) == "string" then hoverImage else nil,
 		dot = if dot and dot:IsA("GuiObject") then dot else nil,
+		art = artObject,
+		artHome = if artObject then artObject.Position else UDim2.new(),
 	}
 	if badge and badge:IsA("GuiObject") then
 		badge.Visible = false

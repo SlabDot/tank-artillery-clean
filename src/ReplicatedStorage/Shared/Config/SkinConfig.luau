@@ -44,7 +44,7 @@ SkinConfig.Skins = {
 	{
 		id = "Cardboard",
 		name = "Cardboard",
-		description = "Taped cardboard body, bottle-cap wheels, paper-tube cannon.",
+		description = "Taped cardboard body, bottle-cap wheels, and a paper-tube cannon.",
 		free = true,
 		tier = "Common",
 		scheme = {
@@ -62,7 +62,7 @@ SkinConfig.Skins = {
 	{
 		id = "Scrapyard",
 		name = "Scrapyard",
-		description = "Rusty metal panels, mismatched wheels, exhaust-pipe cannon.",
+		description = "Rusty metal panels, mismatched wheels, and an exhaust-pipe cannon.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 2,
@@ -81,7 +81,7 @@ SkinConfig.Skins = {
 	{
 		id = "Wooden",
 		name = "Wooden",
-		description = "Plank armor, wooden wheels, barrel turret.",
+		description = "Plank armor, wooden wheels, and a barrel-shaped turret.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 6,
@@ -100,7 +100,7 @@ SkinConfig.Skins = {
 	{
 		id = "Brick",
 		name = "Brick",
-		description = "Colorful building-block body, studded treads.",
+		description = "Colorful building-block body with studded treads and a blocky cannon.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 10,
@@ -119,7 +119,7 @@ SkinConfig.Skins = {
 	{
 		id = "Pencil",
 		name = "Pencil",
-		description = "Eraser turret, pencil cannon, ruler panels.",
+		description = "Eraser turret, pencil cannon, ruler side panels, and sharpener wheels.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 18,
@@ -137,7 +137,7 @@ SkinConfig.Skins = {
 	{
 		id = "Garden",
 		name = "Garden",
-		description = "Flowerpot turret, watering-can cannon, leafy vines.",
+		description = "Flowerpot turret, watering-can cannon, and leafy vines around the body.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 26,
@@ -155,7 +155,7 @@ SkinConfig.Skins = {
 	{
 		id = "Snow",
 		name = "Snow",
-		description = "Packed-snow body, ice treads, carrot cannon.",
+		description = "Packed-snow body, ice treads, and a carrot-shaped cannon.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 38,
@@ -174,7 +174,7 @@ SkinConfig.Skins = {
 	{
 		id = "Burger",
 		name = "Burger",
-		description = "Bun turret, ingredient armor, fry cannon.",
+		description = "Burger-bun turret, stacked ingredient armor, and a french-fry cannon.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 50,
@@ -192,7 +192,7 @@ SkinConfig.Skins = {
 	{
 		id = "Roadwork",
 		name = "Roadwork",
-		description = "Yellow construction body, traffic-cone cannon, hazard stripes.",
+		description = "Yellow construction body, traffic-cone cannon, and striped hazard panels.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 70,
@@ -210,7 +210,7 @@ SkinConfig.Skins = {
 	{
 		id = "Bumper",
 		name = "Bumper",
-		description = "Bumper-car body, rubber trim, tall flag antenna.",
+		description = "Rounded bumper-car body, rubber trim, and a tall flag antenna.",
 		free = true,
 		tier = "Common",
 		unlockLevel = 90,
@@ -228,8 +228,8 @@ SkinConfig.Skins = {
 	{
 		id = "Pirate",
 		name = "Pirate",
-		description = "Pirate ship on treads, brass cannon, crow's-nest turret.",
-		extra = "Swaying pirate flag, cannon smoke puff.",
+		description = "Mini pirate ship on treads, brass cannon, and a crow's-nest turret.",
+		extra = "Swaying pirate flag and a cannon-smoke puff.",
 		free = false,
 		tier = "Rare",
 		scheme = {
@@ -247,8 +247,8 @@ SkinConfig.Skins = {
 	{
 		id = "Balloon",
 		name = "Balloon",
-		description = "Tank made of twisted balloons.",
-		extra = "Wobbly parts, confetti muzzle burst.",
+		description = "Body, turret, and cannon made from twisted balloons.",
+		extra = "Wobbly balloon parts and a confetti muzzle burst.",
 		free = false,
 		tier = "Rare",
 		scheme = {
@@ -265,8 +265,8 @@ SkinConfig.Skins = {
 	{
 		id = "Pixel",
 		name = "Pixel",
-		description = "Voxel body.",
-		extra = "Animated pixel accents, square smoke.",
+		description = "Chunky voxel body with stepped treads and a pixel cannon.",
+		extra = "Animated pixel accents and square smoke particles.",
 		free = false,
 		tier = "Epic",
 		scheme = {
@@ -285,8 +285,8 @@ SkinConfig.Skins = {
 	{
 		id = "Arcade",
 		name = "Arcade",
-		description = "Arcade-machine body, joystick antenna, neon cannon.",
-		extra = "Animated turret screen, glowing tread strips.",
+		description = "Retro arcade-machine body, joystick antenna, and neon cannon.",
+		extra = "Animated turret screen and glowing tread strips.",
 		free = false,
 		tier = "Epic",
 		scheme = {
@@ -304,8 +304,8 @@ SkinConfig.Skins = {
 	{
 		id = "Dragon",
 		name = "Dragon",
-		description = "Armored dragon body, dragon-head cannon.",
-		extra = "Moving jaw when firing, glowing ember vents.",
+		description = "Armored dragon body, a head-shaped cannon, folded wings, and a tail.",
+		extra = "Moving jaw when firing and glowing ember vents.",
 		free = false,
 		tier = "Legendary",
 		scheme = {

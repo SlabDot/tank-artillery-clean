@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local SkinFlair = require(script.Parent:WaitForChild("SkinFlair"))
 
 local ASSETS = "Assets"
 local MODELS = "TankModels"
@@ -66,6 +67,8 @@ local FLAME_HOT = Color3.fromRGB(255, 214, 90)
 local FLAME_COOL = Color3.fromRGB(235, 70, 30)
 local BURN_SECONDS = 5
 local BURN_FADE = 1.5
+-- A jump in recoil this big is a new shot.
+local SHOT_RECOIL = 0.05
 
 type Kind = "root" | "body" | "turret" | "joint" | "cannon" | "wheel"
 type Look = "alive" | "flash" | "charred"
@@ -100,6 +103,9 @@ export type Model = {
 	lastTime: number,
 	spin: number,
 	lean: number,
+	flair: SkinFlair.State?,
+	recoilSeen: number,
+	firedAt: number?,
 }
 
 local TankModel = {}
@@ -188,6 +194,7 @@ local function rigMesh(model: Model, skinId: string)
 	model.restPitch = if reach.Magnitude > 0.5 then math.atan2(reach.Y, reach.X) else 0
 	local box, size = mesh:GetBoundingBox()
 	model.top = box.Position.Y + size.Y / 2
+	model.flair = SkinFlair.Rig(skinId, model.rig)
 	mesh.Parent = model.instance
 end
 
@@ -284,6 +291,9 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 		lastTime = os.clock(),
 		spin = 0,
 		lean = 0,
+		flair = nil,
+		recoilSeen = 0,
+		firedAt = nil,
 	}
 	rigMesh(model, skinId)
 	paint(model, "alive")
@@ -414,9 +424,21 @@ function TankModel.Pose(
 	local jointFrame = aim * unaim
 	local cannonFrame = aim * CFrame.new(-model.recoil, 0, 0) * unaim
 
+	local fired = model.recoil > model.recoilSeen + SHOT_RECOIL and not wrecked
+	model.recoilSeen = model.recoil
+	if fired then
+		model.firedAt = now
+	end
+	local flair = model.flair
+	local deltas = if flair then flair.deltas else nil
+	if flair then
+		SkinFlair.Step(flair, now, model.firedAt, not exploded)
+	end
+
 	local spin = CFrame.Angles(0, 0, model.spin)
 	for index, rig in model.rig do
-		local kind, offset = rig.kind, rig.offset
+		local kind = rig.kind
+		local offset = if deltas and deltas[index] then deltas[index] * rig.offset else rig.offset
 		model.cframes[index] = if kind == "root"
 			then root * offset
 			elseif kind == "wheel" then root * CFrame.new(offset.Position) * spin * offset.Rotation
@@ -427,6 +449,10 @@ function TankModel.Pose(
 	end
 	model.world:BulkMoveTo(model.parts, model.cframes, Enum.BulkMoveMode.FireCFrameChanged)
 	model.hull.CFrame = body * CFrame.new(0, model.top - HULL_BELOW_TOP, 0)
+	-- A tank in a ViewportFrame's world has no arena effects to throw.
+	if fired and flair and model.world == Workspace then
+		SkinFlair.Fire(flair, TankModel.Muzzle(model))
+	end
 
 	if exploded then
 		poseSmoke(model, (body * CFrame.new(0, model.top, 0)).Position, now)

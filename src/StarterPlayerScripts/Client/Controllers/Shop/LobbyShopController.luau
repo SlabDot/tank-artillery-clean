@@ -1,6 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
@@ -18,6 +19,7 @@ local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild(
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local ShopText = require(script.Parent:WaitForChild("ShopText"))
+local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local ShopSnapshot = Packet("ShopSnapshot")
@@ -39,40 +41,37 @@ local ROOT_NAME = "Shop"
 local DIM = 0.45
 local CLAIM_POP = 1.25
 local TANK_DISTANCE = 1.55
-local CRATES_PAGE = "crates_page"
+local WEAPON_DISTANCE = 1.4
+local WEAPON_YAW = math.rad(-30)
 local CRATES_TAB = "tab_crates"
 local DAILY_TAB = "tab_daily"
-local NAME_START = 0.07
-local NAME_AFTER_VIEW = 0.29
 local TAB_DIM = 0.35
+local SCROLL_SECONDS = 0.35
+-- A section counts as the one being read once its header is this far up the visible list.
+local READING_LINE = 0.3
+local CRATE_ROW = "crate_row"
+local OWNED_CARD_COLOR = Color3.fromRGB(150, 150, 160)
+local FREE_TAG_COLOR = Color3.fromRGB(86, 196, 92)
+local PREMIUM_TAG_COLOR = Color3.fromRGB(240, 176, 40)
 -- A bulk pack shows its saving only from this many percent up.
 local MIN_SAVING = 5
 local SAVING_COLOR = "#FFE246"
 local OWNED_VIEW_COLOR = Color3.fromRGB(120, 120, 130)
--- Each tab is a page: the crates tab shows the crates page, the rest show only their own list sections.
-local PAGES: { [string]: { string } } = {
-	tab_crates = {},
-	tab_weapons = { "header_weapons", "weapons_container" },
-	tab_explosions = { "header_explosions", "names" },
-	tab_skins = { "header_skins", "skins" },
-	tab_daily = { "header_daily", "days" },
-	tab_medals = { "header_medals", "pack_1", "pack_2", "header_gamepasses", "gamepasses" },
+-- The shop is one list; each tab scrolls to its section's header.
+local TAB_HEADERS: { [string]: string } = {
+	tab_crates = "header_crates",
+	tab_weapons = "header_weapons",
+	tab_explosions = "header_explosions",
+	tab_skins = "header_skins",
+	tab_daily = "header_daily",
+	tab_medals = "header_medals",
 }
 
 type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: number }
 
--- Shop section -> its crates: the free (Medal) one first, then the paid (Robux) one, picked with the section's tabs.
-local CRATE_SECTIONS: { { section: string, crates: { string } } } = {
-	{ section = "medal_crate", crates = { "Weapon" } },
-	{ section = "war_crate", crates = { "War" } },
-	{ section = "blast_crate", crates = { "FreeExplosion", "Explosion" } },
-	{ section = "skin_crate", crates = { "FreeSkin", "Skin" } },
-}
-local VARIANT_TABS = { "free_tab", "paid_tab" }
-local VARIANT_OFF_BACKGROUND = 0.65
-local VARIANT_OFF_TEXT = 0.4
--- A drop's bar takes the colour of the weapon rarity with the same chance per roll (Common 15% ... Mythic 0.1%).
+-- A drop takes the weapon rarity with the same chance per roll (Common 15% ... Mythic 0.1%) for its colour and card.
 local RARITY_FLOORS = { 10, 5, 2, 0.5, 0.2, 0 }
+local CARD_ART = { "CardBlue", "CardBlue", "CardBlue", "CardPurple", "CardYellow", "CardYellow" }
 
 local LobbyShopController = {}
 
@@ -80,17 +79,12 @@ local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
 local root: GuiObject? = nil
 local scroll: ScrollingFrame? = nil
-local cratesPage: GuiObject? = nil
 local tabButtons: { [string]: GuiObject } = {}
 local tabColors: { [string]: Color3 } = {}
-local currentPage = CRATES_TAB
-local variantOf: { [string]: number } = {}
+local litTab = ""
 local premium: { [string]: any } = {}
 local ownedExplosions: { [string]: boolean } = {}
 local daily: Daily? = nil
--- Price icons are read from the authored crate buttons so a mixed crate shows the right one per pack.
-local medalIcon: string? = nil
-local robuxIcon: string? = nil
 local dailyAt = os.clock()
 
 local function child(parent: Instance?, name: string): any
@@ -140,36 +134,63 @@ local function named(parent: Instance?, name: string): { GuiObject }
 	return list
 end
 
-local function selectPage(tab: string)
-	if not PAGES[tab] then
+local function lightTab(tab: string)
+	if litTab == tab then
 		return
 	end
-	currentPage = tab
-	local list, crates = scroll, cratesPage
-	local onCrates = tab == CRATES_TAB
-	if crates then
-		crates.Visible = onCrates
-	end
-	if list then
-		list.Visible = not onCrates
-		local shown: { [string]: boolean } = {}
-		for _, name in PAGES[tab] do
-			shown[name] = true
-		end
-		for _, item in list:GetChildren() do
-			if item:IsA("GuiObject") then
-				item.Visible = shown[item.Name] == true
-			end
-		end
-		list.CanvasPosition = Vector2.zero
-	end
+	litTab = tab
 	for name, button in tabButtons do
 		local color = tabColors[name]
 		if color and button:IsA("ImageButton") then
 			button.ImageColor3 = if name == tab then color else color:Lerp(Color3.new(0, 0, 0), TAB_DIM)
 		end
 	end
-	UiMotion.StaggerChildren(if onCrates then crates else list)
+end
+
+-- Where a section's header sits in the list's canvas.
+local function headerTop(list: ScrollingFrame, tab: string): number?
+	local header = child(list, TAB_HEADERS[tab])
+	if not header or not header:IsA("GuiObject") or not header.Visible then
+		return nil
+	end
+	return header.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y
+end
+
+-- Lights the tab of the section being read: the last header above the reading line.
+local function followScroll()
+	local list = scroll
+	if not list then
+		return
+	end
+	local line = list.CanvasPosition.Y + list.AbsoluteSize.Y * READING_LINE
+	local best, bestTop = CRATES_TAB, -math.huge
+	for tab in TAB_HEADERS do
+		local top = headerTop(list, tab)
+		if top and top <= line and top > bestTop then
+			best, bestTop = tab, top
+		end
+	end
+	lightTab(best)
+end
+
+local function scrollTo(tab: string, instant: boolean?)
+	local list = scroll
+	local top = list and headerTop(list, tab)
+	if not list or not top then
+		return
+	end
+	local limit = math.max(0, list.AbsoluteCanvasSize.Y - list.AbsoluteSize.Y)
+	local goal = Vector2.new(0, math.clamp(top, 0, limit))
+	lightTab(tab)
+	if instant then
+		list.CanvasPosition = goal
+		return
+	end
+	TweenService:Create(
+		list,
+		TweenInfo.new(SCROLL_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CanvasPosition = goal }
+	):Play()
 end
 
 local function tintGlow(card: Instance, color: Color3?)
@@ -205,7 +226,7 @@ local function paintWarWeapons()
 		dim(button, owned)
 		connect(button, function()
 			if not owned then
-				selectPage(CRATES_TAB)
+				scrollTo(CRATES_TAB)
 			end
 		end)
 	end
@@ -217,6 +238,11 @@ end
 local function priceIcon(button: Instance): ImageLabel?
 	local icon = child(button, "coin_icon") or button:FindFirstChildWhichIsA("ImageLabel")
 	return if icon and icon:IsA("ImageLabel") then icon else nil
+end
+
+local function attribute(target: Instance?, name: string): string?
+	local value = target and target:GetAttribute(name)
+	return if type(value) == "string" and value ~= "" then value else nil
 end
 
 local function oddsText(percent: number): string
@@ -262,46 +288,59 @@ local function savingOf(crate: CrateConfig.Crate, pack: CrateConfig.Pack): numbe
 	return 0
 end
 
-local function rarityColor(percent: number): Color3
+local function rarityRank(percent: number): number
 	for index, floor in RARITY_FLOORS do
 		if percent >= floor then
-			return WeaponConfig.Rarities[index].color
+			return index
 		end
 	end
-	return WeaponConfig.Rarities[#WeaponConfig.Rarities].color
+	return #RARITY_FLOORS
 end
 
--- The authored rows, plus copies of the first one when a crate has more drops (the list scrolls).
-local function dropRows(list: Instance?, count: number): { GuiObject }
-	local rows = named(list, "drop_row")
-	local template = rows[1]
-	while list and template and #rows < count do
-		local row = template:Clone()
-		row.Parent = list
-		janitor:Add(row, "Destroy")
-		table.insert(rows, row)
+-- The authored items, plus copies of the first when there are more to show (their list scrolls).
+local function enough(parent: Instance?, name: string, count: number): { GuiObject }
+	local items = named(parent, name)
+	local template = items[1]
+	while parent and template and #items < count do
+		local item = template:Clone()
+		item.Parent = parent
+		janitor:Add(item, "Destroy")
+		table.insert(items, item)
 	end
-	return rows
+	return items
+end
+
+-- A weapon with no render shows its model; a card already showing it is left alone.
+local function showWeapon(view: ViewportFrame, drop: CrateConfig.Drop): boolean
+	if drop.kind ~= "Weapon" then
+		return false
+	end
+	if view:GetAttribute("ShownWeapon") == drop.id then
+		return true
+	end
+	local shown = WeaponView.Fill(view, drop.id, WEAPON_DISTANCE, WEAPON_YAW) ~= nil
+	view:SetAttribute("ShownWeapon", if shown then drop.id else nil)
+	return shown
 end
 
 -- Each crate lists what it can drop, most common first, with the odds the server rolls; a skin shows its tank.
-local function paintDrops(section: Instance, crate: CrateConfig.Crate)
-	local list = child(section, "drops")
-	local rows = dropRows(list, #crate.drops)
+local function paintDrops(row: Instance, crate: CrateConfig.Crate)
+	local cards = enough(child(row, "drops"), "drop_card", #crate.drops)
 	local odds = CrateConfig.Odds(crate.drops)
-	for index, row in rows do
+	for index, card in cards do
 		local drop = crate.drops[index]
-		row.LayoutOrder = index
-		row.Visible = drop ~= nil
+		card.LayoutOrder = index
+		card.Visible = drop ~= nil
 		if not drop then
 			continue
 		end
-		local bar = child(row, "rarity_bar")
-		if bar and bar:IsA("GuiObject") then
-			bar.BackgroundColor3 = rarityColor(odds[index])
-		end
+		local rank = rarityRank(odds[index])
 		local owned = ownsDrop(drop)
-		local icon = child(row, "drop_icon")
+		if card:IsA("ImageLabel") then
+			card.Image = attribute(card, CARD_ART[rank]) or card.Image
+			card.ImageColor3 = if owned then OWNED_CARD_COLOR else Color3.new(1, 1, 1)
+		end
+		local icon = child(card, "drop_icon")
 		local render = if drop.kind == "Skin"
 			then ImagesConfig.Skin(drop.id)
 			elseif drop.kind == "Weapon" then ImagesConfig.Weapon(drop.id)
@@ -310,81 +349,55 @@ local function paintDrops(section: Instance, crate: CrateConfig.Crate)
 		if icon and icon:IsA("ImageLabel") then
 			icon.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
 		end
-		local view = child(row, "drop_view")
-		local shown = drop.kind == "Skin"
-			and not pictured
-			and view ~= nil
-			and view:IsA("ViewportFrame")
-			and CardKit.ShowTank(view, drop.id, TANK_DISTANCE)
+		local view = child(card, "drop_view")
+		local shown = false
+		if view and view:IsA("ViewportFrame") and not pictured then
+			shown = if drop.kind == "Skin" then CardKit.ShowTank(view, drop.id, TANK_DISTANCE) else showWeapon(view, drop)
+		end
 		if view and view:IsA("ViewportFrame") then
 			view.Visible = shown
 			view.ImageColor3 = if owned then OWNED_VIEW_COLOR else Color3.new(1, 1, 1)
 		end
-		local name = child(row, "drop_name")
-		setText(name, dropTitle(drop))
-		if name and name:IsA("GuiObject") then
-			local y = name.Position.Y
-			name.Position = UDim2.new(if shown then NAME_AFTER_VIEW else NAME_START, 0, y.Scale, y.Offset)
+		local glyph = child(card, "drop_glyph")
+		if glyph and glyph:IsA("TextLabel") then
+			local symbols, color = CardKit.BlastGlyphs(drop.id)
+			glyph.Visible = drop.kind == "Explosion"
+			glyph.Text = symbols
+			glyph.TextColor3 = color or Color3.new(1, 1, 1)
 		end
-		local chance = child(row, "drop_odds")
+		setText(child(card, "drop_name"), dropTitle(drop))
+		local chance = child(card, "drop_odds")
 		setText(chance, oddsText(odds[index]))
-		if chance and chance:IsA("GuiObject") then
+		if chance and chance:IsA("TextLabel") then
 			chance.Visible = not owned
+			chance.TextColor3 = WeaponConfig.Rarities[rank].color
 		end
-		local stamp = child(row, "owned_text")
+		local stamp = child(card, "owned_text")
 		if stamp and stamp:IsA("GuiObject") then
 			stamp.Visible = owned
 		end
 	end
 end
 
-local render: () -> ()
-
-local function paintVariantTabs(section: GuiObject, count: number, selected: number)
-	local tabs = child(section, "variant_tabs")
-	if not tabs or not tabs:IsA("GuiObject") then
-		return
-	end
-	tabs.Visible = count > 1
-	for index, name in VARIANT_TABS do
-		local tab = child(tabs, name)
-		if not tab or not tab:IsA("TextButton") then
-			continue
-		end
-		local on = index == selected
-		tab.BackgroundTransparency = if on then 0 else VARIANT_OFF_BACKGROUND
-		tab.TextTransparency = if on then 0 else VARIANT_OFF_TEXT
-		connect(tab, function()
-			if variantOf[section.Name] == index then
-				return
-			end
-			variantOf[section.Name] = index
-			local list = child(section, "drops")
-			if list and list:IsA("ScrollingFrame") then
-				list.CanvasPosition = Vector2.zero
-			end
-			render()
-			UiMotion.StaggerChildren(list)
-		end)
-	end
-end
-
-local function paintCrate(section: Instance?, crateIds: { string })
-	if not section or not section:IsA("GuiObject") then
-		return
-	end
-	local selected = math.clamp(variantOf[section.Name] or 1, 1, #crateIds)
-	local crate = CrateConfig.Crates[crateIds[selected]]
+-- Free crates sell for Medals (green buttons), premium ones for Robux (red buttons).
+local function paintCrate(row: GuiObject)
+	local crate = CrateConfig.Crates[row:GetAttribute("CrateId") :: any]
 	if not crate then
-		section.Visible = false
+		row.Visible = false
 		return
 	end
-	section.Visible = crate.enabled and premium.paidRandomAllowed == true
-	setText(child(section, "title_text"), string.upper(crate.name))
-	paintVariantTabs(section, #crateIds, selected)
-	paintDrops(section, crate)
+	row.Visible = crate.enabled and premium.paidRandomAllowed == true
+	setText(child(row, "title_text"), string.upper(crate.name))
+	local free = crate.packs[1] ~= nil and crate.packs[1].medals ~= nil
+	local tag = child(row, "tier_tag")
+	if tag and tag:IsA("GuiObject") then
+		tag.BackgroundColor3 = if free then FREE_TAG_COLOR else PREMIUM_TAG_COLOR
+		setText(child(tag, "tag_text"), if free then "FREE" else "PREMIUM")
+	end
+	paintDrops(row, crate)
 	local packs = crate.packs
-	local buttons = named(child(section, "Button_frame"), "pack_button")
+	local frame = child(row, "Button_frame")
+	local buttons = enough(frame, "pack_button", #packs)
 	for index, button in buttons do
 		local pack = packs[index]
 		button.Visible = pack ~= nil
@@ -404,9 +417,12 @@ local function paintCrate(section: Instance?, crateIds: { string })
 			if medals then Format.Comma(medals) else ShopText.Robux(pack.product :: string, pack.robux or 0)
 		)
 		local icon = priceIcon(button)
-		local image = if medals then medalIcon else robuxIcon
+		local image = attribute(frame, if medals then "MedalIcon" else "RobuxIcon")
 		if icon and image then
 			icon.Image = image
+		end
+		if button:IsA("ImageButton") then
+			button.Image = attribute(button, if medals then "MedalImage" else "RobuxImage") or button.Image
 		end
 		connect(button, function()
 			if medals then
@@ -531,7 +547,7 @@ local function paintExplosions()
 		dim(button, owned)
 		connect(button, function()
 			if not owned then
-				selectPage(CRATES_TAB)
+				scrollTo(CRATES_TAB)
 			end
 		end)
 	end
@@ -640,14 +656,14 @@ local function paintSkins()
 	end
 end
 
-function render()
+local function render()
 	if not root or not root.Visible then
 		return
 	end
 	cardJanitor:Cleanup()
 	paintWarWeapons()
-	for _, entry in CRATE_SECTIONS do
-		paintCrate(child(cratesPage, entry.section), entry.crates)
+	for _, row in named(scroll, CRATE_ROW) do
+		paintCrate(row)
 	end
 	paintBundles()
 	bindDays()
@@ -673,7 +689,12 @@ local function open()
 	RequestArsenal:Fire({})
 	RequestDailyRewardData:Fire({})
 	render()
-	selectPage(if LobbyShopController:DailyReady() then DAILY_TAB else currentPage)
+	if LobbyShopController:DailyReady() then
+		scrollTo(DAILY_TAB, true)
+	else
+		followScroll()
+	end
+	UiMotion.StaggerChildren(scroll)
 end
 
 local function close()
@@ -682,11 +703,10 @@ local function close()
 	end
 end
 
--- Opens the shop on its crates page (the lobby CRATES button).
+-- Opens the shop at its crates (the lobby CRATES button).
 function LobbyShopController:ShowCrates()
-	currentPage = CRATES_TAB
 	LobbyPanels.Open(PANEL_NAME)
-	selectPage(CRATES_TAB)
+	scrollTo(CRATES_TAB, true)
 end
 
 local function bind(): boolean
@@ -701,21 +721,23 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	scroll = list
-	local crates = child(background, CRATES_PAGE)
-	cratesPage = if crates and crates:IsA("GuiObject") then crates else nil
-	local medalButton = child(child(child(crates, "medal_crate"), "Button_frame"), "pack_button")
-	local robuxButton = child(child(child(crates, "war_crate"), "Button_frame"), "pack_button")
-	local medalImage = medalButton and priceIcon(medalButton)
-	local robuxImage = robuxButton and priceIcon(robuxButton)
-	medalIcon = medalImage and medalImage.Image
-	robuxIcon = robuxImage and robuxImage.Image
-	for tabName in PAGES do
+	-- The canvas follows the list: the sections are sized by width, which automatic canvas sizing ignores.
+	local layout = list:FindFirstChildOfClass("UIListLayout")
+	if layout then
+		local function fit()
+			list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y)
+		end
+		janitor:Add(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit), "Disconnect")
+		fit()
+	end
+	janitor:Add(list:GetPropertyChangedSignal("CanvasPosition"):Connect(followScroll), "Disconnect")
+	for tabName in TAB_HEADERS do
 		local tab = child(child(frame, "Buttons"), tabName)
 		if tab and tab:IsA("GuiButton") then
 			tabButtons[tabName] = tab
 			tabColors[tabName] = if tab:IsA("ImageButton") then tab.ImageColor3 else Color3.new(1, 1, 1)
 			janitor:Add(tab.Activated:Connect(function()
-				selectPage(tabName)
+				scrollTo(tabName)
 			end), "Disconnect")
 		end
 	end

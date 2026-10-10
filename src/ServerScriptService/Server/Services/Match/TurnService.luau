@@ -133,8 +133,11 @@ local function endByHealth()
 		return
 	end
 	local leader, tied = healthLeader()
-	local won = leader ~= nil and not tied
-	RoundService:EndRound(if won then "Won" else "Draw", if won then leader.player else nil)
+	if leader and not tied then
+		RoundService:EndRound("Won", leader.player, nil, leader.userId)
+	else
+		RoundService:EndRound("Draw", nil)
+	end
 end
 
 local function beginTurn()
@@ -233,12 +236,16 @@ local function applyBlast(shooter: Tank, shot: ShotInfo, blast: BlastOps.Blast, 
 		if blast.frost and tank ~= shooter and not teammate then
 			tank.frostMul = blast.frost
 		end
-		-- Listeners treat both arguments as real Players, so the bot is never passed: to rewards,
-		-- quests and stats it is neither a victim nor an attacker.
-		local victim: Player?, attacker: Player? = tank.player, shooter.player
+		-- A bot victim travels as its stand-in, so players earn damage, kills and weapon XP on bots as on players.
+		-- A bot is never passed as the attacker (rewards and quests credit only Players); TankHit carries every hit
+		-- by user id for the scoreboard.
+		local RoundService = Loader.RoundService
+		local victim: any = tank.player or RoundService:BotProxy(tank.userId)
+		local attacker: Player? = shooter.player
+		local friendly = tank == shooter
+			or (GameModes.IsTeams(RoundService:GetMode()) and tank.team == shooter.team)
+		GameEvents.TankHit:Fire(tank.userId, if friendly then nil else shooter.userId, hit.damage, hit.killed == true)
 		if victim then
-			local friendly = attacker ~= nil
-				and (victim == attacker or Loader.RoundService:AreTeammates(victim, attacker))
 			GameEvents.TankDamaged:Fire(victim, attacker, hit.damage)
 			if attacker and not friendly then
 				GameEvents.WeaponDamage:Fire(attacker, shot.weaponId, hit.damage)

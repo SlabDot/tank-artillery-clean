@@ -2,6 +2,7 @@
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local FROSTING = Color3.fromRGB(255, 140, 200)
 local CRUMBS = { Color3.fromRGB(196, 140, 84), Color3.fromRGB(150, 98, 54), Color3.fromRGB(226, 180, 120) }
@@ -29,6 +30,9 @@ local CRUMB_LIFE = 1.2
 local SPRINKLE_COUNT = 12
 local SPRINKLE_SPEED = 32
 local SPRINKLE_LIFE = 0.8
+local RUMBLE_EVERY = 0.55
+local RUMBLE_FULL_SPEED = 40
+local RUMBLE_PITCH_RISE = 0.5
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -46,14 +50,15 @@ local function streak(position: Vector3, speed: number, dir: number)
 	end
 end
 
--- Turns like a wheel by the distance it covers; sprinkle streaks behind it lengthen with its speed.
+-- Turns like a wheel by the distance it covers; sprinkle streaks behind it lengthen, and its rumble rises, with its speed.
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	if info.kind ~= "Roll" then
 		return nil
 	end
 	local radius = info.style.size * ROLL_RADIUS
 	local lastX: number? = nil
-	local turned, lastElapsed, nextStreak = 0, 0, 0
+	local turned, lastElapsed, nextStreak, nextRumble = 0, 0, 0, 0
+	local landed = false
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			local moved = position.X - (lastX or position.X)
@@ -62,6 +67,15 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			lastX, lastElapsed = position.X, elapsed
 			if body then
 				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, -turned / radius))
+			end
+			if not landed then
+				landed = true
+				FxSound.Cue(info.weaponId, "Land", position)
+			end
+			if elapsed >= nextRumble and dt > 0 and math.abs(moved) > 0 then
+				nextRumble = elapsed + RUMBLE_EVERY
+				local speed = math.clamp(math.abs(moved) / dt / RUMBLE_FULL_SPEED, 0, 1)
+				FxSound.Cue(info.weaponId, "Roll", position, 1 + RUMBLE_PITCH_RISE * speed)
 			end
 			if elapsed >= nextStreak and dt > 0 and math.abs(moved) > 0 then
 				nextStreak = elapsed + STREAK_EVERY

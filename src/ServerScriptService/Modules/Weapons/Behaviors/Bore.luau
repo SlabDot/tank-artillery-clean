@@ -14,10 +14,6 @@ type Tunnel = { samples: { { number } }, endX: number, endY: number, hitId: numb
 
 -- Ground this far above the drill still counts as being inside it, so grazing a crest does not end the tunnel.
 local EMERGE_MARGIN = 0.5
--- Samples per dig step: the trench opens this often as the piggy drills.
-local DIG_STRIDE = 2
--- Trench circles overlap by this share of their radius, so the walls stay smooth.
-local TRENCH_STEP = 1.5
 
 local function struck(ctx: Ctx, x: number, y: number): number?
 	local radius = TankConfig.HitRadius
@@ -59,27 +55,14 @@ local function drill(ctx: Ctx, shot: Shot): Tunnel
 	return { samples = samples, endX = x, endY = y, hitId = hitId }
 end
 
+-- Clients draw the tunnel along the "Bore" path; the ground above it stays whole, since a heightmap holds no caves.
 return function(ctx: Ctx)
-	local tune = ctx.tune
 	PlanCore.Fly(ctx, PlanCore.Muzzle(ctx), "Shell", function(inner: Ctx, shot: Shot)
 		local speed = math.sqrt(shot.vx * shot.vx + shot.vy * shot.vy)
 		if not PlanCore.Grounded(inner, shot) or speed < 1e-3 then
 			return
 		end
 		local tunnel = drill(inner, shot)
-		local radius = tune.boreRadius * inner.input.blastMul
-		-- A heightmap holds no caves, so the bore is an open trench from the surface down to the snout, top circle
-		-- first; that way the piggy is seen drilling instead of vanishing into the dirt.
-		PlanCore.Dig(inner, tunnel.samples, DIG_STRIDE, function(x: number, y: number): { { number } }
-			local circles = {}
-			local top = PlanCore.Surface(inner, x)
-			local level = y
-			while level < top + radius do
-				table.insert(circles, 1, { x, level, radius })
-				level += radius * TRENCH_STEP
-			end
-			return circles
-		end)
 		PlanCore.Follow(inner, tunnel.samples, "Bore", function()
 			local x, y = tunnel.endX, tunnel.endY
 			if tunnel.hitId then

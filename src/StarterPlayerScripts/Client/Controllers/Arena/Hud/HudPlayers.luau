@@ -8,6 +8,7 @@ local HudState = require(script.Parent.HudState)
 local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWidgets = require(script.Parent.HudWidgets)
+local AvatarPortrait = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
 
 local PER_SIDE = 5
 -- Cards keep their authored size up to this many a side, then shrink so a 5v5 header still fits.
@@ -157,7 +158,7 @@ function HudPlayers.Sync(rows: { HudTypes.TankRow })
 		slot.userId = row.userId
 		slot.root.Visible = true
 		slot.portrait.Image = if teamMode then slot.portraitImage else HudStyle.NeutralPortrait
-		slot.headshot.Image = string.format(HudStyle.Headshot, math.max(1, row.userId))
+		AvatarPortrait.Fill(slot.headshot, row.userId, (row :: any).look)
 		slotOf[row.userId] = slot
 	end
 end

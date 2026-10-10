@@ -13,6 +13,8 @@ local TRACK_PART = "LeftWheel"
 local JOINT_PART = "HeadCannon"
 local TURRET_PART = "Head"
 local CANNON_PART = "Cannon"
+-- An Attachment authored at the barrel's opening, inside the Cannon part.
+local MUZZLE_POINT = "Muzzle"
 
 local CHAR_COLOR = Color3.fromRGB(38, 33, 31)
 local SMOKE_COLOR = Color3.fromRGB(78, 74, 72)
@@ -435,12 +437,18 @@ function TankModel.Pose(
 	end
 end
 
--- Where the barrel ends and the way it points, as last posed: the end of the cannon's long axis farthest from its
--- joint.
+-- Where the barrel ends and the way it points, as last posed: the skin's Muzzle attachment, or failing that the end of
+-- the cannon's long axis farthest from its joint.
 function TankModel.Muzzle(model: Model): (Vector3?, Vector3?)
 	local cannon, joint = model.cannon, model.jointPart
 	if not cannon then
 		return nil, nil
+	end
+	local point = cannon:FindFirstChild(MUZZLE_POINT)
+	if point and point:IsA("Attachment") then
+		local from = if joint then joint.Position else cannon.Position
+		local direction = point.WorldPosition - from
+		return point.WorldPosition, if direction.Magnitude > 0 then direction.Unit else nil
 	end
 	local size = cannon.Size
 	local axis = if size.X >= size.Y and size.X >= size.Z

@@ -53,11 +53,14 @@ function Ballistics.Duration(samples: { { number } }): number
 	return math.max(0, #samples - 1) * Ballistics.SampleSeconds
 end
 
--- Angle is degrees from the +X axis through +Y, so 0 fires right, 90 straight up, 180 left.
+-- Angle is degrees from the +X axis through +Y, so 0 fires right, 90 straight up, 180 left. `x`, `y` is the top of the
+-- hull at the tank's centre; the barrel turns about the turret's pivot above and behind it.
 function Ballistics.Muzzle(x: number, y: number, angle: number): (number, number)
 	local radians = math.rad(angle)
+	local facing = if angle > 90 then -1 else 1
+	local pivotX, pivotY = x - facing * TankConfig.PivotBack, y + TankConfig.PivotLift
 	local reach = TankConfig.BarrelLength + TankConfig.MuzzleClearance
-	return x + math.cos(radians) * reach, y + math.sin(radians) * reach
+	return pivotX + math.cos(radians) * reach, pivotY + math.sin(radians) * reach
 end
 
 function Ballistics.Velocity(angle: number, power: number, speedMul: number): (number, number)

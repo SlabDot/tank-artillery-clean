@@ -10,6 +10,11 @@ BotConfig.Mode = "Duel"
 BotConfig.Level = 5
 
 BotConfig.ThinkSeconds = 2
+-- Thinking time varies by up to this much either way, so bots never move on a fixed beat.
+BotConfig.ThinkJitter = 0.8
+-- The barrel sweeps to its aim over this long, relayed like a player's, before the AimSeconds pause.
+BotConfig.AimSweepSeconds = 0.9
+BotConfig.AimSendGap = 0.1
 -- Pause between swinging the barrel and firing, so the human can see the aim.
 BotConfig.AimSeconds = 0.6
 

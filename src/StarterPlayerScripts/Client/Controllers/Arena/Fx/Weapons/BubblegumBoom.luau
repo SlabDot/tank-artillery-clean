@@ -7,6 +7,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local SPECIAL = SceneryConfig.Fx.Special
@@ -21,6 +22,7 @@ local INFLATE_SECONDS = 0.4
 local RIBBON_CURL = math.rad(70)
 local STAR_SPIKES = 8
 local STAR_SECONDS = 0.35
+local PULL_SOUND_DELAY = 0.15
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -91,6 +93,11 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	end
 	local spot = info.samples[1]
 	ribbons(spot[1], spot[2], PULL_RADIUS, VISUALS.PullSeconds)
+	local where = FxDraw.At(spot[1], spot[2])
+	FxSound.Cue(info.weaponId, "Inflate", where)
+	FxDraw.Later(PULL_SOUND_DELAY, function()
+		FxSound.Cue(info.weaponId, "Pull", where)
+	end)
 	local scale: number? = nil
 	return {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
@@ -112,6 +119,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local pull = if type(data.fx) == "table" then data.fx.pull else nil
 	local reach = if type(pull) == "table" then FxDraw.Number(pull.radius) else nil
 	if reach then
+		FxSound.Cue(data.weaponId, "Snap", FxDraw.At(x, y))
 		ribbons(x, y, reach * 0.5, VISUALS.SnapSeconds)
 	end
 end

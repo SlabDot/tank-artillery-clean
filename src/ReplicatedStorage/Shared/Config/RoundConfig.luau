@@ -26,16 +26,6 @@ RoundConfig.Modes = {
 RoundConfig.ModeOrder = { "FFA", "Duel", "Beginner", "Teams", "Teams3", "Teams4", "Teams5" } :: { ModeId }
 RoundConfig.DefaultMode = "FFA" :: ModeId
 
-RoundConfig.Party = {
-	MinPlayers = 2,
-	MaxPlayers = 10,
-	-- Seconds the queue waits for MaxPlayers once MinPlayers are ready before starting anyway.
-	FillSeconds = 20,
-	AllowSolo = true,
-	-- Seconds a lone player waits in the queue before a solo practice round starts.
-	SoloFallbackSeconds = 3,
-}
-
 RoundConfig.Phases = {
 	Countdown = 7,
 	Ending = 15,

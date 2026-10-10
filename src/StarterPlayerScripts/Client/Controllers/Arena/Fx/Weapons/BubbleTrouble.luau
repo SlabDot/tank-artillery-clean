@@ -6,6 +6,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local CYAN = Color3.fromRGB(90, 225, 255)
@@ -20,6 +21,8 @@ local BOB_HEIGHT = 0.35
 local RING_SIZE = Vector3.new(0.15, 8, 8)
 local SPLASH_SPEED = 28
 local POP_SECONDS = 0.6
+local ARM_LEAD = 0.3
+local ARM_GAP = 0.15
 
 local HOVER = WeaponConfig.Weapons.BubbleTrouble.tune.hover
 
@@ -65,9 +68,18 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		{ material = Enum.Material.Neon, transparency = 0.35, shape = Enum.PartType.Cylinder }
 	)
 	FxArena.Tween(ring, GROW_SECONDS, { Size = RING_SIZE })
+	local where = FxDraw.At(spot[1], spot[2])
+	FxSound.Cue(info.weaponId, "Swell", where)
+	local beeps = { GROW_SECONDS, math.max(GROW_SECONDS + ARM_GAP, info.flight - ARM_LEAD) }
+	local beeped = 0
 	local scale: number? = nil
 	return {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
+			local due = beeps[beeped + 1]
+			if due and elapsed >= due and due < info.flight then
+				beeped += 1
+				FxSound.Cue(info.weaponId, "Arm", where, 1 + 0.2 * (beeped - 1))
+			end
 			if not body then
 				return
 			end

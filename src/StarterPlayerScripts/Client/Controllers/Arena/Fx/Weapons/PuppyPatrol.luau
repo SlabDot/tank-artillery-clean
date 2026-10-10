@@ -4,6 +4,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local ORANGE = Color3.fromRGB(255, 146, 56)
 local CREAM = Color3.fromRGB(255, 232, 196)
@@ -14,6 +15,8 @@ local NOSE_AHEAD = 1.6
 local EAR_SIZE = Vector3.new(0.5, 1.1, 0.4)
 local EAR_UP = 1.4
 local EAR_SPREAD = 0.7
+local SNIFF_GAP = 0.12
+local SNIFF_RISE = 1.15
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -68,6 +71,10 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			local heading = if (position - previous).Magnitude > 1e-3 then (position - previous).Unit else Vector3.zero
 			if turnAt and not perk and FxKitArt.SampleAt(elapsed) >= turnAt then
 				perk = perkUp(position)
+				FxSound.Cue(info.weaponId, "Sniff", position)
+				FxDraw.Later(SNIFF_GAP, function()
+					FxSound.Cue(info.weaponId, "Sniff", position, SNIFF_RISE)
+				end)
 			end
 			if perk then
 				follow(perk, position, heading)

@@ -17,6 +17,7 @@ export type Folders = {
 	emitters: Folder,
 	labels: Folder,
 	scorches: Folder,
+	tunnels: Folder,
 	wind: Folder,
 }
 
@@ -29,6 +30,10 @@ local FxArena = {
 	tankSpots = {} :: { [number]: TankSpot },
 	wind = 0,
 	slowUntil = 0,
+	-- Where each tank's barrel ends right now (world space), registered by whoever draws that tank.
+	muzzles = {} :: { [number]: () -> Vector3? },
+	-- Shot time runs at this rate: the lobby range plays shots slower so they can be read; matches keep 1.
+	timeScale = 1,
 	lastShooter = 0,
 	-- Explosion ids for shooters that are not players, such as the lobby range's demo tank.
 	explosionFor = {} :: { [number]: string },
@@ -39,6 +44,27 @@ local FxArena = {
 	-- Painted-grass maps skip blast scorch tiles, which read as black blocks against the art.
 	scorches = true,
 }
+
+local clockReal = os.clock()
+local clockShot = 0
+
+-- Seconds of shot time, which advances at timeScale. Use it for anything that follows a shot's timeline.
+function FxArena.Clock(): number
+	local now = os.clock()
+	clockShot += (now - clockReal) * FxArena.timeScale
+	clockReal = now
+	return clockShot
+end
+
+function FxArena.SetTimeScale(scale: number)
+	FxArena.Clock()
+	FxArena.timeScale = math.max(scale, 0.05)
+end
+
+-- Real seconds until `seconds` of shot time have passed.
+function FxArena.Real(seconds: number): number
+	return seconds / FxArena.timeScale
+end
 
 function FxArena.World(x: number, y: number, z: number): Vector3
 	return FxArena.origin + Vector3.new(x, y, z)

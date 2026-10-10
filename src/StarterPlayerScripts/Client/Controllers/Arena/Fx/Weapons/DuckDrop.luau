@@ -5,6 +5,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local DUCK_MODEL = "DuckDrop"
@@ -29,11 +30,14 @@ local TARGET_RINGS = {
 }
 local TARGET_POP_SECONDS = 0.25
 local TARGET_FADE_SECONDS = 0.2
-local TARGET_STAGGER = 0.06
+local TARGET_STAGGER = 0.08
 local SPLASH_DROPS = 10
 local SPLASH_SPEED = 26
 local SPLASH_COLORS = { DUCK_YELLOW, Color3.fromRGB(255, 250, 200), Color3.fromRGB(255, 170, 40) }
 local WHITE = Color3.new(1, 1, 1)
+local WEAPON_ID = "DuckDrop"
+local RING_PITCH_STEP = 0.08
+local CHUTE_PITCH_STEP = 0.06
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -83,7 +87,7 @@ local function fadeAway(parts: { BasePart })
 end
 
 -- A bullseye standing on the ground facing the camera, from the marker's landing until its duck arrives.
-local function target(x: number, seconds: number, delay: number)
+local function target(x: number, seconds: number, delay: number, pitch: number)
 	FxDraw.Later(delay, function()
 		local container = FxDraw.Folder()
 		if not container then
@@ -91,6 +95,7 @@ local function target(x: number, seconds: number, delay: number)
 		end
 		local outer = TARGET_RINGS[1].size
 		local base = FxDraw.At(x, Terrain.HeightAt(FxArena.heights, x) + outer / 2)
+		FxSound.Cue(WEAPON_ID, "Target", base, pitch)
 		local facingCamera = CFrame.new(base) * CFrame.Angles(0, math.pi / 2, 0)
 		local parts: { BasePart } = {}
 		for index, ring in TARGET_RINGS do
@@ -104,7 +109,7 @@ local function target(x: number, seconds: number, delay: number)
 			FxArena.Tween(part, TARGET_POP_SECONDS, { Size = full }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			table.insert(parts, part)
 		end
-		task.delay(math.max(seconds - delay, TARGET_POP_SECONDS), fadeAway, parts)
+		task.delay(math.max(FxArena.Real(seconds - delay), TARGET_POP_SECONDS), fadeAway, parts)
 	end)
 end
 
@@ -128,8 +133,13 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		return nil
 	end
 	local phase = info.variant or 0
+	local opened = false
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
+			if not opened then
+				opened = true
+				FxSound.Cue(WEAPON_ID, "Chute", position, 1 + phase * CHUTE_PITCH_STEP)
+			end
 			if body then
 				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, math.sin(elapsed * SWAY_SPEED + phase) * SWAY))
 			end
@@ -141,11 +151,15 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local fx = data.fx
 	local marks = if type(fx) == "table" then fx.marks else nil
 	if type(marks) == "table" then
+		local mx, my = FxDraw.Number(data.x), FxDraw.Number(data.y)
+		if mx and my then
+			FxSound.Cue(WEAPON_ID, "Marker", FxDraw.At(mx, my))
+		end
 		for index, row in marks do
 			local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
 			local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
 			if x and seconds then
-				target(x, seconds, (index - 1) * TARGET_STAGGER)
+				target(x, seconds, (index - 1) * TARGET_STAGGER, 1 + (index - 1) * RING_PITCH_STEP)
 			end
 		end
 		return

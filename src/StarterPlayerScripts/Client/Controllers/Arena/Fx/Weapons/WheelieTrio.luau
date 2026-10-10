@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local WHEEL_COLORS = {
@@ -24,6 +25,11 @@ local SPARK_COUNT = 12
 local SPARK_SPEED = 30
 local SPARK_LIFE = 0.7
 local FLASH_SECONDS = 0.3
+local LEFT_WHEEL = 1
+local RIGHT_WHEEL = 2
+-- Left and right start together; the same clip restarted that fast would be dropped by the throttle.
+local REV_STAGGER = 0.12
+local REV_PITCH = { 1, 1.12, 0.9 }
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -55,6 +61,30 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 		end,
 		spin = -speed / (info.style.size * ROLL_RADIUS),
 		trailColor = color,
+	}
+end
+
+-- The carrier pops open as the first wheel drops out; each wheel revs as it pulls away (the waiting one when it goes).
+function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.kind ~= "Wheel" or info.resting or type(info.variant) ~= "number" then
+		return nil
+	end
+	local variant = info.variant
+	local started = false
+	return {
+		Step = function(_elapsed: number, position: Vector3)
+			if started then
+				return
+			end
+			started = true
+			if variant == LEFT_WHEEL then
+				FxSound.Cue(info.weaponId, "Open", position)
+			end
+			local delay = if variant == RIGHT_WHEEL then REV_STAGGER else 0
+			FxDraw.Later(delay, function()
+				FxSound.Cue(info.weaponId, "Rev", position, REV_PITCH[variant])
+			end)
+		end,
 	}
 end
 

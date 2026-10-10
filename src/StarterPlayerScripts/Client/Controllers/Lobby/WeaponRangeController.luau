@@ -1,4 +1,5 @@
 --!strict
+local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -6,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
@@ -55,12 +57,17 @@ local EXPLOSION_WEAPON = WeaponConfig.Default
 -- The range window is half the screen's height, so an emote pops at this share of its match size, kept in frame.
 local EMOTE_SCALE = 0.55
 local EMOTE_HEADROOM = 4
+-- What the range draws from: a mesh or effect that has not downloaded yet draws nothing, so a first preview could
+-- play with no shell to see.
+local PRELOAD_FOLDERS = { "TankModels", "WeaponModels", "ShellFx", "ImpactFx", "ExplosionFx" }
+local SOUND_FOLDER = "SoundEffects"
 
 type Timeline = { [string]: any }
 type RangeTank = {
 	model: TankModel.Model,
 	x: number,
 	y: number,
+	shownX: number,
 	shownY: number,
 	angle: number,
 	alive: boolean,
@@ -107,6 +114,8 @@ type Stage = {
 	ground: RangeGround.Ground,
 	shooter: RangeTank,
 	target: RangeTank,
+	-- Further dummies a weapon's preview needs (a chain to jump to, a row to pierce), by userId.
+	extras: { [number]: RangeTank },
 	fxId: number,
 }
 
@@ -133,6 +142,61 @@ local showcase: Showcase? = nil
 -- Leaving the showcase, the shooter turns back side-on from this angle instead of snapping.
 local unturn: { yaw: number, at: number }? = nil
 local reframeShowcase: (current: Stage, show: Showcase) -> ()
+
+-- Waits until `instances` have downloaded or `seconds` pass, whichever is first.
+local function preloadWithin(instances: { Instance }, seconds: number)
+	if #instances == 0 then
+		return
+	end
+	local thread = coroutine.running()
+	local resumed = false
+	local function finish()
+		if not resumed then
+			resumed = true
+			task.spawn(thread)
+		end
+	end
+	task.spawn(function()
+		pcall(ContentProvider.PreloadAsync, ContentProvider, instances)
+		finish()
+	end)
+	task.delay(seconds, finish)
+	coroutine.yield()
+end
+
+local function assetFolder(name: string): Instance?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	return if assets then assets:FindFirstChild(name) else nil
+end
+
+-- The weapon's own models (its shell and any `<id>_<Kind>` children), trail kit and impacts.
+local function weaponAssets(weaponId: string): { Instance }
+	local list: { Instance } = {}
+	for _, name in { "WeaponModels", "ShellFx", "ImpactFx" } do
+		local folder = assetFolder(name)
+		for _, child in if folder then folder:GetChildren() else {} do
+			if child.Name == weaponId or string.sub(child.Name, 1, #weaponId + 1) == `{weaponId}_` then
+				table.insert(list, child)
+			end
+		end
+	end
+	return list
+end
+
+local function preloadEverything()
+	local list: { Instance } = {}
+	for _, name in PRELOAD_FOLDERS do
+		local folder = assetFolder(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	local sounds = SoundService:FindFirstChild(SOUND_FOLDER)
+	if sounds then
+		table.insert(list, sounds)
+	end
+	pcall(ContentProvider.PreloadAsync, ContentProvider, list)
+end
 
 local function easeInOut(t: number): number
 	local clamped = math.clamp(t, 0, 1)
@@ -250,6 +314,7 @@ local function newTank(skinId: string, parent: Instance, name: string, x: number
 		model = TankModel.Build(skinId, parent, name),
 		x = x,
 		y = y,
+		shownX = x,
 		shownY = y,
 		angle = angle,
 		alive = true,
@@ -276,7 +341,9 @@ end
 
 local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number)
 	tank.shownY += (tank.y - tank.shownY) * (1 - math.exp(-RANGE.SettleSpeed * dt))
-	local x = tank.x + knockOf(tank, now)
+	-- Tanks glide to a new spot (the next weapon's dummy spot, a reset, a pull) instead of popping there.
+	tank.shownX += (tank.x - tank.shownX) * (1 - math.exp(-RANGE.SlideSpeed * dt))
+	local x = tank.shownX + knockOf(tank, now)
 	local model = tank.model
 	model.recoil = recoilOf(tank, now)
 	local base = current.origin + Vector3.new(x, tank.shownY, 0)
@@ -370,6 +437,9 @@ local function animate(dt: number)
 	local now = os.clock()
 	poseTank(current, current.shooter, now, dt)
 	poseTank(current, current.target, now, dt)
+	for _, extra in current.extras do
+		poseTank(current, extra, now, dt)
+	end
 end
 
 local function flash(tank: RangeTank)
@@ -381,6 +451,56 @@ local function flash(tank: RangeTank)
 	TweenService:Create(highlight, TweenInfo.new(RANGE.FlashSeconds), { FillTransparency = 1 }):Play()
 end
 
+local function tankOf(current: Stage, timeline: Timeline, userId: any): RangeTank?
+	if userId == timeline.shooterId then
+		return current.shooter
+	elseif userId == timeline.targetId then
+		return current.target
+	end
+	return if type(userId) == "number" then current.extras[userId] else nil
+end
+
+local function newDummy(current: Stage, name: string, x: number): RangeTank
+	local tank = newTank(RANGE.DummySkin, current.folder, name, x, RANGE.DummyAngle, current.ground)
+	local highlight = Instance.new("Highlight")
+	highlight.FillColor = RANGE.FlashColor
+	highlight.FillTransparency = 1
+	highlight.OutlineTransparency = 1
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.Parent = tank.model.instance
+	tank.flash = highlight
+	return tank
+end
+
+local function clearExtras(current: Stage)
+	for userId, extra in current.extras do
+		extra.model.instance:Destroy()
+		current.extras[userId] = nil
+	end
+end
+
+-- Makes the extra dummies match the timeline's tanks: new ones drive in from the right edge, unused ones go.
+local function syncExtras(current: Stage, timeline: Timeline)
+	local wanted: { [number]: boolean } = {}
+	for _, row in if type(timeline.tanks) == "table" then timeline.tanks else {} do
+		local userId = if type(row) == "table" then row.userId else nil
+		if type(userId) == "number" and userId ~= timeline.shooterId and userId ~= timeline.targetId then
+			wanted[userId] = true
+			if not current.extras[userId] and type(row.x) == "number" then
+				local extra = newDummy(current, `RangeDummy{-userId}`, row.x)
+				extra.shownX = RANGE.DrawTo
+				current.extras[userId] = extra
+			end
+		end
+	end
+	for userId, extra in current.extras do
+		if not wanted[userId] then
+			extra.model.instance:Destroy()
+			current.extras[userId] = nil
+		end
+	end
+end
+
 local function applyTanks(current: Stage, rows: any, timeline: Timeline)
 	if type(rows) ~= "table" then
 		return
@@ -389,10 +509,7 @@ local function applyTanks(current: Stage, rows: any, timeline: Timeline)
 		if type(row) ~= "table" or type(row.x) ~= "number" or type(row.y) ~= "number" then
 			continue
 		end
-		local tank = if row.userId == timeline.shooterId
-			then current.shooter
-			elseif row.userId == timeline.targetId then current.target
-			else nil
+		local tank = tankOf(current, timeline, row.userId)
 		if tank then
 			tank.x, tank.y = row.x, row.y
 			tank.alive = row.alive ~= false
@@ -409,10 +526,7 @@ local function react(current: Stage, data: { [string]: any }, timeline: Timeline
 		if type(hit) ~= "table" or type(hit.damage) ~= "number" then
 			continue
 		end
-		local tank = if hit.userId == timeline.targetId
-			then current.target
-			elseif hit.userId == timeline.shooterId then current.shooter
-			else nil
+		local tank = tankOf(current, timeline, hit.userId)
 		if tank and hit.damage > 0 then
 			local away = if tank.x >= (data.x or tank.x) then 1 else -1
 			tank.knock = away * math.min(hit.damage * RANGE.KnockPerDamage, RANGE.KnockMax)
@@ -556,7 +670,9 @@ local function framing(current: Stage, timeline: Timeline?, above: number?): (CF
 	for _, row in if type(projectiles) == "table" then projectiles else {} do
 		for _, sample in if type(row) == "table" and type(row.samples) == "table" then row.samples else {} do
 			if type(sample) == "table" and type(sample[1]) == "number" and type(sample[2]) == "number" then
-				addPoint(bounds, math.clamp(sample[1], RANGE.DrawFrom, RANGE.DrawTo), sample[2], 0)
+				-- A tall lob may leave the top of the frame for a moment; framing its whole apex would shrink the shot.
+				local y = math.min(sample[2], RANGE.GroundHeight + RANGE.FrameMaxHeight)
+				addPoint(bounds, math.clamp(sample[1], RANGE.DrawFrom, RANGE.DrawTo), y, 0)
 			end
 		end
 	end
@@ -580,15 +696,21 @@ local function resetStage(current: Stage, timeline: Timeline)
 		RangeGround.Refill(current.ground, timeline.heights, RANGE.FadeSeconds)
 	end
 	current.fxId = Loader.ProjectileFxController:BeginStage({
+		timeScale = RANGE.TimeScale,
 		origin = current.origin,
 		heights = current.ground.heights,
 		tanks = if type(timeline.tanks) == "table" then timeline.tanks else {},
 		parent = current.folder,
 	})
+	syncExtras(current, timeline)
 	for _, tank in { current.shooter, current.target } do
 		tank.alive = true
 		tank.knock = 0
 		tank.recoilAt = nil
+	end
+	for _, extra in current.extras do
+		extra.alive = true
+		extra.knock = 0
 	end
 	applyTanks(current, timeline.tanks, timeline)
 end
@@ -609,6 +731,12 @@ local function playLoop(timeline: Timeline, token: number)
 	local current = stage
 	if not current or type(timeline.shot) ~= "table" then
 		return
+	end
+	if type(timeline.weaponId) == "string" then
+		preloadWithin(weaponAssets(timeline.weaponId), RANGE.PreloadSeconds)
+		if loopToken ~= token or stage ~= current then
+			return
+		end
 	end
 	local gliding = shot
 	local remaining = if gliding then gliding.seconds - (os.clock() - gliding.startedAt) else 0
@@ -632,7 +760,7 @@ local function playLoop(timeline: Timeline, token: number)
 			if type(event) ~= "table" or type(event.at) ~= "number" then
 				continue
 			end
-			task.delay(event.at, function()
+			task.delay(event.at / RANGE.TimeScale, function()
 				if loopToken ~= token or stage ~= current or current.fxId ~= fxId then
 					return
 				end
@@ -643,7 +771,7 @@ local function playLoop(timeline: Timeline, token: number)
 				end
 			end)
 		end
-		task.wait((tonumber(timeline.duration) or 0) + RANGE.HoldSeconds)
+		task.wait((tonumber(timeline.duration) or 0) / RANGE.TimeScale + RANGE.HoldSeconds)
 	end
 end
 
@@ -696,16 +824,22 @@ local function buildStage(): Stage?
 	local heights = table.create(ArenaConfig.Columns, RANGE.GroundHeight)
 	local ground = RangeGround.Build(folder, origin, heights)
 	local shooter = newTank(equippedSkin(), folder, "RangeShooter", RANGE.ShooterX, RANGE.RestAngle, ground)
-	local target = newTank(RANGE.DummySkin, folder, "RangeDummy", RANGE.TargetX, RANGE.DummyAngle, ground)
-	local highlight = Instance.new("Highlight")
-	highlight.FillColor = RANGE.FlashColor
-	highlight.FillTransparency = 1
-	highlight.OutlineTransparency = 1
-	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.Parent = target.model.instance
-	target.flash = highlight
+	local built: Stage = {
+		folder = folder,
+		origin = origin,
+		view = view,
+		ground = ground,
+		shooter = shooter,
+		target = shooter,
+		extras = {},
+		fxId = 0,
+	}
+	built.target = newDummy(built, "RangeDummy", RANGE.TargetX)
+	FxArena.muzzles[RANGE.ShooterId] = function(): Vector3?
+		return (TankModel.Muzzle(shooter.model))
+	end
 	folder.Parent = Workspace
-	return { folder = folder, origin = origin, view = view, ground = ground, shooter = shooter, target = target, fxId = 0 }
+	return built
 end
 
 local function doorParts(): (GuiObject?, GuiObject?, GuiObject?)
@@ -769,6 +903,7 @@ local function enter(): boolean
 		end
 	end), "Disconnect")
 	built.fxId = Loader.ProjectileFxController:BeginStage({
+		timeScale = RANGE.TimeScale,
 		origin = built.origin,
 		heights = built.ground.heights,
 		tanks = {},
@@ -792,6 +927,7 @@ local function leave(restore: boolean)
 	stickerId = nil
 	owner = nil
 	FxArena.explosionFor[RANGE.ShooterId] = nil
+	FxArena.muzzles[RANGE.ShooterId] = nil
 	if current then
 		Loader.ProjectileFxController:EndStage(current.fxId)
 	end
@@ -964,6 +1100,7 @@ function WeaponRangeController:ShowEmote(who: string, id: string, frame: GuiObje
 	stickerId = id
 	wantedId = nil
 	loopToken += 1
+	clearExtras(stage :: Stage)
 	task.spawn(emoteLoop, id, loopToken)
 end
 
@@ -1022,6 +1159,7 @@ function WeaponRangeController:ShowTank(who: string, skinId: string, frame: GuiO
 		cut = fresh,
 	}
 	current.target.model.instance.Parent = nil
+	clearExtras(current)
 end
 
 function WeaponRangeController:Hide(who: string)
@@ -1046,6 +1184,7 @@ function WeaponRangeController:Start()
 			leave(false)
 		end
 	end), "Disconnect")
+	task.delay(RANGE.PreloadDelay, preloadEverything)
 end
 
 return WeaponRangeController

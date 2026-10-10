@@ -7,6 +7,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local SPECIAL = SceneryConfig.Fx.Special
@@ -21,6 +22,7 @@ local WOBBLE_AMOUNT = 0.08
 local FLATTEN_SECONDS = 0.15
 local PULSES = 2
 local PULSE_AMOUNT = 0.3
+local PULSE_PITCH_STEP = 0.2
 local SLIME_FADE_SECONDS = 1.5
 
 local Kit: FxKitTypes.Kit = {}
@@ -53,8 +55,19 @@ end
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local scale: number? = nil
 	local flight = math.max(info.flight, 1e-3)
+	local where: Vector3? = nil
+	if info.resting then
+		local spot = info.samples[1]
+		where = FxDraw.At(spot[1], spot[2])
+		FxSound.Cue(info.weaponId, "Squelch", where)
+	end
+	local pulsed = 0
 	return {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
+			if where and pulsed < PULSES and elapsed / flight >= (pulsed + 0.25) / PULSES then
+				pulsed += 1
+				FxSound.Cue(info.weaponId, "Pulse", where, 1 + PULSE_PITCH_STEP * (pulsed - 1))
+			end
 			if not body then
 				return
 			end

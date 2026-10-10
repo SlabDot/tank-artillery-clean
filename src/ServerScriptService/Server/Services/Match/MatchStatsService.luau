@@ -14,6 +14,10 @@ local RequestMatchStats = Packet("RequestMatchStats")
 
 local PING_SECONDS = 2
 local BROADCAST_GAP = 0.25
+-- A bot's ping sits somewhere in this range and wanders a little, as a real connection's does.
+local BOT_PING_MIN = 35
+local BOT_PING_MAX = 140
+local BOT_PING_WANDER = 12
 
 type Row = {
 	userId: number,
@@ -24,6 +28,8 @@ type Row = {
 	deaths: number,
 	assists: number,
 	ping: number,
+	-- A bot's outfit, for its avatar; nil for players, whose headshot comes from their account.
+	look: any?,
 	damagedBy: { [number]: boolean },
 }
 
@@ -46,6 +52,7 @@ local function payload(): { [string]: any }
 			deaths = row.deaths,
 			assists = row.assists,
 			ping = row.ping,
+			look = row.look,
 		})
 	end
 	local RoundService = Loader.RoundService
@@ -63,59 +70,48 @@ local function broadcast()
 	end)
 end
 
-local function open(players: { Player })
+-- Every tank in the round gets a row, bots included, so the scoreboard lists everyone who is playing.
+local function open()
 	table.clear(rows)
 	table.clear(order)
-	local RoundService = Loader.RoundService
-	for _, player in players do
-		rows[player.UserId] = {
-			userId = player.UserId,
-			name = player.DisplayName,
-			team = if RoundService then RoundService:GetTeam(player) else 0,
+	for _, tank in Loader.ArenaService:Tanks() do
+		rows[tank.userId] = {
+			userId = tank.userId,
+			name = tank.name,
+			team = tank.team,
 			damage = 0,
 			kills = 0,
 			deaths = 0,
 			assists = 0,
-			ping = 0,
+			ping = if tank.player then 0 else math.random(BOT_PING_MIN, BOT_PING_MAX),
+			look = tank.look,
 			damagedBy = {},
 		}
-		table.insert(order, player.UserId)
+		table.insert(order, tank.userId)
 	end
 	broadcast()
 end
 
-local function onDamaged(victim: Player, attacker: Player?, amount: number)
-	if not attacker or attacker == victim then
-		return
+-- `attackerId` is nil for self and teammate hits, which count toward nobody.
+local function onHit(victimId: number, attackerId: number?, amount: number, killed: boolean)
+	local victimRow = rows[victimId]
+	local attackerRow = if attackerId then rows[attackerId] else nil
+	if attackerRow and attackerId then
+		attackerRow.damage += amount
+		if victimRow then
+			victimRow.damagedBy[attackerId] = true
+		end
 	end
-	local RoundService = Loader.RoundService
-	if RoundService and RoundService:AreTeammates(attacker, victim) then
-		return
-	end
-	local row, victimRow = rows[attacker.UserId], rows[victim.UserId]
-	if row then
-		row.damage += amount
-	end
-	if victimRow then
-		victimRow.damagedBy[attacker.UserId] = true
-	end
-	broadcast()
-end
-
-local function onDestroyed(victim: Player, killer: Player?)
-	local victimRow = rows[victim.UserId]
-	if not victimRow then
-		return
-	end
-	victimRow.deaths += 1
-	local killerRow = if killer then rows[killer.UserId] else nil
-	if killerRow then
-		killerRow.kills += 1
-	end
-	for userId in victimRow.damagedBy do
-		local helper = rows[userId]
-		if helper and helper ~= killerRow then
-			helper.assists += 1
+	if killed and victimRow then
+		victimRow.deaths += 1
+		if attackerRow then
+			attackerRow.kills += 1
+		end
+		for userId in victimRow.damagedBy do
+			local helper = rows[userId]
+			if helper and helper ~= attackerRow then
+				helper.assists += 1
+			end
 		end
 	end
 	broadcast()
@@ -127,9 +123,13 @@ local function refreshPing()
 		return
 	end
 	for _, userId in order do
+		local row = rows[userId]
 		local player = Players:GetPlayerByUserId(userId)
 		if player then
-			rows[userId].ping = math.floor(player:GetNetworkPing() * 1000 + 0.5)
+			row.ping = math.floor(player:GetNetworkPing() * 1000 + 0.5)
+		elseif userId < 0 then
+			local drift = math.random(-BOT_PING_WANDER, BOT_PING_WANDER)
+			row.ping = math.clamp(row.ping + drift, BOT_PING_MIN, BOT_PING_MAX)
 		end
 	end
 	broadcast()
@@ -138,11 +138,8 @@ end
 function MatchStatsService:Init() end
 
 function MatchStatsService:Start()
-	GameEvents.RoundStarted:Connect(function(_matchId: number, players: { Player })
-		open(players)
-	end)
-	GameEvents.TankDamaged:Connect(onDamaged)
-	GameEvents.TankDestroyed:Connect(onDestroyed)
+	GameEvents.RoundStarted:Connect(open)
+	GameEvents.TankHit:Connect(onHit)
 
 	PacketGuard.connect(RequestMatchStats, "RequestMatchStats", 1, function(player)
 		MatchStats:FireClient(player, payload())

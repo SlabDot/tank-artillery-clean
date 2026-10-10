@@ -7,6 +7,7 @@ local FxBits = require(script.Parent.Parent.FxBits)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local GREEN = SceneryConfig.Fx.Special.GrowColor
 local LEAF_COLORS = { GREEN, Color3.fromRGB(80, 170, 60), Color3.fromRGB(170, 230, 110) }
@@ -52,7 +53,9 @@ end
 
 local function plantPulse(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 	local spot = info.samples[1]
-	local glow = FxBlasts.GlowBall(FxDraw.At(spot[1], spot[2]), GLOW_SIZE * 0.4, GREEN, info.flight + 0.1)
+	local where = FxDraw.At(spot[1], spot[2])
+	FxSound.Cue(info.weaponId, "Plant", where)
+	local glow = FxBlasts.GlowBall(where, GLOW_SIZE * 0.4, GREEN, info.flight + 0.1)
 	local scale: number? = nil
 	return {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
@@ -104,6 +107,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		return
 	end
 	local base = FxDraw.At(x, y)
+	FxSound.Cue(data.weaponId, "Grow", base)
 	local rng = FxArena.rng
 	for index = 1, FxArena.Count(ROOTS) do
 		local angle = math.rad(-180 + 180 * (index - 0.5) / ROOTS + rng:NextNumber(-8, 8))

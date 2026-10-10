@@ -1405,6 +1405,8 @@ SceneryConfig.Fx = {
 		PulseAmount = 0.18,
 		TrailLifetime = 0.7,
 		TrailRate = 45,
+		-- A shell leaves the drawn barrel's tip and eases onto its planned path over this much shot time.
+		MuzzleBlendSeconds = 0.2,
 	},
 	Whistle = {
 		Seconds = 1.1,
@@ -1490,6 +1492,35 @@ SceneryConfig.Fx = {
 		Transparency = 0.2,
 		HoldSeconds = 25,
 		FadeSeconds = 5,
+	},
+	Tunnel = {
+		-- Just in front of the ground's face: the arena's sheets end near 4.8, the range strip's scallops near 5.15.
+		Z = 5.3,
+		-- A cartoon outline, the packed dirt around the hole (lighter than the ground's face) with pebbles in it, the hole,
+		-- the shadow under its roof and its lit floor; together they read as a tube dug through the dirt.
+		OutlineColor = Color3.fromRGB(46, 28, 19),
+		OutlineWidth = 0.18,
+		RimColor = Color3.fromRGB(172, 116, 74),
+		RimWidth = 0.45,
+		Color = Color3.fromRGB(62, 40, 29),
+		ShadowColor = Color3.fromRGB(36, 23, 17),
+		FloorColor = Color3.fromRGB(98, 66, 46),
+		-- Shares of the tunnel's half-height, and how far toward the roof (+) or floor (-) each band sits.
+		ShadowScale = 0.5,
+		ShadowShift = 0.45,
+		FloorScale = 0.4,
+		FloorShift = 0.55,
+		PebbleColors = { Color3.fromRGB(196, 140, 92), Color3.fromRGB(120, 78, 50) },
+		PebblesPerSegment = 2,
+		PebbleMin = 0.35,
+		PebbleMax = 0.65,
+		-- Studs between the bands, nearer the camera each time, so they never z-fight.
+		LayerGap = 0.02,
+		TopMargin = 0.8,
+		MinThickness = 0.6,
+		SegmentLength = 2,
+		MaxSegments = 80,
+		BodyGap = 0.15,
 	},
 	Damage = {
 		RiseStuds = 9,

@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local VIOLET = Color3.fromRGB(170, 110, 230)
@@ -51,7 +52,9 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	end
 	return {
 		Finish = function(position: Vector3)
-			local shell = FxBlasts.GlowBall(position, 1.5, VIOLET, OPEN_SECONDS + 0.1)
+			FxSound.Cue(info.weaponId, "Open", position)
+			FxSound.Cue(info.weaponId, "Quills", position)
+			local shell =FxBlasts.GlowBall(position, 1.5, VIOLET, OPEN_SECONDS + 0.1)
 			if shell then
 				FxArena.Tween(shell, OPEN_SECONDS, { Size = Vector3.one * 5, Transparency = 1 })
 			end

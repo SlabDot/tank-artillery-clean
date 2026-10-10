@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBursts = require(script.Parent.Parent.FxBursts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local DOUGH = Color3.fromRGB(214, 160, 90)
@@ -16,6 +17,9 @@ local BLINK_SLOW = 4
 local BLINK_FAST = 14
 local LIGHT_SIZE = 0.7
 local CRUMB_SPEED = 18
+local BEEP_VARIANT = 1
+local BLINKS_PER_BEEP = 2
+local BEEP_PITCH_RISE = 0.3
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -41,25 +45,43 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	return { spin = 3, trailColor = DOUGH }
 end
 
--- A resting wedge blinks amber, faster as its fuse runs down.
+-- A resting wedge blinks amber, faster as its fuse runs down. Only one wedge beeps, so four never clatter out of step.
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.kind ~= "Mine" then
+		return {
+			Finish = function(position: Vector3)
+				FxSound.Cue(info.weaponId, "Crack", position)
+			end,
+		}
+	end
 	local folder = FxDraw.Folder()
-	if info.kind ~= "Mine" or not info.resting or not folder then
+	if not info.resting or not folder then
 		return nil
 	end
 	local spot = info.samples[1]
-	local light = SceneryParts.Ball("Blink", LIGHT_SIZE, AMBER, FxDraw.At(spot[1], spot[2] + 1), folder, {
+	local where = FxDraw.At(spot[1], spot[2] + 1)
+	FxSound.Cue(info.weaponId, "Land", where)
+	local light = SceneryParts.Ball("Blink", LIGHT_SIZE, AMBER, where, folder, {
 		material = Enum.Material.Neon,
 	})
+	local beeps = info.variant == BEEP_VARIANT
 	local flight = math.max(info.flight, 1e-3)
 	local phase = 0
 	local last = 0
+	local blinks = 0
 	return {
 		Step = function(elapsed: number)
-			local rate = BLINK_SLOW + (BLINK_FAST - BLINK_SLOW) * math.min(1, elapsed / flight)
+			local progress = math.min(1, elapsed / flight)
+			local rate = BLINK_SLOW + (BLINK_FAST - BLINK_SLOW) * progress
 			phase += (elapsed - last) * rate
 			last = elapsed
 			light.Transparency = if phase % 1 < 0.5 then 0 else 0.85
+			if beeps and math.floor(phase) > blinks then
+				blinks = math.floor(phase)
+				if blinks % BLINKS_PER_BEEP == 0 then
+					FxSound.Cue(info.weaponId, "Blink", where, 1 + BEEP_PITCH_RISE * progress)
+				end
+			end
 		end,
 		Finish = function()
 			light:Destroy()

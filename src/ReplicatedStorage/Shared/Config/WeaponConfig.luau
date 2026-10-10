@@ -583,7 +583,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 2,
 		behavior = "Bore",
-		tune = { length = 36, speed = 60, boreRadius = 4 },
+		tune = { length = 36, speed = 60, boreRadius = 2.6 },
 	},
 	SpaceSnacks = {
 		id = "SpaceSnacks",

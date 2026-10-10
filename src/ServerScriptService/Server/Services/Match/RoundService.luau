@@ -9,7 +9,6 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
-local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
@@ -31,9 +30,17 @@ type MatchPlayer = {
 	team: number,
 }
 
+-- Stands in for a bot wherever a Player would go in a gameplay event (the victim of TankDamaged/TankDestroyed).
+export type BotProxy = { UserId: number, Name: string, DisplayName: string, IsBot: boolean }
+export type Seat = { player: Player?, bot: any?, team: number }
+-- "Solo" is a training round alone, "Bot" a practice duel against the training bot; nil is a real match, with or
+-- without bots filling seats.
+export type PracticeKind = "Solo" | "Bot"
+
 type MatchBot = {
-	userId: number,
+	proxy: BotProxy,
 	status: PlayerStatus,
+	team: number,
 }
 
 local RoundService = {}
@@ -45,16 +52,16 @@ local matchId = 0
 local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local matchPlayers: { [Player]: MatchPlayer } = {}
 local lobbyCooldown: TimerKit.Timer? = nil
-local practice = false
-local bot: MatchBot? = nil
+local practiceKind: PracticeKind? = nil
+local bots: { [number]: MatchBot } = {}
 
 local function statusList(): { { userId: number, status: PlayerStatus, team: number } }
 	local list: { { userId: number, status: PlayerStatus, team: number } } = {}
 	for player, entry in matchPlayers do
 		table.insert(list, { userId = player.UserId, status = entry.status, team = entry.team })
 	end
-	if bot then
-		table.insert(list, { userId = bot.userId, status = bot.status, team = 0 })
+	for userId, entry in bots do
+		table.insert(list, { userId = userId, status = entry.status, team = entry.team })
 	end
 	return list
 end
@@ -92,17 +99,26 @@ local function countHumans(status: PlayerStatus): number
 end
 
 local function countStatus(status: PlayerStatus): number
-	return countHumans(status) + (if bot and bot.status == status then 1 else 0)
+	local n = countHumans(status)
+	for _, entry in bots do
+		if entry.status == status then
+			n += 1
+		end
+	end
+	return n
 end
 
--- The bot never fires TankDestroyed (listeners treat its victim as a Player), so its death is read off the arena.
-local function syncBot()
-	if not bot or bot.status ~= "Alive" then
-		return
+-- Bot deaths are read off the arena as well as from TankDestroyed, so one can never be missed.
+local function syncBots()
+	local changed = false
+	for userId, entry in bots do
+		local tank = Loader.ArenaService:TankById(userId)
+		if entry.status == "Alive" and (not tank or not tank.alive) then
+			entry.status = "Dead"
+			changed = true
+		end
 	end
-	local tank = Loader.ArenaService:BotTank()
-	if not tank or not tank.alive then
-		bot.status = "Dead"
+	if changed then
 		broadcastState()
 	end
 end
@@ -116,23 +132,35 @@ local function setStatus(player: Player, status: PlayerStatus)
 	broadcastState()
 end
 
-local function soleSurvivor(): Player?
+-- The last tank standing: a player, or else the user id of a bot.
+local function soleSurvivor(): (Player?, number?)
 	for player, entry in matchPlayers do
 		if entry.status == "Alive" then
-			return player
+			return player, player.UserId
 		end
 	end
-	return nil
+	for userId, entry in bots do
+		if entry.status == "Alive" then
+			return nil, userId
+		end
+	end
+	return nil, nil
 end
 
 local function aliveTeams(): { number }
 	local seen: { [number]: boolean } = {}
 	local teams = {}
-	for _, entry in matchPlayers do
+	local function note(entry: { status: PlayerStatus, team: number })
 		if entry.status == "Alive" and not seen[entry.team] then
 			seen[entry.team] = true
 			table.insert(teams, entry.team)
 		end
+	end
+	for _, entry in matchPlayers do
+		note(entry)
+	end
+	for _, entry in bots do
+		note(entry)
 	end
 	return teams
 end
@@ -144,16 +172,6 @@ local function firstAliveOf(team: number): Player?
 		end
 	end
 	return nil
-end
-
--- MatchmakingService hands players over already seated (parties together, the rest shuffled), so teams follow
--- that order rather than reshuffling it.
-local function assignTeams(players: { Player }, teamSize: number): { [Player]: number }
-	local teams = {}
-	for index, player in players do
-		teams[player] = math.min(2, (index - 1) // teamSize + 1)
-	end
-	return teams
 end
 
 function RoundService:GetPhase(): RoundConfig.Phase
@@ -168,12 +186,17 @@ function RoundService:GetMode(): RoundConfig.ModeId
 	return mode
 end
 
-function RoundService:GetTeam(player: Player): number
-	local entry = matchPlayers[player]
+-- `who` is a Player or a bot's stand-in.
+function RoundService:GetTeam(who: any): number
+	if typeof(who) == "Instance" then
+		local entry = matchPlayers[who :: Player]
+		return if entry then entry.team else 0
+	end
+	local entry = if type(who) == "table" then bots[who.UserId] else nil
 	return if entry then entry.team else 0
 end
 
-function RoundService:AreTeammates(a: Player, b: Player): boolean
+function RoundService:AreTeammates(a: any, b: any): boolean
 	local team = self:GetTeam(a)
 	return team ~= 0 and team == self:GetTeam(b)
 end
@@ -188,16 +211,16 @@ function RoundService:GetStatus(player: Player): PlayerStatus?
 	return if entry then entry.status else nil
 end
 
-function RoundService:HasBot(): boolean
-	return bot ~= nil
+-- "Bot" for a practice duel, "Solo" for a training round, nil for a real match.
+function RoundService:PracticeKind(): PracticeKind?
+	return practiceKind
 end
 
--- "Bot" for a practice duel, "Solo" for a training round, nil for a real match.
-function RoundService:PracticeKind(): string?
-	if bot then
-		return "Bot"
-	end
-	return if practice then "Solo" else nil
+-- The stand-in for the bot with `userId` in this round, for gameplay events; nil for anyone else. The practice
+-- duel's training bot has none, so damage and kills on it earn nothing.
+function RoundService:BotProxy(userId: number): BotProxy?
+	local entry = bots[userId]
+	return if entry and practiceKind ~= "Bot" then entry.proxy else nil
 end
 
 function RoundService:GetPlayers(): { Player }
@@ -242,61 +265,58 @@ function RoundService:Drop(player: Player): boolean
 	return true
 end
 
-function RoundService:StartRound(
-	party: { Player },
-	countdownSeconds: number?,
-	startMode: RoundConfig.ModeId?,
-	withBot: boolean?
-): boolean
+-- Starts a round with `seats` already seated (parties together, teams decided, bots filling the rest), so teams
+-- follow them rather than being reshuffled. Players who left in the meantime are skipped.
+function RoundService:StartMatch(startMode: RoundConfig.ModeId, seats: { Seat }, kind: PracticeKind?): boolean
 	if not self:CanStart() then
 		return false
 	end
-
-	local nextMode = startMode or RoundConfig.DefaultMode
-	local modeConfig = RoundConfig.Modes[nextMode]
-	if withBot and modeConfig.teamSize > 0 then
-		return false
-	end
-
-	local players = {}
-	for _, player in party do
-		if player.Parent then
-			table.insert(players, player)
+	local modeConfig = RoundConfig.Modes[startMode]
+	local kept: { Seat } = {}
+	local humans = 0
+	for _, seat in seats do
+		local player = seat.player
+		if seat.bot or (player and player.Parent) then
+			table.insert(kept, seat)
+			humans += if player then 1 else 0
 		end
 	end
-	local tankCount = #players + (if withBot then 1 else 0)
-	local practiceRound = not withBot
-		and #players == 1
-		and nextMode == RoundConfig.DefaultMode
-		and RoundConfig.Party.AllowSolo
-	local minimum = if practiceRound then 1 else math.max(MIN_TANKS, modeConfig.minPlayers)
-	if #players < 1 or tankCount < minimum or tankCount > modeConfig.maxPlayers then
+	local minimum = if kind == "Solo" then 1 else MIN_TANKS
+	if humans < 1 or #kept < minimum or #kept > modeConfig.maxPlayers then
 		return false
 	end
-	practice = practiceRound
 
-	local teams = if modeConfig.teamSize > 0 then assignTeams(players, modeConfig.teamSize) else nil
 	matchId += 1
-	if not Loader.ArenaService:Build(players, matchId, nextMode, teams, withBot) then
+	if not Loader.ArenaService:Build(kept :: any, matchId, startMode) then
 		log:Warn("arena failed to build; the round will not start")
 		return false
 	end
 
-	mode = nextMode
+	mode = startMode
+	practiceKind = kind
 	table.clear(matchPlayers)
-	for _, player in players do
-		matchPlayers[player] = { player = player, status = "Alive", team = if teams then teams[player] else 0 }
+	table.clear(bots)
+	for _, seat in kept do
+		local player, bot = seat.player, seat.bot
+		if player then
+			matchPlayers[player] = { player = player, status = "Alive", team = seat.team }
+		elseif bot then
+			bots[bot.userId] = {
+				proxy = { UserId = bot.userId, Name = bot.name, DisplayName = bot.displayName, IsBot = true },
+				status = "Alive",
+				team = seat.team,
+			}
+		end
 	end
-	bot = if withBot then { userId = BotConfig.UserId, status = "Alive" } else nil
 
 	Loader.MatchmakingService:SetOpen(false)
-	setPhase("Countdown", math.max(0, countdownSeconds or RoundConfig.Phases.Countdown))
+	setPhase("Countdown", RoundConfig.Phases.Countdown)
 	return true
 end
 
 function RoundService:_cancelCountdown()
 	table.clear(matchPlayers)
-	bot = nil
+	table.clear(bots)
 	Loader.ArenaService:Teardown()
 	lobbyCooldown = TimerKit.Start(0)
 	setPhase("Lobby", 0)
@@ -312,19 +332,22 @@ function RoundService:_beginActive()
 	GameEvents.RoundStarted:Fire(matchId, self:GetPlayers())
 end
 
-function RoundService:EndRound(outcome: GameEvents.RoundOutcome, winner: Player?, winnerTeam: number?)
+-- `winnerId` names a bot that won (bots are not Players, so `winner` is nil for them).
+function RoundService:EndRound(
+	outcome: GameEvents.RoundOutcome,
+	winner: Player?,
+	winnerTeam: number?,
+	winnerId: number?
+)
 	if phase ~= "Active" then
 		return
 	end
 
 	setPhase("Ending", RoundConfig.Phases.Ending)
-	local winnerUserId = if winner then winner.UserId else nil
-	-- A duel against the bot is practice: nobody is reported as the winner to rewards, quests or streaks,
-	-- and the result screen still names who actually won.
-	if bot then
-		if outcome == "Won" and winner == nil and bot.status == "Alive" then
-			winnerUserId = bot.userId
-		end
+	local winnerUserId = if winner then winner.UserId else winnerId
+	-- A practice duel against the training bot reports nobody as the winner to rewards, quests or streaks; the
+	-- result screen still names who actually won. Bots filling a real match change nothing: it counts in full.
+	if practiceKind == "Bot" then
 		winner = nil
 	end
 	for player, entry in matchPlayers do
@@ -360,7 +383,7 @@ end
 
 function RoundService:_returnToLobby()
 	table.clear(matchPlayers)
-	bot = nil
+	table.clear(bots)
 	Loader.ArenaService:Teardown()
 	local cooldown = if GameConfig.Debug.AutoPlay
 		then 0
@@ -371,11 +394,11 @@ function RoundService:_returnToLobby()
 end
 
 function RoundService:_tick()
-	syncBot()
+	syncBots()
 	if phase == "Countdown" then
 		if
 			countHumans("Alive") == 0
-			or countStatus("Alive") < (if practice then 1 else MIN_TANKS)
+			or countStatus("Alive") < (if practiceKind == "Solo" then 1 else MIN_TANKS)
 			or (GameModes.IsTeams(mode) and #aliveTeams() < 2)
 		then
 			self:_cancelCountdown()
@@ -387,24 +410,30 @@ function RoundService:_tick()
 
 	if phase == "Active" then
 		local alive = countStatus("Alive")
+		-- Once every player has left, nobody is watching the bots play on.
+		if countHumans("Alive") == 0 and countHumans("Dead") == 0 then
+			RoundService:EndRound("Abandoned", nil)
+			return
+		end
 		if GameModes.IsTeams(mode) then
 			local teams = aliveTeams()
 			if #teams >= 2 then
 				return
 			end
 			if #teams == 1 then
-				self:EndRound("Won", firstAliveOf(teams[1]), teams[1])
+				RoundService:EndRound("Won", firstAliveOf(teams[1]), teams[1])
 				return
 			end
-		elseif alive >= (if practice then 1 else 2) then
+		elseif alive >= (if practiceKind == "Solo" then 1 else 2) then
 			return
 		end
 		if alive == 1 then
-			self:EndRound("Won", soleSurvivor())
+			local survivor, survivorId = soleSurvivor()
+			RoundService:EndRound("Won", survivor, nil, survivorId)
 		elseif countStatus("Left") == 0 or countStatus("Dead") > 0 then
-			self:EndRound("Draw", nil)
+			RoundService:EndRound("Draw", nil)
 		else
-			self:EndRound("Abandoned", nil)
+			RoundService:EndRound("Abandoned", nil)
 		end
 		return
 	end
@@ -425,8 +454,16 @@ function RoundService:Start()
 		self:Drop(player)
 	end)
 
-	GameEvents.TankDestroyed:Connect(function(victim: Player)
-		setStatus(victim, "Dead")
+	GameEvents.TankDestroyed:Connect(function(victim: any)
+		if typeof(victim) == "Instance" then
+			setStatus(victim :: Player, "Dead")
+			return
+		end
+		local entry = if type(victim) == "table" then bots[victim.UserId] else nil
+		if entry and entry.status ~= "Dead" then
+			entry.status = "Dead"
+			broadcastState()
+		end
 	end)
 
 	-- A player who disconnects must stop counting as alive, or a round whose last living

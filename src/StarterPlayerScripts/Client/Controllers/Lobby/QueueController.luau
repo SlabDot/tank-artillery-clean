@@ -173,9 +173,14 @@ local function paintSlots()
 				child:Destroy()
 			end
 		end
+		-- The template's width is the biggest a seat gets; big matches shrink every seat so the row still fits.
+		local layout = frame:FindFirstChildOfClass("UIListLayout")
+		local gap = if layout then layout.Padding.Scale else 0
+		local width = math.min(template.Size.X.Scale, (1 - gap * (total - 1)) / math.max(total, 1))
 		for index = 1, total do
 			local dot = template:Clone()
 			dot.LayoutOrder = index
+			dot.Size = UDim2.new(width, 0, template.Size.Y.Scale, template.Size.Y.Offset)
 			dot.Visible = true
 			dot.Parent = frame
 		end
@@ -230,15 +235,17 @@ local function paintSearch()
 		shownSize = queue.size
 	end
 	paintSlots()
+	-- `startsIn` counts down to the bot fill from the first queued player, so only a full lobby is a found match.
 	local startsIn = queue.startsIn
+	local found = startsIn ~= nil and queue.max > 0 and queue.size >= queue.max
 	if searchTitle then
 		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
-		searchTitle.Text = if startsIn then "MATCH FOUND" else `SEARCHING FOR PLAYERS{dots}`
-		if startsIn and not shownFound then
+		searchTitle.Text = if found then "MATCH FOUND" else `SEARCHING FOR PLAYERS{dots}`
+		if found and not shownFound then
 			UiMotion.Pop(searchTitle, 1.35)
 			Sfx.Play("UI_Pop")
 		end
-		shownFound = startsIn ~= nil
+		shownFound = found
 	end
 	if searchTime then
 		searchTime.Text = if startsIn then formatClock(startsIn - (os.clock() - queue.since)) else formatClock(os.clock() - queue.since)

@@ -6,6 +6,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 type Flavour = { part: string, cream: Color3, streak: Color3 }
 
@@ -17,6 +18,7 @@ local FLAVOURS: { Flavour } = {
 }
 local WAFER = { Color3.fromRGB(222, 170, 98), Color3.fromRGB(196, 140, 72), Color3.fromRGB(240, 200, 130) }
 local SPLAT_SECONDS = 0.7
+local SPLAT_PITCHES = { 1.12, 1, 0.88 }
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -69,6 +71,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local flavour = flavourOf(fx.flavour)
 	local center = FxDraw.At(x, y)
+	FxSound.Cue(data.weaponId, "Splat", center, SPLAT_PITCHES[fx.flavour])
 	local full = Vector3.new(radius * 1.3, radius * 0.55, 1)
 	local splat = FxKitArt.Piece("Splat", full * 0.2, flavour.cream, CFrame.new(center), SPLAT_SECONDS)
 	if splat then

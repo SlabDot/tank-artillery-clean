@@ -2,6 +2,7 @@
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local SPARKS = { Color3.fromRGB(255, 214, 80), Color3.fromRGB(255, 240, 150), Color3.fromRGB(255, 170, 40) }
 local STARS = { Color3.fromRGB(255, 222, 60), Color3.fromRGB(255, 236, 110) }
@@ -21,6 +22,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local center = FxDraw.At(x, y + radius * 0.3)
 	FxKitArt.Stars(center, STAR_COUNT, STARS, radius * 0.22, radius * 1.1, 0.7)
+	FxSound.Cue(data.weaponId, "Stars", center)
 	FxKitArt.Smoke(FxDraw.At(x, y), 6, BROWN_SMOKE, radius / 12)
 end
 

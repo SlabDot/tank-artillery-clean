@@ -11,12 +11,15 @@ StudioConfig.AutoRound = false
 StudioConfig.AutoRoundKind = "Solo"
 StudioConfig.CheckSeconds = 1
 
--- No queue wait (fill, solo fallback, lobby cooldown) runs longer than this in Studio.
+-- No queue wait (bot fill, lobby cooldown) runs longer than this in Studio.
 StudioConfig.QueueSeconds = 5
 -- Each player is put in the queue once when they join, so a playtest reaches a match without the queue zone.
 StudioConfig.QueueOnJoin = false
--- A lone player whose queue wait runs out gets a practice duel, so there is always an enemy to beat.
-StudioConfig.SoloQueueKind = "Bot"
+
+-- Acts out a match server: the waiting-for-players screen, then the round with you and bots in every other seat
+-- (there are no teleports in Studio, so a live match server is the only other way to see it).
+StudioConfig.FakeMatchServer = false
+StudioConfig.FakeMatchMode = "Duel"
 
 -- Idle turns never drop a player, so a test round survives poking at the UI.
 StudioConfig.NeverDropIdle = true

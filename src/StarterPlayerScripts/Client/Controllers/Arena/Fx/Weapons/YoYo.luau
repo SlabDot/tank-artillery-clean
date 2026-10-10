@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local OUT = 1
@@ -23,6 +24,8 @@ local SPARK_SPEED = 28
 local SPARK_LIFE = 0.5
 local FLASH_SIZE = 3
 local FLASH_SECONDS = 0.25
+local WHIRR_CUES = { [OUT] = "Out", [BACK] = "Back" }
+local HIT_PITCH = { [OUT] = 1, [BACK] = 1.25 }
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -49,10 +52,15 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local line = stringRider(info)
 	local lastX: number? = nil
 	local turned = 0
+	local whirr = if info.kind == "Skim" then WHIRR_CUES[info.variant or OUT] else nil
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			turned += position.X - (lastX or position.X)
 			lastX = position.X
+			if whirr then
+				FxSound.Cue(info.weaponId, whirr, position)
+				whirr = nil
+			end
 			local roll = if info.kind == "Skim" then -turned / radius else elapsed * FLIGHT_SPIN
 			if body then
 				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll) * FACE_TURN)
@@ -84,6 +92,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		return
 	end
 	local center = FxDraw.At(x, y)
+	FxSound.Cue(data.weaponId, "Hit", center, HIT_PITCH[fx.yoyo])
 	FxDraw.Spray(center, SPARK_COUNT, colors, SPARK_SPEED, true, SPARK_LIFE)
 	local flash = FxBlasts.GlowBall(center, FLASH_SIZE * 0.4, colors[1], FLASH_SECONDS + 0.1)
 	if flash then

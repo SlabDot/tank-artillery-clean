@@ -127,5 +127,6 @@ Packet("PartyManage", Packet.Any) -- client -> server { action = "kick" | "promo
 Packet("RequestWeaponPreview", Packet.Any) -- client -> server { weaponId }
 Packet("WeaponPreview", Packet.Any) -- server -> client { weaponId, level, shooterId, targetId, heights, tanks, shot, events = { { at, blast? , tanks? } }, duration } or { weaponId, failed }
 Packet("ResetDailyQuests", Packet.Any) -- client -> server {} (swap in new daily quests once every one is claimed)
+Packet("MatchWaiting", Packet.Any) -- server -> client (match servers) { phase = "Waiting" | "Starting" | "Leaving", mode, startsAt, seats = { { userId, name, level?, look?, team, joined } } }
 
 return {}

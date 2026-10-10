@@ -66,6 +66,9 @@ type Shell = {
 	ghost: boolean,
 	emitters: { ParticleEmitter },
 	rider: FxWeaponKits.Rider?,
+	depth: Vector3,
+	-- From the path's start to the drawn barrel's tip; fades out over MuzzleBlendSeconds.
+	muzzle: Vector3,
 }
 
 local FxShells = {}
@@ -225,8 +228,10 @@ end
 
 local function move(shell: Shell, elapsed: number)
 	local index = elapsed / STEP_SECONDS + 1
-	local position = FxArena.SamplePosition(shell.samples, index)
-	local ahead = FxArena.SamplePosition(shell.samples, index + 0.5)
+	local blend = 1 - math.clamp(elapsed / SHELL.MuzzleBlendSeconds, 0, 1)
+	local offset = shell.depth + shell.muzzle * blend * blend
+	local position = FxArena.SamplePosition(shell.samples, index) + offset
+	local ahead = FxArena.SamplePosition(shell.samples, index + 0.5) + offset
 	local heading = ahead - position
 	shell.tracer.CFrame = if heading.Magnitude > 1e-3 then CFrame.lookAt(position, ahead) else CFrame.new(position)
 	local body = shell.body
@@ -322,7 +327,8 @@ function FxShells.Launch(
 	kind: string?,
 	ghost: boolean?,
 	weaponId: any,
-	variant: number?
+	variant: number?,
+	muzzle: Vector3?
 )
 	local container = parent
 	if not container then
@@ -369,7 +375,7 @@ function FxShells.Launch(
 		light = if hidden then nil else addLight(tracer, style),
 		whistle = if look.whistle and not hidden then addWhistle(tracer, style) else nil,
 		samples = samples,
-		start = os.clock(),
+		start = FxArena.Clock(),
 		flight = flight,
 		style = style,
 		userId = userId,
@@ -378,11 +384,13 @@ function FxShells.Launch(
 			then addEmitters(tracer, style)
 			else {},
 		rider = if weaponKit and weaponKit.Ride then weaponKit.Ride(info) else nil,
+		depth = Vector3.new(0, 0, custom.depth or 0),
+		muzzle = if muzzle then (muzzle - start.Position) * Vector3.new(1, 1, 0) else Vector3.zero,
 	})
 end
 
 function FxShells.Step()
-	local now = os.clock()
+	local now = FxArena.Clock()
 	for index = #shells, 1, -1 do
 		local shell = shells[index]
 		local elapsed = now - shell.start

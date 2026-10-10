@@ -7,6 +7,7 @@ local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxVfx = require(script.Parent.Parent.FxVfx)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local SPECIAL = SceneryConfig.Fx.Special
@@ -28,6 +29,8 @@ local SPARKLE_LIFE = 0.6
 local HIT_FLASH = 4
 local HIT_SECONDS = 0.35
 local DEFAULT_SECONDS = 1.2
+local WEAPON_ID = "SpookySurprise"
+local WAIL_DELAY = 0.12
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -40,11 +43,11 @@ local function ringDots(x: number, y: number, inner: number, outer: number, seco
 	local count = FxArena.Count(RING_DOTS)
 	for index = 1, count do
 		local degrees = 360 * index / count
-		local dot = FxBlasts.GlowBall(onCircle(x, y, inner, degrees), RING_DOT_SIZE, LAVENDER, seconds + 0.1)
+		local dot = FxBlasts.GlowBall(onCircle(x, y, inner, degrees), RING_DOT_SIZE, LAVENDER, FxArena.Real(seconds) + 0.1)
 		if dot then
 			dot.Transparency = 0.2
-			FxArena.Tween(dot, seconds, { Position = onCircle(x, y, outer, degrees) }, LINEAR)
-			FxArena.Tween(dot, seconds, { Transparency = 0.7 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			FxArena.Tween(dot, FxArena.Real(seconds), { Position = onCircle(x, y, outer, degrees) }, LINEAR)
+			FxArena.Tween(dot, FxArena.Real(seconds), { Transparency = 0.7 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		end
 	end
 end
@@ -71,7 +74,7 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 	local from, to = onCircle(x, y, inner, degrees), onCircle(x, y, outer, degrees)
 	local parts = ghostFace(container, from)
 	for _, part in parts do
-		FxArena.Tween(part, seconds, { Position = part.Position + (to - from) }, LINEAR)
+		FxArena.Tween(part, FxArena.Real(seconds), { Position = part.Position + (to - from) }, LINEAR)
 	end
 	FxDraw.Later(seconds, function()
 		FxDraw.Spray(to, SPARKLE_COUNT, SPARKLES, SPARKLE_SPEED, true, SPARKLE_LIFE)
@@ -79,7 +82,7 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 			FxArena.Tween(part, SPECIAL.SpookSeconds * 0.5, { Transparency = 1 })
 		end
 	end)
-	task.delay(seconds + SPECIAL.SpookSeconds, function()
+	task.delay(FxArena.Real(seconds) + SPECIAL.SpookSeconds, function()
 		for _, part in parts do
 			part:Destroy()
 		end
@@ -87,7 +90,12 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 end
 
 local function ringWave(x: number, y: number, inner: number, outer: number, seconds: number)
-	FxVfx.Impact("SpookySurprise", FxArena.World(x, y, 0), inner, 0)
+	local centre = FxArena.World(x, y, 0)
+	FxVfx.Impact(WEAPON_ID, centre, inner, 0)
+	FxSound.Cue(WEAPON_ID, "Open", centre)
+	FxDraw.Later(WAIL_DELAY, function()
+		FxSound.Cue(WEAPON_ID, "Wail", centre)
+	end)
 	ringDots(x, y, inner, outer, seconds)
 	for _, degrees in GHOST_ANGLES do
 		ghostRider(x, y, degrees, inner, outer, seconds)
@@ -96,6 +104,7 @@ end
 
 local function edgeHit(x: number, y: number)
 	local position = FxDraw.At(x, y + 1.5)
+	FxSound.Cue(WEAPON_ID, "Chime", position)
 	local flash = FxBlasts.GlowBall(position, 1, CYAN, HIT_SECONDS + 0.1)
 	if flash then
 		flash.Transparency = 0.2

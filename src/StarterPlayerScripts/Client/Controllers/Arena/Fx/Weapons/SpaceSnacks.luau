@@ -5,6 +5,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local VIOLET = Color3.fromRGB(170, 110, 255)
@@ -28,6 +29,8 @@ local DEFAULT_STRIP_WIDTH = 10
 local FRAGMENTS = 9
 local FRAGMENT_SPEED = 24
 local PUFF_SECONDS = 0.4
+local WEAPON_ID = "SpaceSnacks"
+local STRIP_PITCH_STEP = 0.12
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -60,13 +63,14 @@ local function fadeAway(parts: { BasePart })
 end
 
 -- A glowing band on the ground with a faint column of light over it, until its wave of meteors lands.
-local function strip(x: number, width: number, seconds: number, delay: number)
+local function strip(x: number, width: number, seconds: number, delay: number, pitch: number)
 	FxDraw.Later(delay, function()
 		local container = FxDraw.Folder()
 		if not container then
 			return
 		end
 		local surface = Terrain.HeightAt(FxArena.heights, x)
+		FxSound.Cue(WEAPON_ID, "Strip", FxArena.World(x, surface, 0), pitch)
 		local band = SceneryParts.Part(
 			"SnackStrip",
 			Vector3.new(0.1, STRIP_THICKNESS, STRIP_DEPTH),
@@ -86,12 +90,13 @@ local function strip(x: number, width: number, seconds: number, delay: number)
 		FxArena.Tween(band, STRIP_POP_SECONDS, { Size = Vector3.new(width, STRIP_THICKNESS, STRIP_DEPTH) })
 		FxArena.Tween(beam, STRIP_POP_SECONDS, { Size = Vector3.new(width, BEAM_HEIGHT, BEAM_DEPTH) })
 		local parts: { BasePart } = { band, beam }
-		task.delay(math.max(seconds - delay, STRIP_POP_SECONDS), fadeAway, parts)
+		task.delay(math.max(FxArena.Real(seconds - delay), STRIP_POP_SECONDS), fadeAway, parts)
 	end)
 end
 
 local function impact(x: number, y: number)
 	local position = FxDraw.At(x, y)
+	FxSound.Cue(WEAPON_ID, "Crunch", position)
 	FxDraw.Spray(position, FRAGMENTS, CRACKER_COLORS, FRAGMENT_SPEED, false, 1.2)
 	local container = FxDraw.Folder()
 	if not container then
@@ -121,7 +126,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 			local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
 			local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
 			if x and seconds then
-				strip(x, width, seconds, (index - 1) * STRIP_STAGGER)
+				strip(x, width, seconds, (index - 1) * STRIP_STAGGER, 1 + (index - 1) * STRIP_PITCH_STEP)
 			end
 		end
 		return

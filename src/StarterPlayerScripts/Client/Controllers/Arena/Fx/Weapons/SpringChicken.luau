@@ -8,6 +8,7 @@ local FxBits = require(script.Parent.Parent.FxBits)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local GOLD = Color3.fromRGB(255, 206, 60)
@@ -28,6 +29,7 @@ local FEATHER_SPEED = 24
 local FEATHER_LIFE = 1.6
 local FEATHER_GRAVITY = SceneryConfig.Fx.Debris.Gravity * 0.12
 local FLASH_SECONDS = 0.35
+local BOUNCE_PITCH_STEP = 0.15
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -97,6 +99,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			while lit < #times and elapsed >= times[lit + 1] do
 				lit += 1
+				FxSound.Cue(info.weaponId, "Bounce", position, 1 + (lit - 1) * BOUNCE_PITCH_STEP)
 				local feather = SceneryParts.Part("Feather", FEATHER_SIZE, GOLD, CFrame.new(position), folder, {
 					material = Enum.Material.Neon,
 				})

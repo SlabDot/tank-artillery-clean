@@ -5,6 +5,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local OLIVE = Color3.fromRGB(92, 104, 64)
@@ -15,6 +16,10 @@ local SHELL_WIDTH = 0.8
 local LASER_HEIGHT = 40
 local LASER_WIDTH = 0.25
 local LASER_FADE_SECONDS = 0.15
+local WEAPON_ID = "WarthogRun"
+-- The lock beeps step across the lasers so they read as a sweep instead of one chord.
+local LOCK_GAP = 0.1
+local LOCK_PITCH_STEP = 0.06
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -34,12 +39,16 @@ local function bomb(): Model
 end
 
 -- A red targeting laser over each spot the run will hit, until the shell gets there.
-local function laser(x: number, seconds: number)
+local function laser(x: number, seconds: number, index: number)
 	local container = FxDraw.Folder()
 	if not container then
 		return
 	end
 	local surface = Terrain.HeightAt(FxArena.heights, x)
+	local ground = FxDraw.At(x, surface)
+	FxDraw.Later((index - 1) * LOCK_GAP, function()
+		FxSound.Cue(WEAPON_ID, "Lock", ground, 1 + (index - 1) * LOCK_PITCH_STEP)
+	end)
 	local beam = SceneryParts.Part(
 		"WarthogLaser",
 		Vector3.new(LASER_WIDTH, LASER_HEIGHT, LASER_WIDTH),
@@ -67,11 +76,11 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	if type(marks) ~= "table" then
 		return
 	end
-	for _, row in marks do
+	for index, row in marks do
 		local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
 		local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
 		if x and seconds then
-			laser(x, seconds)
+			laser(x, seconds, index)
 		end
 	end
 end

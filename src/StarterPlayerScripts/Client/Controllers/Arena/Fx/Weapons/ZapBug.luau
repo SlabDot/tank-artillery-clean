@@ -7,6 +7,7 @@ local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local CHAIN_SECONDS = WeaponConfig.Visuals.ChainSeconds
 local CYAN = Color3.fromRGB(110, 235, 255)
@@ -17,6 +18,7 @@ local ARC_WIDTH = 1.2
 local FLICKERS = 4
 local SPARK_SIZE = 4
 local HULL_LIFT = 1.5
+local CRACKLE_DELAY = 0.12
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -33,6 +35,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		Finish = function(position: Vector3)
 			FxDraw.Spray(position, 6, { CYAN, WHITE }, 8, true, 0.4)
 			FxKitArt.Puff(position, 4, FIZZLE_SMOKE, 0.5)
+			FxSound.Cue(info.weaponId, "Fizzle", position)
 		end,
 	}
 end
@@ -52,7 +55,8 @@ local function spark(position: Vector3)
 end
 
 -- One thick arc, redrawn with fresh jitter a few times so it flickers.
-local function arc(from: Vector3, to: Vector3)
+local function arc(weaponId: any, from: Vector3, to: Vector3)
+	FxSound.Cue(weaponId, "Chain", to)
 	local each = CHAIN_SECONDS / FLICKERS
 	for index = 0, FLICKERS - 1 do
 		FxDraw.Later(index * each, function()
@@ -61,6 +65,7 @@ local function arc(from: Vector3, to: Vector3)
 	end
 	FxDraw.Later(CHAIN_SECONDS * 0.5, function()
 		spark(to)
+		FxSound.Cue(weaponId, "Crackle", to)
 	end)
 end
 
@@ -73,7 +78,11 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	if type(hit) == "table" then
 		local x, y = FxDraw.Number(hit[1]), FxDraw.Number(hit[2])
 		if x and y then
-			spark(FxDraw.At(x, y))
+			local position = FxDraw.At(x, y)
+			spark(position)
+			FxDraw.Later(CRACKLE_DELAY, function()
+				FxSound.Cue(data.weaponId, "Crackle", position)
+			end)
 		end
 	end
 	local chain = fx.chain
@@ -81,7 +90,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		local x1, y1 = FxDraw.Number(chain[1]), FxDraw.Number(chain[2])
 		local x2, y2 = FxDraw.Number(chain[3]), FxDraw.Number(chain[4])
 		if x1 and y1 and x2 and y2 then
-			arc(FxDraw.At(x1, y1 + HULL_LIFT), FxDraw.At(x2, y2 + HULL_LIFT))
+			arc(data.weaponId, FxDraw.At(x1, y1 + HULL_LIFT), FxDraw.At(x2, y2 + HULL_LIFT))
 		end
 	end
 end

@@ -7,6 +7,7 @@ local FxArena = require(script.Parent.FxArena)
 local FxGhosts = require(script.Parent.FxGhosts)
 local FxQuality = require(script.Parent.FxQuality)
 local FxVfx = require(script.Parent.FxVfx)
+local FxWeaponKits = require(script.Parent.FxWeaponKits)
 local SceneryParts = require(script.Parent.SceneryParts)
 
 local FX = SceneryConfig.Fx
@@ -25,6 +26,7 @@ local STEP_SECONDS = ArenaConfig.SimStep * ArenaConfig.SampleEvery
 
 type KindLook = { scale: number, trail: boolean, whistle: boolean, emitters: boolean }
 
+local NO_LOOK: FxWeaponKits.Look = {}
 local DEFAULT_LOOK: KindLook = { scale = 1, trail = true, whistle = true, emitters = true }
 local RESTING_LOOK: KindLook = { scale = 1.35, trail = false, whistle = false, emitters = false }
 local SHARD_LOOK: KindLook = { scale = 0.6, trail = true, whistle = false, emitters = false }
@@ -63,6 +65,7 @@ type Shell = {
 	userId: number,
 	ghost: boolean,
 	emitters: { ParticleEmitter },
+	rider: FxWeaponKits.Rider?,
 }
 
 local FxShells = {}
@@ -70,7 +73,7 @@ local FxShells = {}
 local shells: { Shell } = {}
 local parent: Folder? = nil
 
-local function addTrail(tracer: Part, style: FxArena.Style)
+local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	local top = Instance.new("Attachment")
 	top.Name = "TrailTop"
 	top.Position = Vector3.new(0, style.trailWidth / 2, 0)
@@ -86,7 +89,8 @@ local function addTrail(tracer: Part, style: FxArena.Style)
 	trail.LightEmission = 1
 	trail.FaceCamera = true
 	trail.MinLength = 0.1
-	trail.Color = ColorSequence.new(style.color:Lerp(WHITE, 0.4), style.color:Lerp(style.smoke, 0.7))
+	local tint = color or style.color
+	trail.Color = ColorSequence.new(tint:Lerp(WHITE, 0.4), tint:Lerp(style.smoke, 0.7))
 	trail.Transparency = FxArena.Fade(0.05, 1)
 	trail.WidthScale = FxArena.Fade(1, 0)
 	trail.Parent = tracer
@@ -170,6 +174,14 @@ local function lookOf(kind: string?, samples: { { number } }): KindLook
 end
 
 local function finish(shell: Shell)
+	local rider = shell.rider
+	if rider and rider.Finish then
+		local last = shell.samples[#shell.samples]
+		local ok, err = pcall(rider.Finish, FxArena.World(last[1], last[2], 0))
+		if not ok then
+			warn("[FxShells] weapon kit Finish failed:", err)
+		end
+	end
 	shell.tracer.Transparency = 1
 	if shell.body then
 		shell.body:Destroy()
@@ -230,22 +242,70 @@ local function move(shell: Shell, elapsed: number)
 	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)
+	local rider = shell.rider
+	if rider and rider.Step then
+		local ok, err = pcall(rider.Step, elapsed, position, body)
+		if not ok then
+			warn("[FxShells] weapon kit Step failed:", err)
+			rider.Step = nil
+		end
+	end
+end
+
+local function tintBody(body: Model, color: Color3)
+	for _, part in body:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Color = color
+		end
+	end
+end
+
+local function modelSource(names: { string }): Model?
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
+	if not models then
+		return nil
+	end
+	for _, name in names do
+		local source = models:FindFirstChild(name)
+		if source and source:IsA("Model") then
+			return source
+		end
+	end
+	return nil
 end
 
 -- The weapon's authored model flies in place of the glowing blob; the blob stays as an invisible carrier for
--- the trail, light and emitters.
-local function weaponBody(weaponId: any, studs: number, container: Instance): (Model?, number?)
-	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
-	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
-	local source = if type(weaponId) == "string" and models then models:FindFirstChild(weaponId) else nil
-	if not source or not source:IsA("Model") then
+-- the trail, light and emitters. A kit can name another model, build one, or tint it.
+local function weaponBody(
+	weaponId: any,
+	kind: string?,
+	look: FxWeaponKits.Look,
+	studs: number,
+	container: Instance
+): (Model?, number?)
+	if type(weaponId) ~= "string" then
 		return nil, nil
 	end
-	local body = source:Clone()
+	local source: Model? = nil
+	local body: Model? = nil
+	if look.build then
+		body = look.build()
+	else
+		local names = if look.model then { look.model } else { `{weaponId}_{kind or ""}`, weaponId }
+		source = modelSource(names)
+		body = if source then source:Clone() else nil
+	end
+	if not body then
+		return nil, nil
+	end
+	if look.tint then
+		tintBody(body, look.tint)
+	end
 	local extents = body:GetExtentsSize()
 	body:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
 	body.Parent = container
-	local nose = source:GetAttribute(NOSE_ATTRIBUTE)
+	local nose = (source or body):GetAttribute(NOSE_ATTRIBUTE)
 	return body, if type(nose) == "number" then math.rad(nose) else nil
 end
 
@@ -261,24 +321,42 @@ function FxShells.Launch(
 	style: FxArena.Style,
 	kind: string?,
 	ghost: boolean?,
-	weaponId: any
+	weaponId: any,
+	variant: number?
 )
 	local container = parent
 	if not container then
 		return
 	end
 	local look = lookOf(kind, samples)
-	local width = style.size * look.scale
-	local stretch = if look.trail then SHELL.Stretch else 1
+	local weaponKit = FxWeaponKits.For(weaponId)
+	local first, last = samples[1], samples[#samples]
+	local info: FxWeaponKits.ShellInfo = {
+		weaponId = weaponId,
+		kind = kind or "Shell",
+		variant = variant,
+		samples = samples,
+		flight = flight,
+		style = style,
+		resting = first[1] == last[1] and first[2] == last[2],
+	}
+	local custom = if weaponKit and weaponKit.Look then weaponKit.Look(info) or NO_LOOK else NO_LOOK
+	local hidden = custom.hidden == true
+	local trail = if custom.trail ~= nil then custom.trail else look.trail
+	local width = style.size * look.scale * (custom.scale or 1)
+	local stretch = if trail then SHELL.Stretch else 1
 	local size = Vector3.new(width, width, width * stretch)
 	local start = CFrame.new(FxArena.SamplePosition(samples, 1))
 	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.Neon })
-	local kit = if look.trail then FxVfx.ShellKit(weaponId, width * MODEL_SIZE, start, container) else nil
-	if look.trail and not kit then
-		addTrail(tracer, style)
+	local kit = if trail and not hidden then FxVfx.ShellKit(weaponId, width * MODEL_SIZE, start, container) else nil
+	if trail and not kit and not hidden then
+		addTrail(tracer, style, custom.trailColor)
 	end
-	local body, nose = weaponBody(weaponId, width * MODEL_SIZE, container)
-	if body then
+	local body, nose = nil, nil
+	if not hidden then
+		body, nose = weaponBody(weaponId, kind, custom, width * MODEL_SIZE, container)
+	end
+	if body or hidden then
 		tracer.Transparency = 1
 	end
 	table.insert(shells, {
@@ -286,17 +364,20 @@ function FxShells.Launch(
 		body = body,
 		kit = kit,
 		nose = nose,
-		tumble = FxArena.rng:NextNumber(-TUMBLE_SPEED, TUMBLE_SPEED),
+		tumble = custom.spin or FxArena.rng:NextNumber(-TUMBLE_SPEED, TUMBLE_SPEED),
 		mesh = tracer:FindFirstChildOfClass("SpecialMesh") :: SpecialMesh,
-		light = addLight(tracer, style),
-		whistle = if look.whistle then addWhistle(tracer, style) else nil,
+		light = if hidden then nil else addLight(tracer, style),
+		whistle = if look.whistle and not hidden then addWhistle(tracer, style) else nil,
 		samples = samples,
 		start = os.clock(),
 		flight = flight,
 		style = style,
 		userId = userId,
 		ghost = ghost == true,
-		emitters = if look.emitters and not kit then addEmitters(tracer, style) else {},
+		emitters = if look.emitters and custom.emitters ~= false and not kit and not hidden
+			then addEmitters(tracer, style)
+			else {},
+		rider = if weaponKit and weaponKit.Ride then weaponKit.Ride(info) else nil,
 	})
 end
 

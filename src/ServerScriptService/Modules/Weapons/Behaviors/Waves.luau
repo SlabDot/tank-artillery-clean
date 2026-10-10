@@ -1,0 +1,82 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local PlanCore = require(script.Parent.Parent.PlanCore)
+
+type Ctx = PlanCore.Ctx
+type Shot = Ballistics.Shot
+
+local function fallSeconds(height: number): number
+	local speed, gravity = WeaponConfig.DropSpeed, ArenaConfig.Gravity
+	return (-speed + math.sqrt(speed * speed + 2 * gravity * height)) / gravity
+end
+
+-- A `slant` tune drifts each strike sideways as it falls, starting upwind of its spot so it still lands on it.
+local function strike(ctx: Ctx, x: number, wave: number)
+	if not PlanCore.Inside(x) then
+		return
+	end
+	local tune = ctx.tune
+	local slant = tune.slant or 0
+	local startX = x - slant * fallSeconds(tune.height)
+	if not PlanCore.Inside(startX) then
+		startX, slant = x, 0
+	end
+	local options = PlanCore.Drop(ctx, startX, PlanCore.Surface(ctx, x) + tune.height)
+	options.vx = slant
+	PlanCore.Fly(ctx, options, "Drop", PlanCore.ImpactFn(tune.share), wave)
+end
+
+-- Wave after wave across the whole marked area, every other wave offset by half a gap.
+local function sweep(inner: Ctx, centre: number)
+	local tune = inner.tune
+	for wave = 0, tune.waves - 1 do
+		local stagger = if wave % 2 == 1 then tune.spacing / 2 else 0
+		for index = 0, tune.perWave - 1 do
+			local x = centre + (index - (tune.perWave - 1) / 2) * tune.spacing + stagger
+			PlanCore.At(inner, tune.delay + wave * tune.waveGap + index * tune.dropGap, function()
+				strike(inner, x, wave + 1)
+			end)
+		end
+	end
+end
+
+-- One strip per wave, left to right; the strips show on the ground (harmlessly) until their wave lands.
+local function strips(inner: Ctx, centre: number, restX: number, restY: number)
+	local tune = inner.tune
+	local marks = {}
+	for wave = 0, tune.waves - 1 do
+		local stripX = centre + (wave - (tune.waves - 1) / 2) * tune.stripGap
+		local start = tune.delay + wave * tune.waveGap
+		table.insert(marks, { stripX, start + (tune.perWave - 1) * tune.dropGap + fallSeconds(tune.height) })
+		for index = 0, tune.perWave - 1 do
+			local x = stripX + (index - (tune.perWave - 1) / 2) * tune.spacing
+			PlanCore.At(inner, start + index * tune.dropGap, function()
+				strike(inner, x, wave + 1)
+			end)
+		end
+	end
+	PlanCore.Blast(inner, {
+		x = restX,
+		y = restY,
+		shape = "Single",
+		radiusMul = 0,
+		craterMul = 0,
+		effect = "None",
+		fx = { marks = marks, markWidth = tune.spacing * (tune.perWave - 1) + inner.weapon.radius },
+	})
+end
+
+return function(ctx: Ctx)
+	PlanCore.Fly(ctx, PlanCore.Muzzle(ctx), "Marker", function(inner: Ctx, shot: Shot)
+		if inner.tune.stripGap then
+			local x, y = PlanCore.Rest(inner, shot)
+			strips(inner, shot.impactX, x, y)
+		else
+			sweep(inner, shot.impactX)
+		end
+	end)
+end

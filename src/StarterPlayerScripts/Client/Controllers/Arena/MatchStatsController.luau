@@ -209,6 +209,7 @@ local function bind(): boolean
 	modeLabel = if mode then label(mode, "info_text") else nil
 	local close = background:FindFirstChild("close")
 	if close and close:IsA("GuiButton") then
+		UiMotion.Button(close)
 		janitor:Add(close.Activated:Connect(function()
 			MatchStatsController:Close()
 		end), "Disconnect")

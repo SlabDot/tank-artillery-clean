@@ -8,6 +8,7 @@ local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local BlastOps = require(script.Parent.BlastOps)
+local GroundMotion = require(script.Parent.GroundMotion)
 
 local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4
@@ -17,7 +18,9 @@ local MAX_BUBBLE_DAMAGE = 3
 export type SimTank =
 	{ userId: number, team: number, x: number, y: number, health: number, armor: number, alive: boolean }
 
-export type Projectile = { samples: { { number } }, flightSeconds: number, delay: number, kind: string }
+-- `variant` tells clients which look a projectile gets among its siblings (scoop flavour, wheel colour, ...).
+export type Projectile =
+	{ samples: { { number } }, flightSeconds: number, delay: number, kind: string, variant: number? }
 
 -- `pickup` removes a collected bubble from the field; `repair` heals the shooter at that moment.
 export type Op = {
@@ -162,16 +165,23 @@ function PlanCore.Direction(shot: Ballistics.Shot, fallback: number): number
 	return if fallback >= 90 then -1 else 1
 end
 
-function PlanCore.Record(ctx: Ctx, samples: { { number } }, kind: string): Projectile
-	local projectile = { samples = samples, flightSeconds = Ballistics.Duration(samples), delay = ctx.now, kind = kind }
+function PlanCore.Record(ctx: Ctx, samples: { { number } }, kind: string, variant: number?): Projectile
+	local projectile = {
+		samples = samples,
+		flightSeconds = Ballistics.Duration(samples),
+		delay = ctx.now,
+		kind = kind,
+		variant = variant,
+	}
 	table.insert(ctx.projectiles, projectile)
 	return projectile
 end
 
 -- Records a ground path and calls `done` when clients finish drawing it.
-function PlanCore.Follow(ctx: Ctx, samples: { { number } }, kind: string, done: () -> ())
-	local projectile = PlanCore.Record(ctx, samples, kind)
+function PlanCore.Follow(ctx: Ctx, samples: { { number } }, kind: string, done: () -> (), variant: number?): Projectile
+	local projectile = PlanCore.Record(ctx, samples, kind, variant)
 	PlanCore.At(ctx, projectile.flightSeconds, done)
+	return projectile
 end
 
 local function pickUp(ctx: Ctx, object: Field.Object, at: number)
@@ -234,11 +244,17 @@ local function watchLanding(
 	PlanCore.At(ctx, landAt(ctx, projectile), land)
 end
 
-function PlanCore.Fly(ctx: Ctx, options: Ballistics.FlyOptions, kind: string, onLand: LandFn): Projectile
+function PlanCore.Fly(
+	ctx: Ctx,
+	options: Ballistics.FlyOptions,
+	kind: string,
+	onLand: LandFn,
+	variant: number?
+): Projectile
 	options.targets = PlanCore.Targets(ctx)
 	attachField(ctx, options, ctx.now)
 	local shot = Ballistics.Fly(ctx.heights, options)
-	local projectile = PlanCore.Record(ctx, shot.samples, kind)
+	local projectile = PlanCore.Record(ctx, shot.samples, kind, variant)
 	watchLanding(ctx, projectile, options, shot, onLand)
 	return projectile
 end
@@ -348,6 +364,93 @@ function PlanCore.Impact(ctx: Ctx, shot: Ballistics.Shot, share: number?, extra:
 		spec.x, spec.y = PlanCore.OnHull(ctx, shot.hitId, shot.impactX, shot.impactY)
 	end
 	PlanCore.Blast(ctx, spec)
+end
+
+function PlanCore.ImpactFn(share: number?, extra: BlastSpec?): LandFn
+	return function(ctx: Ctx, shot: Ballistics.Shot)
+		PlanCore.Impact(ctx, shot, share, if extra then table.clone(extra) else nil)
+	end
+end
+
+function PlanCore.Inside(x: number): boolean
+	return x >= 0 and x <= Terrain.Width()
+end
+
+-- Where a landed shell rests: on the hull of the tank it hit, or on the ground.
+function PlanCore.Rest(ctx: Ctx, shot: Ballistics.Shot): (number, number)
+	if shot.kind == "Tank" then
+		return PlanCore.OnHull(ctx, shot.hitId, shot.impactX, shot.impactY)
+	end
+	local x = math.clamp(shot.impactX, 0, Terrain.Width())
+	return x, math.max(shot.impactY, PlanCore.Surface(ctx, x))
+end
+
+-- Anything but a clean ground landing just blows where it stopped; returns whether it landed on the ground.
+function PlanCore.Grounded(ctx: Ctx, shot: Ballistics.Shot, share: number?): boolean
+	if shot.kind == "Terrain" then
+		return true
+	end
+	PlanCore.Impact(ctx, shot, share)
+	return false
+end
+
+function PlanCore.Line(fromX: number, fromY: number, toX: number, toY: number, seconds: number): { { number } }
+	local steps = math.max(1, math.ceil(seconds / Ballistics.SampleSeconds))
+	local samples = {}
+	for index = 0, steps do
+		local t = index / steps
+		table.insert(samples, { fromX + (toX - fromX) * t, fromY + (toY - fromY) * t })
+	end
+	return samples
+end
+
+function PlanCore.Skim(ctx: Ctx, x: number, dir: number, distance: number, speed: number): GroundMotion.Path
+	return GroundMotion.Skim(ctx.heights, {
+		x = x,
+		dir = dir,
+		distance = distance,
+		speed = speed,
+		targets = PlanCore.Targets(ctx),
+	})
+end
+
+function PlanCore.PathEnd(ctx: Ctx, path: GroundMotion.Path, share: number?, bonus: number?)
+	PlanCore.Blast(ctx, { x = path.endX, y = path.endY, share = share, bonus = bonus, directId = path.hitId })
+end
+
+-- Opens the ground along a path while something travels it (from now): every `stride` samples a harmless blast that only
+-- carves `circlesAt` for the samples passed, so the tunnel grows behind it instead of appearing at the end. Circles are
+-- worked out when each step runs, against the ground as it is then.
+function PlanCore.Dig(
+	ctx: Ctx,
+	samples: { { number } },
+	stride: number,
+	circlesAt: (x: number, y: number) -> { { number } }
+)
+	local from = 1
+	while from <= #samples do
+		local upto = math.min(from + stride - 1, #samples)
+		local first, last = from, upto
+		PlanCore.At(ctx, (upto - 1) * Ballistics.SampleSeconds, function()
+			local carves = {}
+			for index = first, last do
+				for _, circle in circlesAt(samples[index][1], samples[index][2]) do
+					table.insert(carves, circle)
+				end
+			end
+			local point = samples[last]
+			PlanCore.Blast(ctx, {
+				x = point[1],
+				y = point[2],
+				share = 0,
+				radiusMul = 0,
+				craterMul = 0,
+				effect = "None",
+				carves = carves,
+			})
+		end)
+		from = upto + 1
+	end
 end
 
 function PlanCore.Pull(ctx: Ctx, pull: BlastOps.Pull)

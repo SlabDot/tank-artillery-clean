@@ -257,7 +257,8 @@ function FxBlasts.Blast(
 	crater: number,
 	style: FxArena.Style,
 	delay: number,
-	mound: boolean?
+	mound: boolean?,
+	accent: number?
 )
 	local behavior = behaviorOf(style)
 	-- A cone's fire is drawn from the barrel by FxFlame, and a fizzled shot has nothing to show.
@@ -273,22 +274,27 @@ function FxBlasts.Blast(
 		hollowPuff(position, radius, crater, style.color, delay)
 		return
 	end
+	local share = accent or 1
+	local full = share >= 1
+	local burst = radius * share
 	local look = FxExplosionStyle.For(FxArena.lastShooter, style.color, BLAST.FireballHot)
-	local authored = FxVfx.Explosion(look.explosion.id, position, radius, delay)
+	local authored = FxVfx.Explosion(look.explosion.id, position, burst, delay)
 	if not authored then
-		fireball(position, radius, look.color, delay, look.hot)
+		fireball(position, burst, look.color, delay, look.hot)
+	end
+	if full then
+		FxLabels.Ring(position, {
+			from = radius * 0.4,
+			to = radius * 3.6,
+			color = look.ring,
+			seconds = BLAST.RingSeconds,
+			thickness = BLAST.RingStroke,
+			delay = delay,
+		})
 	end
 	FxLabels.Ring(position, {
-		from = radius * 0.4,
-		to = radius * 3.6,
-		color = look.ring,
-		seconds = BLAST.RingSeconds,
-		thickness = BLAST.RingStroke,
-		delay = delay,
-	})
-	FxLabels.Ring(position, {
-		from = radius * 0.3,
-		to = radius * 2.4,
+		from = burst * 0.3,
+		to = burst * 2.4,
 		color = WHITE,
 		seconds = BLAST.RingSeconds * 0.6,
 		thickness = BLAST.RingStroke * 0.6,
@@ -296,9 +302,9 @@ function FxBlasts.Blast(
 	})
 	chunks(position, radius, crater)
 	local scale = radius / 12
-	dust(position, scale)
-	smoke(position, scale, BLAST.SmokePuffs, look.smoke)
-	if not authored then
+	dust(position, scale * share)
+	smoke(position, scale * share, math.ceil(BLAST.SmokePuffs * share), look.smoke)
+	if not authored and full then
 		embers(position, look.sparks)
 		FxExplosionStyle.Glyphs(position, radius, look, delay)
 	end

@@ -1,39 +1,17 @@
 --!strict
-local FamilyAir = require(script.Parent.FamilyAir)
-local FamilyCluster = require(script.Parent.FamilyCluster)
-local FamilyGround = require(script.Parent.FamilyGround)
 local PlanCore = require(script.Parent.PlanCore)
 
-local BEHAVIORS: { [string]: (PlanCore.Ctx) -> () } = {
-	Impact = FamilyAir.Impact,
-	Spread = FamilyAir.Spread,
-	Sequence = FamilyAir.Sequence,
-	Mound = FamilyAir.Mound,
-	Float = FamilyAir.Float,
-	Bounce = FamilyAir.Bounce,
-	Pierce = FamilyAir.Pierce,
-	Seeker = FamilyAir.Seeker,
-	Splitter = FamilyAir.Splitter,
-	Cone = FamilyAir.Cone,
-	Roller = FamilyGround.Roller,
-	YoYo = FamilyGround.YoYo,
-	Zipper = FamilyGround.Zipper,
-	Burrow = FamilyGround.Burrow,
-	Wheels = FamilyGround.Wheels,
-	Drill = FamilyGround.Drill,
-	Bore = FamilyGround.Bore,
-	Breach = FamilyGround.Breach,
-	Bloom = FamilyCluster.Bloom,
-	Quills = FamilyCluster.Quills,
-	Sticky = FamilyCluster.Sticky,
-	Pull = FamilyCluster.Pull,
-	Drops = FamilyCluster.Drops,
-	Shower = FamilyCluster.Shower,
-	Waves = FamilyCluster.Waves,
-	Mines = FamilyCluster.Mines,
-	Chain = FamilyCluster.Chain,
-	Ring = FamilyCluster.Ring,
-}
+type BehaviorFn = (PlanCore.Ctx) -> ()
+
+local DEFAULT_BEHAVIOR = "Impact"
+
+-- Every module in Behaviors is one behaviour, named after the file; WeaponConfig picks one per weapon.
+local BEHAVIORS: { [string]: BehaviorFn } = {}
+for _, module in script.Parent.Behaviors:GetChildren() do
+	if module:IsA("ModuleScript") then
+		BEHAVIORS[module.Name] = require(module) :: any
+	end
+end
 
 local ShotPlan = {}
 
@@ -53,7 +31,7 @@ end
 -- Simulates the whole shot on copies of the ground and tanks. The result is a timeline the server replays for real.
 function ShotPlan.Build(input: PlanCore.Input): PlanCore.Plan
 	local ctx = PlanCore.New(input)
-	local behavior = BEHAVIORS[input.weapon.behavior] or FamilyAir.Impact
+	local behavior = BEHAVIORS[input.weapon.behavior] or BEHAVIORS[DEFAULT_BEHAVIOR]
 	behavior(ctx)
 	local plan = PlanCore.Run(ctx)
 	if not hasBlast(plan) then

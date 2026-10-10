@@ -27,9 +27,31 @@ WeaponRangeConfig.PowerSteps = 12
 WeaponRangeConfig.PlansPerFrame = 12
 -- Score per point of damage on the dummy, and the penalty per point the shooter takes, so it never self-hits.
 WeaponRangeConfig.DamageWeight = 10
-WeaponRangeConfig.SelfHitWeight = 20
+WeaponRangeConfig.SelfHitWeight = 60
 -- Penalty per stud the shot climbs, so among equal hits the flatter one wins and stays in the camera's frame.
 WeaponRangeConfig.HeightWeight = 0.3
+-- Score per stage of the weapon's trick the shot shows (extra projectiles, bounces, real blasts), capped, so a bouncer
+-- bounces and a roller rolls instead of just hitting the dummy. A bounce is a dip within TouchStuds of the ground.
+WeaponRangeConfig.StageWeight = 120
+WeaponRangeConfig.MaxStages = 8
+WeaponRangeConfig.TouchStuds = 1.5
+-- Penalty per stud the shot goes past either end of the drawn strip.
+WeaponRangeConfig.OffStripWeight = 15
+-- Per weapon: where the dummy stands (`targetX`, else TargetX) and its own `stageWeight`. Short reach weapons need the
+-- dummy close; weapons that travel after landing need room to do it.
+WeaponRangeConfig.Setups = {
+	DragonSneeze = { targetX = 246 },
+	YoYo = { targetX = 262 },
+	TickTock = { targetX = 282 },
+	DonutDash = { targetX = 282 },
+	SpringChicken = { targetX = 288 },
+	WheelieTrio = { targetX = 290 },
+	DirtShark = { targetX = 286 },
+	PiggyPlunge = { targetX = 284, stageWeight = 400 },
+	ZippyZipper = { targetX = 284 },
+	SteelStampede = { targetX = 284 },
+	SpookySurprise = { targetX = 262 },
+} :: { [string]: { targetX: number?, stageWeight: number? } }
 WeaponRangeConfig.RequestGap = 0.2
 WeaponRangeConfig.RequestTries = 3
 WeaponRangeConfig.RetrySeconds = 4
@@ -54,7 +76,7 @@ WeaponRangeConfig.FitMargin = 1.15
 -- edges); the shot is framed into it.
 WeaponRangeConfig.ClearRegion = { Left = 0.31, Right = 0.97, Top = 0.1, Bottom = 0.68 }
 WeaponRangeConfig.MinDistance = 48
-WeaponRangeConfig.MaxDistance = 80
+WeaponRangeConfig.MaxDistance = 125
 WeaponRangeConfig.FitSeconds = 0.8
 -- The dummy is knocked back this far per point of damage (capped) and flashes.
 WeaponRangeConfig.KnockPerDamage = 0.03
@@ -70,6 +92,8 @@ WeaponRangeConfig.FlashColor = Color3.fromRGB(255, 80, 60)
 WeaponRangeConfig.Showcase = {
 	Yaw = -35,
 	BarrelAngle = 22,
+	-- Degrees the camera looks down on the tank; the range's own view is nearly level, which sat it at track height.
+	Pitch = 24,
 	ClearRegion = { Left = 0.33, Right = 0.97, Top = 0.06, Bottom = 0.7 },
 	Padding = 1.5,
 	MinDistance = 10,
@@ -78,6 +102,18 @@ WeaponRangeConfig.Showcase = {
 	TurnSpeed = 14,
 	ReturnDelay = 2.5,
 	ReturnSpeed = 3,
+	-- Entering the tab, the tank turns from side-on into its showcase angle at ReturnSpeed; leaving, it turns back
+	-- side-on over UnturnSeconds.
+	UnturnSeconds = 0.6,
+	-- A new skin drives in along the dirt strip: the old tank turns side-on (over TurnShare of the drive out) and
+	-- drives off to the right, then the new one drives in from the left, brakes in the middle and turns back to the
+	-- showcase angle at ReturnSpeed. Tracks turn and the hull leans with the speed. The strip runs from DrawFrom to
+	-- DrawTo, so DriveInDistance keeps the new tank on the ground (ShooterX - DrawFrom).
+	DriveOutDistance = 40,
+	DriveInDistance = 24,
+	DriveOutSeconds = 0.8,
+	DriveInSeconds = 1.0,
+	TurnShare = 0.5,
 }
 
 -- The lobby's depth of field is tuned for the close lobby camera and would blur the whole range, so while the range

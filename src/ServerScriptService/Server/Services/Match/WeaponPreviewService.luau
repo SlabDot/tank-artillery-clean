@@ -65,8 +65,16 @@ local function newTank(userId: number, x: number, heights: Terrain.Heights): Pla
 	}
 end
 
-local function freshTanks(heights: Terrain.Heights): { PlanCore.SimTank }
-	return { newTank(RANGE.ShooterId, RANGE.ShooterX, heights), newTank(RANGE.TargetId, RANGE.TargetX, heights) }
+local function targetX(weaponId: string): number
+	local setup = RANGE.Setups[weaponId]
+	return if setup and setup.targetX then setup.targetX else RANGE.TargetX
+end
+
+local function freshTanks(heights: Terrain.Heights, weaponId: string): { PlanCore.SimTank }
+	return {
+		newTank(RANGE.ShooterId, RANGE.ShooterX, heights),
+		newTank(RANGE.TargetId, targetX(weaponId), heights),
+	}
 end
 
 local function view(tank: PlanCore.SimTank): { [string]: any }
@@ -96,7 +104,7 @@ local function planInput(weapon: WeaponConfig.Weapon, level: number, angle: numb
 	return {
 		weapon = leveled,
 		heights = heights,
-		tanks = freshTanks(heights),
+		tanks = freshTanks(heights, weapon.id),
 		wind = RANGE.Wind,
 		shooterId = RANGE.ShooterId,
 		shooterTeam = 1,
@@ -115,7 +123,7 @@ end
 -- clients would have been sent at each moment.
 local function replay(input: PlanCore.Input, plan: PlanCore.Plan): ({ Timeline }, number, number)
 	local heights = table.clone(input.heights)
-	local tanks = freshTanks(heights)
+	local tanks = freshTanks(heights, input.weapon.id)
 	local blastTotal = 0
 	for _, op in plan.ops do
 		if op.blast then
@@ -174,16 +182,57 @@ local function replay(input: PlanCore.Input, plan: PlanCore.Plan): ({ Timeline }
 	return events, dealt, selfHurt
 end
 
-local function closest(plan: PlanCore.Plan): number
-	local aimY = Terrain.HeightAt(heightsOnce(), RANGE.TargetX) + TankConfig.BodySize.Y / 2
+local function closest(plan: PlanCore.Plan, x: number): number
+	local aimY = Terrain.HeightAt(heightsOnce(), x) + TankConfig.BodySize.Y / 2
 	local best = math.huge
 	for _, op in plan.ops do
 		local blast = op.blast
 		if blast then
-			best = math.min(best, math.sqrt((blast.x - RANGE.TargetX) ^ 2 + (blast.y - aimY) ^ 2))
+			best = math.min(best, math.sqrt((blast.x - x) ^ 2 + (blast.y - aimY) ^ 2))
 		end
 	end
 	return best
+end
+
+-- Times a shell bottomed out on the ground and flew on: a bounce.
+local function touches(samples: { { number } }): number
+	local heights = heightsOnce()
+	local count = 0
+	for index = 2, #samples - 1 do
+		local before, here, after = samples[index - 1][2], samples[index][2], samples[index + 1][2]
+		local near = here - Terrain.HeightAt(heights, samples[index][1]) <= RANGE.TouchStuds
+		if near and before > here and after > here then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- How much of the weapon's trick the shot shows: every projectile after the first (rolls, splits, drops, wheels), every
+-- bounce and every real blast. Without this the search always picks a plain direct hit.
+local function stages(plan: PlanCore.Plan): number
+	local count = math.max(0, #plan.projectiles - 1)
+	local lead = plan.projectiles[1]
+	if lead then
+		count += touches(lead.samples)
+	end
+	for _, op in plan.ops do
+		if op.blast and op.blast.radius > 0 then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Studs the shot spends past the ends of the drawn strip, where nobody can see it.
+local function offStrip(plan: PlanCore.Plan): number
+	local worst = 0
+	for _, projectile in plan.projectiles do
+		for _, sample in projectile.samples do
+			worst = math.max(worst, RANGE.DrawFrom - sample[1], sample[1] - RANGE.DrawTo)
+		end
+	end
+	return worst
 end
 
 local function peak(plan: PlanCore.Plan): number
@@ -210,10 +259,14 @@ local function simulate(
 	local input = planInput(weapon, level, angle, power)
 	local plan = ShotPlan.Build(input)
 	local events, dealt, selfHurt = replay(input, plan)
+	local setup = RANGE.Setups[weapon.id]
+	local stageWeight = if setup and setup.stageWeight then setup.stageWeight else RANGE.StageWeight
 	local score = dealt * RANGE.DamageWeight
 		- selfHurt * RANGE.SelfHitWeight
-		- closest(plan)
+		- closest(plan, targetX(weapon.id))
 		- peak(plan) * RANGE.HeightWeight
+		+ math.min(stages(plan), RANGE.MaxStages) * stageWeight
+		- offStrip(plan) * RANGE.OffStripWeight
 	return score, input, plan, events
 end
 
@@ -253,6 +306,7 @@ local function projectiles(plan: PlanCore.Plan): { { [string]: any } }
 			flightSeconds = projectile.flightSeconds,
 			delay = projectile.delay,
 			kind = projectile.kind,
+			variant = projectile.variant,
 		})
 	end
 	return list

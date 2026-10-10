@@ -41,7 +41,7 @@ local FRIENDS_TAB = "tab_friends"
 local INVITE_PROMPT = "Join my party in Tank Trouble!"
 local LABELS = {
 	Invite = "INVITE",
-	Party = "PARTY",
+	Manage = "MANAGE",
 	Queued = "QUEUED",
 	Count = "%d/%d",
 	Lobby = "SERVER (%d)",
@@ -559,7 +559,7 @@ local function paintCard()
 	end
 	current.root.Visible = not inMatch
 	if current.buttonText then
-		current.buttonText.Text = if canInvite() then LABELS.Invite else LABELS.Party
+		current.buttonText.Text = if inParty() then LABELS.Manage else LABELS.Invite
 	end
 	if current.status then
 		current.status.Text = if queued
@@ -588,8 +588,17 @@ local function paintCard()
 	local open = math.min(PartyConfig.VisibleSlots, state.maxSize) - #members
 	for slot = 1, open do
 		local button = current.add:Clone()
+		-- The HUD binds its buttons' hover before the template is taken out; a clone carrying that binding is skipped.
+		button:SetAttribute("UiMotion", nil)
+		local press = button:FindFirstChild("Press")
+		if press then
+			press:Destroy()
+		end
 		button.LayoutOrder = #members + slot
 		button.Visible = true
+		-- An inactive GuiButton never fires Activated; the authored `+` came that way.
+		button.Active = true
+		UiMotion.Button(button)
 		button.Parent = current.members
 		cardTiles:Add(button, "Destroy")
 		cardTiles:Add(button.Activated:Connect(openToInvite), "Disconnect")

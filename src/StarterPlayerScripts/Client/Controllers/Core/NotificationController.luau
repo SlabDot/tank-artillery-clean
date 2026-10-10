@@ -10,6 +10,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
+local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local Notify = Packet("Notify")
 
@@ -22,6 +23,8 @@ local EXIT_SECONDS = 0.2
 local MAX_VISIBLE = 3
 local ENTER_FROM = 0.7
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
+-- While a menu has focus the top stack rises to the screen's edge, clear of the panel's header.
+local MENU_LIFT = UDim2.fromScale(0, -0.17)
 local KIND_SOUNDS: { [string]: string } = {
 	error = "ErrorSound",
 	success = "Success",
@@ -68,6 +71,10 @@ local function bindScreen(gui: Instance)
 		warn(`[NotificationController] {GUI_NAME}/{ROOT_NAME} is missing`)
 		return
 	end
+	-- A Studio preview that hides the stack and gets saved would silence every toast while their sounds still play.
+	if root:IsA("GuiObject") then
+		root.Visible = true
+	end
 	local top, bottom = root:FindFirstChild("top"), root:FindFirstChild("bottom")
 	ui.top = if top and top:IsA("GuiObject") then top else nil
 	ui.bottom = if bottom and bottom:IsA("GuiObject") then bottom else ui.top
@@ -76,6 +83,9 @@ local function bindScreen(gui: Instance)
 		if stack and not stack:FindFirstChild("ViewScale") then
 			UiTheme.BindScale(stack)
 		end
+	end
+	if ui.top then
+		UiFocus.RegisterHud(ui.top, MENU_LIFT)
 	end
 	for _, child in root:GetChildren() do
 		if child:IsA("GuiObject") and string.sub(child.Name, 1, #TEMPLATE_NAME) == TEMPLATE_NAME then

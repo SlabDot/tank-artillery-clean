@@ -37,6 +37,14 @@ local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local CAMERA_BIND = "WeaponRangeCamera"
 local VIEW_NAME = "WeaponRangeView"
 local HALF_BODY = TankConfig.BodySize.X / 2
+local CORNERS: { Vector3 } = {}
+for _, x in { -1, 1 } do
+	for _, y in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			table.insert(CORNERS, Vector3.new(x, y, z))
+		end
+	end
+end
 -- The camera never travels between the lobby and the range in view: it cuts while the window's `doors` are shut,
 -- and they slide open a beat later, like the match transition's doors.
 local CUT_SECONDS = 0.001
@@ -74,7 +82,24 @@ type Shot = {
 }
 type FocusHome = { effect: DepthOfFieldEffect, distance: number, radius: number, far: number, near: number }
 type Region = { Left: number, Right: number, Top: number, Bottom: number }
-type Showcase = { yaw: number, goal: number, dragging: boolean, lastX: number, touchedAt: number }
+type Showcase = {
+	yaw: number,
+	goal: number,
+	dragging: boolean,
+	lastX: number,
+	touchedAt: number,
+	swapAt: number?,
+	-- The skin that drives in, put on once the old tank is out of shot.
+	nextSkin: string?,
+	-- How far along the strip the tank has driven from its spot (right is positive), and where and at what angle the
+	-- current drive out started.
+	driveX: number,
+	driveFrom: number,
+	yawFrom: number,
+	-- The skin the camera was last fitted to; skins differ in size, so each is framed from its own parts.
+	framedSkin: string?,
+	cut: boolean,
+}
 type Stage = {
 	folder: Folder,
 	origin: Vector3,
@@ -105,6 +130,9 @@ local homeFov: number? = nil
 local focusHome: FocusHome? = nil
 local focusWeight = 0
 local showcase: Showcase? = nil
+-- Leaving the showcase, the shooter turns back side-on from this angle instead of snapping.
+local unturn: { yaw: number, at: number }? = nil
+local reframeShowcase: (current: Stage, show: Showcase) -> ()
 
 local function easeInOut(t: number): number
 	local clamped = math.clamp(t, 0, 1)
@@ -251,14 +279,55 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 	local x = tank.x + knockOf(tank, now)
 	local model = tank.model
 	model.recoil = recoilOf(tank, now)
+	local base = current.origin + Vector3.new(x, tank.shownY, 0)
+	local turning = unturn
+	if tank == current.shooter and turning then
+		local t = (now - turning.at) / SHOWCASE.UnturnSeconds
+		local yaw = if t >= 1 then 0 else turning.yaw * (1 - easeInOut(t))
+		-- `origin` turns the tank about its own middle; the pose itself keeps its world position.
+		model.origin = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.new(-base)
+		if t >= 1 then
+			unturn = nil
+		end
+	end
 	TankModel.Pose(
 		model,
-		current.origin + Vector3.new(x, tank.shownY, 0),
+		base,
 		RangeGround.HeightAt(current.ground, x - HALF_BODY),
 		RangeGround.HeightAt(current.ground, x + HALF_BODY),
 		tank.angle,
 		not tank.alive
 	)
+end
+
+-- How high the swapping tank is lifted and how far it is turned: up and out, then the new skin drops in and hops.
+-- Where the swapping tank is along the strip and which way it faces: turning side-on as it pulls away to the right
+-- (speeding up), then the new skin driving in from the left and braking to a stop. TankModel turns the tracks and
+-- leans the hull from this motion. Nil yaw means the showcase's own angle.
+local function driveOffset(show: Showcase, model: TankModel.Model): (number, number?)
+	local swapAt = show.swapAt
+	if not swapAt then
+		return 0, nil
+	end
+	local t = os.clock() - swapAt
+	if t < SHOWCASE.DriveOutSeconds then
+		local k = t / SHOWCASE.DriveOutSeconds
+		local yaw = show.yawFrom * (1 - easeInOut(k / SHOWCASE.TurnShare))
+		return show.driveFrom + (SHOWCASE.DriveOutDistance - show.driveFrom) * k * k, yaw
+	end
+	local nextSkin = show.nextSkin
+	if nextSkin then
+		show.nextSkin = nil
+		TankModel.SetSkin(model, nextSkin)
+	end
+	local k = (t - SHOWCASE.DriveOutSeconds) / SHOWCASE.DriveInSeconds
+	if k < 1 then
+		return -SHOWCASE.DriveInDistance * (1 - k) ^ 2, 0
+	end
+	-- Parked side-on; the showcase angle eases back in from here.
+	show.swapAt = nil
+	show.yaw, show.goal, show.touchedAt = 0, 0, -math.huge
+	return 0, nil
 end
 
 -- The showcased tank turns about its own middle: `origin` carries the turn and the pose itself stays at zero.
@@ -268,10 +337,24 @@ local function poseShowcase(current: Stage, show: Showcase, dt: number)
 	end
 	show.yaw += (show.goal - show.yaw) * (1 - math.exp(-SHOWCASE.TurnSpeed * dt))
 	local model = current.shooter.model
-	local base = current.origin + Vector3.new(RANGE.ShooterX, RangeGround.HeightAt(current.ground, RANGE.ShooterX), 0)
+	local driveX, driveYaw = driveOffset(show, model)
+	show.driveX = driveX
+	local x = RANGE.ShooterX + driveX
+	local base = current.origin + Vector3.new(RANGE.ShooterX, 0, 0)
 	model.recoil = 0
-	model.origin = CFrame.new(base) * CFrame.Angles(0, math.rad(show.yaw), 0)
-	TankModel.Pose(model, Vector3.zero, 0, 0, SHOWCASE.BarrelAngle, false)
+	model.origin = CFrame.new(base) * CFrame.Angles(0, math.rad(driveYaw or show.yaw), 0)
+	TankModel.Pose(
+		model,
+		Vector3.new(driveX, RangeGround.HeightAt(current.ground, x), 0),
+		RangeGround.HeightAt(current.ground, x - HALF_BODY),
+		RangeGround.HeightAt(current.ground, x + HALF_BODY),
+		SHOWCASE.BarrelAngle,
+		false
+	)
+	if show.framedSkin ~= model.skinId then
+		show.framedSkin = model.skinId
+		reframeShowcase(current, show)
+	end
 end
 
 local function animate(dt: number)
@@ -383,7 +466,13 @@ local function clearRegion(camera: Camera?): Region
 end
 
 -- Fits `bounds` (arena x and y: left, right, bottom, top) into the clear region, along the authored view's direction.
-local function fit(current: Stage, bounds: { number }, minDistance: number, maxDistance: number): (CFrame, Vector3)
+local function fit(
+	current: Stage,
+	bounds: { number },
+	minDistance: number,
+	maxDistance: number,
+	pitch: number?
+): (CFrame, Vector3)
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(16, 9)
 	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else 16 / 9
@@ -398,6 +487,10 @@ local function fit(current: Stage, bounds: { number }, minDistance: number, maxD
 	distance = math.clamp(distance, minDistance, maxDistance)
 	local center = current.origin + Vector3.new((bounds[1] + bounds[2]) / 2, (bounds[3] + bounds[4]) / 2, 0)
 	local look = current.view.CFrame.LookVector
+	if pitch then
+		local flat = Vector3.new(look.X, 0, look.Z).Unit
+		look = flat * math.cos(math.rad(pitch)) - Vector3.yAxis * math.sin(math.rad(pitch))
+	end
 	local aim = CFrame.lookAt(Vector3.zero, look)
 	-- Shifts the camera so the centre lands in the middle of the clear region instead of the screen's.
 	local across = (clear.Left + clear.Right - 1) * distance * tanWidth
@@ -407,11 +500,40 @@ local function fit(current: Stage, bounds: { number }, minDistance: number, maxD
 end
 
 -- The showcased tank's own box, barrel included, whichever way it is turned.
+-- The posed tank's widest reach from its middle (so it fits whichever way it is turned) and its lowest and highest
+-- points, in its own frame.
+local function extentsOf(model: TankModel.Model, offset: Vector3): (number, number, number)
+	local toLocal = (model.origin * CFrame.new(offset)):Inverse()
+	local reach, low, high = TankConfig.BodySize.X / 2, 0, TankConfig.BodySize.Y
+	for _, part in model.parts do
+		if part.Transparency >= 1 then
+			continue
+		end
+		local half = part.Size / 2
+		for _, corner in CORNERS do
+			local point = toLocal * (part.CFrame * (half * corner))
+			reach = math.max(reach, Vector2.new(point.X, point.Z).Magnitude)
+			low, high = math.min(low, point.Y), math.max(high, point.Y)
+		end
+	end
+	return reach, low, high
+end
+
 local function showcaseFraming(current: Stage): (CFrame, Vector3)
 	local x, y = RANGE.ShooterX, RangeGround.HeightAt(current.ground, RANGE.ShooterX)
-	local reach = TankConfig.BodySize.X * 0.75 + SHOWCASE.Padding
-	local bounds = { x - reach, x + reach, y - SHOWCASE.Padding, y + TankConfig.BodySize.Y * 2 + SHOWCASE.Padding }
-	return fit(current, bounds, SHOWCASE.MinDistance, SHOWCASE.MaxDistance)
+	local driveX = if showcase then showcase.driveX else 0
+	local offset = Vector3.new(driveX, RangeGround.HeightAt(current.ground, x + driveX), 0)
+	local reach, low, high = extentsOf(current.shooter.model, offset)
+	local pad = SHOWCASE.Padding
+	local bounds = { x - reach - pad, x + reach + pad, y + low - pad, y + high + pad }
+	return fit(current, bounds, SHOWCASE.MinDistance, SHOWCASE.MaxDistance, SHOWCASE.Pitch)
+end
+
+-- Straight from the lobby the camera cuts; otherwise it glides, as when a bigger or smaller skin lands.
+function reframeShowcase(current: Stage, show: Showcase)
+	local view, focus = showcaseFraming(current)
+	aimCamera(view, rangeFov(current.view), if show.cut then CUT_SECONDS else RANGE.FitSeconds, focus)
+	show.cut = false
 end
 
 -- Frames the shot's whole path, every blast and both tanks into the clear region, along the authored view's direction.
@@ -419,6 +541,12 @@ local function framing(current: Stage, timeline: Timeline?, above: number?): (CF
 	local bounds = { math.huge, -math.huge, math.huge, -math.huge }
 	for _, tank in { current.shooter, current.target } do
 		addPoint(bounds, tank.x, tank.y + TankConfig.BodySize.Y, RANGE.FitPadding)
+	end
+	-- The dummy stands where each weapon's timeline puts it, which may not be where it stands yet.
+	for _, row in if timeline and type(timeline.tanks) == "table" then timeline.tanks else {} do
+		if type(row) == "table" and type(row.x) == "number" and type(row.y) == "number" then
+			addPoint(bounds, row.x, row.y + TankConfig.BodySize.Y, RANGE.FitPadding)
+		end
 	end
 	if above then
 		addPoint(bounds, current.shooter.x, current.shooter.y + above, 0)
@@ -659,6 +787,7 @@ local function leave(restore: boolean)
 	local current = stage
 	stage = nil
 	showcase = nil
+	unturn = nil
 	wantedId = nil
 	stickerId = nil
 	owner = nil
@@ -715,9 +844,9 @@ local function endShowcase()
 	if not showcase or not current then
 		return
 	end
+	unturn = { yaw = (showcase.yaw + 180) % 360 - 180, at = os.clock() }
 	showcase = nil
 	local model = current.shooter.model
-	model.origin = CFrame.identity
 	model.lastX = nil
 	TankModel.SetSkin(model, equippedSkin())
 	current.target.model.instance.Parent = current.folder
@@ -838,6 +967,23 @@ function WeaponRangeController:ShowEmote(who: string, id: string, frame: GuiObje
 	task.spawn(emoteLoop, id, loopToken)
 end
 
+-- Starts the drive-out toward `skinId`. While the old tank is still pulling away it only changes which skin drives in;
+-- a pick while one is driving in sends it on out to the right from where it is.
+local function swapTo(show: Showcase, model: TankModel.Model, skinId: string)
+	local swapAt = show.swapAt
+	if swapAt and os.clock() - swapAt < SHOWCASE.DriveOutSeconds then
+		show.nextSkin = skinId
+		return
+	end
+	if model.skinId == skinId and not swapAt then
+		return
+	end
+	show.nextSkin = skinId
+	show.driveFrom = show.driveX
+	show.yawFrom = if swapAt then 0 else (show.yaw + 180) % 360 - 180
+	show.swapAt = os.clock()
+end
+
 -- Shows your tank alone in skin `skinId`, big in the panel's open middle; dragging across it turns it.
 function WeaponRangeController:ShowTank(who: string, skinId: string, frame: GuiObject?)
 	if not SkinConfig.Exists(skinId) then
@@ -851,18 +997,31 @@ function WeaponRangeController:ShowTank(who: string, skinId: string, frame: GuiO
 	loopToken += 1
 	wantedId, stickerId = nil, nil
 	FxArena.explosionFor[RANGE.ShooterId] = nil
-	TankModel.SetSkin(current.shooter.model, skinId)
-	if showcase then
+	local show = showcase
+	if show then
+		swapTo(show, current.shooter.model, skinId)
 		return
 	end
+	TankModel.SetSkin(current.shooter.model, skinId)
 	if lastTimeline then
 		resetStage(current, lastTimeline)
 	end
-	showcase = { yaw = SHOWCASE.Yaw, goal = SHOWCASE.Yaw, dragging = false, lastX = 0, touchedAt = -math.huge }
+	unturn = nil
+	-- From the lobby it starts at its showcase angle; from a shot it turns there from side-on.
+	local yaw = if fresh then SHOWCASE.Yaw else 0
+	-- The first pose frames the camera on it (see poseShowcase).
+	showcase = {
+		yaw = yaw,
+		goal = yaw,
+		dragging = false,
+		lastX = 0,
+		touchedAt = -math.huge,
+		driveX = 0,
+		driveFrom = 0,
+		yawFrom = 0,
+		cut = fresh,
+	}
 	current.target.model.instance.Parent = nil
-	-- Straight from the lobby the camera cuts; from a shot it glides in as the window fades away.
-	local view, focus = showcaseFraming(current)
-	aimCamera(view, rangeFov(current.view), if fresh then CUT_SECONDS else RANGE.FitSeconds, focus)
 end
 
 function WeaponRangeController:Hide(who: string)

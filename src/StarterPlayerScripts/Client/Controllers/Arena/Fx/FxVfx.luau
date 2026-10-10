@@ -324,6 +324,10 @@ function FxVfx.Reset(folder: Folder?)
 	table.clear(beams)
 end
 
+function FxVfx.HasImpact(weaponId: any): boolean
+	return #variants(weaponId) > 0
+end
+
 -- Plays the weapon's own impact; weapons with several variants (flavours, colours) pick one each blast.
 -- A cone's impact is aimed from the barrel by FxFlame instead, and a fizzled shot (radius 0) shows none.
 function FxVfx.Impact(weaponId: any, position: Vector3, radius: number, delay: number)

@@ -1,0 +1,139 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local FxArena = require(script.Parent.Parent.FxArena)
+local FxDraw = require(script.Parent.Parent.FxDraw)
+local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local SceneryParts = require(script.Parent.Parent.SceneryParts)
+
+local VIOLET = Color3.fromRGB(170, 110, 255)
+local GLOW = Color3.fromRGB(240, 200, 255)
+local CRACKER_COLORS = {
+	Color3.fromRGB(255, 160, 50),
+	Color3.fromRGB(255, 200, 80),
+	Color3.fromRGB(240, 120, 40),
+}
+local METEOR_SIZE = 1.4
+local CRACKER_SIZE = 0.5
+local METEOR_SPIN = 4
+local STRIP_DEPTH = 4
+local STRIP_THICKNESS = 0.5
+local BEAM_HEIGHT = 30
+local BEAM_DEPTH = 0.2
+local STRIP_POP_SECONDS = 0.3
+local STRIP_FADE_SECONDS = 0.25
+local STRIP_STAGGER = 0.12
+local DEFAULT_STRIP_WIDTH = 10
+local FRAGMENTS = 9
+local FRAGMENT_SPEED = 24
+local PUFF_SECONDS = 0.4
+
+local Kit: FxKitTypes.Kit = {}
+
+-- A glowing snack meteor: a violet shell with a pale core and star crackers stuck in it.
+local function meteor(): Model
+	local model = Instance.new("Model")
+	model.Name = "SnackMeteor"
+	SceneryParts.Ball("Shell", METEOR_SIZE, VIOLET, Vector3.zero, model, {
+		material = Enum.Material.Neon,
+		transparency = 0.2,
+	})
+	SceneryParts.Ball("Core", METEOR_SIZE * 0.6, GLOW, Vector3.zero, model, { material = Enum.Material.Neon })
+	for index, color in CRACKER_COLORS do
+		local theta = index * math.pi * 2 / #CRACKER_COLORS
+		local offset = Vector3.new(math.cos(theta), math.sin(theta), 0.4) * METEOR_SIZE * 0.45
+		local cframe = CFrame.new(offset) * CFrame.Angles(theta, theta * 0.5, math.pi / 4)
+		SceneryParts.Part("Cracker", Vector3.one * CRACKER_SIZE, color, cframe, model)
+	end
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+local function fadeAway(parts: { BasePart })
+	for _, part in parts do
+		if part.Parent then
+			FxArena.Tween(part, STRIP_FADE_SECONDS, { Transparency = 1 })
+			task.delay(STRIP_FADE_SECONDS + 0.05, part.Destroy, part)
+		end
+	end
+end
+
+-- A glowing band on the ground with a faint column of light over it, until its wave of meteors lands.
+local function strip(x: number, width: number, seconds: number, delay: number)
+	FxDraw.Later(delay, function()
+		local container = FxDraw.Folder()
+		if not container then
+			return
+		end
+		local surface = Terrain.HeightAt(FxArena.heights, x)
+		local band = SceneryParts.Part(
+			"SnackStrip",
+			Vector3.new(0.1, STRIP_THICKNESS, STRIP_DEPTH),
+			VIOLET,
+			CFrame.new(FxArena.World(x, surface + STRIP_THICKNESS / 2, 0)),
+			container,
+			{ material = Enum.Material.Neon, transparency = 0.25 }
+		)
+		local beam = SceneryParts.Part(
+			"SnackBeam",
+			Vector3.new(0.1, BEAM_HEIGHT, BEAM_DEPTH),
+			VIOLET,
+			CFrame.new(FxArena.World(x, surface + BEAM_HEIGHT / 2, -1)),
+			container,
+			{ material = Enum.Material.Neon, transparency = 0.85 }
+		)
+		FxArena.Tween(band, STRIP_POP_SECONDS, { Size = Vector3.new(width, STRIP_THICKNESS, STRIP_DEPTH) })
+		FxArena.Tween(beam, STRIP_POP_SECONDS, { Size = Vector3.new(width, BEAM_HEIGHT, BEAM_DEPTH) })
+		local parts: { BasePart } = { band, beam }
+		task.delay(math.max(seconds - delay, STRIP_POP_SECONDS), fadeAway, parts)
+	end)
+end
+
+local function impact(x: number, y: number)
+	local position = FxDraw.At(x, y)
+	FxDraw.Spray(position, FRAGMENTS, CRACKER_COLORS, FRAGMENT_SPEED, false, 1.2)
+	local container = FxDraw.Folder()
+	if not container then
+		return
+	end
+	local puff = SceneryParts.Ball("SnackPuff", 1, VIOLET, position, container, {
+		material = Enum.Material.Neon,
+		transparency = 0.3,
+	})
+	FxArena.Tween(puff, PUFF_SECONDS, { Size = Vector3.one * 7, Transparency = 1 })
+	task.delay(PUFF_SECONDS + 0.05, puff.Destroy, puff)
+end
+
+function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
+	if info.kind ~= "Drop" then
+		return nil
+	end
+	return { build = meteor, spin = METEOR_SPIN, trailColor = VIOLET }
+end
+
+function Kit.Blast(data: FxKitTypes.BlastData)
+	local fx = data.fx
+	local marks = if type(fx) == "table" then fx.marks else nil
+	if type(marks) == "table" then
+		local width = FxDraw.Number(fx.markWidth) or DEFAULT_STRIP_WIDTH
+		for index, row in marks do
+			local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
+			local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
+			if x and seconds then
+				strip(x, width, seconds, (index - 1) * STRIP_STAGGER)
+			end
+		end
+		return
+	end
+	local x, y = FxDraw.Number(data.x), FxDraw.Number(data.y)
+	if x and y then
+		impact(x, y)
+	end
+end
+
+function Kit.Quiet(data: FxKitTypes.BlastData): boolean
+	return type(data.fx) == "table" and data.fx.marks ~= nil
+end
+
+return Kit

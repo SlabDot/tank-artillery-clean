@@ -2,12 +2,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.FxArena)
 local FxBits = require(script.Parent.FxBits)
 local FxBlasts = require(script.Parent.FxBlasts)
 local FxBursts = require(script.Parent.FxBursts)
-local FxScorches = require(script.Parent.FxScorches)
 local FxVfx = require(script.Parent.FxVfx)
 local SceneryParts = require(script.Parent.SceneryParts)
 
@@ -16,10 +14,11 @@ local WHITE = Color3.new(1, 1, 1)
 local SMOKE_SPIN = NumberRange.new(-40, 40)
 local QUAD = Enum.EasingStyle.Quad
 local SINE = Enum.EasingStyle.Sine
+local VAPOUR_TRANSPARENCY = 0.35
 local IN = Enum.EasingDirection.In
 local OUT = Enum.EasingDirection.Out
 
-type Ray = { x: number, y: number, direction: Vector3, length: number, grounded: boolean }
+type Ray = { x: number, y: number, direction: Vector3, length: number }
 
 local FxFlame = {}
 
@@ -47,15 +46,14 @@ local function readRays(cone: { [string]: any }, x: number, y: number, angle: nu
 				y = endY,
 				direction = Vector3.new(math.cos(radians), math.sin(radians), 0),
 				length = math.sqrt((endX - x) ^ 2 + (endY - y) ^ 2),
-				grounded = row[3] == 1,
 			})
 		end
 	end
 	return rays
 end
 
-local function hotColor(): Color3
-	return if FxArena.rng:NextNumber() < 0.5 then FxArena.Pick(FLAME.Hot) else FxArena.Pick(FLAME.Mid)
+local function vapourColor(): Color3
+	return FxArena.Pick(FLAME.Mid)
 end
 
 local function later(delay: number, run: () -> ())
@@ -75,7 +73,7 @@ local function jet(origin: Vector3, angle: number, length: number, width: number
 	local part = SceneryParts.Part("FlameJet", Vector3.new(0.2, width * 0.4, width * 0.4), color, start, container, {
 		material = Enum.Material.Neon,
 		shape = Enum.PartType.Cylinder,
-		transparency = 0.15,
+		transparency = VAPOUR_TRANSPARENCY,
 	})
 	local full = { Size = Vector3.new(length, width, width), CFrame = start * CFrame.new(length / 2, 0, 0) }
 	FxArena.Tween(part, FLAME.GushSeconds, full, QUAD, OUT)
@@ -105,31 +103,14 @@ local function lick(origin: Vector3, ray: Ray)
 	end
 	local seconds = FLAME.LickSeconds * rng:NextNumber(0.8, 1.2)
 	local width = FLAME.LickStart + reach * FLAME.LickGrow
-	local ball = FxBlasts.GlowBall(origin, FLAME.LickStart, hotColor(), seconds + 0.1)
+	local ball = FxBlasts.GlowBall(origin, FLAME.LickStart, vapourColor(), seconds + 0.1)
 	if not ball then
 		return
 	end
-	ball.Transparency = 0.05
+	ball.Transparency = VAPOUR_TRANSPARENCY
 	local sway = Vector3.new(0, rng:NextNumber(-0.2, 0.2) * width, 0)
 	local goal = { Position = origin + ray.direction * reach + sway, Size = Vector3.one * width }
 	FxArena.Tween(ball, seconds, goal, QUAD, OUT)
-	FxArena.Tween(ball, seconds, { Color = FxArena.Pick(FLAME.Cool), Transparency = 1 }, QUAD, IN)
-end
-
--- Fire that hit the ground spreads a little and licks up off the surface it scorched.
-local function groundLick(x: number)
-	local rng = FxArena.rng
-	local surface = Terrain.HeightAt(FxArena.heights, x)
-	local base = FxArena.World(x, surface, 0)
-	local seconds = FLAME.LickSeconds * rng:NextNumber(0.9, 1.4)
-	local ball = FxBlasts.GlowBall(base, 0.8, hotColor(), seconds + 0.1)
-	if not ball then
-		return
-	end
-	ball.Transparency = 0.1
-	local rise = Vector3.new(FxArena.wind * 0.2, FLAME.GroundLickHeight * rng:NextNumber(0.6, 1.2), 0)
-	local goal = { Position = base + rise, Size = Vector3.one * rng:NextNumber(2, 3.5) }
-	FxArena.Tween(ball, seconds, goal, SINE, OUT)
 	FxArena.Tween(ball, seconds, { Color = FxArena.Pick(FLAME.Cool), Transparency = 1 }, QUAD, IN)
 end
 
@@ -141,7 +122,7 @@ local function embers(origin: Vector3, rays: { Ray })
 			position = origin + ray.direction * ray.length * rng:NextNumber(0.2, 0.9),
 			velocity = ray.direction * rng:NextNumber(8, 26) + Vector3.new(0, rng:NextNumber(4, 14), 0),
 			size = Vector3.one * rng:NextNumber(0.2, 0.4),
-			color = hotColor(),
+			color = FxArena.Pick(FLAME.Hot),
 			life = rng:NextNumber(0.5, 1),
 			gravity = 20,
 			neon = true,
@@ -169,13 +150,13 @@ function FxFlame.Reset(folder: Folder?)
 	parent = folder
 end
 
--- The wind-up at the barrel before the sneeze: a glow swells while air is sucked into it.
+-- The wind-up at the barrel before the sneeze: a green glow swells while air is sucked into it.
 function FxFlame.Inhale(x: number, y: number, seconds: number, color: Color3)
 	local origin = FxArena.World(x, y, 0)
 	local glow = FxBlasts.GlowBall(origin, 0.4, color, seconds + 0.1)
 	if glow then
 		glow.Transparency = 0.3
-		local goal = { Size = Vector3.one * FLAME.InhaleSize, Color = FLAME.Hot[2], Transparency = 0.1 }
+		local goal = { Size = Vector3.one * FLAME.InhaleSize, Color = FLAME.Mid[1], Transparency = 0.1 }
 		FxArena.Tween(glow, seconds, goal, SINE, IN)
 	end
 	local rng = FxArena.rng
@@ -190,8 +171,8 @@ function FxFlame.Inhale(x: number, y: number, seconds: number, color: Color3)
 	end
 end
 
--- The sneeze itself, from the cone the server resolved: a hot core jet, flame tongues licking out along every
--- ray up to where the ground stopped it, fire and soot where it hit the ground, then embers and smoke.
+-- The sneeze itself, from the cone the server resolved: a vapour jet, green puffs billowing out along every
+-- ray up to where the ground stopped it, orange embers, then the cloud drifting away. Nothing burns.
 function FxFlame.Sneeze(cone: { [string]: any }, weaponId: any)
 	local x, y, angle = number(cone.x), number(cone.y), number(cone.angle)
 	local range, half = number(cone.range), number(cone.half)
@@ -202,43 +183,23 @@ function FxFlame.Sneeze(cone: { [string]: any }, weaponId: any)
 	if #rays == 0 then
 		local direction = Vector3.new(math.cos(math.rad(angle)), math.sin(math.rad(angle)), 0)
 		local tip = Vector3.new(x, y, 0) + direction * range
-		rays = { { x = tip.X, y = tip.Y, direction = direction, length = range, grounded = false } }
+		rays = { { x = tip.X, y = tip.Y, direction = direction, length = range } }
 	end
 	local origin = FxArena.World(x, y, 0)
 	local axis = rays[math.ceil(#rays / 2)]
 
 	jet(origin, angle, axis.length, FLAME.JetWidth, FLAME.Mid[2], true)
-	jet(origin, angle, axis.length * 0.8, FLAME.CoreWidth, FLAME.Hot[1], false)
+	jet(origin, angle, axis.length * 0.8, FLAME.CoreWidth, FLAME.Mid[1], false)
 	if axis.length >= FLAME.AuthoredMinReach then
 		FxVfx.Aimed(weaponId, origin, axis.length, angle, FLAME.AuthoredFacing, 0)
 	end
 
-	local rng = FxArena.rng
 	local licks = FxArena.Count(FLAME.Licks)
 	for index = 1, licks do
 		local ray = FxArena.Pick(rays)
 		later((index - 1) / licks * (FLAME.Seconds - FLAME.LickSeconds), function()
 			lick(origin, ray)
 		end)
-	end
-
-	local grounded = {}
-	for _, ray in rays do
-		if ray.grounded and ray.length > 0.5 then
-			table.insert(grounded, ray)
-		end
-	end
-	if #grounded > 0 then
-		for index = 1, FxArena.Count(FLAME.GroundLicks) do
-			local ray = FxArena.Pick(grounded)
-			local spot = ray.x + ray.direction.X * rng:NextNumber(-1, 3)
-			later(FLAME.GushSeconds + (index - 1) / FLAME.GroundLicks * FLAME.Seconds * 0.7, function()
-				groundLick(spot)
-			end)
-		end
-		for _, ray in grounded do
-			FxScorches.Lay(ray.x, FLAME.ScorchWidth)
-		end
 	end
 
 	embers(origin, rays)

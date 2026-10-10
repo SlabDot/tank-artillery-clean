@@ -330,6 +330,7 @@ local function projectilesPayload(plan: PlanCore.Plan): { { [string]: any } }
 			flightSeconds = projectile.flightSeconds,
 			delay = projectile.delay,
 			kind = projectile.kind,
+			variant = projectile.variant,
 		})
 	end
 	return list

@@ -9,6 +9,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponSoundConfig = require(ReplicatedStorage.Shared.Config.WeaponSoundConfig)
 
 local ArenaFx = script.Parent:WaitForChild("Fx")
@@ -26,6 +27,7 @@ local FxQuality = require(ArenaFx.FxQuality)
 local FxScorches = require(ArenaFx.FxScorches)
 local FxShells = require(ArenaFx.FxShells)
 local FxVfx = require(ArenaFx.FxVfx)
+local FxWeaponKits = require(ArenaFx.FxWeaponKits)
 local FxWeapons = require(ArenaFx.FxWeapons)
 local FxWind = require(ArenaFx.FxWind)
 local SceneryParts = require(ArenaFx.SceneryParts)
@@ -275,6 +277,7 @@ local function launch(
 		return
 	end
 	local kind = if type(row.kind) == "string" then row.kind else nil
+	local variant = if type(row.variant) == "number" then row.variant else nil
 	local incoming = soundOf(data.weaponId).incoming
 	if fromBarrel(data.userId, samples) then
 		FxMuzzle.Fire(data.userId, samples, data.angle, style)
@@ -285,8 +288,7 @@ local function launch(
 		drop.played = true
 		playSound(incoming, FxArena.World(samples[1][1], samples[1][2], 0))
 	end
-	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId)
-	FxWeapons.Launch(data.weaponId, samples, style)
+	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId, variant)
 end
 
 local function onShot(data: any)
@@ -361,6 +363,16 @@ local function playImpact(data: { [string]: any }, where: Vector3, radius: numbe
 	end
 end
 
+-- A weapon with its own impact art leads with it; the generic explosion shrinks to an accent. The default weapon keeps
+-- the full explosion, since it is what shows off a player's explosion style.
+local function explosionAccent(weaponId: any): number
+	if weaponId == WeaponConfig.Default then
+		return 1
+	end
+	local own = FxWeaponKits.For(weaponId) ~= nil or FxVfx.HasImpact(weaponId)
+	return if own then FX.Blast.OwnFxAccent else 1
+end
+
 local function playTankHit(rows: { FxHits.HitRow })
 	local worst: FxHits.HitRow? = nil
 	for _, row in rows do
@@ -403,14 +415,20 @@ local function onBlast(data: any)
 	local crater = if type(data.crater) == "number" then data.crater else radius
 	local style = if type(data.weaponId) == "string" then FxArena.StyleOf(data.weaponId) else lastStyle
 	local mound = data.mound == true
-	FxBlasts.Blast(x, y, radius, crater, style, hitstop, mound)
+	local quiet = FxWeapons.Quiet(data)
+	if not quiet then
+		FxBlasts.Blast(x, y, radius, crater, style, hitstop, mound, explosionAccent(data.weaponId))
+		FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), radius, hitstop)
+	end
 	FxWeapons.Blast(data, style)
-	FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), radius, hitstop)
-	if FxArena.scorches and not mound then
+	if FxArena.scorches and not mound and not quiet and crater > 0 and radius > 0 then
 		FxScorches.Lay(x, crater)
 	end
 	FxCamera.Shake(radius * CAMERA.ShakePerRadius * (if hitstop > 0 then CAMERA.ShakeBigBonus else 1))
-	playImpact(data, FxArena.World(x, y, 0), radius)
+	-- Radius 0 is a marker or a harmless hint blast (or a fizzle): nothing went bang.
+	if radius > 0 then
+		playImpact(data, FxArena.World(x, y, 0), radius)
+	end
 	playTankHit(rows)
 
 	if hitstop > 0 then

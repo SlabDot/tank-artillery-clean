@@ -9,6 +9,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TransitionConfig = require(ReplicatedStorage.Shared.Config.TransitionConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
@@ -17,6 +18,7 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local View = script.Parent:WaitForChild("View")
+local FxArena = require(script.Parent:WaitForChild("Fx"):WaitForChild("FxArena"))
 local ArenaContext = require(View:WaitForChild("ArenaContext"))
 local DeathmatchBanner = require(View:WaitForChild("DeathmatchBanner"))
 local TankModel = require(View:WaitForChild("TankModel"))
@@ -87,18 +89,27 @@ local AIM_SECONDS = 0.3
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.35
 local KICK_STUDS = 0.4
-local MUZZLE_COLOR = Color3.fromRGB(255, 214, 110)
-local MUZZLE_FROM = 0.06
-local MUZZLE_TO = 0.22
-local MUZZLE_SECONDS = 0.18
-local SMOKE_COLOR = Color3.fromRGB(205, 205, 210)
-local SMOKE_TO = 0.38
-local SMOKE_SECONDS = 0.6
-local SMOKE_AHEAD = 0.08
-local SHELL_COLOR = Color3.fromRGB(255, 170, 60)
-local SHELL_SIZE = 0.05
-local SHELL_REACH = 1.6
-local SHELL_SECONDS = 0.22
+-- A shot is the arena's own muzzle effect (SceneryConfig.Fx.Muzzle and the default weapon's style), rebuilt from
+-- parts: a ViewportFrame draws no particles, trails, beams or billboards, which the arena's version is made of.
+local MUZZLE = SceneryConfig.Fx.Muzzle
+local SHOT_STYLE = FxArena.StyleOf(SceneryConfig.Fx.DefaultWeapon)
+local FLASH_COLOR = Color3.fromRGB(255, 240, 200)
+local FLASH_START = 0.6
+local BASE_SHELL_SIZE = 1.3
+local SPARK_SIZE = 0.35
+local SPARK_SPEED = NumberRange.new(14, 34)
+local SPARK_LIFE = NumberRange.new(0.25, 0.5)
+local SPARK_GRAVITY = 40
+local SMOKE_SPEED = NumberRange.new(4, 12)
+local SMOKE_LIFE = NumberRange.new(0.7, 1.5)
+local SMOKE_SPREAD = math.rad(28)
+local SMOKE_RISE = 3
+local SMOKE_GROW = 4.5
+local SMOKE_START = 1.2
+local SMOKE_TRANSPARENCY = 0.35
+local SHELL_SPEED = 60
+local SHELL_GRAVITY = 30
+local SHELL_SECONDS = 0.6
 local CARD_MAX = 0.3
 local CARD_GAP = 0.025
 
@@ -136,7 +147,6 @@ type Shot = {
 	home: UDim2,
 	facing: number,
 	model: TankModel.Model,
-	reach: number,
 	driveAt: number?,
 	aimAt: number?,
 	firedAt: number?,
@@ -238,7 +248,7 @@ local function aimAngle(facing: number, raised: number): number
 end
 
 -- Builds the tank in a WorldModel turned three-quarters toward the camera, framed on where it comes to rest.
-local function stageTank(view: ViewportFrame, skinId: string, facing: number): (TankModel.Model, number)
+local function stageTank(view: ViewportFrame, skinId: string, facing: number): TankModel.Model
 	for _, item in view:GetChildren() do
 		if item:IsA("Model") or item:IsA("Camera") or item:IsA("WorldModel") or item:IsA("BasePart") then
 			item:Destroy()
@@ -257,7 +267,7 @@ local function stageTank(view: ViewportFrame, skinId: string, facing: number): (
 	camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0, reach * TANK_LIFT, reach * TANK_DISTANCE), box.Position)
 	camera.Parent = view
 	view.CurrentCamera = camera
-	return model, reach
+	return model
 end
 
 local function poseTank(shot: Shot, now: number)
@@ -310,7 +320,7 @@ local function fillCard(card: GuiObject, entry: Entry)
 	end
 end
 
-local function ball(world: WorldRoot, position: Vector3, size: number, color: Color3, neon: boolean): Part
+local function ball(world: Instance, position: Vector3, size: number, color: Color3, neon: boolean): Part
 	local part = Instance.new("Part")
 	part.Shape = Enum.PartType.Ball
 	part.Anchored = true
@@ -325,6 +335,31 @@ local function ball(world: WorldRoot, position: Vector3, size: number, color: Co
 	return part
 end
 
+local function between(range: NumberRange): number
+	return range.Min + math.random() * (range.Max - range.Min)
+end
+
+-- A direction within `angle` of `direction`.
+local function spread(direction: Vector3, angle: number): Vector3
+	local turn = CFrame.Angles((math.random() * 2 - 1) * angle, (math.random() * 2 - 1) * angle, 0)
+	return (CFrame.lookAt(Vector3.zero, direction) * turn).LookVector
+end
+
+-- Moves `part` from `from` at `velocity` under `gravity` for `seconds`, then removes it.
+local function fly(part: BasePart, from: Vector3, velocity: Vector3, gravity: number, seconds: number)
+	local started = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - started
+		if t >= seconds or not part.Parent then
+			connection:Disconnect()
+			part:Destroy()
+			return
+		end
+		part.Position = from + velocity * t + Vector3.new(0, -gravity / 2 * t * t, 0)
+	end)
+end
+
 -- The tip is read from the aimed pose before the recoil starts, so everything leaves the end of the barrel.
 local function fire(shot: Shot)
 	local tip, direction = TankModel.Muzzle(shot.model)
@@ -333,20 +368,31 @@ local function fire(shot: Shot)
 	if not tip or not direction then
 		return
 	end
-	local world, reach = shot.model.world, shot.reach
-	for _, puff in
-		{
-			{ at = tip + direction * reach * SMOKE_AHEAD, color = SMOKE_COLOR, to = SMOKE_TO, seconds = SMOKE_SECONDS },
-			{ at = tip, color = MUZZLE_COLOR, to = MUZZLE_TO, seconds = MUZZLE_SECONDS, neon = true },
-		}
-	do
-		local part = ball(world, puff.at, reach * MUZZLE_FROM, puff.color, puff.neon == true)
-		tween(part, puff.seconds, { Size = Vector3.one * reach * puff.to, Transparency = 1 })
-		task.delay(puff.seconds, part.Destroy, part)
+	local world, style = shot.model.world, SHOT_STYLE
+	local flash = ball(world, tip, FLASH_START, FLASH_COLOR:Lerp(style.color, 0.3), true)
+	tween(flash, MUZZLE.FlashSeconds, {
+		Size = Vector3.one * MUZZLE.FlashSize * style.size / BASE_SHELL_SIZE,
+		Transparency = 1,
+	})
+	task.delay(MUZZLE.FlashSeconds, flash.Destroy, flash)
+	for _ = 1, MUZZLE.Sparks do
+		local spark = ball(world, tip, SPARK_SIZE, style.color, true)
+		fly(spark, tip, spread(direction, 0.5) * between(SPARK_SPEED), SPARK_GRAVITY, between(SPARK_LIFE))
 	end
-	local shell = ball(world, tip, reach * SHELL_SIZE, SHELL_COLOR, true)
-	tween(shell, SHELL_SECONDS, { Position = tip + direction * reach * SHELL_REACH }, Enum.EasingStyle.Linear)
-	task.delay(SHELL_SECONDS, shell.Destroy, shell)
+	for _ = 1, MUZZLE.Smoke do
+		local life = between(SMOKE_LIFE)
+		local puff = ball(world, tip, SMOKE_START * style.size, style.smoke, false)
+		puff.Transparency = SMOKE_TRANSPARENCY
+		local drift = spread(direction, SMOKE_SPREAD) * between(SMOKE_SPEED) * life * 0.5
+		tween(puff, life, {
+			Position = tip + drift + Vector3.new(0, SMOKE_RISE * life, 0),
+			Size = Vector3.one * SMOKE_GROW * style.size,
+			Transparency = 1,
+		})
+		task.delay(life, puff.Destroy, puff)
+	end
+	local shell = ball(world, tip, style.size * 0.5, style.color, true)
+	fly(shell, tip, direction * SHELL_SPEED, SHELL_GRAVITY, SHELL_SECONDS)
 end
 
 local function shake(view: Versus, token: number)
@@ -404,8 +450,8 @@ local function fillSide(side: Side, list: { Entry }, ally: boolean): Shown
 		view.Size, view.ZIndex = size, zIndex
 		view.Position = home + UDim2.fromScale(side.from * TANK_FROM, 0)
 		view.Parent = side.root
-		local model, reach = stageTank(view, TankPaint.SkinIdOf(entry.userId), side.facing)
-		local shot: Shot = { view = view, home = home, facing = side.facing, model = model, reach = reach }
+		local model = stageTank(view, TankPaint.SkinIdOf(entry.userId), side.facing)
+		local shot: Shot = { view = view, home = home, facing = side.facing, model = model }
 		poseTank(shot, os.clock())
 		table.insert(shots, shot)
 

@@ -48,6 +48,11 @@ function Maps.LobbyPlayerTank(): BasePart?
 	return if spot and spot:IsA("BasePart") then spot else nil
 end
 
+function Maps.LobbyPlayerAvatar(): BasePart?
+	local spot = resolve("Lobby/PlayerAvatar")
+	return if spot and spot:IsA("BasePart") then spot else nil
+end
+
 -- The lobby's weapon firing range (docs/WORLD.md): `Stage` marks the strip, `CameraView` the default shot.
 function Maps.LobbyWeaponRange(): (BasePart?, BasePart?)
 	local range = resolve("Lobby/WeaponRange")

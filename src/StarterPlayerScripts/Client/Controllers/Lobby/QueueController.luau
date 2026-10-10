@@ -39,9 +39,22 @@ local LOCKED_TRANSPARENCY = 0.55
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
 local DOTS_PER_SECOND = 2
-local SELECTED_SCALE = 1.05
-local HOVER_SCALE = 1.03
-local SELECTED_STROKE = 4
+local QUEUED_SCALE = 1.04
+local HOVER_SCALE = 1.07
+local PRESS_SCALE = 0.94
+local DOT_PULSE_SECONDS = 0.8
+-- Cards show their `ColorImage` art; hovering one (or being queued in it) swaps in the lighter `HoverImage`.
+local HUD_NAME = "LobbyHud"
+-- Short names for the tight spots (the searching bar and the HUD chip).
+local SHORT_NAMES: { [string]: string } = {
+	FFA = "FFA",
+	Duel = "1V1",
+	Beginner = "BEGINNER",
+	Teams = "2V2",
+	Teams3 = "3V3",
+	Teams4 = "4V4",
+	Teams5 = "5V5",
+}
 
 type Card = {
 	root: ImageLabel,
@@ -51,6 +64,11 @@ type Card = {
 	stroke: UIStroke?,
 	info: TextLabel?,
 	lock: GuiObject?,
+	badge: GuiObject?,
+	badgeText: TextLabel?,
+	colorImage: string?,
+	hoverImage: string?,
+	dot: GuiObject?,
 }
 
 local QueueController = {}
@@ -67,6 +85,10 @@ local shownSize = 0
 local searchMode: TextLabel? = nil
 local searchTime: TextLabel? = nil
 local searchTitle: TextLabel? = nil
+local searchSlots: Frame? = nil
+local slotTemplate: GuiObject? = nil
+local shownSlots = -1
+local hudChip: TextLabel? = nil
 local selected: RoundConfig.ModeId = RoundConfig.DefaultMode :: RoundConfig.ModeId
 local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max = 0, startsIn = nil :: number?, since = 0 }
 local allowed: { [string]: boolean } = {}
@@ -93,8 +115,14 @@ end
 local function paintCards()
 	for mode, card in cards do
 		local open = allowed[mode] ~= false
-		local chosen = mode == selected
+		-- Tapping a card queues at once, so the only card that stays marked is the one being searched for.
+		local chosen = queue.inQueue and mode == queue.mode
 		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
+		local lit = chosen or (hovered == mode and open)
+		local art = if lit then card.hoverImage or card.colorImage else card.colorImage
+		if art and card.root.Image ~= art then
+			card.root.Image = art
+		end
 		if card.lock then
 			card.lock.Visible = not open
 		end
@@ -102,18 +130,70 @@ local function paintCards()
 			card.check.Visible = chosen
 		end
 		if card.stroke then
-			UiTheme.Tween(card.stroke, POP_SECONDS, { Thickness = if chosen then SELECTED_STROKE else 0 })
+			card.stroke.Thickness = 0
 		end
 		if card.info then
-			local waiting = queued[mode] or 0
-			local text = describe(card.mode)
-			card.info.Text = if waiting > 0 then `{text}  ·  {waiting} IN QUEUE` else text
+			card.info.Text = describe(card.mode)
 		end
-		local scale = if chosen then SELECTED_SCALE elseif hovered == mode and open then HOVER_SCALE else 1
+		local waiting = queued[mode] or 0
+		if card.badge then
+			local was = card.badge.Visible
+			card.badge.Visible = waiting > 0
+			if card.badgeText then
+				card.badgeText.Text = tostring(waiting)
+			end
+			if waiting > 0 and not was then
+				UiMotion.Pop(card.badge, 1.25)
+			end
+		end
+		local scale = if hovered == mode and open then HOVER_SCALE elseif chosen then QUEUED_SCALE else 1
 		UiTheme.Tween(card.pop, POP_SECONDS, { Scale = scale }, Enum.EasingStyle.Back)
 	end
 	if selectedLabel then
-		selectedLabel.Text = `SELECTED: {string.upper(GameModes.Name(selected))}`
+		selectedLabel.Text = if queue.inQueue
+			then `SEARCHING: {string.upper(GameModes.Name(queue.mode))}`
+			else "PICK A MODE TO PLAY"
+	end
+	if hudChip then
+		hudChip.Text = SHORT_NAMES[selected] or string.upper(GameModes.Name(selected))
+	end
+end
+
+-- One dot per seat in the match; filled dots are the players already waiting.
+local function paintSlots()
+	local frame, template = searchSlots, slotTemplate
+	if not frame or not template then
+		return
+	end
+	local total = math.max(queue.max, queue.size)
+	if total ~= shownSlots then
+		shownSlots = total
+		for _, child in frame:GetChildren() do
+			if child.Name == "slot" and child ~= template then
+				child:Destroy()
+			end
+		end
+		for index = 1, total do
+			local dot = template:Clone()
+			dot.LayoutOrder = index
+			dot.Visible = true
+			dot.Parent = frame
+		end
+	end
+	local filled = frame:GetAttribute("FilledColor")
+	local empty = frame:GetAttribute("EmptyColor")
+	for _, dot in frame:GetChildren() do
+		if dot.Name == "slot" and dot ~= template and dot:IsA("ImageLabel") then
+			local taken = dot.LayoutOrder <= queue.size
+			local color = if taken then filled else empty
+			if typeof(color) == "Color3" and dot.ImageColor3 ~= color then
+				dot.ImageColor3 = color
+				dot.ImageTransparency = if taken then 0 else 0.35
+				if taken then
+					UiMotion.Pop(dot, 1.4)
+				end
+			end
+		end
 	end
 end
 
@@ -143,12 +223,13 @@ local function paintSearch()
 		return
 	end
 	if searchMode then
-		searchMode.Text = `{string.upper(GameModes.Name(queue.mode))}  ·  {queue.size}/{queue.max}`
+		searchMode.Text = SHORT_NAMES[queue.mode] or string.upper(GameModes.Name(queue.mode))
 		if queue.size > shownSize then
 			UiMotion.Pop(searchMode)
 		end
 		shownSize = queue.size
 	end
+	paintSlots()
 	local startsIn = queue.startsIn
 	if searchTitle then
 		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
@@ -238,20 +319,33 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 			paintCards()
 		end
 	end), "Disconnect")
+	janitor:Add(hit.MouseButton1Down:Connect(function()
+		local entry = cards[mode]
+		if entry and allowed[mode] ~= false then
+			UiTheme.Tween(entry.pop, 0.08, { Scale = PRESS_SCALE })
+		end
+	end), "Disconnect")
 	janitor:Add(hit.Activated:Connect(function()
 		if allowed[mode] == false then
 			UiMotion.Shake(card)
 			Sfx.Play("ErrorSound")
 			return
 		end
-		if selected ~= mode then
-			Sfx.Play("UI_Pop")
-		end
 		selected = mode
-		paintCards()
+		local entry = cards[mode]
+		if entry then
+			entry.pop.Scale = PRESS_SCALE
+			UiTheme.Tween(entry.pop, 0.3, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
+		end
+		play()
 	end), "Disconnect")
 	local stroke = card:FindFirstChild("select_stroke")
 	local info = card:FindFirstChild("info_text")
+	local badge = card:FindFirstChild("queue_badge")
+	local badgeText = badge and badge:FindFirstChild("badge_text")
+	local colorImage = card:GetAttribute("ColorImage")
+	local hoverImage = card:GetAttribute("HoverImage")
+	local dot = badge and badge:FindFirstChild("live_dot")
 	cards[mode] = {
 		root = card,
 		mode = mode,
@@ -260,7 +354,15 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		stroke = if stroke and stroke:IsA("UIStroke") then stroke else nil,
 		info = if info and info:IsA("TextLabel") then info else nil,
 		lock = card:FindFirstChild("lock_icon") :: GuiObject?,
+		badge = if badge and badge:IsA("GuiObject") then badge else nil,
+		badgeText = if badgeText and badgeText:IsA("TextLabel") then badgeText else nil,
+		colorImage = if type(colorImage) == "string" then colorImage else card.Image,
+		hoverImage = if type(hoverImage) == "string" then hoverImage else nil,
+		dot = if dot and dot:IsA("GuiObject") then dot else nil,
 	}
+	if badge and badge:IsA("GuiObject") then
+		badge.Visible = false
+	end
 end
 
 local function bindModes()
@@ -291,9 +393,10 @@ local function bindModes()
 			LobbyPanels.Close(PANEL_NAME)
 		end), "Disconnect")
 	end
-	local playButton = child(child(background, "button_background"), "play_button")
-	if playButton then
-		janitor:Add(playButton.Activated:Connect(play), "Disconnect")
+	-- Picking a card queues at once; the old PLAY button stays hidden if the screen still has it.
+	local playBackground = child(background, "button_background")
+	if playBackground and playBackground:IsA("GuiObject") then
+		playBackground.Visible = false
 	end
 	LobbyPanels.Register(PANEL_NAME, {
 		open = openModes,
@@ -317,8 +420,16 @@ local function bindSearch()
 	searchMode = child(background, "duel_label")
 	searchTime = child(background, "Time")
 	searchTitle = child(background, "Title")
+	local slots = child(background, "slots")
+	local slot = child(slots, "slot")
+	if slots and slots:IsA("Frame") and slot and slot:IsA("GuiObject") then
+		slot.Visible = false
+		searchSlots = slots
+		slotTemplate = slot
+	end
 	local close = child(background, "Close_button")
 	if close then
+		UiMotion.Button(close)
 		janitor:Add(close.Activated:Connect(function()
 			LeaveQueue:Fire({})
 		end), "Disconnect")
@@ -357,9 +468,18 @@ end
 
 function QueueController:Init() end
 
+local function bindHudChip()
+	ClientReady.BindGui(HUD_NAME, function(gui: Instance)
+		local chip = gui:FindFirstChild("mode_chip", true)
+		hudChip = if chip and chip:IsA("TextLabel") then chip else nil
+		paintCards()
+	end)
+end
+
 function QueueController:Start()
 	bindModes()
 	bindSearch()
+	bindHudChip()
 
 	janitor:Add(QueueState.OnClientEvent:Connect(applyQueue), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
@@ -376,6 +496,12 @@ function QueueController:Start()
 	local nextPaint = 0
 	janitor:Add(RunService.Heartbeat:Connect(function()
 		local now = os.clock()
+		local pulse = 0.5 + 0.5 * math.sin(now * math.pi * 2 / DOT_PULSE_SECONDS)
+		for _, card in cards do
+			if card.dot and card.badge and card.badge.Visible then
+				card.dot.BackgroundTransparency = 0.45 * pulse
+			end
+		end
 		if not queue.inQueue or now < nextPaint then
 			return
 		end

@@ -47,7 +47,7 @@ local PREMIUM_VOLUME = 1.25
 
 WeaponSoundConfig.Weapons = {
 	PopShot = { fire = "Fire_Pop", impact = "Explosion" },
-	TripleScoop = { fire = "Fire_Pop", impact = "Explosion" },
+	TripleScoop = { fire = "Fire_Pop", impact = "Blast_Small" },
 	TickTock = { fire = "Fire_Pop", impact = "Explosion", layer = "Mine_Beep" },
 	KittyLitter = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pop_Small" },
 	DonutDash = { fire = "Fire_Pop", impact = "Explosion" },

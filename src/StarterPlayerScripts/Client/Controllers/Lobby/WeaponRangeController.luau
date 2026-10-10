@@ -1,4 +1,5 @@
 --!strict
+local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -6,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
@@ -55,6 +57,10 @@ local EXPLOSION_WEAPON = WeaponConfig.Default
 -- The range window is half the screen's height, so an emote pops at this share of its match size, kept in frame.
 local EMOTE_SCALE = 0.55
 local EMOTE_HEADROOM = 4
+-- What the range draws from: a mesh or effect that has not downloaded yet draws nothing, so a first preview could
+-- play with no shell to see.
+local PRELOAD_FOLDERS = { "TankModels", "WeaponModels", "ShellFx", "ImpactFx", "ExplosionFx" }
+local SOUND_FOLDER = "SoundEffects"
 
 type Timeline = { [string]: any }
 type RangeTank = {
@@ -136,6 +142,61 @@ local showcase: Showcase? = nil
 -- Leaving the showcase, the shooter turns back side-on from this angle instead of snapping.
 local unturn: { yaw: number, at: number }? = nil
 local reframeShowcase: (current: Stage, show: Showcase) -> ()
+
+-- Waits until `instances` have downloaded or `seconds` pass, whichever is first.
+local function preloadWithin(instances: { Instance }, seconds: number)
+	if #instances == 0 then
+		return
+	end
+	local thread = coroutine.running()
+	local resumed = false
+	local function finish()
+		if not resumed then
+			resumed = true
+			task.spawn(thread)
+		end
+	end
+	task.spawn(function()
+		pcall(ContentProvider.PreloadAsync, ContentProvider, instances)
+		finish()
+	end)
+	task.delay(seconds, finish)
+	coroutine.yield()
+end
+
+local function assetFolder(name: string): Instance?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	return if assets then assets:FindFirstChild(name) else nil
+end
+
+-- The weapon's own models (its shell and any `<id>_<Kind>` children), trail kit and impacts.
+local function weaponAssets(weaponId: string): { Instance }
+	local list: { Instance } = {}
+	for _, name in { "WeaponModels", "ShellFx", "ImpactFx" } do
+		local folder = assetFolder(name)
+		for _, child in if folder then folder:GetChildren() else {} do
+			if child.Name == weaponId or string.sub(child.Name, 1, #weaponId + 1) == `{weaponId}_` then
+				table.insert(list, child)
+			end
+		end
+	end
+	return list
+end
+
+local function preloadEverything()
+	local list: { Instance } = {}
+	for _, name in PRELOAD_FOLDERS do
+		local folder = assetFolder(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	local sounds = SoundService:FindFirstChild(SOUND_FOLDER)
+	if sounds then
+		table.insert(list, sounds)
+	end
+	pcall(ContentProvider.PreloadAsync, ContentProvider, list)
+end
 
 local function easeInOut(t: number): number
 	local clamped = math.clamp(t, 0, 1)
@@ -671,6 +732,12 @@ local function playLoop(timeline: Timeline, token: number)
 	if not current or type(timeline.shot) ~= "table" then
 		return
 	end
+	if type(timeline.weaponId) == "string" then
+		preloadWithin(weaponAssets(timeline.weaponId), RANGE.PreloadSeconds)
+		if loopToken ~= token or stage ~= current then
+			return
+		end
+	end
 	local gliding = shot
 	local remaining = if gliding then gliding.seconds - (os.clock() - gliding.startedAt) else 0
 	local view, focus = framing(current, timeline)
@@ -768,6 +835,9 @@ local function buildStage(): Stage?
 		fxId = 0,
 	}
 	built.target = newDummy(built, "RangeDummy", RANGE.TargetX)
+	FxArena.muzzles[RANGE.ShooterId] = function(): Vector3?
+		return (TankModel.Muzzle(shooter.model))
+	end
 	folder.Parent = Workspace
 	return built
 end
@@ -857,6 +927,7 @@ local function leave(restore: boolean)
 	stickerId = nil
 	owner = nil
 	FxArena.explosionFor[RANGE.ShooterId] = nil
+	FxArena.muzzles[RANGE.ShooterId] = nil
 	if current then
 		Loader.ProjectileFxController:EndStage(current.fxId)
 	end
@@ -1113,6 +1184,7 @@ function WeaponRangeController:Start()
 			leave(false)
 		end
 	end), "Disconnect")
+	task.delay(RANGE.PreloadDelay, preloadEverything)
 end
 
 return WeaponRangeController

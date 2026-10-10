@@ -7,6 +7,7 @@ local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxVfx = require(script.Parent.Parent.FxVfx)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local SPECIAL = SceneryConfig.Fx.Special
@@ -28,6 +29,8 @@ local SPARKLE_LIFE = 0.6
 local HIT_FLASH = 4
 local HIT_SECONDS = 0.35
 local DEFAULT_SECONDS = 1.2
+local WEAPON_ID = "SpookySurprise"
+local WAIL_DELAY = 0.12
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -87,7 +90,12 @@ local function ghostRider(x: number, y: number, degrees: number, inner: number, 
 end
 
 local function ringWave(x: number, y: number, inner: number, outer: number, seconds: number)
-	FxVfx.Impact("SpookySurprise", FxArena.World(x, y, 0), inner, 0)
+	local centre = FxArena.World(x, y, 0)
+	FxVfx.Impact(WEAPON_ID, centre, inner, 0)
+	FxSound.Cue(WEAPON_ID, "Open", centre)
+	FxDraw.Later(WAIL_DELAY, function()
+		FxSound.Cue(WEAPON_ID, "Wail", centre)
+	end)
 	ringDots(x, y, inner, outer, seconds)
 	for _, degrees in GHOST_ANGLES do
 		ghostRider(x, y, degrees, inner, outer, seconds)
@@ -96,6 +104,7 @@ end
 
 local function edgeHit(x: number, y: number)
 	local position = FxDraw.At(x, y + 1.5)
+	FxSound.Cue(WEAPON_ID, "Chime", position)
 	local flash = FxBlasts.GlowBall(position, 1, CYAN, HIT_SECONDS + 0.1)
 	if flash then
 		flash.Transparency = 0.2

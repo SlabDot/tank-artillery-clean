@@ -173,9 +173,14 @@ local function paintSlots()
 				child:Destroy()
 			end
 		end
+		-- The template's width is the biggest a seat gets; big matches shrink every seat so the row still fits.
+		local layout = frame:FindFirstChildOfClass("UIListLayout")
+		local gap = if layout then layout.Padding.Scale else 0
+		local width = math.min(template.Size.X.Scale, (1 - gap * (total - 1)) / math.max(total, 1))
 		for index = 1, total do
 			local dot = template:Clone()
 			dot.LayoutOrder = index
+			dot.Size = UDim2.new(width, 0, template.Size.Y.Scale, template.Size.Y.Offset)
 			dot.Visible = true
 			dot.Parent = frame
 		end

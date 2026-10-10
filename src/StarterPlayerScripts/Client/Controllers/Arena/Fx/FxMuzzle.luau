@@ -73,8 +73,9 @@ local function recoilDust(userId: number, direction: Vector3)
 	}, back)
 end
 
-function FxMuzzle.Fire(userId: number, samples: { { number } }, angle: any, style: FxArena.Style)
-	local position = FxArena.SamplePosition(samples, 1)
+-- `at` is the drawn barrel's tip when known; otherwise the flash sits where the shell's path starts.
+function FxMuzzle.Fire(userId: number, samples: { { number } }, angle: any, style: FxArena.Style, at: Vector3?)
+	local position = at or FxArena.SamplePosition(samples, 1)
 	local direction = aimOf(samples, angle, position)
 	local flash = FxBlasts.GlowBall(position, 0.6, FLASH_COLOR:Lerp(style.color, 0.3), MUZZLE.FlashSeconds + 0.1)
 	if not flash then

@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local GRAPHITE = Color3.fromRGB(62, 62, 70)
 local WHITE = Color3.new(1, 1, 1)
@@ -43,6 +44,8 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local center = FxDraw.At(x, y)
 	cross(center, radius * 1.6)
+	FxSound.Cue(data.weaponId, "Ding", center)
+	FxSound.Cue(data.weaponId, "Scratch", center)
 	local dotSize = Vector3.new(radius * 0.3, radius * 0.3, THIN)
 	local dot = FxKitArt.Piece("Graphite", dotSize, GRAPHITE, CFrame.new(center), DOT_SECONDS)
 	if dot then

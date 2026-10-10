@@ -6,6 +6,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local PURPLE = Color3.fromRGB(170, 96, 240)
 local PURPLE_LIGHT = Color3.fromRGB(220, 180, 255)
@@ -21,6 +22,7 @@ local COLUMN_SECONDS = 0.7
 local DUST_COUNT = 6
 local DUST_SPEED = 14
 local DUST_LIFE = 0.9
+local STOMP_PITCH_DROP = 0.07
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -64,8 +66,11 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		return
 	end
 	local center = FxDraw.At(x, y)
+	local fx = data.fx
+	local stomp = if type(fx) == "table" and type(fx.stomp) == "number" then fx.stomp else 1
 	stamp(center)
 	FxDraw.Later(FOOT_SECONDS, function()
+		FxSound.Cue(data.weaponId, "Stomp", center, 1 - (stomp - 1) * STOMP_PITCH_DROP)
 		local flash = FxBlasts.GlowBall(center, radius * 0.4, PURPLE_LIGHT, FLASH_SECONDS + 0.1)
 		if flash then
 			FxArena.Tween(flash, FLASH_SECONDS, { Size = Vector3.one * radius, Transparency = 1 })

@@ -30,6 +30,8 @@ local FxArena = {
 	tankSpots = {} :: { [number]: TankSpot },
 	wind = 0,
 	slowUntil = 0,
+	-- Where each tank's barrel ends right now (world space), registered by whoever draws that tank.
+	muzzles = {} :: { [number]: () -> Vector3? },
 	-- Shot time runs at this rate: the lobby range plays shots slower so they can be read; matches keep 1.
 	timeScale = 1,
 	lastShooter = 0,

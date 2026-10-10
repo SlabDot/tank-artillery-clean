@@ -16,6 +16,11 @@ StudioConfig.QueueSeconds = 5
 -- Each player is put in the queue once when they join, so a playtest reaches a match without the queue zone.
 StudioConfig.QueueOnJoin = false
 
+-- Acts out a match server: the waiting-for-players screen, then the round with you and bots in every other seat
+-- (there are no teleports in Studio, so a live match server is the only other way to see it).
+StudioConfig.FakeMatchServer = false
+StudioConfig.FakeMatchMode = "Duel"
+
 -- Idle turns never drop a player, so a test round survives poking at the UI.
 StudioConfig.NeverDropIdle = true
 

@@ -13,6 +13,7 @@ local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
+local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.MatchmakingConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
@@ -94,6 +95,11 @@ local function groupOf(player: Player): { Player }
 	return if PartyService then PartyService:GetGroup(player) else { player }
 end
 
+-- Live lobbies queue across servers through GlobalQueueService; Studio and lone servers match here.
+local function global(): boolean
+	return ServerRole.UsesGlobalQueue()
+end
+
 local function botFillSeconds(): number
 	return Loader.StudioTestService:CapWait(MatchmakingConfig.BotFillSeconds)
 end
@@ -161,7 +167,7 @@ local function snapshotFor(player: Player): { [string]: any }
 	local group = groupOf(player)
 	local sizes, allowed = {}, {}
 	for _, id in RoundConfig.ModeOrder do
-		sizes[id] = #queues[id]
+		sizes[id] = (if global() then Loader.GlobalQueueService:Size(id) else nil) or #queues[id]
 		allowed[id] = canJoin(player, id)
 	end
 	return {
@@ -231,6 +237,10 @@ local function detach(player: Player): RoundConfig.ModeId?
 	if index then
 		table.remove(queues[mode], index)
 	end
+	local group = queuedGroup[player]
+	if global() and group and group[1] then
+		Loader.GlobalQueueService:Withdraw(group[1])
+	end
 	queueMode[player] = nil
 	queuedGroup[player] = nil
 	queuedAt[player] = nil
@@ -270,6 +280,9 @@ function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): bool
 		queuedAt[member] = now
 		lastMode[member] = target
 		table.insert(queues[target], member)
+	end
+	if global() then
+		Loader.GlobalQueueService:Publish(group, target)
 	end
 	broadcast()
 	return true
@@ -345,8 +358,12 @@ function MatchmakingService:WhyNotPractice(player: Player): string?
 	return nil
 end
 
--- Closed while a round is running or ending; RoundService reopens it after the lobby cooldown.
+-- Closed while a round is running or ending; RoundService reopens it after the lobby cooldown. A match server
+-- never queues anyone: its players go back to a lobby to play again.
 function MatchmakingService:SetOpen(isOpen: boolean)
+	if ServerRole.IsMatchServer() then
+		isOpen = false
+	end
 	if open == isOpen then
 		return
 	end
@@ -439,9 +456,14 @@ function MatchmakingService:PlayAgain(player: Player)
 	broadcast()
 end
 
+-- What `player` asked Play Again for (a match server sends them to a lobby with it); nil if they did not.
+function MatchmakingService:AgainRequest(player: Player): { mode: RoundConfig.ModeId, practice: string? }?
+	return again[player]
+end
+
 function MatchmakingService:_playAgain()
 	local RoundService = Loader.RoundService
-	if not open or not next(again) or not RoundService then
+	if not open or not next(again) or not RoundService or ServerRole.IsMatchServer() then
 		return
 	end
 	for player, request in table.clone(again) do
@@ -458,6 +480,12 @@ function MatchmakingService:_playAgain()
 end
 
 function MatchmakingService:StartPractice(player: Player, kind: any): boolean
+	if global() then
+		if queueMode[player] or #groupOf(player) > 1 or type(kind) ~= "string" then
+			return false
+		end
+		return Loader.GlobalQueueService:StartPractice(player, kind)
+	end
 	local RoundService = Loader.RoundService
 	if not open or queueMode[player] or #groupOf(player) > 1 or not RoundService or not RoundService:CanStart() then
 		return false
@@ -473,8 +501,58 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 	return RoundService:StartMatch(RoundConfig.DefaultMode, { { player = player, team = 0 } }, "Solo")
 end
 
+-- How long a party's leader, back from a match server, waits for the party to be put back together before
+-- queueing it again (or alone, if it never is). PartyService waits up to 15 s for stragglers before forming it
+-- with whoever came, so this outlasts that.
+local PARTY_REFORM_SECONDS = 17
+
+local function partyReformed(leader: Player, members: { any }): boolean
+	local group = groupOf(leader)
+	for _, userId in members do
+		local member = if type(userId) == "number" then Players:GetPlayerByUserId(userId) else nil
+		if member and not table.find(group, member) then
+			return false
+		end
+	end
+	return true
+end
+
+-- A player back from a match server who pressed Play Again there queues again (or restarts their practice) once
+-- their data has loaded. A party comes back as one and only its leader queues it, once PartyService has put it
+-- back together. Teleport data comes through the client, so it is only ever a request, checked as one.
+local function rejoin(player: Player)
+	local data: any = player:GetJoinData().TeleportData
+	local request = if type(data) == "table" and type(data.again) == "table" then data.again else nil
+	local party = if type(data) == "table" and type(data.party) == "table" then data.party else nil
+	if not request or (party and party.leader ~= player.UserId) then
+		return
+	end
+	task.spawn(function()
+		while player.Parent and player:GetAttribute("DataLoaded") ~= true do
+			task.wait(0.5)
+		end
+		local members = if party and type(party.members) == "table" then party.members else {}
+		local giveUp = os.clock() + PARTY_REFORM_SECONDS
+		while player.Parent and os.clock() < giveUp and not partyReformed(player, members) do
+			task.wait(0.5)
+		end
+		if not player.Parent then
+			return
+		end
+		if request.practice == "Solo" or request.practice == "Bot" then
+			MatchmakingService:StartPractice(player, request.practice)
+		else
+			local mode = GameModes.Parse(request.mode)
+			if mode then
+				MatchmakingService:Add(player, mode)
+			end
+		end
+	end)
+end
+
 function MatchmakingService:Init()
 	resetQueues()
+	open = not ServerRole.IsMatchServer()
 end
 
 function MatchmakingService:Start()
@@ -518,6 +596,13 @@ function MatchmakingService:Start()
 		end)
 	end
 
+	if not ServerRole.IsMatchServer() then
+		Players.PlayerAdded:Connect(rejoin)
+		for _, player in Players:GetPlayers() do
+			rejoin(player)
+		end
+	end
+
 	Players.PlayerRemoving:Connect(function(player)
 		self:Remove(player)
 		optedOut[player] = nil
@@ -536,7 +621,7 @@ function MatchmakingService:Start()
 			self:_playAgain()
 
 			local RoundService = Loader.RoundService
-			if not RoundService or not RoundService:CanStart() then
+			if global() or not RoundService or not RoundService:CanStart() then
 				continue
 			end
 

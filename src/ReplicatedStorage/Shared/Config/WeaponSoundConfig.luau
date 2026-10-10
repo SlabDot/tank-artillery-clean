@@ -1,7 +1,10 @@
 --!strict
 
+-- A named moment of a weapon's effect (a bounce, a split, a pop) that its Fx kit plays with FxSound.Cue.
+export type Cue = { sound: string, pitch: number?, volume: number? }
+
 -- Sound keys are SFXController names. `layer` plays on top of the impact on a weapon's first blast only;
--- `incoming` plays where a shell that drops from the sky starts falling.
+-- `incoming` plays where a shell that drops from the sky starts falling; `cues` are the kit's own moments.
 export type WeaponSound = {
 	fire: string?,
 	impact: string?,
@@ -10,6 +13,7 @@ export type WeaponSound = {
 	firePitch: number?,
 	impactPitch: number?,
 	volume: number?,
+	cues: { [string]: Cue }?,
 }
 
 local WeaponSoundConfig = {}
@@ -46,36 +50,260 @@ WeaponSoundConfig.EarReach = 3
 local PREMIUM_VOLUME = 1.25
 
 WeaponSoundConfig.Weapons = {
-	PopShot = { fire = "Fire_Pop", impact = "Explosion" },
-	TripleScoop = { fire = "Fire_Pop", impact = "Blast_Small" },
-	TickTock = { fire = "Fire_Pop", impact = "Explosion", layer = "Mine_Beep" },
-	KittyLitter = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pop_Small" },
-	DonutDash = { fire = "Fire_Pop", impact = "Explosion" },
-	DragonSneeze = { fire = "Flame_Whoosh", impact = "Flame_Whoosh", firePitch = 1.5, impactPitch = 0.8 },
-	BubbleTrouble = { fire = "Bubble_Pop", impact = "Blast_Small", layer = "Bubble_Pop" },
-	YoYo = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Boing" },
-	PopcornParty = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pop_Small", firePitch = 1.2 },
-	SproutScout = { fire = "Fire_Pop", impact = "Dirt_Mound" },
-	BloomBoom = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pop_Small" },
-	KnockKnock = { fire = "Fire_Launcher", impact = "Explosion" },
-	PorcuPop = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pierce_Ding" },
-	ZippyZipper = { fire = "Fire_Pop", impact = "Blast_Small" },
-	PencilPop = { fire = "Fire_Pop", impact = "Blast_Small", firePitch = 1.35, impactPitch = 1.2 },
-	GooBoo = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Splat" },
-	DirtShark = { fire = "Fire_Pop", impact = "Explosion", layer = "Dirt_Mound" },
-	BubblegumBoom = { fire = "Bubble_Pop", impact = "Explosion", layer = "Splat" },
-	DuckDrop = { fire = "Fire_Launcher", impact = "Blast_Small", incoming = "Shell_Whoosh" },
-	SpringChicken = { fire = "Boing", impact = "Explosion", layer = "Boing" },
-	CookieCrumble = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Mine_Beep" },
-	UnicornDart = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Pierce_Ding", firePitch = 1.25 },
-	PuppyPatrol = { fire = "Fire_Pop", impact = "Explosion" },
-	WheelieTrio = { fire = "Fire_Pop", impact = "Blast_Small" },
-	StompStack = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Drill" },
-	CrayonRain = { fire = "Fire_Pop", impact = "Explosion" },
-	ZapBug = { fire = "Fire_Pop", impact = "Blast_Small", layer = "Zap" },
-	PiggyPlunge = { fire = "Fire_Pop", impact = "Explosion", layer = "Drill" },
-	SpaceSnacks = { fire = "Fire_Launcher", impact = "Blast_Small", incoming = "Shell_Whoosh" },
-	SpookySurprise = { fire = "Fire_Pop", impact = "Blast_Big", layer = "Ghost_Wail" },
+	PopShot = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		cues = { Stars = { sound = "Reveal_Chime", pitch = 1.5, volume = 0.35 } },
+	},
+	TripleScoop = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		cues = { Splat = { sound = "Splat", pitch = 1.1, volume = 0.6 } },
+	},
+	TickTock = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		layer = "Mine_Beep",
+		cues = {
+			Land = { sound = "Boing", pitch = 0.85, volume = 0.6 },
+			Tick = { sound = "Timer_Tick", pitch = 1.2, volume = 0.5 },
+		},
+	},
+	KittyLitter = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Pop_Small",
+		cues = {
+			Open = { sound = "Bubble_Pop", pitch = 0.85, volume = 0.7 },
+			Patter = { sound = "Pop_Small", pitch = 1.5, volume = 0.35 },
+		},
+	},
+	DonutDash = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		cues = {
+			Land = { sound = "Boing", pitch = 0.75, volume = 0.65 },
+			Roll = { sound = "Angle_Adjust", pitch = 0.6, volume = 0.4 },
+		},
+	},
+	DragonSneeze = {
+		fire = "Flame_Whoosh",
+		impact = "Flame_Whoosh",
+		firePitch = 1.5,
+		impactPitch = 0.8,
+		cues = {
+			Inhale = { sound = "Health_Gain", pitch = 0.55, volume = 0.5 },
+			Sneeze = { sound = "Splat", pitch = 1.5, volume = 0.65 },
+		},
+	},
+	BubbleTrouble = {
+		fire = "Bubble_Pop",
+		impact = "Blast_Small",
+		layer = "Bubble_Pop",
+		cues = {
+			Swell = { sound = "Bubble_Pop", pitch = 0.6, volume = 0.6 },
+			Arm = { sound = "Mine_Beep", pitch = 1.4, volume = 0.4 },
+		},
+	},
+	YoYo = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Boing",
+		cues = {
+			Out = { sound = "Angle_Adjust", pitch = 1.5, volume = 0.5 },
+			Back = { sound = "Angle_Adjust", pitch = 1, volume = 0.5 },
+			Hit = { sound = "Pierce_Ding", pitch = 1.3, volume = 0.8 },
+		},
+	},
+	PopcornParty = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Pop_Small",
+		firePitch = 1.2,
+		cues = {
+			Launch = { sound = "Fire_Pop", pitch = 1.5, volume = 0.4 },
+			Pop = { sound = "Pop_Small", pitch = 1.25, volume = 0.7 },
+		},
+	},
+	SproutScout = {
+		fire = "Fire_Pop",
+		impact = "Dirt_Mound",
+		cues = {
+			Plant = { sound = "Tank_Hit", pitch = 1.3, volume = 0.5 },
+			Grow = { sound = "Health_Gain", pitch = 1.1, volume = 0.5 },
+		},
+	},
+	BloomBoom = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Pop_Small",
+		cues = {
+			Open = { sound = "Reveal_Chime", pitch = 1.2, volume = 0.6 },
+			Launch = { sound = "Pop_Small", pitch = 1.3, volume = 0.6 },
+		},
+	},
+	KnockKnock = {
+		fire = "Fire_Launcher",
+		impact = "Explosion",
+		cues = {
+			Knock = { sound = "Tank_Hit", pitch = 0.8, volume = 0.9 },
+			Push = { sound = "Shell_Whoosh", pitch = 1.4, volume = 0.7 },
+		},
+	},
+	PorcuPop = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Pierce_Ding",
+		cues = {
+			Open = { sound = "Bubble_Pop", pitch = 0.8, volume = 0.7 },
+			Quills = { sound = "Shell_Whoosh", pitch = 1.8, volume = 0.5 },
+		},
+	},
+	ZippyZipper = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		cues = { Tooth = { sound = "Timer_Tick", pitch = 1.7, volume = 0.55 } },
+	},
+	PencilPop = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		firePitch = 1.35,
+		impactPitch = 1.2,
+		cues = {
+			Ding = { sound = "Pierce_Ding", pitch = 1.7, volume = 0.5 },
+			Scratch = { sound = "Drill", pitch = 2, volume = 0.25 },
+		},
+	},
+	GooBoo = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Splat",
+		cues = {
+			Squelch = { sound = "Splat", pitch = 0.8, volume = 0.7 },
+			Pulse = { sound = "Weapon_Select", pitch = 0.8, volume = 0.45 },
+		},
+	},
+	DirtShark = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		layer = "Dirt_Mound",
+		cues = {
+			Dive = { sound = "Dirt_Mound", pitch = 1.2, volume = 0.7 },
+			Swim = { sound = "Drill", pitch = 0.55, volume = 0.35 },
+			Leap = { sound = "Splat", pitch = 0.7, volume = 0.7 },
+		},
+	},
+	BubblegumBoom = {
+		fire = "Bubble_Pop",
+		impact = "Explosion",
+		layer = "Splat",
+		cues = {
+			Inflate = { sound = "Bubble_Pop", pitch = 0.55, volume = 0.7 },
+			Pull = { sound = "Boing", pitch = 0.6, volume = 0.6 },
+			Snap = { sound = "Boing", pitch = 1.6, volume = 0.7 },
+		},
+	},
+	DuckDrop = {
+		fire = "Fire_Launcher",
+		impact = "Blast_Small",
+		incoming = "Shell_Whoosh",
+		cues = {
+			Marker = { sound = "UI_Pop", pitch = 0.9, volume = 0.7 },
+			Target = { sound = "Weapon_Select", pitch = 1.3, volume = 0.35 },
+			Chute = { sound = "Bubble_Pop", pitch = 0.6, volume = 0.45 },
+		},
+	},
+	SpringChicken = {
+		fire = "Boing",
+		impact = "Explosion",
+		layer = "Boing",
+		cues = { Bounce = { sound = "Boing", pitch = 1.1 } },
+	},
+	CookieCrumble = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Mine_Beep",
+		cues = {
+			Crack = { sound = "Pop_Small", pitch = 0.75, volume = 0.8 },
+			Land = { sound = "Tank_Hit", pitch = 1.6, volume = 0.35 },
+			Blink = { sound = "Mine_Beep", pitch = 1.3, volume = 0.3 },
+		},
+	},
+	UnicornDart = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Pierce_Ding",
+		firePitch = 1.25,
+		cues = {
+			Pierce = { sound = "Reveal_Chime", pitch = 1.1, volume = 0.6 },
+			Vanish = { sound = "Reveal_Chime", pitch = 0.8, volume = 0.35 },
+		},
+	},
+	PuppyPatrol = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		cues = { Sniff = { sound = "Weapon_Select", pitch = 1.3, volume = 0.6 } },
+	},
+	WheelieTrio = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		cues = {
+			Open = { sound = "Pop_Small", pitch = 0.9, volume = 0.8 },
+			Rev = { sound = "Angle_Adjust", pitch = 1.3, volume = 0.6 },
+		},
+	},
+	StompStack = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Drill",
+		cues = { Stomp = { sound = "Tank_Hit", pitch = 0.7, volume = 0.75 } },
+	},
+	CrayonRain = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		cues = {
+			Scribble = { sound = "Health_Gain", pitch = 1.3, volume = 0.6 },
+			Whistle = { sound = "Shell_Whoosh", pitch = 1.6, volume = 0.4 },
+		},
+	},
+	ZapBug = {
+		fire = "Fire_Pop",
+		impact = "Blast_Small",
+		layer = "Zap",
+		cues = {
+			Crackle = { sound = "Zap", pitch = 1.5, volume = 0.45 },
+			Chain = { sound = "Zap", pitch = 1.35, volume = 0.8 },
+			Fizzle = { sound = "Zap", pitch = 0.55, volume = 0.4 },
+		},
+	},
+	PiggyPlunge = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		layer = "Drill",
+		cues = {
+			Dive = { sound = "Dirt_Mound", pitch = 1.3, volume = 0.6 },
+			Drill = { sound = "Drill", pitch = 1.15, volume = 0.45 },
+		},
+	},
+	SpaceSnacks = {
+		fire = "Fire_Launcher",
+		impact = "Blast_Small",
+		incoming = "Shell_Whoosh",
+		cues = {
+			Strip = { sound = "Mine_Beep", pitch = 1.2, volume = 0.5 },
+			Crunch = { sound = "Pop_Small", pitch = 1.3, volume = 0.45 },
+		},
+	},
+	SpookySurprise = {
+		fire = "Fire_Pop",
+		impact = "Blast_Big",
+		layer = "Ghost_Wail",
+		cues = {
+			Open = { sound = "Reveal_Burst", pitch = 0.7, volume = 0.6 },
+			Wail = { sound = "Ghost_Wail", pitch = 1.1, volume = 0.75 },
+			Chime = { sound = "Reveal_Chime", pitch = 0.85, volume = 0.6 },
+		},
+	},
 	SteelStampede = { fire = "Fire_Heavy", impact = "Explosion", impactPitch = 0.9, volume = PREMIUM_VOLUME },
 	WarthogRun = {
 		fire = "Fire_Heavy",
@@ -83,6 +311,7 @@ WeaponSoundConfig.Weapons = {
 		incoming = "Shell_Whoosh",
 		impactPitch = 0.9,
 		volume = PREMIUM_VOLUME,
+		cues = { Lock = { sound = "Countdown_Beep", pitch = 1.5, volume = 0.4 } },
 	},
 	BunkerBuster = { fire = "Fire_Heavy", impact = "Blast_Big", layer = "Blast_Doom", volume = PREMIUM_VOLUME },
 	Doomsday = {
@@ -99,6 +328,7 @@ WeaponSoundConfig.Weapons = {
 		layer = "Zap",
 		incoming = "Shell_Whoosh",
 		volume = PREMIUM_VOLUME,
+		cues = { Charge = { sound = "Health_Gain", pitch = 0.6, volume = 0.55 } },
 	},
 } :: { [string]: WeaponSound }
 

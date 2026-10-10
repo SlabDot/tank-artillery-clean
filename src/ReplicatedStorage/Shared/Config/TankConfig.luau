@@ -9,6 +9,10 @@ TankConfig.HitRadius = 4
 TankConfig.BodySize = Vector3.new(8, 3, 5)
 TankConfig.BarrelLength = 6
 TankConfig.MuzzleClearance = 1.5
+-- Where the turret pivots, from the top of the hull at the tank's centre: this high, and this far back from the way it
+-- faces. Matches the skins' turrets (about 4.1-6.1 studs up, 0.3-1.8 behind centre), so shells leave near the barrel.
+TankConfig.PivotLift = 1.5
+TankConfig.PivotBack = 1
 
 TankConfig.Fuel = 70
 -- Extra maximum fuel once the account reaches each level; the bonuses add up (70 -> 100 at level 100).

@@ -29,6 +29,8 @@ export type Look = {
 	trailColor: Color3?,
 	-- False drops the default smoke and spark emitters.
 	emitters: boolean?,
+	-- Studs toward the camera the projectile flies, e.g. in front of the tanks it passes through.
+	depth: number?,
 	-- Radians per second the body tumbles when it is not nose-first; 0 holds it upright.
 	spin: number?,
 }

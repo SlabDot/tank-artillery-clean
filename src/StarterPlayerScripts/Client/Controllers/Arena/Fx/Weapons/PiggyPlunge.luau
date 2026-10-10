@@ -7,6 +7,7 @@ local FxBits = require(script.Parent.Parent.FxBits)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local FxTunnels = require(script.Parent.Parent.FxTunnels)
 
 local PINK = Color3.fromRGB(255, 140, 190)
@@ -32,6 +33,7 @@ local BLAST_GOLD = 10
 local BLAST_SPEED = 30
 local BLAST_LIFE = 0.8
 local FLASH_SECONDS = 0.3
+local DRILL_EVERY = 0.45
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -69,6 +71,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local heading, facingLeft = 0, false
 	local nextPuff = 0
 	local front: number? = nil
+	local nextDrill: number? = nil
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			local delta = position - (last or position)
@@ -85,6 +88,14 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 					front = FxTunnels.BodyZ(body)
 				end
 				shown = position + Vector3.new(0, 0, front or 0)
+				if not nextDrill then
+					nextDrill = elapsed + DRILL_EVERY
+					FxSound.Cue(info.weaponId, "Dive", position)
+					FxSound.Cue(info.weaponId, "Drill", position)
+				elseif elapsed >= nextDrill then
+					nextDrill = elapsed + DRILL_EVERY
+					FxSound.Cue(info.weaponId, "Drill", position)
+				end
 			end
 			if body then
 				local snout = if facingLeft then SNOUT_LEFT else SNOUT_RIGHT

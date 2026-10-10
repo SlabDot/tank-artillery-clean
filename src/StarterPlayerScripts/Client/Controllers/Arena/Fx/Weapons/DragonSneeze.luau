@@ -6,12 +6,14 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxFlame = require(script.Parent.Parent.FxFlame)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local FLAME = SceneryConfig.Fx.Flame
 local NOSE_ATTRIBUTE = "NoseAngle"
 local HEAD_SCALE = 0.55
 local CHEEK_PUFF = 0.3
 local RECOIL = 1.5
+local WEAPON_ID = "DragonSneeze"
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -60,6 +62,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	end
 	local first = info.samples[1]
 	FxFlame.Inhale(first[1], first[2], info.flight, info.style.color)
+	FxSound.Cue(WEAPON_ID, "Inhale", FxDraw.At(first[1], first[2]))
 	local angle = info.variant or 0
 	local head: Model? = nil
 	local scale = 1
@@ -75,7 +78,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			body:ScaleTo(scale * (1 + CHEEK_PUFF * progress * progress))
 			body:PivotTo(facing(position, angle, noseOf(body)))
 		end,
-		Finish = function()
+		Finish = function(position: Vector3)
+			FxSound.Cue(WEAPON_ID, "Sneeze", position)
 			if head then
 				sneezeHead(head, scale, angle)
 			end

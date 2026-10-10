@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local ORANGE = Color3.fromRGB(255, 150, 50)
@@ -13,6 +14,8 @@ local NOSE_ATTRIBUTE = "NoseAngle"
 local REAR_CHARGE = 2
 local RING_SECONDS = 0.45
 local SPARK_SPEED = 26
+local KNOCK_GAP = 0.12
+local SECOND_KNOCK_PITCH = 1.12
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -53,6 +56,14 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	return { build = linkedPair, trailColor = ORANGE }
 end
 
+function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.variant == REAR_CHARGE and not info.resting then
+		local spot = info.samples[1]
+		FxSound.Cue(info.weaponId, "Push", FxDraw.At(spot[1], spot[2]))
+	end
+	return nil
+end
+
 function Kit.Blast(data: FxKitTypes.BlastData)
 	local x, y, radius = FxDraw.Number(data.x), FxDraw.Number(data.y), FxDraw.Number(data.radius)
 	local fx = data.fx
@@ -61,6 +72,12 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local color = if fx.charge == REAR_CHARGE then BLUE else ORANGE
 	local position = FxDraw.At(x, y)
+	if fx.charge ~= REAR_CHARGE then
+		FxSound.Cue(data.weaponId, "Knock", position)
+		FxDraw.Later(KNOCK_GAP, function()
+			FxSound.Cue(data.weaponId, "Knock", position, SECOND_KNOCK_PITCH)
+		end)
+	end
 	FxDraw.Ring(x, y, 1, radius * 0.9, RING_SECONDS, color)
 	local flash = FxBlasts.GlowBall(position, radius * 0.4, color:Lerp(WHITE, 0.3), RING_SECONDS)
 	if flash then

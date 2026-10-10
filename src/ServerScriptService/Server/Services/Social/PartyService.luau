@@ -44,6 +44,8 @@ local GHOST_REPLY_MAX = 2.5
 -- The rest of the time a simulated player declines; some never answer, so an expiring invite can be seen too.
 local GHOST_ACCEPT_CHANCE = 0.7
 local GHOST_IGNORE_CHANCE = 0.15
+-- A party teleported back from a match server lands within a few seconds; whoever isn't here by then is left out.
+local RETURN_WAIT_SECONDS = 15
 
 local log = Log.new("PartyService")
 
@@ -60,6 +62,8 @@ local lobbyGhosts: { Ghost } = {}
 local ghostSent: { [Player]: { [number]: true } } = {}
 -- ghostIncoming[target] = the simulated player inviting them and when it expires
 local ghostIncoming: { [Player]: { ghost: Ghost, expiresAt: number } } = {}
+-- Parties coming back from a match server, keyed by the leader and member list every member must agree on.
+local returning: { [string]: { leaderId: number, memberIds: { number }, arrived: { [number]: Player } } } = {}
 
 local function newBatch(): Batch
 	return { affected = {}, changed = {} }
@@ -698,8 +702,84 @@ local function joinFromInvite(player: Player)
 	onRespond(player, { leaderId = inviter.UserId, accept = true })
 end
 
+local function returnKey(leaderId: number, memberIds: { number }): string
+	local sorted = table.clone(memberIds)
+	table.sort(sorted)
+	return `{leaderId}:{table.concat(sorted, ",")}`
+end
+
+local function formReturned(key: string)
+	local pending = returning[key]
+	returning[key] = nil
+	if not pending then
+		return
+	end
+	local leader = pending.arrived[pending.leaderId]
+	if not leader or leader.Parent ~= Players or partyOf[leader] then
+		return
+	end
+	local party: Party = { leader = leader, members = { leader }, ghosts = {} }
+	for _, userId in pending.memberIds do
+		local member = pending.arrived[userId]
+		if member and member ~= leader and member.Parent == Players and not partyOf[member] then
+			table.insert(party.members, member)
+		end
+	end
+	if #party.members < 2 then
+		return
+	end
+	local batch = newBatch()
+	for _, member in party.members do
+		partyOf[member] = party
+		dropIncoming(member, batch)
+		batch.affected[member] = true
+		batch.changed[member] = true
+	end
+	flush(batch)
+	notify(leader, "Your party is back together", "success")
+end
+
+-- TeleportData passes through the client, so it only counts when every member who arrives tells the same story.
+local function rejoinFromMatch(player: Player)
+	local ok, joinData = pcall(function()
+		return player:GetJoinData()
+	end)
+	local teleport: any = if ok and type(joinData) == "table" then joinData.TeleportData else nil
+	local claim = if type(teleport) == "table" then teleport.party else nil
+	if type(claim) ~= "table" or type(claim.leader) ~= "number" or type(claim.members) ~= "table" then
+		return
+	end
+	local memberIds: { number } = {}
+	local seen: { [number]: true } = {}
+	for _, userId in claim.members do
+		if type(userId) ~= "number" or seen[userId] or #memberIds >= PartyConfig.MaxSize then
+			return
+		end
+		seen[userId] = true
+		table.insert(memberIds, userId)
+	end
+	if not seen[claim.leader] or not seen[player.UserId] then
+		return
+	end
+	local key = returnKey(claim.leader, memberIds)
+	local pending = returning[key]
+	if not pending then
+		pending = { leaderId = claim.leader, memberIds = memberIds, arrived = {} }
+		returning[key] = pending
+		task.delay(RETURN_WAIT_SECONDS, formReturned, key)
+	end
+	pending.arrived[player.UserId] = player
+	for _, userId in memberIds do
+		if not pending.arrived[userId] then
+			return
+		end
+	end
+	formReturned(key)
+end
+
 local function onLoaded(player: Player)
 	push(player)
+	rejoinFromMatch(player)
 	joinFromInvite(player)
 end
 

@@ -4,7 +4,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -26,6 +25,7 @@ local FxMuzzle = require(ArenaFx.FxMuzzle)
 local FxQuality = require(ArenaFx.FxQuality)
 local FxScorches = require(ArenaFx.FxScorches)
 local FxShells = require(ArenaFx.FxShells)
+local FxSound = require(ArenaFx.FxSound)
 local FxTunnels = require(ArenaFx.FxTunnels)
 local FxVfx = require(ArenaFx.FxVfx)
 local FxWeaponKits = require(ArenaFx.FxWeaponKits)
@@ -49,7 +49,6 @@ local MUZZLE_REACH = 14
 local SOUNDS = WeaponSoundConfig
 local NO_SOUND: WeaponSoundConfig.WeaponSound = {}
 
-type SoundProps = { VolumeScale: number?, PlaybackSpeed: number? }
 type Owner = "arena" | "range"
 -- A stage the lobby's weapon range plays shots on: the same Fx, pointed at its own strip.
 -- `timeScale` slows the stage's shots down (1 = real time).
@@ -65,39 +64,7 @@ local lastImpactAt = 0
 local stageId = 0
 local owner: Owner? = nil
 
-local function earPosition(world: Vector3): Vector3?
-	local camera = Workspace.CurrentCamera
-	if not camera or camera.ViewportSize.X <= 0 or camera.ViewportSize.Y <= 0 then
-		return nil
-	end
-	local relative = camera.CFrame:PointToObjectSpace(world)
-	local depth = -relative.Z
-	if depth <= 0 then
-		return nil
-	end
-	local halfHeight = depth * math.tan(math.rad(camera.FieldOfView / 2))
-	local halfWidth = halfHeight * camera.ViewportSize.X / camera.ViewportSize.Y
-	local reach = SOUNDS.EarReach
-	local screenX = math.clamp(relative.X / halfWidth, -reach, reach)
-	local screenY = math.clamp(relative.Y / halfHeight, -reach, reach)
-	local offset = Vector3.new(screenX * SOUNDS.EarSpread, screenY * SOUNDS.EarSpread, -SOUNDS.EarDepth)
-	return camera.CFrame:PointToWorldSpace(offset)
-end
-
-local function playSound(name: string, world: Vector3?, props: SoundProps?)
-	local sfx = Loader.SFXController
-	if not sfx then
-		return
-	end
-	local ear = if world then earPosition(world) else nil
-	pcall(function()
-		if ear then
-			sfx:PlayAt(name, ear, props, "arena")
-		else
-			sfx:Play(name, props, "arena")
-		end
-	end)
-end
+local playSound = FxSound.Play
 
 local function soundOf(weaponId: any): WeaponSoundConfig.WeaponSound
 	return if type(weaponId) == "string" then SOUNDS.Weapons[weaponId] or NO_SOUND else NO_SOUND
@@ -288,8 +255,11 @@ local function launch(
 	local kind = if type(row.kind) == "string" then row.kind else nil
 	local variant = if type(row.variant) == "number" then row.variant else nil
 	local incoming = soundOf(data.weaponId).incoming
+	local tip: Vector3? = nil
 	if fromBarrel(data.userId, samples) then
-		FxMuzzle.Fire(data.userId, samples, data.angle, style)
+		local muzzle = FxArena.muzzles[data.userId]
+		tip = if muzzle then muzzle() else nil
+		FxMuzzle.Fire(data.userId, samples, data.angle, style, tip)
 		if lead then
 			scheduleWhoosh(samples, row.flightSeconds, root)
 		end
@@ -297,7 +267,7 @@ local function launch(
 		drop.played = true
 		playSound(incoming, FxArena.World(samples[1][1], samples[1][2], 0))
 	end
-	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId, variant)
+	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId, variant, tip)
 end
 
 local function onShot(data: any)

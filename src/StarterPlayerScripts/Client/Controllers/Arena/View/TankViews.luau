@@ -10,6 +10,7 @@ local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local TankModel = require(script.Parent:WaitForChild("TankModel"))
 local TankPaint = require(script.Parent:WaitForChild("TankPaint"))
+local FxArena = require(script.Parent.Parent:WaitForChild("Fx"):WaitForChild("FxArena"))
 
 type TankView = ArenaContext.TankView
 type TagBar = ArenaContext.TagBar
@@ -361,6 +362,9 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		skins.shown[tank.userId] = skinId
 		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`)
 		tank.model = model
+		FxArena.muzzles[tank.userId] = function(): Vector3?
+			return (TankModel.Muzzle(model))
+		end
 		buildTag(tank, model.hull)
 		placeTank(tank)
 	end
@@ -433,6 +437,9 @@ function TankViews.UpdateOverlays()
 end
 
 function TankViews.Reset()
+	for _, tank in ArenaContext.tankOrder do
+		FxArena.muzzles[tank.userId] = nil
+	end
 	engine.lastDriving = 0
 	setEngine(false)
 	tagLayout.width = 0

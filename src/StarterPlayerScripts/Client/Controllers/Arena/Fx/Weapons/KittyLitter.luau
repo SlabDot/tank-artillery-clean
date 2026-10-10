@@ -3,6 +3,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local LAVENDER = Color3.fromRGB(196, 168, 245)
 local PASTELS = {
@@ -15,6 +16,7 @@ local PASTELS = {
 local DUST = Color3.fromRGB(214, 200, 176)
 local GRAINS = { Color3.fromRGB(226, 214, 190), Color3.fromRGB(190, 176, 150) }
 local PAW_EVERY = 0.14
+local PATTER_PITCH_STEP = 0.06
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -60,6 +62,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			if opened then
 				FxKitArt.Puff(position, 6, LAVENDER, 0.6)
 				FxKitArt.Paw(position, LAVENDER, 1.2, 0.5, true)
+				FxSound.Cue(info.weaponId, "Open", position)
 			end
 		end,
 	})
@@ -76,6 +79,8 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		return
 	end
 	local center = FxDraw.At(x, y)
+	local pellet = if type(fx.pellet) == "number" then fx.pellet else 1
+	FxSound.Cue(data.weaponId, "Patter", center, 1 + (pellet - 1) * PATTER_PITCH_STEP)
 	FxKitArt.Paw(center + Vector3.new(0, radius * 0.25, 0), pastel(fx.pellet), radius * 0.4, 0.7, false)
 	FxKitArt.Puff(center, 8, DUST, radius / 8)
 	FxDraw.Spray(center, 8, GRAINS, radius * 2.2, false, 0.9)

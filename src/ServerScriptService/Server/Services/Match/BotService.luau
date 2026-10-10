@@ -140,6 +140,11 @@ local function jitter(amount: number): number
 	return (math.random() * 2 - 1) * amount
 end
 
+-- The practice duel's opponent, as seated in a round or filed in a match server's roster.
+function BotService:TrainingBot(): { [string]: any }
+	return table.clone(TRAINING_BOT)
+end
+
 function BotService:StartDuel(player: Player): boolean
 	if player.Parent == nil then
 		return false

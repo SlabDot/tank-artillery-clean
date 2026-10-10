@@ -1405,6 +1405,8 @@ SceneryConfig.Fx = {
 		PulseAmount = 0.18,
 		TrailLifetime = 0.7,
 		TrailRate = 45,
+		-- A shell leaves the drawn barrel's tip and eases onto its planned path over this much shot time.
+		MuzzleBlendSeconds = 0.2,
 	},
 	Whistle = {
 		Seconds = 1.1,

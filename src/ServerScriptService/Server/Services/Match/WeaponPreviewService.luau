@@ -403,8 +403,29 @@ end
 
 function WeaponPreviewService:Init() end
 
+-- Builds every weapon's level 1 preview ahead of any request, one at a time, so the first pick is instant.
+local function warm()
+	for _, weaponId in WeaponConfig.Order do
+		local weapon = WeaponConfig.Weapons[weaponId]
+		local key = `{weaponId}:1`
+		if weapon and not cache[key] and not waiting[key] then
+			waiting[key] = {}
+			local ok, result = pcall(build, weapon, 1)
+			if ok then
+				cache[key] = result
+				deliver(key, weaponId, result)
+			else
+				log:Error("warming %s failed: %s", key, tostring(result))
+				deliver(key, weaponId, nil)
+			end
+			task.wait(RANGE.WarmGap)
+		end
+	end
+end
+
 function WeaponPreviewService:Start()
 	PacketGuard.connect(RequestWeaponPreview, "RequestWeaponPreview", RANGE.RequestGap, onRequest)
+	task.delay(RANGE.WarmDelay, warm)
 end
 
 return WeaponPreviewService

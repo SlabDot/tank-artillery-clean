@@ -8,6 +8,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local FxTunnels = require(script.Parent.Parent.FxTunnels)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
@@ -29,6 +30,7 @@ local ERUPT_SPEED = 34
 local ERUPT_LIFE = 1.1
 local FLASH_SECONDS = 0.3
 local TUNNEL_RADIUS = WeaponConfig.Weapons.DirtShark.tune.tunnel
+local SWIM_EVERY = 0.6
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -87,6 +89,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local dig = FxTunnels.Start(first[1], first[2], TUNNEL_RADIUS)
 	local front: number? = nil
 	local nextSpray = 0
+	local nextSwim: number? = nil
 	local lastPosition = start
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
@@ -100,6 +103,13 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			fin.CFrame = CFrame.new(top + Vector3.new(0, FIN_SIZE.Y / 2, 0)) * finTurn
 			ridge.CFrame = CFrame.new(top)
 			lastPosition = top
+			if not nextSwim then
+				nextSwim = elapsed + SWIM_EVERY / 2
+				FxSound.Cue(info.weaponId, "Dive", top)
+			elseif elapsed >= nextSwim then
+				nextSwim = elapsed + SWIM_EVERY
+				FxSound.Cue(info.weaponId, "Swim", top)
+			end
 			if elapsed >= nextSpray then
 				nextSpray = elapsed + SPRAY_EVERY
 				FxDraw.Spray(top, SPRAY_COUNT, DIRT, SPRAY_SPEED, false, SPRAY_LIFE)
@@ -111,6 +121,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			fin:Destroy()
 			ridge:Destroy()
 			lunge(lastPosition, dir)
+			FxSound.Cue(info.weaponId, "Leap", lastPosition)
 		end,
 	}
 end

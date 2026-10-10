@@ -7,6 +7,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxSound = require(script.Parent.Parent.FxSound)
 
 local TUNE = WeaponConfig.Weapons.CrayonRain.tune
 local BLUE = Color3.fromRGB(70, 140, 255)
@@ -59,7 +60,15 @@ end
 
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	if info.kind == "Crayon" then
-		return nil
+		local whistled = false
+		return {
+			Step = function(_elapsed: number, position: Vector3)
+				if not whistled then
+					whistled = true
+					FxSound.Cue(info.weaponId, "Whistle", position)
+				end
+			end,
+		}
 	end
 	return FxKitArt.Streak({ color = BLUE, width = 0.35, lifetime = 0.6, wobble = 0.9, wobbleSpeed = 28 })
 end
@@ -94,6 +103,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local center = FxDraw.At(x, y)
 	if fx.crayon == "Scribble" then
 		scribble(x, y)
+		FxSound.Cue(data.weaponId, "Scribble", FxDraw.At(x, y + SCRIBBLE_LIFT))
 	elseif fx.crayon == "Wax" then
 		FxDraw.Spray(center, 10, { BLUE, BLUE:Lerp(Color3.new(1, 1, 1), 0.4) }, radius * 2, false, 1.2)
 	elseif fx.crayon == "Drop" then

@@ -3,6 +3,7 @@ local FxArena = require(script.Parent.Parent.FxArena)
 local FxBursts = require(script.Parent.Parent.FxBursts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local CORAL = Color3.fromRGB(255, 120, 150)
@@ -13,6 +14,8 @@ local FLOWER_PETALS = 6
 local OPEN_SECONDS = 0.3
 local PETAL_SPIN = 7
 local PUFF_SPEED = 18
+local SECOND_POP_DELAY = 0.1
+local SECOND_POP_PITCH = 1.15
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -58,6 +61,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	if info.kind ~= "Pod" then
 		return nil
 	end
+	local spot = info.samples[1]
+	FxSound.Cue(info.weaponId, "Open", FxDraw.At(spot[1], spot[2]))
 	local scale: number? = nil
 	return {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
@@ -66,6 +71,12 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			scale = scale or body:GetScale()
 			body:ScaleTo((scale :: number) * (0.35 + 0.65 * math.min(1, elapsed / OPEN_SECONDS)))
+		end,
+		Finish = function(position: Vector3)
+			FxSound.Cue(info.weaponId, "Launch", position)
+			FxDraw.Later(SECOND_POP_DELAY, function()
+				FxSound.Cue(info.weaponId, "Launch", position, SECOND_POP_PITCH)
+			end)
 		end,
 	}
 end

@@ -57,6 +57,14 @@ WeaponRangeConfig.Setups = {
 	SpookySurprise = { targetX = 258, extras = { 284 } },
 } :: { [string]: { targetX: number?, stageWeight: number?, extras: { number }? } }
 WeaponRangeConfig.RequestGap = 0.2
+-- Every weapon's level 1 preview is built in the background this long after the server starts, one per WarmGap, so
+-- picking a weapon shows its shot at once.
+WeaponRangeConfig.WarmDelay = 5
+WeaponRangeConfig.WarmGap = 0.1
+-- The client downloads every tank, weapon model, effect and sound this long after joining, in the background; before
+-- a weapon's first shot it waits up to PreloadSeconds for that weapon's own models and effects.
+WeaponRangeConfig.PreloadDelay = 3
+WeaponRangeConfig.PreloadSeconds = 2
 WeaponRangeConfig.RequestTries = 3
 WeaponRangeConfig.RetrySeconds = 4
 

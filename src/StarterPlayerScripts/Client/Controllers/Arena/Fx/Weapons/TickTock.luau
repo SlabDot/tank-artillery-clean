@@ -1,8 +1,12 @@
 --!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxBlasts = require(script.Parent.Parent.FxBlasts)
 local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local AMBER = Color3.fromRGB(255, 176, 40)
@@ -21,6 +25,9 @@ local CLOCK_SPEED = 14
 local CLOCK_SECONDS = 0.6
 local FACE_TURN = CFrame.Angles(0, math.pi / 2, 0)
 local HAND_LIFT = Vector3.new(0, 0, 0.25)
+local TICK_SLOW = 0.45
+local TICK_FAST = 0.16
+local TICK_PITCH_RISE = 0.35
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -28,8 +35,38 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	return if info.kind == "Roll" then { spin = 0 } else nil
 end
 
--- Rolls by the distance covered while its face glows amber, pulsing faster as the fuse runs down.
+-- The hop off the first landing: the first sample where the path stops falling and starts rising.
+local function hopTime(samples: { { number } }): number?
+	for index = 2, #samples - 1 do
+		local y = samples[index][2]
+		if y <= samples[index - 1][2] and y < samples[index + 1][2] then
+			return (index - 1) * Ballistics.SampleSeconds
+		end
+	end
+	return nil
+end
+
+local function hopRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	local hop = hopTime(info.samples)
+	if not hop then
+		return nil
+	end
+	local landed = false
+	return {
+		Step = function(elapsed: number, position: Vector3)
+			if not landed and elapsed >= hop then
+				landed = true
+				FxSound.Cue(info.weaponId, "Land", position)
+			end
+		end,
+	}
+end
+
+-- Rolls by the distance covered while its face glows amber, pulsing and ticking faster as the fuse runs down.
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.kind == "Shell" then
+		return hopRider(info)
+	end
 	local folder = FxDraw.Folder()
 	if info.kind ~= "Roll" or not folder then
 		return nil
@@ -38,7 +75,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local start = FxArena.SamplePosition(info.samples, 1)
 	local glow = SceneryParts.Ball("TickGlow", GLOW_SIZE, AMBER, start, folder, { material = Enum.Material.Neon })
 	local lastX: number? = nil
-	local turned, phase, lastElapsed = 0, 0, 0
+	local turned, phase, lastElapsed, nextTick = 0, 0, 0, 0
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			turned += position.X - (lastX or position.X)
@@ -46,6 +83,10 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			local progress = math.clamp(elapsed / math.max(info.flight, 1e-3), 0, 1)
 			phase += (elapsed - lastElapsed) * (PULSE_START + (PULSE_END - PULSE_START) * progress) * math.pi * 2
 			lastElapsed = elapsed
+			if elapsed >= nextTick then
+				nextTick = elapsed + TICK_SLOW + (TICK_FAST - TICK_SLOW) * progress
+				FxSound.Cue(info.weaponId, "Tick", position, 1 + TICK_PITCH_RISE * progress)
+			end
 			if body then
 				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, -turned / radius))
 			end

@@ -1,18 +1,35 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.Parent.FxArena)
+local FxCamera = require(script.Parent.Parent.FxCamera)
 local FxDraw = require(script.Parent.Parent.FxDraw)
+local FxKitArt = require(script.Parent.Parent.FxKitArt)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxSound = require(script.Parent.Parent.FxSound)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
-local OLIVE = Color3.fromRGB(92, 104, 64)
-local GUNMETAL = Color3.fromRGB(58, 62, 68)
 local FLARE_RED = Color3.fromRGB(255, 60, 40)
-local SHELL_LENGTH = 2.2
-local SHELL_WIDTH = 0.8
+local FLARE_HOT = Color3.fromRGB(255, 190, 160)
+local FLARE_CASING = Color3.fromRGB(150, 24, 24)
+local SMOKE_RED = Color3.fromRGB(230, 70, 60)
+local EXHAUST = Color3.fromRGB(255, 170, 60)
+local BOMB_SMOKE = Color3.fromRGB(120, 116, 110)
+local FLARE_LENGTH = 1.6
+local FLARE_WIDTH = 0.6
+local FLARE_SMOKE_EVERY = 0.12
+local PLANE_MODEL = "WarthogRun"
+local PLANE_STUDS = 16
+-- The jet enters this far before the drop spot and crosses it as the bombs release.
+local RUN_IN = 90
+local RUN_OUT = 130
+local CRUISE_ABOVE_DROPS = 8
+local DIVE = 4
+local FRAME_WIDTH = 170
+local FRAME_LIFT = 24
+local BOMB_SMOKE_EVERY = 0.05
 local LASER_HEIGHT = 40
 local LASER_WIDTH = 0.25
 local LASER_FADE_SECONDS = 0.15
@@ -23,19 +40,94 @@ local LOCK_PITCH_STEP = 0.06
 
 local Kit: FxKitTypes.Kit = {}
 
--- An olive bomb with a dark nose and tail fin; NoseAngle 0 makes it fly nose-first along its path.
-local function bomb(): Model
+local TUNE = WeaponConfig.Weapons.WarthogRun.tune
+
+-- A red signal flare: a dark casing with a burning tip; NoseAngle 0 makes it fly tip-first.
+local function flare(): Model
 	local model = Instance.new("Model")
-	model.Name = "WarthogShell"
-	SceneryParts.Part("Casing", Vector3.new(SHELL_LENGTH, SHELL_WIDTH, SHELL_WIDTH), OLIVE, CFrame.new(), model, {
+	model.Name = "WarthogFlare"
+	SceneryParts.Part("Casing", Vector3.new(FLARE_LENGTH, FLARE_WIDTH, FLARE_WIDTH), FLARE_CASING, CFrame.new(), model, {
 		shape = Enum.PartType.Cylinder,
 	})
-	SceneryParts.Ball("Nose", SHELL_WIDTH, GUNMETAL, Vector3.new(SHELL_LENGTH / 2, 0, 0), model)
-	local fin = Vector3.new(SHELL_WIDTH * 0.6, SHELL_WIDTH * 1.8, SHELL_WIDTH * 0.15)
-	SceneryParts.Part("Fin", fin, GUNMETAL, CFrame.new(-SHELL_LENGTH / 2, 0, 0), model)
+	SceneryParts.Ball("Tip", FLARE_WIDTH * 1.2, FLARE_RED, Vector3.new(FLARE_LENGTH / 2, 0, 0), model, {
+		material = Enum.Material.Neon,
+	})
 	model.WorldPivot = CFrame.new()
 	model:SetAttribute("NoseAngle", 0)
 	return model
+end
+
+-- The flare stands burning where it landed, pouring red smoke, until the bombs arrive.
+local function plantFlare(position: Vector3, seconds: number)
+	local tip = FxKitArt.Piece("FlareGlow", Vector3.one * FLARE_WIDTH * 1.6, FLARE_HOT, CFrame.new(position), seconds, {
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+	})
+	if tip then
+		FxArena.Tween(tip, 0.25, { Size = Vector3.one * FLARE_WIDTH * 2.4, Color = FLARE_RED })
+		FxArena.Tween(tip, 0.3, { Transparency = 1 }, nil, nil, math.max(0, FxArena.Real(seconds) - 0.3))
+	end
+	local puffs = math.floor(seconds / FLARE_SMOKE_EVERY)
+	for index = 0, puffs do
+		FxDraw.Later(index * FLARE_SMOKE_EVERY, function()
+			FxKitArt.Smoke(position, 1, SMOKE_RED, 0.6)
+		end)
+	end
+end
+
+-- The jet's strafing run: in low from the shooter's side, over the flare as the bombs drop, and away.
+local function strafe(landing: Vector3, dir: number, level: number?)
+	local arena = landing - FxArena.origin
+	local surface = Terrain.HeightAt(FxArena.heights, arena.X)
+	local release = TUNE.delay
+	local cruise = surface + TUNE.height + CRUISE_ABOVE_DROPS
+	local fall = FxKitArt.FallSeconds(TUNE.height)
+	local total = release * (RUN_IN + RUN_OUT) / RUN_IN
+	FxCamera.Frame(FxDraw.At(arena.X, surface + FRAME_LIFT), FRAME_WIDTH, release + fall + 0.6)
+	local plane = FxKitArt.Prop(PLANE_MODEL, PLANE_STUDS, level, total)
+	if not plane then
+		return
+	end
+	local facing = CFrame.Angles(0, if dir < 0 then math.pi else 0, 0)
+	local share = RUN_IN / (RUN_IN + RUN_OUT)
+	FxKitArt.Fly(plane, total, function(t: number): CFrame
+		local x = arena.X + dir * ((RUN_IN + RUN_OUT) * t - RUN_IN)
+		local dip = math.sin(math.clamp(t / share, 0, 2) * math.pi / 2) * DIVE
+		return CFrame.new(FxArena.World(x, cruise - dip, -2)) * facing
+	end)
+	FxDraw.Later(release * 0.5, function()
+		FxSound.Cue(WEAPON_ID, "Flyby", plane:GetPivot().Position)
+	end)
+	FxDraw.Later(release, function()
+		local at = plane:GetPivot().Position
+		FxSound.Cue(WEAPON_ID, "Release", at)
+		FxDraw.Spray(at, 8, { EXHAUST, FLARE_HOT }, 18, true, 0.4)
+		FxCamera.Shake(1.2)
+	end)
+end
+
+local function markerRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
+	local first, last = info.samples[1], info.samples[#info.samples]
+	local dir = if last[1] >= first[1] then 1 else -1
+	return FxKitArt.Combine(FxKitArt.Sparks({ FLARE_RED, FLARE_HOT }, 0.03, 6, 0.4), {
+		Finish = function(position: Vector3)
+			FxSound.Cue(WEAPON_ID, "Flare", position)
+			plantFlare(position, TUNE.delay + FxKitArt.FallSeconds(TUNE.height))
+			strafe(position, dir, info.level)
+		end,
+	}) :: FxKitTypes.Rider
+end
+
+function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.kind == "Marker" then
+		return markerRider(info)
+	end
+	if info.kind == "Drop" then
+		return FxKitArt.Every(BOMB_SMOKE_EVERY, function(position: Vector3)
+			FxKitArt.Puff(position, 1, BOMB_SMOKE, 0.4)
+		end)
+	end
+	return nil
 end
 
 -- A red targeting laser over each spot the run will hit, until the shell gets there.
@@ -64,8 +156,8 @@ local function laser(x: number, seconds: number, index: number)
 end
 
 function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
-	if info.kind == "Drop" then
-		return { build = bomb, trailColor = FLARE_RED }
+	if info.kind == "Marker" then
+		return { build = flare, trailColor = FLARE_RED }
 	end
 	return { trailColor = FLARE_RED }
 end

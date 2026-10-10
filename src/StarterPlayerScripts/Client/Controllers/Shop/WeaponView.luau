@@ -128,8 +128,9 @@ function WeaponView.FitSlices(root: Instance): { RBXScriptConnection }
 	return connections
 end
 
--- Puts the weapon's model in `view`, framed by its size; nil (or a weapon without a model) clears it.
-function WeaponView.Fill(view: ViewportFrame, weaponId: string?, distance: number, yaw: number): Model?
+-- Puts the weapon's model in `view`, framed by its size; nil (or a weapon without a model) clears it. With a
+-- `level`, only the parts up to that upgrade level show; without one, the fully upgraded look does.
+function WeaponView.Fill(view: ViewportFrame, weaponId: string?, distance: number, yaw: number, level: number?): Model?
 	clearModels(view)
 	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
 	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
@@ -138,6 +139,9 @@ function WeaponView.Fill(view: ViewportFrame, weaponId: string?, distance: numbe
 		return nil
 	end
 	local model = source:Clone()
+	if level then
+		WeaponLevel.ShowParts(model, level)
+	end
 	model:PivotTo(CFrame.Angles(0, yaw, 0))
 	model.Parent = view
 	local camera = Instance.new("Camera")

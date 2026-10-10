@@ -28,6 +28,8 @@ export type State = {
 	deltas: { [number]: CFrame },
 	muzzle: SkinFlairConfig.MuzzleKind?,
 	resting: boolean,
+	sneezeAt: number?,
+	windup: number,
 }
 
 local SkinFlair = {}
@@ -84,7 +86,7 @@ function SkinFlair.Rig(skinId: string, rig: { any }): State?
 	if not flair then
 		return nil
 	end
-	local state: State = { movers = {}, glowers = {}, deltas = {}, muzzle = flair.muzzle, resting = true }
+	local state: State = { movers = {}, glowers = {}, deltas = {}, muzzle = flair.muzzle, resting = true, windup = 0 }
 	local moves: { SkinFlairConfig.Move } = flair.moves or {}
 	local glows: { SkinFlairConfig.Glow } = flair.glows or {}
 	for order, move in moves do
@@ -107,7 +109,7 @@ function SkinFlair.Rig(skinId: string, rig: { any }): State?
 	return state
 end
 
-local function jawOpen(firedAt: number?, now: number): number
+local function jawSnap(firedAt: number?, now: number): number
 	if not firedAt then
 		return 0
 	end
@@ -122,18 +124,54 @@ local function jawOpen(firedAt: number?, now: number): number
 	return if closing >= 1 then 0 else 1 - closing * closing
 end
 
-local function angleOf(mover: Mover, now: number, firedAt: number?): number
+local function jawOpen(state: State, firedAt: number?, now: number): number
+	local sneezeAt = state.sneezeAt
+	if not sneezeAt then
+		return jawSnap(firedAt, now)
+	end
+	local t = now - sneezeAt
+	if t < state.windup then
+		local progress = t / math.max(state.windup, 1e-3)
+		return SkinFlairConfig.InhaleOpen * progress * progress
+	end
+	local open = jawSnap(sneezeAt + state.windup, now)
+	if t - state.windup < SkinFlairConfig.JawOpenSeconds then
+		local inhale = SkinFlairConfig.InhaleOpen
+		return inhale + (SkinFlairConfig.SneezeOpen - inhale) * open
+	elseif open == 0 then
+		state.sneezeAt = nil
+	end
+	return open * SkinFlairConfig.SneezeOpen
+end
+
+-- True when the skin has jaws to play it with.
+function SkinFlair.HasJaw(state: State): boolean
+	for _, mover in state.movers do
+		if mover.move.motion == "Jaw" then
+			return true
+		end
+	end
+	return false
+end
+
+-- The mouth opens slowly over `windup`, then snaps wide and closes, in place of the shot's own snap.
+function SkinFlair.Sneeze(state: State, now: number, windup: number)
+	state.sneezeAt = now
+	state.windup = windup
+end
+
+local function angleOf(state: State, mover: Mover, now: number, firedAt: number?): number
 	local move = mover.move
 	if move.motion == "Jaw" then
-		return move.degrees * jawOpen(firedAt, now)
+		return move.degrees * jawOpen(state, firedAt, now)
 	end
 	local t = now * (move.speed or 1) + mover.phase
 	return move.degrees * (math.sin(t) + 0.3 * math.sin(t * 2.3))
 end
 
-local function rotation(mover: Mover, now: number, firedAt: number?): CFrame
+local function rotation(state: State, mover: Mover, now: number, firedAt: number?): CFrame
 	local move = mover.move
-	local angle = math.rad(angleOf(mover, now, firedAt))
+	local angle = math.rad(angleOf(state, mover, now, firedAt))
 	if move.motion == "Wobble" then
 		local t = now * (move.speed or 1) + mover.phase
 		local cross = math.rad(move.degrees * math.cos(t * 0.8))
@@ -190,7 +228,7 @@ function SkinFlair.Step(state: State, now: number, firedAt: number?, alive: bool
 	end
 	state.resting = false
 	for _, mover in state.movers do
-		state.deltas[mover.index] = CFrame.new(mover.hinge) * rotation(mover, now, firedAt) * CFrame.new(-mover.hinge)
+		state.deltas[mover.index] = CFrame.new(mover.hinge) * rotation(state, mover, now, firedAt) * CFrame.new(-mover.hinge)
 	end
 	for _, glower in state.glowers do
 		paintGlow(glower, now)

@@ -402,6 +402,14 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		FxArena.muzzles[tank.userId] = function(): Vector3?
 			return (TankModel.Muzzle(model))
 		end
+		FxArena.heads[tank.userId] = {
+			has = function(): boolean
+				return TankModel.HasHead(model)
+			end,
+			sneeze = function(windup: number)
+				TankModel.Sneeze(model, windup)
+			end,
+		}
 		buildTag(tank, model.hull)
 		buildDamage(tank, model.hull)
 		placeTank(tank)
@@ -477,6 +485,7 @@ end
 function TankViews.Reset()
 	for _, tank in ArenaContext.tankOrder do
 		FxArena.muzzles[tank.userId] = nil
+		FxArena.heads[tank.userId] = nil
 	end
 	engine.lastDriving = 0
 	setEngine(false)

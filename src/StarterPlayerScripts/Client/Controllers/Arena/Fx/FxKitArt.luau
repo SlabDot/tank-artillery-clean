@@ -1,8 +1,12 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local FxArena = require(script.Parent.FxArena)
 local FxBits = require(script.Parent.FxBits)
 local FxBursts = require(script.Parent.FxBursts)
@@ -259,6 +263,74 @@ function FxKitArt.Smoke(position: Vector3, count: number, color: Color3, scale: 
 		rotation = NumberRange.new(0, 360),
 		rotSpeed = NumberRange.new(-25, 25),
 	}, Vector3.yAxis)
+end
+
+-- A copy of an authored Assets/WeaponModels model in the arena (a plane on its run, a satellite overhead),
+-- scaled so its longest side is `studs`, with only the parts of `level` and below. Gone after `seconds`.
+function FxKitArt.Prop(name: string, studs: number, level: number?, seconds: number): Model?
+	local folder = FxDraw.Folder()
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local models = assets and assets:FindFirstChild("WeaponModels")
+	local source = models and models:FindFirstChild(name)
+	if not folder or not source or not source:IsA("Model") then
+		return nil
+	end
+	local model = source:Clone()
+	if level then
+		WeaponLevel.ShowParts(model, level)
+	end
+	local extents = model:GetExtentsSize()
+	model:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
+	model.Parent = folder
+	task.delay(FxArena.Real(seconds) + 0.1, model.Destroy, model)
+	return model
+end
+
+-- A glowing ball that billows from `from` to `to`, growing, cooling to `cooled` and fading over `seconds`.
+function FxKitArt.Billow(from: Vector3, to: Vector3, sizes: Vector2, hot: Color3, cooled: Color3, seconds: number)
+	local folder = FxDraw.Folder()
+	if not folder then
+		return
+	end
+	local look = { material = Enum.Material.Neon }
+	local ball = SceneryParts.Ball("Billow", sizes.X, hot, from, folder, look)
+	FxArena.Tween(ball, seconds * 0.45, { Position = to, Size = Vector3.one * sizes.Y }, QUAD, OUT)
+	FxArena.Tween(ball, seconds * 0.45, { Color = cooled }, QUAD, IN, seconds * 0.2)
+	FxArena.Tween(ball, seconds * 0.45, { Transparency = 1 }, QUAD, IN, seconds * 0.55)
+	task.delay(seconds + 0.1, ball.Destroy, ball)
+end
+
+-- Fades every part of a model out over `seconds`.
+function FxKitArt.FadeModel(model: Model, seconds: number)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			FxArena.Tween(part, seconds, { Transparency = 1 })
+		end
+	end
+end
+
+-- Moves a model along `path(t)` (t from 0 to 1 over `seconds` of shot time), every frame until done or gone.
+function FxKitArt.Fly(model: Model, seconds: number, path: (t: number) -> CFrame)
+	local start = FxArena.Clock()
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function()
+		local t = (FxArena.Clock() - start) / seconds
+		if not model.Parent or t >= 1 then
+			if model.Parent then
+				model:PivotTo(path(1))
+			end
+			(connection :: RBXScriptConnection):Disconnect()
+			return
+		end
+		model:PivotTo(path(t))
+	end)
+	model:PivotTo(path(0))
+end
+
+-- Seconds a dropped shell takes to fall `height` studs, as the server simulates it (WeaponConfig.DropSpeed start).
+function FxKitArt.FallSeconds(height: number): number
+	local speed, gravity = WeaponConfig.DropSpeed, ArenaConfig.Gravity
+	return (-speed + math.sqrt(speed * speed + 2 * gravity * height)) / gravity
 end
 
 -- Which sample a shell is drawing `elapsed` seconds into its flight.

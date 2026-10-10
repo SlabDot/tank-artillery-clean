@@ -18,6 +18,7 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
+local ShopMotion = require(script.Parent:WaitForChild("ShopMotion"))
 local ShopText = require(script.Parent:WaitForChild("ShopText"))
 local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
@@ -71,7 +72,7 @@ type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: num
 
 -- A drop takes the weapon rarity with the same chance per roll (Common 15% ... Mythic 0.1%) for its colour and card.
 local RARITY_FLOORS = { 10, 5, 2, 0.5, 0.2, 0 }
-local CARD_ART = { "CardBlue", "CardBlue", "CardBlue", "CardPurple", "CardYellow", "CardYellow" }
+local CARD_TINT = { "TintBlue", "TintBlue", "TintBlue", "TintPurple", "TintYellow", "TintYellow" }
 
 local LobbyShopController = {}
 
@@ -85,6 +86,7 @@ local litTab = ""
 local premium: { [string]: any } = {}
 local ownedExplosions: { [string]: boolean } = {}
 local daily: Daily? = nil
+local stopIdle: (() -> ())? = nil
 local dailyAt = os.clock()
 
 local function child(parent: Instance?, name: string): any
@@ -186,6 +188,10 @@ local function scrollTo(tab: string, instant: boolean?)
 		list.CanvasPosition = goal
 		return
 	end
+	local header = child(list, TAB_HEADERS[tab])
+	if header then
+		ShopMotion.Section(list, header)
+	end
 	TweenService:Create(
 		list,
 		TweenInfo.new(SCROLL_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -243,6 +249,11 @@ end
 local function attribute(target: Instance?, name: string): string?
 	local value = target and target:GetAttribute(name)
 	return if type(value) == "string" and value ~= "" then value else nil
+end
+
+local function colorAttribute(target: Instance?, name: string): Color3?
+	local value = target and target:GetAttribute(name)
+	return if typeof(value) == "Color3" then value else nil
 end
 
 local function oddsText(percent: number): string
@@ -337,8 +348,7 @@ local function paintDrops(row: Instance, crate: CrateConfig.Crate)
 		local rank = rarityRank(odds[index])
 		local owned = ownsDrop(drop)
 		if card:IsA("ImageLabel") then
-			card.Image = attribute(card, CARD_ART[rank]) or card.Image
-			card.ImageColor3 = if owned then OWNED_CARD_COLOR else Color3.new(1, 1, 1)
+			card.ImageColor3 = if owned then OWNED_CARD_COLOR else colorAttribute(card, CARD_TINT[rank]) or card.ImageColor3
 		end
 		local icon = child(card, "drop_icon")
 		local render = if drop.kind == "Skin"
@@ -422,7 +432,7 @@ local function paintCrate(row: GuiObject)
 			icon.Image = image
 		end
 		if button:IsA("ImageButton") then
-			button.Image = attribute(button, if medals then "MedalImage" else "RobuxImage") or button.Image
+			button.ImageColor3 = colorAttribute(button, if medals then "MedalColor" else "RobuxColor") or button.ImageColor3
 		end
 		connect(button, function()
 			if medals then
@@ -456,7 +466,7 @@ local function paintBundles()
 		end
 		local bundle = PremiumShopConfig.MedalBundles[id]
 		setText(child(card, "name_text"), string.upper(bundle.Name))
-		setText(child(card, "amount_text"), `{Format.Comma(bundle.Medals)} MEDALS`)
+		setText(child(card, "amount_text"), Format.Comma(bundle.Medals))
 		local button = child(card, "buy_button")
 		setText(child(button, "price_text"), ShopText.Robux(bundle.Product, bundle.Robux))
 		connect(button, function()
@@ -695,9 +705,22 @@ local function open()
 		followScroll()
 	end
 	UiMotion.StaggerChildren(scroll)
+	local tabs = {}
+	for _, tab in tabButtons do
+		table.insert(tabs, tab)
+	end
+	ShopMotion.Tabs(tabs)
+	if stopIdle then
+		stopIdle()
+	end
+	stopIdle = if scroll then ShopMotion.Idle(scroll) else nil
 end
 
 local function close()
+	if stopIdle then
+		stopIdle()
+		stopIdle = nil
+	end
 	if root then
 		root.Visible = false
 	end
@@ -731,6 +754,7 @@ local function bind(): boolean
 		fit()
 	end
 	janitor:Add(list:GetPropertyChangedSignal("CanvasPosition"):Connect(followScroll), "Disconnect")
+	ShopMotion.Cards(list)
 	for tabName in TAB_HEADERS do
 		local tab = child(child(frame, "Buttons"), tabName)
 		if tab and tab:IsA("GuiButton") then

@@ -479,6 +479,7 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 	ShotFiredPacket:Fire({
 		userId = tank.userId,
 		weaponId = weapon.id,
+		weaponLevel = tank.weaponLevels[weapon.id] or 1,
 		angle = tank.angle,
 		power = tank.power,
 		samples = leadSamples,

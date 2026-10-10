@@ -353,7 +353,10 @@ local function showModel(card: Card, weaponId: string?)
 		end
 	end
 	local view = card.view
-	local model = if view then WeaponView.Fill(view, if pictured then nil else weaponId, VIEW_DISTANCE, VIEW_YAW) else nil
+	local levels = Loader.WeaponLevelsController
+	local level = if weaponId and levels then levels:GetLevel(weaponId) else nil
+	local shown = if pictured then nil else weaponId
+	local model = if view then WeaponView.Fill(view, shown, VIEW_DISTANCE, VIEW_YAW, level) else nil
 	if view then
 		view.Visible = model ~= nil
 	end

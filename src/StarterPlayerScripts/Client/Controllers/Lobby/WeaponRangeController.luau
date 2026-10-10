@@ -27,6 +27,7 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TankModel = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
 local RangeGround = require(script.Parent:WaitForChild("RangeGround"))
 local FxArena = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("Fx"):WaitForChild("FxArena"))
+local FxCamera = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("Fx"):WaitForChild("FxCamera"))
 
 local RequestWeaponPreview = Packet("RequestWeaponPreview")
 local WeaponPreview = Packet("WeaponPreview")
@@ -685,6 +686,31 @@ local function framing(current: Stage, timeline: Timeline?, above: number?): (CF
 	return fit(current, bounds, RANGE.MinDistance, RANGE.MaxDistance)
 end
 
+-- A weapon's own camera moves (FxCamera.Frame: a strafing jet, a satellite, a charging tank) play on the range too:
+-- the camera glides to each one, then back to the shot's framing.
+local function followKitCamera(current: Stage, home: CFrame, homeFocus: Vector3, token: number, seconds: number)
+	local untilTime = os.clock() + seconds
+	local lastAt: Vector2? = nil
+	local lastWidth: number? = nil
+	while loopToken == token and stage == current and os.clock() < untilTime do
+		local at, width = FxCamera.Framing()
+		if at ~= lastAt or width ~= lastWidth then
+			if at and width then
+				local bounds = { at.X - width / 2, at.X + width / 2, at.Y, at.Y }
+				local view, focus = fit(current, bounds, RANGE.MinDistance, RANGE.KitMaxDistance)
+				aimCamera(view, rangeFov(current.view), RANGE.KitGlideSeconds, focus)
+			else
+				aimCamera(home, rangeFov(current.view), RANGE.FitSeconds, homeFocus)
+			end
+			lastAt, lastWidth = at, width
+		end
+		RunService.Heartbeat:Wait()
+	end
+	if lastAt and loopToken == token and stage == current then
+		aimCamera(home, rangeFov(current.view), RANGE.FitSeconds, homeFocus)
+	end
+end
+
 local function cached(weaponId: string): Timeline?
 	local levels = Loader.WeaponLevelsController
 	local level = if levels then levels:GetLevel(weaponId) else 1
@@ -756,6 +782,8 @@ local function playLoop(timeline: Timeline, token: number)
 		end
 		current.shooter.recoilAt = os.clock()
 		Loader.ProjectileFxController:PlayShot(fxId, timeline.shot)
+		local shotSeconds = (tonumber(timeline.duration) or 0) / RANGE.TimeScale + RANGE.HoldSeconds
+		task.spawn(followKitCamera, current, view, focus, token, shotSeconds)
 		for _, event in timeline.events do
 			if type(event) ~= "table" or type(event.at) ~= "number" then
 				continue
@@ -838,6 +866,14 @@ local function buildStage(): Stage?
 	FxArena.muzzles[RANGE.ShooterId] = function(): Vector3?
 		return (TankModel.Muzzle(shooter.model))
 	end
+	FxArena.heads[RANGE.ShooterId] = {
+		has = function(): boolean
+			return TankModel.HasHead(shooter.model)
+		end,
+		sneeze = function(windup: number)
+			TankModel.Sneeze(shooter.model, windup)
+		end,
+	}
 	folder.Parent = Workspace
 	return built
 end
@@ -928,6 +964,7 @@ local function leave(restore: boolean)
 	owner = nil
 	FxArena.explosionFor[RANGE.ShooterId] = nil
 	FxArena.muzzles[RANGE.ShooterId] = nil
+	FxArena.heads[RANGE.ShooterId] = nil
 	if current then
 		Loader.ProjectileFxController:EndStage(current.fxId)
 	end

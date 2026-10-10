@@ -268,7 +268,8 @@ local function launch(
 		drop.played = true
 		playSound(incoming, FxArena.World(samples[1][1], samples[1][2], 0))
 	end
-	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId, variant, tip)
+	local level = if type(data.weaponLevel) == "number" then data.weaponLevel else nil
+	FxShells.Launch(data.userId, samples, row.flightSeconds, style, kind, lead, data.weaponId, variant, tip, level)
 end
 
 local function onShot(data: any)

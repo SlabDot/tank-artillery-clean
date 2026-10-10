@@ -19,6 +19,7 @@ local FxCamera = {}
 
 local shake = { amplitude = 0, startedAt = 0 }
 local punch = { amount = 0, startedAt = 0 }
+local framing: { at: Vector2, width: number, untilTime: number }? = nil
 local bound = false
 local flashFrame: Frame? = nil
 
@@ -102,6 +103,22 @@ function FxCamera.Flash()
 	TweenService:Create(frame, FLASH_TWEEN, { BackgroundTransparency = 1 }):Play()
 end
 
+-- A weapon's camera move: the arena camera holds on `at` (world space) at `width` studs wide for `seconds` of shot
+-- time, then goes back to following the shot. The player's own zoom is left as it was.
+function FxCamera.Frame(at: Vector3, width: number, seconds: number)
+	local arena = at - FxArena.origin
+	framing = { at = Vector2.new(arena.X, arena.Y), width = width, untilTime = os.clock() + FxArena.Real(seconds) }
+end
+
+function FxCamera.Framing(): (Vector2?, number?)
+	local current = framing
+	if not current or os.clock() >= current.untilTime then
+		framing = nil
+		return nil, nil
+	end
+	return current.at, current.width
+end
+
 function FxCamera.BuildFlash(playerGui: Instance): ScreenGui
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "ArenaFxFlash"
@@ -123,6 +140,7 @@ end
 
 function FxCamera.Stop()
 	unbind()
+	framing = nil
 	flashFrame = nil
 end
 

@@ -1318,7 +1318,7 @@ SceneryConfig.Fx = {
 		},
 		SteelStampede = {
 			color = Color3.fromRGB(176, 200, 232),
-			size = 1.5,
+			size = 2.2,
 			trailWidth = 1.3,
 			smoke = Color3.fromRGB(78, 84, 96),
 		},
@@ -1330,13 +1330,13 @@ SceneryConfig.Fx = {
 		},
 		BunkerBuster = {
 			color = Color3.fromRGB(255, 220, 150),
-			size = 2.1,
+			size = 2.6,
 			trailWidth = 1.6,
 			smoke = Color3.fromRGB(92, 84, 76),
 		},
 		Doomsday = {
 			color = Color3.fromRGB(255, 52, 40),
-			size = 2.5,
+			size = 3.0,
 			trailWidth = 2.0,
 			smoke = Color3.fromRGB(38, 32, 36),
 		},

@@ -60,15 +60,19 @@ local PAGES: { [string]: { string } } = {
 }
 
 type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: number }
-type PackFilter = "medals" | "robux" | "all"
 
--- Shop section -> crate and which of its packs it sells.
-local CRATE_SECTIONS: { { section: string, crate: string, packs: PackFilter } } = {
-	{ section = "medal_crate", crate = "Weapon", packs = "medals" },
-	{ section = "war_crate", crate = "War", packs = "robux" },
-	{ section = "blast_crate", crate = "Explosion", packs = "all" },
-	{ section = "skin_crate", crate = "Skin", packs = "all" },
+-- Shop section -> its crates: the free (Medal) one first, then the paid (Robux) one, picked with the section's tabs.
+local CRATE_SECTIONS: { { section: string, crates: { string } } } = {
+	{ section = "medal_crate", crates = { "Weapon" } },
+	{ section = "war_crate", crates = { "War" } },
+	{ section = "blast_crate", crates = { "FreeExplosion", "Explosion" } },
+	{ section = "skin_crate", crates = { "FreeSkin", "Skin" } },
 }
+local VARIANT_TABS = { "free_tab", "paid_tab" }
+local VARIANT_OFF_BACKGROUND = 0.65
+local VARIANT_OFF_TEXT = 0.4
+-- A drop's bar takes the colour of the weapon rarity with the same chance per roll (Common 15% ... Mythic 0.1%).
+local RARITY_FLOORS = { 10, 5, 2, 0.5, 0.2, 0 }
 
 local LobbyShopController = {}
 
@@ -80,6 +84,7 @@ local cratesPage: GuiObject? = nil
 local tabButtons: { [string]: GuiObject } = {}
 local tabColors: { [string]: Color3 } = {}
 local currentPage = CRATES_TAB
+local variantOf: { [string]: number } = {}
 local premium: { [string]: any } = {}
 local ownedExplosions: { [string]: boolean } = {}
 local daily: Daily? = nil
@@ -257,15 +262,43 @@ local function savingOf(crate: CrateConfig.Crate, pack: CrateConfig.Pack): numbe
 	return 0
 end
 
+local function rarityColor(percent: number): Color3
+	for index, floor in RARITY_FLOORS do
+		if percent >= floor then
+			return WeaponConfig.Rarities[index].color
+		end
+	end
+	return WeaponConfig.Rarities[#WeaponConfig.Rarities].color
+end
+
+-- The authored rows, plus copies of the first one when a crate has more drops (the list scrolls).
+local function dropRows(list: Instance?, count: number): { GuiObject }
+	local rows = named(list, "drop_row")
+	local template = rows[1]
+	while list and template and #rows < count do
+		local row = template:Clone()
+		row.Parent = list
+		janitor:Add(row, "Destroy")
+		table.insert(rows, row)
+	end
+	return rows
+end
+
 -- Each crate lists what it can drop, most common first, with the odds the server rolls; a skin shows its tank.
 local function paintDrops(section: Instance, crate: CrateConfig.Crate)
-	local rows = named(child(section, "drops"), "drop_row")
+	local list = child(section, "drops")
+	local rows = dropRows(list, #crate.drops)
 	local odds = CrateConfig.Odds(crate.drops)
 	for index, row in rows do
 		local drop = crate.drops[index]
+		row.LayoutOrder = index
 		row.Visible = drop ~= nil
 		if not drop then
 			continue
+		end
+		local bar = child(row, "rarity_bar")
+		if bar and bar:IsA("GuiObject") then
+			bar.BackgroundColor3 = rarityColor(odds[index])
 		end
 		local owned = ownsDrop(drop)
 		local icon = child(row, "drop_icon")
@@ -305,24 +338,52 @@ local function paintDrops(section: Instance, crate: CrateConfig.Crate)
 	end
 end
 
-local function paintCrate(section: Instance?, crate: CrateConfig.Crate?, filter: PackFilter)
+local render: () -> ()
+
+local function paintVariantTabs(section: GuiObject, count: number, selected: number)
+	local tabs = child(section, "variant_tabs")
+	if not tabs or not tabs:IsA("GuiObject") then
+		return
+	end
+	tabs.Visible = count > 1
+	for index, name in VARIANT_TABS do
+		local tab = child(tabs, name)
+		if not tab or not tab:IsA("TextButton") then
+			continue
+		end
+		local on = index == selected
+		tab.BackgroundTransparency = if on then 0 else VARIANT_OFF_BACKGROUND
+		tab.TextTransparency = if on then 0 else VARIANT_OFF_TEXT
+		connect(tab, function()
+			if variantOf[section.Name] == index then
+				return
+			end
+			variantOf[section.Name] = index
+			local list = child(section, "drops")
+			if list and list:IsA("ScrollingFrame") then
+				list.CanvasPosition = Vector2.zero
+			end
+			render()
+			UiMotion.StaggerChildren(list)
+		end)
+	end
+end
+
+local function paintCrate(section: Instance?, crateIds: { string })
 	if not section or not section:IsA("GuiObject") then
 		return
 	end
+	local selected = math.clamp(variantOf[section.Name] or 1, 1, #crateIds)
+	local crate = CrateConfig.Crates[crateIds[selected]]
 	if not crate then
 		section.Visible = false
 		return
 	end
 	section.Visible = crate.enabled and premium.paidRandomAllowed == true
 	setText(child(section, "title_text"), string.upper(crate.name))
+	paintVariantTabs(section, #crateIds, selected)
 	paintDrops(section, crate)
-	local packs = {}
-	for _, pack in crate.packs do
-		local isMedals = pack.medals ~= nil
-		if filter == "all" or (filter == "medals") == isMedals then
-			table.insert(packs, pack)
-		end
-	end
+	local packs = crate.packs
 	local buttons = named(child(section, "Button_frame"), "pack_button")
 	for index, button in buttons do
 		local pack = packs[index]
@@ -579,14 +640,14 @@ local function paintSkins()
 	end
 end
 
-local function render()
+function render()
 	if not root or not root.Visible then
 		return
 	end
 	cardJanitor:Cleanup()
 	paintWarWeapons()
 	for _, entry in CRATE_SECTIONS do
-		paintCrate(child(cratesPage, entry.section), CrateConfig.Crates[entry.crate], entry.packs)
+		paintCrate(child(cratesPage, entry.section), entry.crates)
 	end
 	paintBundles()
 	bindDays()

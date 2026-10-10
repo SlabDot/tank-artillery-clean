@@ -17,7 +17,7 @@ local CAMERA_FLOOR_SCREEN = 0.22
 local CAMERA_FLOOR_GAP = 0.03
 local CAMERA_FLOOR_MAX = 0.35
 local CAMERA_WHEEL_ZOOM = 1.15
-local CAMERA_OPEN_ZOOM = 1.5
+local CAMERA_OPEN_ZOOM = 1
 
 local ArenaCamera = {}
 
@@ -136,7 +136,7 @@ function ArenaCamera.Update(dt: number)
 	camera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, distance), center)
 end
 
--- Every match opens zoomed in on the action, so tanks read big; the wheel and pinch zoom out to the whole map.
+-- Every match opens on the whole map; the wheel and pinch zoom in.
 function ArenaCamera.Reset()
 	cameraFocus = nil
 	local aspect = viewAspect()

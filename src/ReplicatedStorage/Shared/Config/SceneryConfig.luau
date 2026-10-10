@@ -1398,6 +1398,9 @@ SceneryConfig.Fx = {
 		PooledParts = 80,
 	},
 	Shell = {
+		-- Every shell, weapon model and flight kit is drawn this many times its style size, so shots read on the
+		-- whole-map camera.
+		SizeScale = 1.7,
 		Stretch = 1.9,
 		GlowRange = 12,
 		GlowBrightness = 2.5,
@@ -1453,6 +1456,8 @@ SceneryConfig.Fx = {
 		SlowMoSeconds = 0.4,
 	},
 	Blast = {
+		-- Explosions and impact effects are drawn this many times the blast's real radius; damage and craters keep it.
+		VisualScale = 1.25,
 		FlashScale = 2.4,
 		FlashSeconds = 0.1,
 		LightRangePerRadius = 3.5,
@@ -1527,9 +1532,9 @@ SceneryConfig.Fx = {
 		Seconds = 1.4,
 		Small = 15,
 		Big = 40,
-		MinTextSize = 26,
-		MaxTextSize = 54,
-		PopScale = 1.5,
+		MinTextSize = 18,
+		MaxTextSize = 30,
+		PopScale = 1.3,
 		Tilt = 12,
 		Colors = {
 			Small = Color3.fromRGB(255, 232, 110),
@@ -1539,13 +1544,36 @@ SceneryConfig.Fx = {
 		},
 	},
 	Comic = {
-		Font = Enum.Font.LuckiestGuy,
+		-- The HUD's font, so floating words match the rest of the match UI.
+		Font = Font.new("rbxassetid://113086061264643"),
 		Stroke = Color3.fromRGB(26, 18, 24),
+		StrokePerSize = 1 / 8,
+		-- Hit words and numbers float this share of the drawn blast radius above the tank, clear of the explosion.
+		BlastLift = 0.8,
 	},
 	Hits = {
 		DirectStuds = 3.5,
 		CloseStuds = 10,
 		MissWordChance = 0.35,
+	},
+	-- MatchCombo: every enemy tank hit by one shot adds to its combo, shown from MinHits; a direct hit on an enemy is a
+	-- perfect shot. Colors are picked by combo count (the last one repeats).
+	Combo = {
+		MinHits = 2,
+		Seconds = 1.8,
+		PerfectSeconds = 1.6,
+		PopScale = 1.6,
+		PopSeconds = 0.3,
+		HideSeconds = 0.2,
+		Colors = {
+			Color3.fromRGB(255, 214, 70),
+			Color3.fromRGB(255, 150, 50),
+			Color3.fromRGB(255, 80, 90),
+			Color3.fromRGB(240, 90, 255),
+		} :: { Color3 },
+		Sound = "UI_Pop",
+		PitchStep = 0.12,
+		PerfectSound = "Reveal_Chime",
 	},
 	Words = {
 		Lists = {
@@ -1566,8 +1594,8 @@ SceneryConfig.Fx = {
 			Self = Color3.fromRGB(255, 180, 220),
 			Miss = Color3.fromRGB(220, 220, 230),
 		} :: { [string]: Color3 },
-		TextSize = 40,
-		BigTextSize = 58,
+		TextSize = 22,
+		BigTextSize = 30,
 		Seconds = 1.3,
 		Tilt = 14,
 	},

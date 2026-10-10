@@ -8,6 +8,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -85,10 +86,7 @@ end
 function InventoryService:GrantWeapon(player: Player, weaponId: string): boolean
 	local weapon = WeaponConfig.Weapons[weaponId]
 	local profile = data(player)
-	if not weapon or not weapon.paid or not profile then
-		return false
-	end
-	if type(profile.OwnedWeapons) == "table" and profile.OwnedWeapons[weaponId] == true then
+	if not weapon or not profile or Arsenal.Has(player, weapon) then
 		return false
 	end
 	if type(profile.OwnedWeapons) ~= "table" and Loader.DataManager:SetValue(player, "OwnedWeapons", {}) == nil then

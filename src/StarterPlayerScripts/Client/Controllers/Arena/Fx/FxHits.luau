@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local FxArena = require(script.Parent.FxArena)
 local FxBlasts = require(script.Parent.FxBlasts)
 local FxCamera = require(script.Parent.FxCamera)
@@ -9,9 +10,9 @@ local FxLabels = require(script.Parent.FxLabels)
 
 local FX = SceneryConfig.Fx
 local HITS = FX.Hits
-local HULL_LIFT = 1.5
-local POP_HEIGHT = 8
-local WORD_HEIGHT = 13
+local HULL_LIFT = 1.5 * TankConfig.Scale
+local POP_HEIGHT = 8 * TankConfig.Scale
+local WORD_HEIGHT = 13 * TankConfig.Scale
 local MISS_HEIGHT = 6
 local LABEL_Z = 2
 local BURST_Z = 3
@@ -39,7 +40,7 @@ function FxHits.Read(hits: any, x: number, y: number): ({ HitRow }, { [number]: 
 			local lethal = type(hit.health) == "number" and hit.health <= 0
 			table.insert(rows, { userId = hit.userId, spot = spot, damage = hit.damage, lethal = lethal })
 			hitIds[hit.userId] = true
-			direct = direct or distanceToHull(spot, x, y) <= HITS.DirectStuds
+			direct = direct or distanceToHull(spot, x, y) <= HITS.DirectStuds * TankConfig.Scale
 		end
 	end
 	return rows, hitIds, direct
@@ -82,13 +83,22 @@ local function scheduleKillBoom(spot: FxArena.TankSpot)
 	end)
 end
 
-function FxHits.Feedback(x: number, y: number, rows: { HitRow }, closeSpots: { FxArena.TankSpot }, direct: boolean)
+-- `radius` is the drawn blast's, so the words float above the explosion instead of over it.
+function FxHits.Feedback(
+	x: number,
+	y: number,
+	rows: { HitRow },
+	closeSpots: { FxArena.TankSpot },
+	direct: boolean,
+	radius: number
+)
 	if not FxArena.active then
 		return
 	end
+	local lift = radius * FX.Comic.BlastLift
 	local worst: HitRow? = nil
 	for _, row in rows do
-		FxLabels.Damage(FxArena.World(row.spot.x, row.spot.y + POP_HEIGHT, LABEL_Z), row.damage, row.lethal)
+		FxLabels.Damage(FxArena.World(row.spot.x, row.spot.y + POP_HEIGHT + lift, LABEL_Z), row.damage, row.lethal)
 		if not worst or row.damage > worst.damage then
 			worst = row
 		end
@@ -104,7 +114,7 @@ function FxHits.Feedback(x: number, y: number, rows: { HitRow }, closeSpots: { F
 	if worst then
 		local kind, big = wordKind(rows, direct)
 		local spot = worst.spot
-		FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT, LABEL_Z), kind, big)
+		FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT + lift, LABEL_Z), kind, big)
 		if big then
 			FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
 		end
@@ -113,7 +123,7 @@ function FxHits.Feedback(x: number, y: number, rows: { HitRow }, closeSpots: { F
 			FxCamera.Punch(FX.Camera.PunchStuds)
 		end
 	elseif #closeSpots == 0 and FxArena.rng:NextNumber() < HITS.MissWordChance then
-		FxLabels.Word(FxArena.World(x, y + MISS_HEIGHT, LABEL_Z), "Miss", false)
+		FxLabels.Word(FxArena.World(x, y + MISS_HEIGHT + lift, LABEL_Z), "Miss", false)
 	end
 end
 

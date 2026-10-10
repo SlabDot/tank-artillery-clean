@@ -22,6 +22,7 @@ local HOLD_SECONDS = 2.2
 local EXIT_SECONDS = 0.2
 local MAX_VISIBLE = 3
 local ENTER_FROM = 0.7
+local ENTER_FADE_SECONDS = 0.15
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
 -- While a menu has focus the top stack rises to the screen's edge, clear of the panel's header.
 local MENU_LIFT = UDim2.fromScale(0, -0.17)
@@ -41,6 +42,8 @@ local ui: { top: GuiObject?, bottom: GuiObject?, templates: { [string]: GuiObjec
 }
 local live: { top: { GuiObject }, bottom: { GuiObject } } = { top = {}, bottom = {} }
 local order = 0
+-- A repeated message re-pops the toast already showing it instead of stacking a copy.
+local shown: { [GuiObject]: { text: string, token: number } } = {}
 local lastBottomText = ""
 local lastBottomAt = 0
 
@@ -57,6 +60,7 @@ local function dismiss(toast: GuiObject)
 		TweenService:Create(toast, info, { GroupTransparency = 1 }):Play()
 	end
 	task.delay(EXIT_SECONDS + 0.05, function()
+		shown[toast] = nil
 		toast:Destroy()
 	end)
 end
@@ -98,6 +102,35 @@ local function bindScreen(gui: Instance)
 	end
 end
 
+local function holdThenDismiss(toast: GuiObject, toasts: { GuiObject })
+	local entry = shown[toast]
+	if not entry then
+		return
+	end
+	entry.token += 1
+	local token = entry.token
+	task.delay(HOLD_SECONDS, function()
+		if shown[toast] ~= entry or entry.token ~= token then
+			return
+		end
+		local index = table.find(toasts, toast)
+		if index then
+			table.remove(toasts, index)
+		end
+		dismiss(toast)
+	end)
+end
+
+local function findShown(toasts: { GuiObject }, text: string): GuiObject?
+	for _, toast in toasts do
+		local entry = shown[toast]
+		if entry and entry.text == text then
+			return toast
+		end
+	end
+	return nil
+end
+
 function NotificationController:Show(text: string, kind: string?, bottom: boolean?)
 	local container = if bottom then ui.bottom else ui.top
 	local template = templateFor(kind)
@@ -105,6 +138,14 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 		return
 	end
 	Sfx.Play(KIND_SOUNDS[kind or ""] or "Notification")
+	local toasts = if bottom then live.bottom else live.top
+	text = tostring(text)
+	local repeated = findShown(toasts, text)
+	if repeated then
+		UiMotion.Pop(repeated, ENTER_FROM)
+		holdThenDismiss(repeated, toasts)
+		return
+	end
 
 	local toast = template:Clone()
 	local label = toast:FindFirstChild(TEXT_NAME, true)
@@ -115,24 +156,22 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 	toast.LayoutOrder = order
 	toast.Name = TEMPLATE_NAME
 	toast.Visible = true
+	if toast:IsA("CanvasGroup") then
+		toast.GroupTransparency = 1
+		TweenService:Create(toast, TweenInfo.new(ENTER_FADE_SECONDS), { GroupTransparency = 0 }):Play()
+	end
 	toast.Parent = container
 	UiMotion.Pop(toast, ENTER_FROM)
 	if kind == "error" then
 		UiMotion.Shake(toast)
 	end
 
-	local toasts = if bottom then live.bottom else live.top
+	shown[toast] = { text = text, token = 0 }
 	table.insert(toasts, toast)
 	while #toasts > MAX_VISIBLE do
 		dismiss(table.remove(toasts, 1) :: GuiObject)
 	end
-	task.delay(HOLD_SECONDS, function()
-		local index = table.find(toasts, toast)
-		if index then
-			table.remove(toasts, index)
-		end
-		dismiss(toast)
-	end)
+	holdThenDismiss(toast, toasts)
 end
 
 function NotificationController:ShowBottom(text: string, kind: string?)

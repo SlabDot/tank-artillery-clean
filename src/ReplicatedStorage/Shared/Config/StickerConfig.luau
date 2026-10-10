@@ -17,8 +17,8 @@ StickerConfig.Cooldown = 4
 StickerConfig.ShowSeconds = 2.5
 
 StickerConfig.Pop = {
-	Size = 96,
-	StudsOffsetY = 16,
+	Size = 56,
+	StudsOffsetY = 20,
 	FloatStuds = 4,
 	-- The emoji effect rises this many of its own heights over the show, and pops this far past full size.
 	FloatSizes = 0.5,

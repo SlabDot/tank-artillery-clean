@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -282,6 +283,10 @@ local function onShot(data: any)
 	local style = FxArena.StyleOf(data.weaponId)
 	lastStyle = style
 	FxArena.lastShooter = data.userId
+	local combo = Loader.ComboController
+	if owner == "arena" and combo then
+		combo:Reset()
+	end
 	local sound = soundOf(data.weaponId)
 	playSound(
 		sound.fire or SOUNDS.DefaultFire,
@@ -369,6 +374,20 @@ local function playTankHit(rows: { FxHits.HitRow })
 	end
 end
 
+local function addCombo(rows: { FxHits.HitRow }, direct: boolean)
+	local combo = Loader.ComboController
+	if owner ~= "arena" or not combo then
+		return
+	end
+	local enemies = 0
+	for _, row in rows do
+		if row.userId ~= FxArena.lastShooter and row.damage > 0 then
+			enemies += 1
+		end
+	end
+	combo:Add(enemies, direct)
+end
+
 local function onBlast(data: any)
 	if not FxArena.active or type(data) ~= "table" then
 		return
@@ -396,9 +415,10 @@ local function onBlast(data: any)
 	local style = if type(data.weaponId) == "string" then FxArena.StyleOf(data.weaponId) else lastStyle
 	local mound = data.mound == true
 	local quiet = FxWeapons.Quiet(data)
+	local drawn = radius * FX.Blast.VisualScale
 	if not quiet then
-		FxBlasts.Blast(x, y, radius, crater, style, hitstop, mound, explosionAccent(data.weaponId))
-		FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), radius, hitstop)
+		FxBlasts.Blast(x, y, drawn, crater, style, hitstop, mound, explosionAccent(data.weaponId))
+		FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), drawn, hitstop)
 	end
 	FxWeapons.Blast(data, style)
 	if FxArena.scorches and not mound and not quiet and crater > 0 and radius > 0 then
@@ -412,9 +432,11 @@ local function onBlast(data: any)
 	playTankHit(rows)
 
 	if hitstop > 0 then
-		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct)
+		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct, drawn)
+		task.delay(hitstop, addCombo, rows, direct)
 	else
-		FxHits.Feedback(x, y, rows, closeSpots, direct)
+		FxHits.Feedback(x, y, rows, closeSpots, direct, drawn)
+		addCombo(rows, direct)
 	end
 end
 

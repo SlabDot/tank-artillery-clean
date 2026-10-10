@@ -8,6 +8,7 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local QuipConfig = require(ReplicatedStorage.Shared.Config.QuipConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -18,16 +19,20 @@ local BlastResolved = Packet("BlastResolved")
 local TankUpdate = Packet("TankUpdate")
 local RoundState = Packet("RoundState")
 
-local Colors = UiTheme.Colors
 local BUBBLE = QuipConfig.Bubble
 local FEED = QuipConfig.Feed
 local THRESHOLDS = QuipConfig.Thresholds
 local LINES = QuipConfig.Lines :: { [string]: { string } }
 local CHANCES = QuipConfig.Chances :: { [string]: number }
 local FEED_LINES = QuipConfig.FeedLines :: { [string]: { string } }
-local BUBBLE_FILL = Color3.fromRGB(255, 252, 240)
-local BUBBLE_TEXT = Color3.fromRGB(24, 24, 32)
-local FEED_DISPLAY_ORDER = 30
+local ASSETS = "Assets"
+local BUBBLE_TEMPLATE = "QuipBubble"
+local FEED_GUI = "MatchKillFeed"
+local FEED_ROOT = "Feed"
+local FEED_BANNERS: { [string]: string } = { Kill = "banner_kill", SelfKill = "banner_self", TeamKill = "banner_team" }
+local FEED_BANNER = "Banner"
+local KILLER_COLOR = "#FFD34A"
+local VICTIM_COLOR = "#FF6A5C"
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
 
@@ -59,7 +64,7 @@ local QuipController = {}
 
 local janitor = Janitor.new()
 local rng = Random.new()
-local feedHolder: Frame? = nil
+local feed: { list: GuiObject?, templates: { [string]: GuiObject } } = { list = nil, templates = {} }
 local feedCount = 0
 
 local tanks: { [number]: TankInfo } = {}
@@ -163,52 +168,38 @@ local function dropBubble(userId: number)
 end
 
 -- Stacks the bubble just above the tank's tag (TankViews writes where the tag ends), falling back to a fixed height.
-local function bubbleOffset(hull: BasePart): number
+local function bubbleOffset(hull: BasePart, height: number): number
 	local top, studsPerPixel = hull:GetAttribute(TAG_TOP_ATTRIBUTE), hull:GetAttribute(STUDS_PER_PIXEL_ATTRIBUTE)
 	if type(top) ~= "number" or type(studsPerPixel) ~= "number" then
 		return BUBBLE.StudsOffsetY
 	end
-	return top + (BUBBLE.Height / 2 + BUBBLE.TagGap) * studsPerPixel
+	return top + (height / 2 + BUBBLE.TagGap) * studsPerPixel
 end
 
-local function buildBubble(hull: BasePart, text: string): BillboardGui
-	local gui = UiTheme.New("BillboardGui", {
-		Name = "QuipBubble",
-		Size = UDim2.fromOffset(BUBBLE.Width, BUBBLE.Height),
-		StudsOffset = Vector3.new(0, bubbleOffset(hull), 0),
-		AlwaysOnTop = true,
-		LightInfluence = 0,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		Adornee = hull,
-	})
-	local body = UiTheme.Frame(gui, UDim2.new(1, -8, 1, -14), UDim2.fromOffset(4, 0), BUBBLE_FILL, "Body")
-	UiTheme.Corner(body, UDim.new(0.3, 0))
-	UiTheme.Stroke(body, BUBBLE_TEXT, 2.5)
-	UiTheme.New("UIScale", { Name = "Pop", Scale = 0 }, body)
-
-	local tail = UiTheme.Frame(body, UDim2.fromOffset(14, 14), UDim2.new(0.5, 0, 1, 0), BUBBLE_FILL, "Tail")
-	tail.AnchorPoint = Vector2.new(0.5, 0.5)
-	tail.Rotation = 45
-	UiTheme.Stroke(tail, BUBBLE_TEXT, 2.5)
-	local seam = UiTheme.Frame(body, UDim2.fromOffset(18, 6), UDim2.new(0.5, 0, 1, -6), BUBBLE_FILL, "Seam")
-	seam.AnchorPoint = Vector2.new(0.5, 0)
-	seam.ZIndex = 2
-
-	local label = UiTheme.Label(body, {
-		name = "Text",
-		text = text,
-		size = UDim2.new(1, -16, 1, -8),
-		position = UDim2.fromOffset(8, 4),
-		font = UiTheme.TitleFont,
-		color = BUBBLE_TEXT,
-		wrap = true,
-	})
-	label.TextScaled = true
-	UiTheme.New("UITextSizeConstraint", { MaxTextSize = BUBBLE.MaxTextSize }, label)
+-- The bubble is authored as ReplicatedStorage.Assets.QuipBubble: Body (with a Pop UIScale) holding Text.
+local function buildBubble(hull: BasePart, text: string): BillboardGui?
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local template = assets and assets:FindFirstChild(BUBBLE_TEMPLATE)
+	if not template or not template:IsA("BillboardGui") then
+		warn(`[QuipController] ReplicatedStorage.{ASSETS}.{BUBBLE_TEMPLATE} is missing, so quips are not shown`)
+		return nil
+	end
+	local gui = template:Clone()
+	local label = gui:FindFirstChild("Text", true)
+	if label and label:IsA("TextLabel") then
+		label.Text = text
+	end
+	local scale = gui:FindFirstChild("Pop", true)
+	if scale and scale:IsA("UIScale") then
+		scale.Scale = 0
+	end
+	local height = gui.Size.Y.Offset
+	gui.StudsOffset = Vector3.new(0, bubbleOffset(hull, height), 0)
+	gui.Adornee = hull
 	gui.Parent = hull
 	-- The tag grows and shrinks with the camera zoom, so the bubble follows it while it is up.
 	local follow = hull:GetAttributeChangedSignal(TAG_TOP_ATTRIBUTE):Connect(function()
-		gui.StudsOffset = Vector3.new(0, bubbleOffset(hull), 0)
+		gui.StudsOffset = Vector3.new(0, bubbleOffset(hull, height), 0)
 	end)
 	gui.Destroying:Once(function()
 		follow:Disconnect()
@@ -240,6 +231,9 @@ local function say(userId: number, kind: string, forced: boolean?)
 		bubbles[userId]:Destroy()
 	end
 	local gui = buildBubble(hull, text)
+	if not gui then
+		return
+	end
 	bubbles[userId] = gui
 	local scale = gui:FindFirstChild("Pop", true)
 	if scale and scale:IsA("UIScale") then
@@ -262,29 +256,46 @@ local function fill(template: string, a: string, b: string): string
 	return text
 end
 
-local function fadeBanner(banner: TextLabel)
-	if not banner.Parent then
+local function richEscape(text: string): string
+	return (string.gsub(text, "[<>&\"']", {
+		["<"] = "&lt;",
+		[">"] = "&gt;",
+		["&"] = "&amp;",
+		['"'] = "&quot;",
+		["'"] = "&apos;",
+	}))
+end
+
+local function fadeBanner(banner: GuiObject)
+	if not banner.Parent or banner:GetAttribute("Fading") then
 		return
 	end
-	UiTheme.Tween(banner, FEED.FadeSeconds, { BackgroundTransparency = 1, TextTransparency = 1 })
-	local stroke = banner:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		UiTheme.Tween(stroke, FEED.FadeSeconds, { Transparency = 1 })
+	banner:SetAttribute("Fading", true)
+	for _, item in banner:GetDescendants() do
+		if item:IsA("UIStroke") then
+			UiTheme.Tween(item, FEED.FadeSeconds, { Transparency = 1 })
+		elseif item:IsA("TextLabel") then
+			UiTheme.Tween(item, FEED.FadeSeconds, { TextTransparency = 1 })
+		elseif item:IsA("GuiObject") and item.BackgroundTransparency < 1 then
+			UiTheme.Tween(item, FEED.FadeSeconds, { BackgroundTransparency = 1 })
+		end
 	end
+	UiTheme.Tween(banner, FEED.FadeSeconds, { BackgroundTransparency = 1 })
 	task.delay(FEED.FadeSeconds + 0.05, function()
 		banner:Destroy()
 	end)
 end
 
 local function announce(kind: string, a: string, b: string)
-	local holder = feedHolder
-	local template = pick(FEED_LINES[kind])
-	if not holder or not template then
+	local list = feed.list
+	local template = feed.templates[FEED_BANNERS[kind] or ""]
+	local line = pick(FEED_LINES[kind])
+	if not list or not template or not line then
 		return
 	end
-	local banners: { TextLabel } = {}
-	for _, child in holder:GetChildren() do
-		if child:IsA("TextLabel") and child.TextTransparency == 0 then
+	local banners: { GuiObject } = {}
+	for _, child in list:GetChildren() do
+		if child.Name == FEED_BANNER and child:IsA("GuiObject") and not child:GetAttribute("Fading") then
 			table.insert(banners, child)
 		end
 	end
@@ -296,23 +307,20 @@ local function announce(kind: string, a: string, b: string)
 	end
 
 	feedCount += 1
-	local banner = UiTheme.Label(holder, {
-		name = "Banner",
-		text = fill(template, a, b),
-		size = UDim2.fromOffset(0, FEED.Height),
-		textSize = FEED.TextSize,
-		font = UiTheme.TitleFont,
-		color = if kind == "Kill" then Colors.Accent else Colors.Text,
-		layoutOrder = feedCount,
-	})
-	banner.AutomaticSize = Enum.AutomaticSize.X
-	banner.TextTruncate = Enum.TextTruncate.None
-	banner.BackgroundTransparency = 0.15
-	banner.BackgroundColor3 = if kind == "Kill" then Colors.Ink else Colors.Bad
-	UiTheme.Corner(banner)
-	UiTheme.Stroke(banner, Colors.Accent, 2, 0.2)
-	UiTheme.New("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }, banner)
-	local pop = UiTheme.New("UIScale", { Scale = 0.4 }, banner)
+	local banner = template:Clone()
+	banner.Name = FEED_BANNER
+	banner.LayoutOrder = feedCount
+	local label = banner:FindFirstChild("text", true)
+	if label and label:IsA("TextLabel") then
+		local killer = `<font color="{KILLER_COLOR}">{richEscape(a)}</font>`
+		local victim = `<font color="{VICTIM_COLOR}">{richEscape(b)}</font>`
+		label.RichText = true
+		label.Text = fill(richEscape(line), killer, victim)
+	end
+	local pop = banner:FindFirstChildOfClass("UIScale") or UiTheme.New("UIScale", { Name = "Pop" }, banner)
+	pop.Scale = 0.4
+	banner.Visible = true
+	banner.Parent = list
 	UiTheme.Tween(pop, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
 	task.delay(FEED.HoldSeconds, fadeBanner, banner)
 end
@@ -321,10 +329,10 @@ local function clearAll()
 	for userId in bubbles do
 		dropBubble(userId)
 	end
-	local holder = feedHolder
-	if holder then
-		for _, child in holder:GetChildren() do
-			if child:IsA("TextLabel") then
+	local list = feed.list
+	if list then
+		for _, child in list:GetChildren() do
+			if child.Name == FEED_BANNER then
 				child:Destroy()
 			end
 		end
@@ -484,24 +492,26 @@ local function onArena(data: any)
 	readTanks(data.tanks)
 end
 
-local function buildFeed()
-	local gui = janitor:Add(UiTheme.Screen("QuipFeed", FEED_DISPLAY_ORDER, false), "Destroy") :: ScreenGui
-	local holder = UiTheme.Frame(
-		gui,
-		UDim2.fromOffset(FEED.Width, (FEED.Height + 6) * FEED.MaxVisible),
-		UDim2.new(0.5, 0, 0, FEED.Y),
-		nil,
-		"Feed"
-	)
-	holder.AnchorPoint = Vector2.new(0.5, 0)
-	holder.BackgroundTransparency = 1
-	UiTheme.BindScale(holder)
-	UiTheme.New("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		Padding = UDim.new(0, 6),
-	}, holder)
-	feedHolder = holder
+-- MatchKillFeed/Feed holds `list` (where banners stack) and hidden banner templates, one per kind of kill.
+local function bindFeed(gui: Instance)
+	local root = gui:FindFirstChild(FEED_ROOT)
+	local list = root and root:FindFirstChild("list")
+	if not root or not root:IsA("GuiObject") or not list or not list:IsA("GuiObject") then
+		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/list is missing, so the kill feed is hidden`)
+		return
+	end
+	for _, name in FEED_BANNERS do
+		local template = root:FindFirstChild(name)
+		if template and template:IsA("GuiObject") then
+			template.Visible = false
+			feed.templates[name] = template
+		end
+	end
+	if not list:FindFirstChild("ViewScale") then
+		UiTheme.BindScale(list)
+	end
+	feed.list = list
+	root.Visible = true
 end
 
 function QuipController:GetAwards(): { AwardView }
@@ -533,7 +543,7 @@ end
 function QuipController:Init() end
 
 function QuipController:Start()
-	buildFeed()
+	ClientReady.BindGui(FEED_GUI, bindFeed)
 
 	janitor:Add(ArenaState.OnClientEvent:Connect(onArena), "Disconnect")
 	janitor:Add(TurnState.OnClientEvent:Connect(onTurn), "Disconnect")

@@ -17,18 +17,11 @@ QuipConfig.Bubble = {
 	-- Used only until the tank's tag has been laid out; after that the bubble sits TagGap pixels above the tag.
 	StudsOffsetY = 10,
 	TagGap = 6,
-	Width = 220,
-	Height = 64,
-	MaxTextSize = 22,
 	TankCooldownSeconds = 4,
 	GlobalCooldownSeconds = 1.2,
 }
 
 QuipConfig.Feed = {
-	Y = 140,
-	Width = 640,
-	Height = 50,
-	TextSize = 30,
 	HoldSeconds = 3.2,
 	FadeSeconds = 0.35,
 	MaxVisible = 3,

@@ -67,7 +67,7 @@ local function comicLabel(position: Vector3, comic: Comic)
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.Size = UDim2.fromScale(1, 1)
-	label.Font = COMIC.Font
+	label.FontFace = COMIC.Font
 	label.TextSize = textSize
 	label.TextColor3 = comic.color
 	label.Text = comic.text
@@ -76,7 +76,7 @@ local function comicLabel(position: Vector3, comic: Comic)
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = COMIC.Stroke
-	stroke.Thickness = math.max(2, textSize / 12)
+	stroke.Thickness = math.max(2, textSize * COMIC.StrokePerSize)
 	stroke.Parent = label
 
 	local scale = Instance.new("UIScale")

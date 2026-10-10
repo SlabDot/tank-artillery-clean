@@ -71,6 +71,12 @@ local function applyDrop(player: Player, drop: CrateConfig.Drop, rewards: { Rewa
 			addReward(rewards, drop.kind, drop.id, 1)
 			return true
 		end
+		if drop.kind == "Weapon" and drop.duplicateXp then
+			Loader.WeaponUpgradeService:AddXp(player, drop.id, drop.duplicateXp)
+			Loader.WeaponUpgradeService:SendLevels(player)
+			addReward(rewards, "WeaponXp", drop.id, drop.duplicateXp)
+			return true
+		end
 		local medals = drop.duplicateMedals or 0
 		if medals > 0 and Inventory:AddMedals(player, medals) then
 			addReward(rewards, "Medals", drop.id, medals, true)

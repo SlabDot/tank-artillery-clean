@@ -20,17 +20,15 @@ function Arsenal.IsUnlocked(weapon: WeaponConfig.Weapon, level: number): boolean
 	return not weapon.paid and level >= weapon.unlockLevel
 end
 
-function Arsenal.OwnsPaid(player: Player, weaponId: string): boolean
+-- Won from a crate: a War Crate weapon, or a free weapon ahead of its level.
+function Arsenal.Owns(player: Player, weaponId: string): boolean
 	local DataManager = Loader.DataManager
 	return DataManager ~= nil and DataManager:GetValue(player, `OwnedWeapons.{weaponId}`) == true
 end
 
--- Whether the player may bring this weapon: unlocked by level, or a War Crate weapon they own.
+-- Whether the player may bring this weapon: unlocked by level, or won from a crate.
 function Arsenal.Has(player: Player, weapon: WeaponConfig.Weapon): boolean
-	if weapon.paid then
-		return Arsenal.OwnsPaid(player, weapon.id)
-	end
-	return Arsenal.IsUnlocked(weapon, (Arsenal.Level(player)))
+	return Arsenal.IsUnlocked(weapon, (Arsenal.Level(player))) or Arsenal.Owns(player, weapon.id)
 end
 
 -- Every weapon the player has, in WeaponConfig.Order.
@@ -39,7 +37,7 @@ function Arsenal.ForPlayer(player: Player): { string }
 	local list = {}
 	for _, id in WeaponConfig.Order do
 		local weapon = WeaponConfig.Weapons[id]
-		if weapon and (Arsenal.IsUnlocked(weapon, level) or (weapon.paid and Arsenal.OwnsPaid(player, id))) then
+		if weapon and (Arsenal.IsUnlocked(weapon, level) or Arsenal.Owns(player, id)) then
 			table.insert(list, id)
 		end
 	end

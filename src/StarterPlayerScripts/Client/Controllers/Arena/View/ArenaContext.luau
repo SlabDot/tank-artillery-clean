@@ -65,6 +65,8 @@ export type TankView = {
 	arrowShown: boolean?,
 	arrowLeft: boolean?,
 	arrowPosition: UDim2?,
+	damageFx: Attachment?,
+	damageStage: number?,
 }
 
 export type Turn = { userId: number, timer: TimerKit.Timer, wind: number, pregame: boolean }

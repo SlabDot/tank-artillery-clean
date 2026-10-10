@@ -157,7 +157,7 @@ local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.Size = UDim2.fromScale(1, 1)
-	label.Font = FX.Comic.Font
+	label.FontFace = FX.Comic.Font
 	label.TextColor3 = WHITE
 	label.TextStrokeTransparency = 0.2
 	label.TextStrokeColor3 = FX.Comic.Stroke
@@ -349,7 +349,7 @@ function FxShells.Launch(
 	local custom = if weaponKit and weaponKit.Look then weaponKit.Look(info) or NO_LOOK else NO_LOOK
 	local hidden = custom.hidden == true
 	local trail = if custom.trail ~= nil then custom.trail else look.trail
-	local width = style.size * look.scale * (custom.scale or 1)
+	local width = style.size * look.scale * (custom.scale or 1) * SHELL.SizeScale
 	local stretch = if trail then SHELL.Stretch else 1
 	local size = Vector3.new(width, width, width * stretch)
 	local start = CFrame.new(FxArena.SamplePosition(samples, 1))

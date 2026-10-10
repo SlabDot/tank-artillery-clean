@@ -17,7 +17,10 @@ type TagBar = ArenaContext.TagBar
 
 local TAG_ASSETS = "Assets"
 local TAG_TEMPLATE = "TankTag"
-local TAG_CLEARANCE = 4.2
+-- Authored emitters: Smoke runs below HEALTH_WARN, the rest (fire, embers) join it below HEALTH_LOW.
+local DAMAGE_TEMPLATE = "TankDamage"
+local DAMAGE_SMOKE = "Smoke"
+local TAG_CLEARANCE = 4.2 * TankConfig.Scale
 -- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
@@ -109,6 +112,28 @@ local function paintTagBars(tank: TankView)
 	end
 end
 
+local function damageStage(tank: TankView): number
+	if not tank.alive or type(tank.health) ~= "number" or type(tank.maxHealth) ~= "number" or tank.maxHealth <= 0 then
+		return 0
+	end
+	local fraction = tank.health / tank.maxHealth
+	return if fraction <= HEALTH_LOW then 2 elseif fraction <= HEALTH_WARN then 1 else 0
+end
+
+local function paintDamage(tank: TankView)
+	local fx = tank.damageFx
+	local stage = damageStage(tank)
+	if not fx or tank.damageStage == stage then
+		return
+	end
+	tank.damageStage = stage
+	for _, emitter in fx:GetChildren() do
+		if emitter:IsA("ParticleEmitter") then
+			emitter.Enabled = if emitter.Name == DAMAGE_SMOKE then stage >= 1 else stage >= 2
+		end
+	end
+end
+
 -- TankModel.Pose animates idle bob, wheel spin and lean every call, so tanks are posed every frame; only the
 -- tag writes are skipped when nothing changed.
 local function placeTank(tank: TankView)
@@ -133,6 +158,7 @@ local function placeTank(tank: TankView)
 		billboard.Enabled = tank.alive
 	end
 	paintTagBars(tank)
+	paintDamage(tank)
 end
 
 local function layoutTag(tank: TankView, scale: number, compact: boolean, studsPerPixel: number)
@@ -203,6 +229,17 @@ local function buildTag(tank: TankView, hull: Part)
 	end
 	tank.billboard, tank.tagRoot, tank.tagScale, tank.label = billboard, root, uiScale, label
 	tank.healthBar, tank.armorBar = readBar(root, "health"), readBar(root, "armor")
+end
+
+local function buildDamage(tank: TankView, hull: BasePart)
+	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
+	local template = assets and assets:FindFirstChild(DAMAGE_TEMPLATE)
+	if not template or not template:IsA("Attachment") then
+		return
+	end
+	local fx = template:Clone()
+	fx.Parent = hull
+	tank.damageFx = fx
 end
 
 local function buildArrow(tank: TankView, screen: ScreenGui)
@@ -366,6 +403,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 			return (TankModel.Muzzle(model))
 		end
 		buildTag(tank, model.hull)
+		buildDamage(tank, model.hull)
 		placeTank(tank)
 	end
 	for _, tank in ArenaContext.tankOrder do

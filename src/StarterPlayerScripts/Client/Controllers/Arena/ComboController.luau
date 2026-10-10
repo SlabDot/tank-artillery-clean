@@ -1,0 +1,124 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+
+local COMBO = SceneryConfig.Fx.Combo
+local GUI = "MatchCombo"
+local ROOT = "Combo"
+
+type Pop = { frame: GuiObject, scale: UIScale, token: number }
+
+local ComboController = {}
+
+local view: { combo: Pop?, perfect: Pop?, count: TextLabel? } = {}
+local hits = 0
+local perfectShown = false
+
+local function popOf(root: Instance, name: string): Pop?
+	local frame = root:FindFirstChild(name)
+	local scale = frame and frame:FindFirstChildOfClass("UIScale")
+	if not frame or not frame:IsA("GuiObject") or not scale then
+		warn(`[ComboController] {GUI}/{ROOT}/{name} or its UIScale is missing`)
+		return nil
+	end
+	frame.Visible = false
+	return { frame = frame, scale = scale, token = 0 }
+end
+
+local function tween(target: Instance, seconds: number, props: { [string]: any }, style: Enum.EasingStyle)
+	TweenService:Create(target, TweenInfo.new(seconds, style, Enum.EasingDirection.Out), props):Play()
+end
+
+local function hide(pop: Pop, now: boolean)
+	pop.token += 1
+	if now then
+		pop.frame.Visible = false
+		return
+	end
+	local token = pop.token
+	tween(pop.scale, COMBO.HideSeconds, { Scale = 0 }, Enum.EasingStyle.Quad)
+	task.delay(COMBO.HideSeconds, function()
+		if pop.token == token then
+			pop.frame.Visible = false
+		end
+	end)
+end
+
+-- Punches the element in from PopScale and hides it `seconds` after its last pop.
+local function pop(target: Pop, seconds: number)
+	target.token += 1
+	local token = target.token
+	target.scale.Scale = COMBO.PopScale
+	target.frame.Visible = true
+	tween(target.scale, COMBO.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+	task.delay(seconds, function()
+		if target.token == token then
+			hide(target, false)
+		end
+	end)
+end
+
+local function play(name: string, pitch: number)
+	local sfx = Loader.SFXController
+	if sfx then
+		sfx:Play(name, { PlaybackSpeed = pitch }, "arena")
+	end
+end
+
+-- A new shot starts a new combo.
+function ComboController:Reset()
+	hits, perfectShown = 0, false
+	for _, target in { view.combo, view.perfect } :: { Pop? } do
+		if target then
+			hide(target, true)
+		end
+	end
+end
+
+-- `enemyHits` is how many enemy tanks one blast of the current shot hurt; `perfect` is a direct hit on one.
+function ComboController:Add(enemyHits: number, perfect: boolean)
+	if enemyHits <= 0 then
+		return
+	end
+	hits += enemyHits
+	local perfectPop = view.perfect
+	if perfect and not perfectShown and perfectPop then
+		perfectShown = true
+		pop(perfectPop, COMBO.PerfectSeconds)
+		play(COMBO.PerfectSound, 1)
+	end
+	local comboPop, count = view.combo, view.count
+	if hits < COMBO.MinHits or not comboPop or not count then
+		return
+	end
+	local colors = COMBO.Colors
+	count.Text = `{hits}x`
+	count.TextColor3 = colors[math.min(hits - COMBO.MinHits + 1, #colors)]
+	pop(comboPop, COMBO.Seconds)
+	play(COMBO.Sound, 1 + (hits - COMBO.MinHits) * COMBO.PitchStep)
+end
+
+function ComboController:Init() end
+
+function ComboController:Start()
+	ClientReady.BindGui(GUI, function(gui: Instance)
+		local root = gui:FindFirstChild(ROOT)
+		if not root then
+			warn(`[ComboController] {GUI}/{ROOT} is missing, so combos are not shown`)
+			return
+		end
+		local combo = popOf(root, "combo")
+		local count = combo and combo.frame:FindFirstChild("count")
+		view.combo, view.perfect = combo, popOf(root, "perfect")
+		view.count = if count and count:IsA("TextLabel") then count else nil
+		if root:IsA("GuiObject") then
+			root.Visible = true
+		end
+	end)
+end
+
+return ComboController

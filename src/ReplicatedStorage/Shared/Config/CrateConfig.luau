@@ -6,7 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local P = require(ReplicatedStorage.Shared.Config.DevProducts).Pending
 
--- "WeaponXp" goes to one random weapon the player has; "Weapon" is a War Crate weapon (WeaponConfig `paid`).
+-- "WeaponXp" goes to one random weapon the player has; "Weapon" is any weapon, owned from then on whatever the level.
 export type DropKind = "Skin" | "Explosion" | "Weapon" | "WeaponXp" | "Medals" | "Keys" | "Unknown"
 
 export type Drop = {
@@ -15,8 +15,10 @@ export type Drop = {
 	name: string,
 	weight: number,
 	amount: number?,
-	-- Medals paid instead when the player already owns this Skin, Explosion or Weapon.
+	-- Medals paid instead when the player already has this Skin, Explosion or Weapon (by level or by owning it).
 	duplicateMedals: number?,
+	-- Weapon XP for that weapon instead, when the player already has this Weapon.
+	duplicateXp: number?,
 }
 
 -- A Robux pack names a DevProducts product; a Medal pack costs `medals` and is opened in game.
@@ -45,28 +47,106 @@ export type Item = {
 
 local CrateConfig = {}
 
--- The spec's War Crate odds (58 / 25 / 10 / 5 / 2) in order of weapon strength, weakest most common.
+-- The designer's odds (GameDocumentation/crates), most common first. Free crates sell for Medals, paid ones for Robux.
 local WAR_DROPS: { Drop } = {
-	{ kind = "Weapon", id = "SteelStampede", name = "Steel Stampede", weight = 58, duplicateMedals = 25 },
-	{ kind = "Weapon", id = "WarthogRun", name = "Warthog Run", weight = 25, duplicateMedals = 50 },
-	{ kind = "Weapon", id = "BunkerBuster", name = "Bunker Buster", weight = 10, duplicateMedals = 100 },
-	{ kind = "Weapon", id = "Doomsday", name = "Doomsday", weight = 5, duplicateMedals = 200 },
-	{ kind = "Weapon", id = "Skybreaker", name = "Skybreaker", weight = 2, duplicateMedals = 400 },
+	{ kind = "Weapon", id = "BunkerBuster", name = "Bunker Buster", weight = 58, duplicateMedals = 25 },
+	{ kind = "Weapon", id = "Doomsday", name = "Doomsday", weight = 25, duplicateMedals = 50 },
+	{ kind = "Weapon", id = "Skybreaker", name = "Skybreaker", weight = 10, duplicateMedals = 100 },
+	{ kind = "Weapon", id = "SteelStampede", name = "Steel Stampede", weight = 5, duplicateMedals = 200 },
+	{ kind = "Weapon", id = "WarthogRun", name = "Warthog Run", weight = 2, duplicateMedals = 400 },
+}
+
+-- A free weapon's chance per roll comes from its rarity; the 30 weapons sum to 100.
+-- A weapon the player already has levels it up instead.
+local FREE_WEAPON_ODDS: { [string]: { weight: number, duplicateXp: number } } = {
+	Common = { weight = 15, duplicateXp = 250 },
+	Uncommon = { weight = 6, duplicateXp = 500 },
+	Rare = { weight = 2, duplicateXp = 1000 },
+	Epic = { weight = 0.9, duplicateXp = 1500 },
+	Legendary = { weight = 0.4, duplicateXp = 2500 },
+	Mythic = { weight = 0.1, duplicateXp = 4000 },
+}
+
+local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
+	{ id = "PopShot", name = "Pop Shot", rarity = "Common" },
+	{ id = "TripleScoop", name = "Triple Scoop", rarity = "Common" },
+	{ id = "TickTock", name = "Tick-Tock", rarity = "Common" },
+	{ id = "KittyLitter", name = "Kitty Litter", rarity = "Uncommon" },
+	{ id = "DonutDash", name = "Donut Dash", rarity = "Uncommon" },
+	{ id = "DragonSneeze", name = "Dragon Sneeze", rarity = "Uncommon" },
+	{ id = "YoYo", name = "Yo-Yo", rarity = "Uncommon" },
+	{ id = "PopcornParty", name = "Popcorn Party", rarity = "Uncommon" },
+	{ id = "BubbleTrouble", name = "Bubble Trouble", rarity = "Rare" },
+	{ id = "SproutScout", name = "Sprout Scout", rarity = "Rare" },
+	{ id = "BloomBoom", name = "Bloom Boom", rarity = "Rare" },
+	{ id = "KnockKnock", name = "Knock Knock", rarity = "Rare" },
+	{ id = "PorcuPop", name = "Porcu-Pop", rarity = "Rare" },
+	{ id = "ZippyZipper", name = "Zippy Zipper", rarity = "Rare" },
+	{ id = "GooBoo", name = "Goo Boo", rarity = "Rare" },
+	{ id = "BubblegumBoom", name = "Bubblegum Boom", rarity = "Rare" },
+	{ id = "PencilPop", name = "Pencil Pop", rarity = "Epic" },
+	{ id = "DirtShark", name = "Dirt Shark", rarity = "Epic" },
+	{ id = "DuckDrop", name = "Duck Drop", rarity = "Epic" },
+	{ id = "SpringChicken", name = "Spring Chicken", rarity = "Epic" },
+	{ id = "CookieCrumble", name = "Cookie Crumble", rarity = "Epic" },
+	{ id = "WheelieTrio", name = "Wheelie Trio", rarity = "Epic" },
+	{ id = "StompStack", name = "Stomp Stack", rarity = "Epic" },
+	{ id = "CrayonRain", name = "Crayon Rain", rarity = "Epic" },
+	{ id = "UnicornDart", name = "Unicorn Dart", rarity = "Legendary" },
+	{ id = "PuppyPatrol", name = "Puppy Patrol", rarity = "Legendary" },
+	{ id = "ZapBug", name = "Zap Bug", rarity = "Legendary" },
+	{ id = "PiggyPlunge", name = "Piggy Plunge", rarity = "Legendary" },
+	{ id = "SpaceSnacks", name = "Space Snacks", rarity = "Mythic" },
+	{ id = "SpookySurprise", name = "Spooky Surprise", rarity = "Mythic" },
+}
+
+local FREE_WEAPON_DROPS: { Drop } = {}
+for _, weapon in FREE_WEAPONS do
+	local odds = FREE_WEAPON_ODDS[weapon.rarity]
+	table.insert(FREE_WEAPON_DROPS, {
+		kind = "Weapon",
+		id = weapon.id,
+		name = weapon.name,
+		weight = odds.weight,
+		duplicateXp = odds.duplicateXp,
+	})
+end
+
+local FREE_EXPLOSION_DROPS: { Drop } = {
+	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 5 },
+	{ kind = "Explosion", id = "BubbleBurst", name = "Bubble Burst", weight = 28, duplicateMedals = 5 },
+	{ kind = "Explosion", id = "SlimeSplash", name = "Slime Splash", weight = 15, duplicateMedals = 10 },
+	{ kind = "Explosion", id = "FrostyFizzle", name = "Frosty Fizzle", weight = 7, duplicateMedals = 25 },
+	{ kind = "Explosion", id = "PetalPop", name = "Petal Pop", weight = 3, duplicateMedals = 50 },
+	{ kind = "Explosion", id = "PartyPoof", name = "Party Poof", weight = 2, duplicateMedals = 100 },
 }
 
 local EXPLOSION_DROPS: { Drop } = {
-	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 59.4, duplicateMedals = 5 },
-	{ kind = "Explosion", id = "DragonHiccup", name = "Dragon Hiccup", weight = 25, duplicateMedals = 10 },
+	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 58, duplicateMedals = 5 },
+	{ kind = "Explosion", id = "DragonHiccup", name = "Dragon Hiccup", weight = 30, duplicateMedals = 10 },
 	{ kind = "Explosion", id = "JackpotJamboree", name = "Jackpot Jamboree", weight = 10, duplicateMedals = 25 },
-	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 5, duplicateMedals = 50 },
+	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 2, duplicateMedals = 150 },
+}
+
+local FREE_SKIN_DROPS: { Drop } = {
+	{ kind = "Skin", id = "Cardboard", name = "Cardboard", weight = 30, duplicateMedals = 5 },
+	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 22, duplicateMedals = 5 },
+	{ kind = "Skin", id = "Wooden", name = "Wooden", weight = 16, duplicateMedals = 5 },
+	{ kind = "Skin", id = "Brick", name = "Brick", weight = 11, duplicateMedals = 10 },
+	{ kind = "Skin", id = "Pencil", name = "Pencil", weight = 8, duplicateMedals = 10 },
+	{ kind = "Skin", id = "Garden", name = "Garden", weight = 5, duplicateMedals = 25 },
+	{ kind = "Skin", id = "Snow", name = "Snow", weight = 3.5, duplicateMedals = 25 },
+	{ kind = "Skin", id = "Burger", name = "Burger", weight = 2.5, duplicateMedals = 50 },
+	{ kind = "Skin", id = "Roadwork", name = "Roadwork", weight = 1.5, duplicateMedals = 50 },
+	{ kind = "Skin", id = "Bumper", name = "Bumper", weight = 0.5, duplicateMedals = 100 },
 }
 
 local SKIN_DROPS: { Drop } = {
-	{ kind = "Skin", id = "Pirate", name = "Pirate", weight = 59.4, duplicateMedals = 5 },
+	{ kind = "Skin", id = "Pirate", name = "Pirate", weight = 58, duplicateMedals = 5 },
 	{ kind = "Skin", id = "Balloon", name = "Balloon", weight = 25, duplicateMedals = 10 },
 	{ kind = "Skin", id = "Pixel", name = "Pixel", weight = 10, duplicateMedals = 25 },
 	{ kind = "Skin", id = "Arcade", name = "Arcade", weight = 5, duplicateMedals = 50 },
-	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 0.5, duplicateMedals = 150 },
+	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 2, duplicateMedals = 150 },
 }
 
 -- Weapon XP lands on a random weapon the player already has, so the crate never skips an unlock level.
@@ -116,7 +196,7 @@ CrateConfig.Crates = {
 	War = {
 		id = "War",
 		name = "War Crate",
-		order = 4,
+		order = 6,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "WarCrate1", robux = 499 },
@@ -128,36 +208,48 @@ CrateConfig.Crates = {
 	Weapon = {
 		id = "Weapon",
 		name = "Weapons Crate",
+		order = 5,
+		enabled = true,
+		packs = MEDAL_PACKS,
+		drops = FREE_WEAPON_DROPS,
+	},
+	FreeExplosion = {
+		id = "FreeExplosion",
+		name = "Blast Crate",
 		order = 3,
 		enabled = true,
 		packs = MEDAL_PACKS,
-		drops = WEAPON_XP_DROPS,
+		drops = FREE_EXPLOSION_DROPS,
 	},
 	Explosion = {
 		id = "Explosion",
-		name = "Blast Crate",
-		order = 2,
+		name = "Premium Blast Crate",
+		order = 4,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "ExplosionCrate1", robux = 99 },
 			{ count = 10, product = "ExplosionCrate10", robux = 899 },
 			{ count = 100, product = "ExplosionCrate100", robux = 7999 },
-			MEDAL_PACKS[1],
-			MEDAL_PACKS[2],
 		},
 		drops = EXPLOSION_DROPS,
 	},
-	Skin = {
-		id = "Skin",
+	FreeSkin = {
+		id = "FreeSkin",
 		name = "Skin Crate",
 		order = 1,
+		enabled = true,
+		packs = MEDAL_PACKS,
+		drops = FREE_SKIN_DROPS,
+	},
+	Skin = {
+		id = "Skin",
+		name = "Premium Skin Crate",
+		order = 2,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "SkinCrate1", robux = 99 },
 			{ count = 10, product = "SkinCrate10", robux = 899 },
 			{ count = 100, product = "SkinCrate100", robux = 7999 },
-			MEDAL_PACKS[1],
-			MEDAL_PACKS[2],
 		},
 		drops = SKIN_DROPS,
 	},
@@ -172,7 +264,7 @@ CrateConfig.Items = {
 	WeaponCrate = { name = "Weapon Crate", blurb = "Free weapon XP!", order = 5, opener = "Drops", drops = WEAPON_XP_DROPS },
 	WheelSpin = { name = "Wheel Spin", blurb = "Spin to win!", order = 6, opener = "Drops", drops = WHEEL_DROPS },
 	PurplePack = { name = "Purple Pack", blurb = "Super cool!", order = 7, opener = "Drops", drops = PURPLE_DROPS },
-	ExplosionCrate = { name = "Effect Crate", blurb = "Free effect!", order = 8, opener = "Drops", drops = EXPLOSION_DROPS },
+	ExplosionCrate = { name = "Effect Crate", blurb = "Free effect!", order = 8, opener = "Drops", drops = FREE_EXPLOSION_DROPS },
 } :: { [string]: Item }
 
 -- Shown once to a new player as five crate rolls. Rigged on purpose: everyone gets the same level-0

@@ -21,7 +21,7 @@ local SMOKE_COLOR = Color3.fromRGB(78, 74, 72)
 
 local TRACK_FILL = 1.1
 -- The tag and quip bubble were laid out against the old hull, which sat this far below the turret top.
-local HULL_BELOW_TOP = 2.55
+local HULL_BELOW_TOP = 2.55 * TankConfig.Scale
 local MAX_TILT = math.rad(28)
 local WRECK_DROOP = -20
 local WRECK_SLUMP = math.rad(-6)

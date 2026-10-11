@@ -13,14 +13,16 @@ local PremiumShopConfig = {}
 -- Display is the store card copy. Keep Blurb to about three words: a card is ~152px wide.
 -- Robux prices come from MarketplaceService at runtime.
 PremiumShopConfig.GamePasses = {
-	VIP = { Id = 0, DataKey = "VIP", CurrencyMultiplier = 2,
+	-- Skin is granted on purchase and again on each join while the pass is owned, so it can't be lost.
+	-- Robux is only the price shown on the card; keep it equal to the pass's dashboard price.
+	VIP = { Id = 0, DataKey = "VIP", CurrencyMultiplier = 2, Skin = "Pirate", Robux = 499,
 		Display = { Name = "V.I.P", Blurb = "2x medals + VIP tag" } },
 }
 
 PremiumShopConfig.Products = {
 	-- Robux is the price shown while the product has no Id; OldRobux is the struck-through
-	-- "was" price. Neither is ever charged.
-	StarterPack = { Id = P.StarterPack, Robux = 129, OldRobux = 299, Grant = { Medals = 30 } },
+	-- "was" price. Neither is ever charged. Items are inventory items, opened by AutoOpenController.
+	StarterPack = { Id = P.StarterPack, Robux = 129, OldRobux = 299, Grant = { Medals = 300, Items = { SkinTicket = 1 } } },
 }
 
 -- Dev-product-backed boost tiers, by BoostConfig tier key. BoostService resolves the grant.
@@ -55,9 +57,9 @@ export type MedalBundle = { Product: string, Name: string, Robux: number, Medals
 
 -- Robux is the target price shown until the product has an id; the dashboard price is charged.
 PremiumShopConfig.SkinTiers = {
-	Low = { Name = "Low Tier", Robux = 289, DuplicateMedals = 250 },
-	Mid = { Name = "Mid Tier", Robux = 975, DuplicateMedals = 900 },
-	High = { Name = "High Tier", Robux = 1499, DuplicateMedals = 1400 },
+	Low = { Name = "Low Tier", Robux = 289, DuplicateMedals = 600 },
+	Mid = { Name = "Mid Tier", Robux = 975, DuplicateMedals = 2000 },
+	High = { Name = "High Tier", Robux = 1499, DuplicateMedals = 3500 },
 } :: { [string]: SkinTier }
 
 -- Paid skins sold directly, by SkinConfig id. The tier of each skin is an assumption until confirmed.
@@ -70,11 +72,11 @@ PremiumShopConfig.SkinProducts = {
 } :: { [string]: SkinProduct }
 
 PremiumShopConfig.MedalBundles = {
-	MedalBundle = { Product = "MedalBundle", Name = "Medal Bundle", Robux = 59, Medals = 49, Order = 1 },
-	MedalBundleMega = { Product = "MedalBundleMega", Name = "Mega Medal Bundle", Robux = 199, Medals = 199, Order = 2 },
-	MedalBundleSuper = { Product = "MedalBundleSuper", Name = "Super Medal Bundle", Robux = 385, Medals = 399, Order = 3 },
-	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 1999, Order = 4 },
-	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 3999, Order = 5 },
+	MedalBundle = { Product = "MedalBundle", Name = "Medal Bundle", Robux = 59, Medals = 125, Order = 1 },
+	MedalBundleMega = { Product = "MedalBundleMega", Name = "Mega Medal Bundle", Robux = 199, Medals = 450, Order = 2 },
+	MedalBundleSuper = { Product = "MedalBundleSuper", Name = "Super Medal Bundle", Robux = 385, Medals = 1000, Order = 3 },
+	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 4500, Order = 4 },
+	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 11000, Order = 5 },
 } :: { [string]: MedalBundle }
 
 -- War weapons sold directly, by WeaponConfig id, priced by rarity (Epic 999, Legendary 1,499, Mythic 1,999).

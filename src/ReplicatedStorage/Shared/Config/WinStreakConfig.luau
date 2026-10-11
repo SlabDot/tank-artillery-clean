@@ -12,9 +12,9 @@ local WinStreakConfig = {
 	StoreScope = "BestWinStreak_v1",
 	PodiumSize = 3,
 	Milestones = {
-		{ Streak = 3, Medals = 10 },
-		{ Streak = 5, Medals = 25 },
-		{ Streak = 10, Medals = 75 },
+		{ Streak = 3, Medals = 25 },
+		{ Streak = 5, Medals = 60 },
+		{ Streak = 10, Medals = 150 },
 	} :: { Milestone },
 	-- Losing a streak at least MinStreak long offers to restore it for Robux within Seconds.
 	Save = {

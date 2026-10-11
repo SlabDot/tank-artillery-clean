@@ -109,7 +109,7 @@ FirstMatchConfig.LobbyHints = {
 	},
 	Complete = { title = "TRAINING COMPLETE!", keys = "You're ready for real battles. Here's your prize!" },
 	Shop = { title = "SPEND YOUR MEDALS", keys = "Tap CRATES to open the shop", pad = "Press A on CRATES to open the shop" },
-	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 500 to buy one with your medals", pad = "Press A on 500 to buy one with your medals" },
+	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 50 to buy one with your medals", pad = "Press A on 50 to buy one with your medals" },
 	Play = { title = "READY TO BATTLE?", keys = "Tap PLAY to find a real match", pad = "Press A on PLAY to find a real match" },
 	Invite = {
 		title = "PLAY WITH FRIENDS!",

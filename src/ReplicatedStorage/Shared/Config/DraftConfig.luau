@@ -11,12 +11,12 @@ local DraftConfig = {
 	Seconds = 8,
 	GraceSeconds = 0.5,
 	-- Medals to swap a hand none of whose cards has been fired yet.
-	RerollCost = 3,
+	RerollCost = 5,
 	-- All Weapons (one shot of every unlocked limited weapon for this hand) is offered once the tank
 	-- has finished this many turns. The first AllFreeUses per round are free, then AllCost Medals.
 	AllAfterTurns = 6,
 	AllFreeUses = 1,
-	AllCost = 10,
+	AllCost = 15,
 }
 
 return DraftConfig

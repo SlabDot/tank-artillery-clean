@@ -32,34 +32,35 @@ local RewardService = {}
 local log = Log.new("RewardService")
 local ledgers: { [Player]: Ledger } = {}
 
--- Boosts apply once, at banking, and multiply: purchased tier x VIP x friends x timed gift boost.
+-- Boosts apply once, at banking. Only the biggest of the purchased tier, VIP and the timed gift boost counts,
+-- because multiplied together they reached 32x and made every medal price meaningless; friends add on top.
 local function medalMultiplier(player: Player): number
-	local multiplier = 1
+	local best = 1
 	local BoostService = Loader.BoostService
 	if BoostService then
-		multiplier *= BoostService:GetMultiplier(player, "CurrencyBoost")
+		best = math.max(best, BoostService:GetMultiplier(player, "CurrencyBoost"))
 	end
 	local MonetizationService = Loader.MonetizationService
 	if MonetizationService then
-		multiplier *= MonetizationService:GetGamepassCurrencyMult(player)
-	end
-	local FriendBoostService = Loader.FriendBoostService
-	if FriendBoostService then
-		multiplier *= FriendBoostService:GetMultiplier(player)
+		best = math.max(best, MonetizationService:GetGamepassCurrencyMult(player))
 	end
 	local InventoryService = Loader.InventoryService
 	if InventoryService then
-		multiplier *= InventoryService:CoinBoostMultiplier(player)
+		best = math.max(best, InventoryService:CoinBoostMultiplier(player))
 	end
-	return multiplier
+	local FriendBoostService = Loader.FriendBoostService
+	return if FriendBoostService then best * FriendBoostService:GetMultiplier(player) else best
 end
 
-local function medalsFor(ledger: Ledger, left: boolean): number
+local function medalsFor(ledger: Ledger, left: boolean, won: boolean): number
 	local medals = 0
 	for _, row in GameConfig.Payouts.ByTurns do
 		if ledger.turns >= row.turns then
 			medals = math.max(medals, row.medals)
 		end
+	end
+	if won then
+		medals += GameConfig.Payouts.WinBonus
 	end
 	return if left then math.floor(medals * GameConfig.Payouts.LeftMultiplier) else medals
 end
@@ -127,7 +128,7 @@ function RewardService:Settle(
 
 	local won = if teamWon ~= nil then teamWon else winner == player
 	local left = Loader.RoundService:GetStatus(player) == "Left"
-	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left)
+	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left, won)
 	currency = math.floor(currency * medalMultiplier(player))
 
 	local experience = GameConfig.Experience

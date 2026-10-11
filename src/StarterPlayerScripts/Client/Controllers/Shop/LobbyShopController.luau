@@ -735,13 +735,27 @@ local function paintExplosions()
 	end
 end
 
-local function fillOffer(card: Instance, name: string, details: { string }, price: string, onBuy: (() -> ())?)
+-- icon is an image id, or an `Icon_<key>` attribute name on the card's `rewards` row.
+type OfferReward = { icon: string, label: string, count: string }
+
+local function fillOffer(card: Instance, name: string, rewards: { OfferReward }, price: string, onBuy: (() -> ())?)
 	local plate = child(card, "name_label")
 	for _, label in { "name_text", "name_shadow" } do
 		setText(child(plate, label), string.upper(name))
 	end
-	for index = 1, 2 do
-		setText(child(child(card, `detail_label_{index}`), "detail_text"), details[index] or "")
+	local row = child(card, "rewards")
+	for index, tile in named(row, "reward_tile") do
+		local reward = rewards[index]
+		tile.Visible = reward ~= nil
+		if not reward then
+			continue
+		end
+		local image = row:GetAttribute(`Icon_{reward.icon}`)
+		CardKit.Picture(child(tile, "reward_icon"), if type(image) == "string" then image else reward.icon)
+		setText(child(tile, "reward_label"), reward.label)
+		for _, label in { "count_text", "count_shadow" } do
+			setText(child(tile, label), reward.count)
+		end
 	end
 	local button = child(card, "buy_button")
 	setText(child(button, "price_text"), price)
@@ -772,14 +786,25 @@ local function paintGamepasses()
 		local buy = function()
 			PromptGamepass:Fire({ key = "VIP" })
 		end
-		local price = if owned then "OWNED" elseif selling then "BUY" else "SOON"
-		fillOffer(cards[1], vip.Display.Name, { vip.Display.Blurb }, price, if selling then buy else nil)
+		local price = if owned then "OWNED" else Format.Comma(vip.Robux)
+		local rewards: { OfferReward } = {
+			{ icon = ImagesConfig.Skin(vip.Skin), label = "Skin!", count = "x1" },
+			{ icon = "Medals", label = "Medals!", count = `{vip.CurrencyMultiplier}x` },
+			{ icon = "Tag", label = "Chat Tag!", count = "VIP" },
+		}
+		fillOffer(cards[1], vip.Display.Name, rewards, price, if selling then buy else nil)
+		CardKit.SkinIcon(child(cards[1], "offer_art"), vip.Skin)
 	end
 	local starter = PremiumShopConfig.Products.StarterPack
 	if cards[2] and starter then
-		local medals = starter.Grant and starter.Grant.Medals or 0
+		local rewards: { OfferReward } = { { icon = "Medals", label = "Medals!", count = Format.Comma(starter.Grant.Medals) } }
+		for key, count in starter.Grant.Items do
+			local itemId = tostring(key)
+			local item = CrateConfig.Items[itemId]
+			table.insert(rewards, { icon = itemId, label = `{if item then item.name else itemId}!`, count = `x{count}` })
+		end
 		local price = ShopText.RobuxAmount("StarterPack", starter.Robux or 0)
-		fillOffer(cards[2], "Starter Pack", { `{Format.Comma(medals)} Medals`, "One time only" }, price, function()
+		fillOffer(cards[2], "Starter Pack", rewards, price, function()
 			PromptProduct:Fire({ key = "StarterPack" })
 		end)
 	end

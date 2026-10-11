@@ -16,6 +16,7 @@ local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgrad
 local WinStreakConfig = require(ReplicatedStorage.Shared.Config.WinStreakConfig)
 local ReceiptLedger = require(ServerScriptService.Modules.Economy.ReceiptLedger)
 local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 
 type SkinProduct = PremiumConfig.SkinProduct
 type MedalBundle = PremiumConfig.MedalBundle
@@ -52,16 +53,16 @@ end
 function MonetizationService:_refresh(player: Player)
 	if not player then return end
 	local owned = {}
+	if not player:GetAttribute("DataLoaded") then
+		local t = 0
+		while player.Parent and not player:GetAttribute("DataLoaded") and t < 15 do
+			task.wait(0.1); t += 0.1
+		end
+		if not player.Parent then return end
+	end
 	-- With fake purchases, ownership comes only from the profile, so an admin /reset really
 	-- clears passes instead of snapping back to the tester's real Marketplace ownership.
 	if FAKE_PURCHASES then
-		if not player:GetAttribute("DataLoaded") then
-			local t = 0
-			while player.Parent and not player:GetAttribute("DataLoaded") and t < 15 do
-				task.wait(0.1); t += 0.1
-			end
-			if not player.Parent then return end
-		end
 		local DataManager = self.DataManager or Loader.DataManager
 		local passes = DataManager and DataManager:GetValue(player, "GamePasses")
 		if type(passes) ~= "table" then passes = {} end
@@ -69,6 +70,7 @@ function MonetizationService:_refresh(player: Player)
 			owned[passKey] = passes[pass.DataKey] == true
 		end
 		self._owns[player.UserId] = owned
+		self:_grantPassRewards(player)
 		return
 	end
 	for passKey, pass in pairs(PremiumConfig.GamePasses) do
@@ -83,6 +85,7 @@ function MonetizationService:_refresh(player: Player)
 		if owned[passKey] then self:_persistPass(player, pass.DataKey) end
 	end
 	self._owns[player.UserId] = owned
+	self:_grantPassRewards(player)
 end
 
 function MonetizationService:OwnsGamepass(player: Player, key: string): boolean
@@ -105,13 +108,29 @@ end
 function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	local product = PremiumConfig.Products[key]
 	if not product then return false end
-	local amount = product.Grant and tonumber(product.Grant.Medals)
-	if not amount or amount <= 0 then return true end
-	local CurrencyService = self.CurrencyService or Loader.CurrencyService
-	if not CurrencyService then return false end
-	-- Its own sku so bought currency is never summed with earned currency when tuning.
-	CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
+	local grant = product.Grant or {}
+	local amount = tonumber(grant.Medals)
+	if amount and amount > 0 then
+		local CurrencyService = self.CurrencyService or Loader.CurrencyService
+		if not CurrencyService then return false end
+		-- Its own sku so bought currency is never summed with earned currency when tuning.
+		CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
+	end
+	for itemId, count in grant.Items or {} do
+		Loader.InventoryService:AddItem(player, itemId, count)
+	end
 	return true
+end
+
+-- Pass rewards that live in the profile. Granting is a no-op once owned, so this runs on every refresh.
+function MonetizationService:_grantPassRewards(player: Player)
+	local owned = self._owns[player.UserId]
+	if not owned or not PlayerProfile.IsLoaded(player) then return end
+	for passKey, pass in pairs(PremiumConfig.GamePasses) do
+		if owned[passKey] and pass.Skin and Loader.InventoryService:GrantCosmetic(player, "Skin", pass.Skin) then
+			notify(player, `{pass.Display.Name}: unlocked the {pass.Skin} skin!`, "success")
+		end
+	end
 end
 
 function MonetizationService:_grantItem(player: Player, itemId: string): boolean
@@ -430,6 +449,7 @@ function MonetizationService:_onPromptGamepass(player: Player, data: any)
 		if not owned then owned = {}; self._owns[player.UserId] = owned end
 		owned[key] = true
 		self:_persistPass(player, pass.DataKey)
+		self:_grantPassRewards(player)
 		notify(player, "Unlocked! (dev free)", "success")
 		return
 	end

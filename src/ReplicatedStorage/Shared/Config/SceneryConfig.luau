@@ -1005,6 +1005,49 @@ SceneryConfig.Scenery = {
 		DropTolerance = 0.75,
 		EdgeMargin = 6,
 	},
+	-- Assets/Animals models standing behind the tanks, flung off the map by nearby blasts.
+	Animals = {
+		Count = 6,
+		CowShare = 0.7,
+		SeedSalt = 7919,
+		Scale = 2.2,
+		ScaleJitterMin = 0.9,
+		ScaleJitterMax = 1.1,
+		MinGap = 30,
+		TankClearance = 16,
+		EdgeMargin = 8,
+		-- The ground is drawn as a sheet at z 4.7; the further behind it an animal stands, the more the high camera
+		-- shows it floating above the ground line, so they stand just behind it.
+		ZMin = 2.6,
+		ZMax = 3.2,
+		Sink = 0.15,
+		MaxTilt = 0.35,
+		FlingReachScale = 1.4,
+		FlingReachPad = 4,
+		FlingSpeedMin = 25,
+		FlingSpeedMax = 55,
+		FlingLiftMin = 45,
+		FlingLiftMax = 85,
+		FlingTowardCamera = 12,
+		Spin = 9,
+		Gravity = 60,
+		Bounces = 1,
+		BounceKeep = 0.45,
+		FlightLife = 4,
+		-- SFXController sound each animal cries when flung (Assets/Animals model name); one per kind per blast.
+		Voices = {
+			Cow = "Cow_Moo",
+			Chicken = "Animal_Cluck",
+			Turkey = "Animal_Gobble",
+			Parrot = "Animal_Chirp",
+			Toucan = "Animal_Chirp",
+			Flamingo = "Animal_Chirp",
+			Cheetah = "Animal_Growl",
+			Panda = "Animal_Growl",
+		} :: { [string]: string },
+		DefaultVoice = "Animal_Squeak",
+		MaxVoices = 2,
+	},
 	Ground = {
 		EdgeBand = 0.8,
 		GrassBand = 2.2,
@@ -1318,7 +1361,7 @@ SceneryConfig.Fx = {
 		},
 		SteelStampede = {
 			color = Color3.fromRGB(176, 200, 232),
-			size = 1.5,
+			size = 2.2,
 			trailWidth = 1.3,
 			smoke = Color3.fromRGB(78, 84, 96),
 		},
@@ -1330,13 +1373,13 @@ SceneryConfig.Fx = {
 		},
 		BunkerBuster = {
 			color = Color3.fromRGB(255, 220, 150),
-			size = 2.1,
+			size = 2.6,
 			trailWidth = 1.6,
 			smoke = Color3.fromRGB(92, 84, 76),
 		},
 		Doomsday = {
 			color = Color3.fromRGB(255, 52, 40),
-			size = 2.5,
+			size = 3.0,
 			trailWidth = 2.0,
 			smoke = Color3.fromRGB(38, 32, 36),
 		},
@@ -1556,8 +1599,8 @@ SceneryConfig.Fx = {
 		CloseStuds = 10,
 		MissWordChance = 0.35,
 	},
-	-- MatchCombo: every enemy tank hit by one shot adds to its combo, shown from MinHits; a direct hit on an enemy is a
-	-- perfect shot. Colors are picked by combo count (the last one repeats).
+	-- MatchCombo: every enemy tank hit adds to the shooter's combo, which carries across their shots until one hits no
+	-- enemy; shown from MinHits. A direct hit on an enemy is a perfect shot. Colors are picked by combo count (the last one repeats).
 	Combo = {
 		MinHits = 2,
 		Seconds = 1.8,
@@ -1607,7 +1650,8 @@ SceneryConfig.Fx = {
 		Colors = { Color3.fromRGB(255, 240, 120), Color3.fromRGB(255, 255, 255) },
 	},
 	Kill = {
-		BoomDelay = 0.25,
+		-- Long enough for the killing shell's own blast to finish, so the death explosion is its own beat.
+		BoomDelay = 0.75,
 		BoomRadius = 9,
 		Scrap = 10,
 		ScrapColors = { Color3.fromRGB(70, 72, 78), Color3.fromRGB(120, 124, 130), Color3.fromRGB(46, 46, 50) },

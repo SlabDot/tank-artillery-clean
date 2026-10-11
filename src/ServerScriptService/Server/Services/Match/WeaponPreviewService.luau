@@ -335,6 +335,7 @@ local function build(weapon: WeaponConfig.Weapon, level: number): Timeline
 		shot = {
 			userId = RANGE.ShooterId,
 			weaponId = weapon.id,
+			weaponLevel = level,
 			angle = angle,
 			power = power,
 			samples = leadSamples,

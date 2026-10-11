@@ -62,7 +62,6 @@ return function(ctx: Ctx)
 			skip[tank.userId] = true
 		end
 	end
-	-- The variant carries the aim so clients can turn the dragon head at the barrel to face it.
 	local windUp = GroundMotion.Hold(mx, my, WeaponConfig.Visuals.ConeSeconds)
 	PlanCore.Follow(ctx, windUp, "Cone", function()
 		PlanCore.Blast(ctx, {

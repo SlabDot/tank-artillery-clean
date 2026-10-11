@@ -70,7 +70,8 @@ SkinFlairConfig.Skins = ({
 	},
 	Dragon = {
 		moves = {
-			{ part = "Teeth", motion = "Jaw", axis = "Z", hinge = Vector3.new(-1, 1, 0), degrees = -30 },
+			{ part = "MouthLower", motion = "Jaw", axis = "Z", hinge = Vector3.new(-1, 1, 0), degrees = -32 },
+			{ part = "MouthUpper", motion = "Jaw", axis = "Z", hinge = Vector3.new(-1, -1, 0), degrees = 14 },
 			{ part = "LeftWing", motion = "Flap", axis = "X", hinge = Vector3.new(0, -1, 1), degrees = -9, speed = 1.7 },
 			{ part = "RightWing", motion = "Flap", axis = "X", hinge = Vector3.new(0, -1, -1), degrees = 9, speed = 1.7 },
 			{ part = "Tail", motion = "Sway", axis = "Z", hinge = Vector3.new(1, 0, 0), degrees = 7, speed = 1.3 },
@@ -86,6 +87,10 @@ SkinFlairConfig.Skins = ({
 SkinFlairConfig.JawOpenSeconds = 0.08
 SkinFlairConfig.JawHoldSeconds = 0.25
 SkinFlairConfig.JawCloseSeconds = 0.4
+-- A head weapon's wind-up (Dragon Sneeze) opens the jaws to this share of their swing, then the sneeze snaps them to
+-- SneezeOpen times it.
+SkinFlairConfig.InhaleOpen = 0.35
+SkinFlairConfig.SneezeOpen = 1.3
 
 SkinFlairConfig.Muzzle = {
 	CannonSmoke = { puffs = 14, size = 1.6, color = rgb(205, 200, 192) },

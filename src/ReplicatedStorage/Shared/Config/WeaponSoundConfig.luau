@@ -304,23 +304,51 @@ WeaponSoundConfig.Weapons = {
 			Chime = { sound = "Reveal_Chime", pitch = 0.85, volume = 0.6 },
 		},
 	},
-	SteelStampede = { fire = "Fire_Heavy", impact = "Explosion", impactPitch = 0.9, volume = PREMIUM_VOLUME },
-	WarthogRun = {
+	SteelStampede = {
 		fire = "Fire_Heavy",
+		impact = "Explosion",
+		impactPitch = 0.9,
+		volume = PREMIUM_VOLUME,
+		cues = {
+			Open = { sound = "Metal_Clang", pitch = 0.9, volume = 0.9 },
+			Charge = { sound = "Dirt_Mound", pitch = 0.7, volume = 0.8 },
+		},
+	},
+	WarthogRun = {
+		fire = "Fire_Launcher",
 		impact = "Explosion",
 		incoming = "Shell_Whoosh",
 		impactPitch = 0.9,
 		volume = PREMIUM_VOLUME,
-		cues = { Lock = { sound = "Countdown_Beep", pitch = 1.5, volume = 0.4 } },
+		cues = {
+			Lock = { sound = "Countdown_Beep", pitch = 1.5, volume = 0.4 },
+			Flare = { sound = "Flame_Whoosh", pitch = 1.4, volume = 0.5 },
+			Flyby = { sound = "Jet_Pass", volume = 1 },
+			Release = { sound = "Fire_Launcher", pitch = 0.9, volume = 0.5 },
+		},
 	},
-	BunkerBuster = { fire = "Fire_Heavy", impact = "Blast_Big", layer = "Blast_Doom", volume = PREMIUM_VOLUME },
-	Doomsday = {
+	BunkerBuster = {
 		fire = "Fire_Heavy",
 		impact = "Blast_Big",
 		layer = "Blast_Doom",
+		volume = PREMIUM_VOLUME,
+		cues = {
+			Drill = { sound = "Drill", pitch = 0.8, volume = 0.9 },
+			Rumble = { sound = "Blast_Small", pitch = 0.6, volume = 0.6 },
+			Erupt = { sound = "Rock_Burst", volume = 0.9 },
+		},
+	},
+	Doomsday = {
+		fire = "Fire_Heavy",
+		impact = "Blast_Big",
+		layer = "Doom_Boom",
 		firePitch = 0.85,
 		impactPitch = 0.85,
 		volume = PREMIUM_VOLUME,
+		cues = {
+			Beep = { sound = "Mine_Beep", pitch = 0.8, volume = 0.5 },
+			Fall = { sound = "Shell_Whoosh", pitch = 0.7, volume = 0.9 },
+		},
 	},
 	Skybreaker = {
 		fire = "Fire_Heavy",
@@ -328,7 +356,11 @@ WeaponSoundConfig.Weapons = {
 		layer = "Zap",
 		incoming = "Shell_Whoosh",
 		volume = PREMIUM_VOLUME,
-		cues = { Charge = { sound = "Health_Gain", pitch = 0.6, volume = 0.55 } },
+		cues = {
+			Charge = { sound = "Energy_Surge", volume = 0.8 },
+			Arrive = { sound = "Orbital_Whoosh", pitch = 0.8, volume = 0.8 },
+			Beam = { sound = "Zap", pitch = 0.55, volume = 0.8 },
+		},
 	},
 } :: { [string]: WeaponSound }
 

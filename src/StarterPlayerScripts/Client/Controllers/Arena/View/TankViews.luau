@@ -223,9 +223,8 @@ local function buildTag(tank: TankView, hull: Part)
 	label.TextColor3 = if isMe(tank) then MY_NAME_COLOR else label.TextColor3
 	label.Text = if isMe(tank) then `{tank.name} (You)` else tank.name
 	if marker and marker:IsA("TextLabel") then
-		marker.TextColor3 = tank.color
 		marker.Visible = false
-		tank.marker = marker
+		tank.marker, tank.markerAt = marker, marker.Position
 	end
 	tank.billboard, tank.tagRoot, tank.tagScale, tank.label = billboard, root, uiScale, label
 	tank.healthBar, tank.armorBar = readBar(root, "health"), readBar(root, "armor")
@@ -402,6 +401,14 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		FxArena.muzzles[tank.userId] = function(): Vector3?
 			return (TankModel.Muzzle(model))
 		end
+		FxArena.heads[tank.userId] = {
+			has = function(): boolean
+				return TankModel.HasHead(model)
+			end,
+			sneeze = function(windup: number)
+				TankModel.Sneeze(model, windup)
+			end,
+		}
 		buildTag(tank, model.hull)
 		buildDamage(tank, model.hull)
 		placeTank(tank)
@@ -462,7 +469,7 @@ function TankViews.Animate(dt: number)
 			marker.Visible = active
 		end
 		if active then
-			marker.Position = UDim2.fromOffset(0, -bob * 10)
+			marker.Position = (tank.markerAt or UDim2.new()) - UDim2.fromOffset(0, bob * 10)
 		end
 	end
 	setEngine(driving)
@@ -477,6 +484,7 @@ end
 function TankViews.Reset()
 	for _, tank in ArenaContext.tankOrder do
 		FxArena.muzzles[tank.userId] = nil
+		FxArena.heads[tank.userId] = nil
 	end
 	engine.lastDriving = 0
 	setEngine(false)

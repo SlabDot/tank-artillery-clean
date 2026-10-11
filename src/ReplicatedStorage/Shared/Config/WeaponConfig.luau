@@ -138,7 +138,7 @@ WeaponConfig.MaxBlasts = 40
 WeaponConfig.Visuals = {
 	ChainSeconds = 0.45,
 	-- Dragon Sneeze's wind-up at the barrel (the dragon head puffing its cheeks) before the sneeze.
-	ConeSeconds = 0.6,
+	ConeSeconds = 0.25,
 	PullSeconds = 0.7,
 	SnapSeconds = 0.3,
 	PierceSeconds = 0.35,

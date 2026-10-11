@@ -1,0 +1,175 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local FxArena = require(script.Parent.Parent.FxArena)
+local FxCamera = require(script.Parent.Parent.FxCamera)
+local FxDraw = require(script.Parent.Parent.FxDraw)
+local FxKitArt = require(script.Parent.Parent.FxKitArt)
+local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
+local FxSound = require(script.Parent.Parent.FxSound)
+
+local WEAPON_ID = "SteelStampede"
+local SHELL_MODEL = "SteelStampede"
+local TANK_MODEL = "SteelStampede_Skim"
+local DUST = Color3.fromRGB(196, 170, 128)
+local ESCORTS = 2
+-- Escorts follow this many tank lengths apart, each a little further from the camera than the one ahead.
+local ESCORT_GAP = 1.1
+local ESCORT_DEPTH = 3
+local BOB_SPEED = 22
+local BOB_HEIGHT = 0.04
+local LEAN = math.rad(5)
+local WHEEL_SPIN = 30
+local DUST_EVERY = 0.06
+-- One steady shot from the shell landing to the end of the charge, this much wider than the charge.
+local FRAME_PAD = 50
+local LANDING_LEAD = 0.35
+local OPEN_SECONDS = 0.9
+local LID_SECONDS = 0.45
+
+type Tank = { model: Model, wheels: { BasePart } }
+
+local Kit: FxKitTypes.Kit = {}
+
+local TUNE = WeaponConfig.Weapons.SteelStampede.tune
+
+local function wheelsOf(model: Model): { BasePart }
+	local wheels = {}
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part.Name:match("Wheel%d+$") then
+			table.insert(wheels, part)
+		end
+	end
+	return wheels
+end
+
+local function roll(wheels: { BasePart }, turn: number)
+	for _, wheel in wheels do
+		wheel.CFrame *= CFrame.Angles(turn, 0, 0)
+	end
+end
+
+local function longest(model: Model): number
+	local extents = model:GetExtentsSize()
+	return math.max(extents.X, extents.Y, extents.Z)
+end
+
+-- The shell lands on its side, its lid flips off and the shell fades as the tanks roll out.
+local function crackOpen(position: Vector3, studs: number, level: number?)
+	local shell = FxKitArt.Prop(SHELL_MODEL, studs, level, OPEN_SECONDS)
+	FxSound.Cue(WEAPON_ID, "Open", position)
+	FxKitArt.Smoke(position, 6, DUST, studs / 8)
+	FxCamera.Shake(1.5)
+	if not shell then
+		return
+	end
+	shell:PivotTo(CFrame.new(position + Vector3.new(0, studs * 0.15, 0)))
+	local lid = shell:FindFirstChild("Rotate", true)
+	if lid and lid:IsA("BasePart") then
+		local goal = lid.CFrame * CFrame.new(0, studs * 0.4, -studs * 0.2) * CFrame.Angles(-2.2, 0, 0.5)
+		FxArena.Tween(lid, LID_SECONDS, { CFrame = goal })
+	end
+	FxDraw.Later(OPEN_SECONDS * 0.5, function()
+		FxKitArt.FadeModel(shell, OPEN_SECONDS * 0.5)
+	end)
+end
+
+local function shellRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
+	local first, last = info.samples[1], info.samples[#info.samples]
+	local dir = if last[1] >= first[1] then 1 else -1
+	local run = TUNE.step * (TUNE.count - 1)
+	local landing = FxArena.World(last[1], last[2], 0)
+	local studs: number? = nil
+	local framed = false
+	return {
+		Step = function(elapsed: number, _position: Vector3, body: Model?)
+			if body and not studs then
+				studs = longest(body)
+			end
+			if not framed and info.flight - elapsed <= LANDING_LEAD then
+				framed = true
+				local center = landing + Vector3.new(dir * run / 2, 0, 0)
+				local seconds = info.flight - elapsed + TUNE.gap * (TUNE.count - 1) + OPEN_SECONDS
+				FxCamera.Frame(center, run + FRAME_PAD, seconds)
+			end
+		end,
+		Finish = function(position: Vector3)
+			if studs then
+				crackOpen(position, studs, info.level)
+			end
+		end,
+	}
+end
+
+-- The lead tank is the projectile; two escorts follow it out of the shell, all facing the way they charge.
+local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
+	local first, last = info.samples[1], info.samples[#info.samples]
+	local dir = if last[1] >= first[1] then 1 else -1
+	local facing = CFrame.Angles(0, if dir < 0 then math.pi else 0, 0) * CFrame.Angles(0, 0, LEAN)
+	local escorts: { Tank } = {}
+	local leadWheels: { BasePart }? = nil
+	local studs = 0
+	local lastElapsed, nextDust = 0, 0
+	FxSound.Cue(WEAPON_ID, "Charge", FxArena.World(first[1], first[2], 0))
+	return {
+		Step = function(elapsed: number, position: Vector3, body: Model?)
+			local dt = elapsed - lastElapsed
+			lastElapsed = elapsed
+			if body and not leadWheels then
+				leadWheels = wheelsOf(body)
+				studs = longest(body)
+				for _ = 1, ESCORTS do
+					local model = FxKitArt.Prop(TANK_MODEL, studs, info.level, info.flight + 0.4)
+					if model then
+						table.insert(escorts, { model = model, wheels = wheelsOf(model) })
+					end
+				end
+			end
+			local bob = Vector3.new(0, math.abs(math.sin(elapsed * BOB_SPEED)) * BOB_HEIGHT * studs, 0)
+			if body then
+				body:PivotTo(CFrame.new(position + bob) * facing)
+				roll(leadWheels or {}, dt * WHEEL_SPIN * dir)
+			end
+			local arena = position - FxArena.origin
+			local lift = arena.Y - Terrain.HeightAt(FxArena.heights, arena.X)
+			for index, escort in escorts do
+				local x = arena.X - dir * studs * ESCORT_GAP * index
+				if (x - first[1]) * dir < 0 then
+					x = first[1]
+				end
+				local ground = Terrain.HeightAt(FxArena.heights, x) + lift
+				local wobble = Vector3.new(0, math.abs(math.sin(elapsed * BOB_SPEED + index)) * BOB_HEIGHT * studs, 0)
+				escort.model:PivotTo(CFrame.new(FxArena.World(x, ground, -ESCORT_DEPTH * index) + wobble) * facing)
+				roll(escort.wheels, dt * WHEEL_SPIN * dir)
+			end
+			if elapsed >= nextDust then
+				nextDust = elapsed + DUST_EVERY
+				FxKitArt.Puff(position - Vector3.new(dir * studs * 0.4, 0, 0), 2, DUST, 0.5)
+			end
+		end,
+		Finish = function()
+			for _, escort in escorts do
+				FxKitArt.FadeModel(escort.model, 0.3)
+				FxKitArt.Smoke(escort.model:GetPivot().Position, 3, DUST, 0.6)
+			end
+		end,
+	}
+end
+
+function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
+	return if info.kind == "Skim" then { spin = 0, trail = false } else nil
+end
+
+function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	if info.kind == "Skim" then
+		return stampede(info)
+	end
+	if info.kind == "Shell" and not info.resting then
+		return shellRider(info)
+	end
+	return nil
+end
+
+return Kit

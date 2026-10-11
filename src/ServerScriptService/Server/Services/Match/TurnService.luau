@@ -292,6 +292,10 @@ local function finishTurn(shotToken: number)
 		return
 	end
 	resolving = false
+	-- RoundService ends a settled round on its next tick; the survivor gets no turn first.
+	if Loader.RoundService:IsDecided() then
+		return
+	end
 	beginTurn()
 end
 
@@ -325,7 +329,8 @@ local function replay(shooter: Tank, shot: ShotInfo, plan: PlanCore.Plan, shotTo
 			log:Error("shot step failed: %s", tostring(err))
 		end
 	end
-	task.wait(RoundConfig.Turn.ResolveSeconds)
+	local settled = Loader.RoundService:IsDecided()
+	task.wait(RoundConfig.Turn.ResolveSeconds + (if settled then RoundConfig.Turn.FinalBlowSeconds else 0))
 	finishTurn(shotToken)
 end
 
@@ -411,6 +416,10 @@ local function tick()
 	beginTurn()
 end
 
+function TurnService:IsResolving(): boolean
+	return active and resolving
+end
+
 function TurnService:Wind(): number
 	return wind
 end
@@ -479,6 +488,7 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 	ShotFiredPacket:Fire({
 		userId = tank.userId,
 		weaponId = weapon.id,
+		weaponLevel = tank.weaponLevels[weapon.id] or 1,
 		angle = tank.angle,
 		power = tank.power,
 		samples = leadSamples,

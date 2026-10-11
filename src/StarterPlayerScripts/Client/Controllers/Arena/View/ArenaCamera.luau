@@ -7,6 +7,7 @@ local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
+local FxCamera = require(script.Parent.Parent:WaitForChild("Fx"):WaitForChild("FxCamera"))
 
 local CAMERA_FOV = 20
 local CAMERA_MIN_WIDTH = 80
@@ -117,14 +118,16 @@ function ArenaCamera.Update(dt: number)
 		return
 	end
 	local aspect = viewAspect()
+	local framedAt, framedWidth = FxCamera.Framing()
 	local zoomGoal = clampViewWidth(ArenaContext.zoomGoal, aspect)
+	local goal = if framedWidth then clampViewWidth(framedWidth, aspect) else zoomGoal
 	local viewWidth = ArenaContext.viewWidth
-	viewWidth = clampViewWidth(viewWidth + (zoomGoal - viewWidth) * (1 - math.exp(-CAMERA_ZOOM_RATE * dt)), aspect)
+	viewWidth = clampViewWidth(viewWidth + (goal - viewWidth) * (1 - math.exp(-CAMERA_ZOOM_RATE * dt)), aspect)
 	ArenaContext.zoomGoal, ArenaContext.viewWidth = zoomGoal, viewWidth
 	local halfWidth = viewWidth / 2
 	local halfHeight = halfWidth / aspect
 	local floorFraction = floorScreenFraction()
-	local target = focusTarget() or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
+	local target = framedAt or focusTarget() or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
 	target = clampFocus(target, halfWidth, halfHeight, floorFraction)
 
 	local focus = if cameraFocus then cameraFocus:Lerp(target, 1 - math.exp(-CAMERA_FOLLOW * dt)) else target

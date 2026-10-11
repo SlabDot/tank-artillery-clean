@@ -332,6 +332,35 @@ function RoundService:_beginActive()
 	GameEvents.RoundStarted:Fire(matchId, self:GetPlayers())
 end
 
+type Verdict = { outcome: GameEvents.RoundOutcome, winner: Player?, winnerTeam: number?, winnerId: number? }
+
+-- How an Active round stands once nobody is left to beat: nil while it plays on.
+local function verdict(): Verdict?
+	if GameModes.IsTeams(mode) then
+		local teams = aliveTeams()
+		if #teams >= 2 then
+			return nil
+		end
+		if #teams == 1 then
+			return { outcome = "Won", winner = firstAliveOf(teams[1]), winnerTeam = teams[1] }
+		end
+	elseif countStatus("Alive") >= (if practiceKind == "Solo" then 1 else 2) then
+		return nil
+	end
+	if countStatus("Alive") == 1 then
+		local survivor, survivorId = soleSurvivor()
+		return { outcome = "Won", winner = survivor, winnerId = survivorId }
+	elseif countStatus("Left") == 0 or countStatus("Dead") > 0 then
+		return { outcome = "Draw" }
+	end
+	return { outcome = "Abandoned" }
+end
+
+-- True once the Active round has a result, so the shot that settled it can play out before it ends.
+function RoundService:IsDecided(): boolean
+	return phase == "Active" and verdict() ~= nil
+end
+
 -- `winnerId` names a bot that won (bots are not Players, so `winner` is nil for them).
 function RoundService:EndRound(
 	outcome: GameEvents.RoundOutcome,
@@ -409,31 +438,19 @@ function RoundService:_tick()
 	end
 
 	if phase == "Active" then
-		local alive = countStatus("Alive")
 		-- Once every player has left, nobody is watching the bots play on.
 		if countHumans("Alive") == 0 and countHumans("Dead") == 0 then
 			RoundService:EndRound("Abandoned", nil)
 			return
 		end
-		if GameModes.IsTeams(mode) then
-			local teams = aliveTeams()
-			if #teams >= 2 then
-				return
-			end
-			if #teams == 1 then
-				RoundService:EndRound("Won", firstAliveOf(teams[1]), teams[1])
-				return
-			end
-		elseif alive >= (if practiceKind == "Solo" then 1 else 2) then
+		-- The shot that settles the round plays out (its blasts and the death explosion) before the round ends.
+		local turns = Loader.TurnService
+		if turns and turns:IsResolving() then
 			return
 		end
-		if alive == 1 then
-			local survivor, survivorId = soleSurvivor()
-			RoundService:EndRound("Won", survivor, nil, survivorId)
-		elseif countStatus("Left") == 0 or countStatus("Dead") > 0 then
-			RoundService:EndRound("Draw", nil)
-		else
-			RoundService:EndRound("Abandoned", nil)
+		local result = verdict()
+		if result then
+			RoundService:EndRound(result.outcome, result.winner, result.winnerTeam, result.winnerId)
 		end
 		return
 	end

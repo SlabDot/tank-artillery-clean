@@ -390,12 +390,14 @@ local function showcaseView(modelId: string?): boolean
 	if not view then
 		return false
 	end
-	if modelId ~= nil and modelId == showcaseModel then
+	local level = if modelId then levelOf(modelId) else nil
+	local key = if modelId then `{modelId}:{level}` else nil
+	if key ~= nil and key == showcaseModel then
 		return view:FindFirstChildOfClass("Model") ~= nil
 	end
-	showcaseModel = modelId
+	showcaseModel = key
 	spinJanitor:Cleanup()
-	local model = WeaponView.Fill(view, modelId, SHOWCASE_DISTANCE, 0)
+	local model = WeaponView.Fill(view, modelId, SHOWCASE_DISTANCE, 0, level)
 	if model then
 		spinJanitor:Add(WeaponView.Spin(model), "Disconnect")
 	end
@@ -627,7 +629,8 @@ local function bindCard(card: GuiObject, entry: Entry)
 	local view = child(card, "weapon_view")
 	if view and view:IsA("ViewportFrame") then
 		-- A weapon with a render shows the picture; its 3D model is the fallback.
-		view.Visible = entry.image == nil and WeaponView.Fill(view, entry.model, CARD_DISTANCE, CARD_YAW) ~= nil
+		local level = if entry.model then levelOf(entry.model) else nil
+		view.Visible = entry.image == nil and WeaponView.Fill(view, entry.model, CARD_DISTANCE, CARD_YAW, level) ~= nil
 	end
 	local id = entry.id
 	UiMotion.Hoverable(card, 1, CARD_PRESS)
@@ -794,6 +797,7 @@ local function explosionEntries(): ({ Entry }, string)
 			ownedCount += 1
 		end
 		local glyph, glyphColor = CardKit.BlastGlyphs(id)
+		local icon = ImagesConfig.Explosion(id)
 		local lockedDetail = if explosion.unlockLevel
 			then `REACH LEVEL {explosion.unlockLevel}`
 			else "WIN IT FROM BLAST CRATES"
@@ -803,7 +807,8 @@ local function explosionEntries(): ({ Entry }, string)
 			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else "LOCKED",
 			color = SkinConfig.TierColors[explosion.tier] or WHITE,
 			dimmed = not owned,
-			glyph = if glyph ~= "" then glyph else nil,
+			image = if icon ~= "" then icon else nil,
+			glyph = if icon == "" and glyph ~= "" then glyph else nil,
 			glyphColor = glyphColor,
 			info = {
 				subtitle = string.upper(explosion.tier),

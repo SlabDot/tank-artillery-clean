@@ -32,6 +32,9 @@ local FxArena = {
 	slowUntil = 0,
 	-- Where each tank's barrel ends right now (world space), registered by whoever draws that tank.
 	muzzles = {} :: { [number]: () -> Vector3? },
+	-- Tanks whose skin has its own jaws, registered with the muzzles: `sneeze(windup)` opens the mouth slowly for the
+	-- wind-up and snaps it wide at the end, so a dragon-head weapon uses the tank's head instead of a model.
+	heads = {} :: { [number]: { has: () -> boolean, sneeze: (windup: number) -> () } },
 	-- Shot time runs at this rate: the lobby range plays shots slower so they can be read; matches keep 1.
 	timeScale = 1,
 	lastShooter = 0,

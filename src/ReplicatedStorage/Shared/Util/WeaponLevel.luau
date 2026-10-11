@@ -44,6 +44,17 @@ function WeaponLevel.Apply(weapon: WeaponConfig.Weapon, level: number): (WeaponC
 	return leveled, damageMul, blastMul
 end
 
+-- Removes the parts of a cloned weapon model that belong to a higher level: a part named `...Lv<n>` is shown from
+-- level n on.
+function WeaponLevel.ShowParts(model: Instance, level: number)
+	for _, part in model:GetDescendants() do
+		local from = tonumber(part.Name:match("Lv(%d+)$"))
+		if from and from > level and part.Parent then
+			part:Destroy()
+		end
+	end
+end
+
 -- Total weapon XP needed to reach the level after `level`, or nil at the max level.
 function WeaponLevel.XpForNext(level: number): number?
 	local step = WeaponUpgradeConfig.Levels[level + 1]

@@ -4,6 +4,7 @@ local FxArena = require(script.Parent.FxArena)
 -- Types only, so weapon kits can use them without requiring FxWeaponKits, which loads the kits.
 -- One projectile as the server planned it.
 export type ShellInfo = {
+	userId: number,
 	weaponId: string,
 	kind: string,
 	-- Which sibling this is (scoop flavour, wheel colour, wave number); nil when the plan gave none.
@@ -13,6 +14,8 @@ export type ShellInfo = {
 	style: FxArena.Style,
 	-- Start and end are the same point: something waiting in place (a pod, goo, a mine).
 	resting: boolean,
+	-- The shooter's upgrade level of this weapon, when the shot carried one.
+	level: number?,
 }
 
 export type Look = {

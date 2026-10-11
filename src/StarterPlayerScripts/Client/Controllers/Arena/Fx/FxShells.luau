@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local FxArena = require(script.Parent.FxArena)
 local FxGhosts = require(script.Parent.FxGhosts)
 local FxQuality = require(script.Parent.FxQuality)
@@ -242,8 +243,14 @@ local function move(shell: Shell, elapsed: number)
 			else elapsed * shell.tumble
 		body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll))
 	end
-	if shell.kit then
-		shell.kit:PivotTo(CFrame.new(position))
+	local kit = shell.kit
+	if kit then
+		-- A kit authored as a pointed projectile (an exhaust at its tail) carries NoseAngle and turns to fly nose-first.
+		local kitNose = kit:GetAttribute(NOSE_ATTRIBUTE)
+		local turn = if type(kitNose) == "number" and heading.Magnitude > 1e-3
+			then math.atan2(heading.Y, heading.X) - math.rad(kitNose)
+			else 0
+		kit:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, turn))
 	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)
@@ -287,7 +294,8 @@ local function weaponBody(
 	kind: string?,
 	look: FxWeaponKits.Look,
 	studs: number,
-	container: Instance
+	container: Instance,
+	level: number?
 ): (Model?, number?)
 	if type(weaponId) ~= "string" then
 		return nil, nil
@@ -300,6 +308,9 @@ local function weaponBody(
 		local names = if look.model then { look.model } else { `{weaponId}_{kind or ""}`, weaponId }
 		source = modelSource(names)
 		body = if source then source:Clone() else nil
+		if body and level then
+			WeaponLevel.ShowParts(body, level)
+		end
 	end
 	if not body then
 		return nil, nil
@@ -328,7 +339,8 @@ function FxShells.Launch(
 	ghost: boolean?,
 	weaponId: any,
 	variant: number?,
-	muzzle: Vector3?
+	muzzle: Vector3?,
+	level: number?
 )
 	local container = parent
 	if not container then
@@ -338,6 +350,7 @@ function FxShells.Launch(
 	local weaponKit = FxWeaponKits.For(weaponId)
 	local first, last = samples[1], samples[#samples]
 	local info: FxWeaponKits.ShellInfo = {
+		userId = userId,
 		weaponId = weaponId,
 		kind = kind or "Shell",
 		variant = variant,
@@ -345,6 +358,7 @@ function FxShells.Launch(
 		flight = flight,
 		style = style,
 		resting = first[1] == last[1] and first[2] == last[2],
+		level = level,
 	}
 	local custom = if weaponKit and weaponKit.Look then weaponKit.Look(info) or NO_LOOK else NO_LOOK
 	local hidden = custom.hidden == true
@@ -360,7 +374,7 @@ function FxShells.Launch(
 	end
 	local body, nose = nil, nil
 	if not hidden then
-		body, nose = weaponBody(weaponId, kind, custom, width * MODEL_SIZE, container)
+		body, nose = weaponBody(weaponId, kind, custom, width * MODEL_SIZE, container, level)
 	end
 	if body or hidden then
 		tracer.Transparency = 1

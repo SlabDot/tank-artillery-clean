@@ -48,7 +48,7 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /keys n, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /keys n, "
 	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
@@ -349,6 +349,13 @@ handlers["clearitems"] = function(player)
 	DataManager = DataManager or Loader.DataManager
 	DataManager:SetValue(player, "Items", {})
 	reply(player, "Items cleared", "success")
+end
+
+handlers["starter"] = function(player)
+	DataManager = DataManager or Loader.DataManager
+	DataManager:SetValue(player, "StarterRolled", false)
+	Loader.CrateService:ShowStarterRolls(player)
+	reply(player, "Starter rolls coming up", "success")
 end
 
 handlers["keys"] = function(player, args)

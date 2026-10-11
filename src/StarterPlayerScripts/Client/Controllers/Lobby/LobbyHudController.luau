@@ -1,6 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
@@ -15,6 +16,7 @@ local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
+local HudMenuMotion = require(script.Parent:WaitForChild("HudMenuMotion"))
 
 local RoundState = Packet("RoundState")
 local ClaimQuest = Packet("ClaimQuest")
@@ -35,6 +37,12 @@ local LOCKED_TEXT = 0.5
 local COUNTER_ROLL_SECONDS = 0.6
 local BADGE_NAME = "badge"
 local BADGE_CHECK_SECONDS = 1
+local PLAY_HOVER = 1.1
+local PLAY_PRESS = 0.92
+local PLAY_FEEDBACK_SECONDS = 0.12
+-- The bottom row's buttons are wide and sit close to PLAY, so a full-size hover pushes into it.
+local WIDE_HOVER = 1.03
+local WIDE_BUTTONS = { "shop_button", "settings_button", "inventory_button" }
 -- Where each HUD container slides to while a panel has focus, and slides in from on entrance.
 local HUD_PARTS: { [string]: UDim2 } = {
 	Container_Up = UDim2.fromScale(0, -0.5),
@@ -87,6 +95,48 @@ local function showCrates()
 	if shop then
 		shop:ShowCrates()
 	end
+end
+
+-- PLAY breathes while idle; hovering stops the breath and grows it, pressing squashes it.
+local function bindPlay(button: GuiButton)
+	button:SetAttribute("UiMotion", true)
+	button.AutoButtonColor = false
+	local breathing = UiMotion.Breathe(button)
+	local scale = button:FindFirstChildOfClass("UIScale") :: UIScale
+	local hovered, pressed = false, false
+	local function settle()
+		if not hovered and not pressed then
+			local back = TweenService:Create(scale, TweenInfo.new(PLAY_FEEDBACK_SECONDS), { Scale = 1 })
+			back.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed and not hovered then
+					breathing = UiMotion.Breathe(button)
+				end
+			end)
+			back:Play()
+			return
+		end
+		breathing:Cancel()
+		local target = if pressed then PLAY_PRESS else PLAY_HOVER
+		local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
+		TweenService:Create(scale, TweenInfo.new(PLAY_FEEDBACK_SECONDS, style), { Scale = target }):Play()
+	end
+	janitor:Add(button.MouseEnter:Connect(function()
+		hovered = true
+		Sfx.Play("UI_Hover")
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseLeave:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Down:Connect(function()
+		pressed = true
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Up:Connect(function()
+		pressed = false
+		settle()
+	end), "Disconnect")
 end
 
 -- Buttons are found by name anywhere under the HUD, so the designer can move them between containers.
@@ -370,21 +420,31 @@ function LobbyHudController:Start()
 		end
 	end
 
+	bindMenu(frame)
+	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
+	-- Breathe before Buttons: a button that already has a UIScale is skipped there, so the two never share one.
+	if playButton and playButton:IsA("GuiButton") then
+		bindPlay(playButton)
+	end
+	for _, name in WIDE_BUTTONS do
+		local button = frame:FindFirstChild(name, true)
+		if button and button:GetAttribute("HoverScale") == nil then
+			button:SetAttribute("HoverScale", WIDE_HOVER)
+		end
+	end
+	UiMotion.Buttons(frame)
+	-- Bound after UiMotion.Buttons: the cascade's scale would otherwise make those buttons skip their hover.
+	local cascadeMenu, stopMenu = HudMenuMotion.Bind(frame)
+	janitor:Add(stopMenu, true)
+
 	-- The loading screen hides the HUD on join, so the entrance waits for it to hand off.
 	task.spawn(function()
 		if player:GetAttribute("LoadingScreenDone") ~= true then
 			player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
 		end
 		UiFocus.SlideIn()
+		cascadeMenu()
 	end)
-
-	bindMenu(frame)
-	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
-	-- Breathe before Buttons: a button that already has a UIScale is skipped there, so the two never share one.
-	if playButton and playButton:IsA("GuiObject") then
-		UiMotion.Breathe(playButton)
-	end
-	UiMotion.Buttons(frame)
 	bindBadges(frame)
 	connect(playButton, function()
 		local queue = Loader.QueueController
@@ -402,6 +462,7 @@ function LobbyHudController:Start()
 		local showing = not inMatch
 		if showing and not root.Visible then
 			UiFocus.SlideIn()
+			cascadeMenu()
 		end
 		root.Visible = showing
 	end), "Disconnect")

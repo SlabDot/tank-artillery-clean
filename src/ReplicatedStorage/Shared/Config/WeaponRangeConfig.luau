@@ -53,7 +53,7 @@ WeaponRangeConfig.Setups = {
 	DirtShark = { targetX = 286 },
 	PiggyPlunge = { targetX = 284, stageWeight = 400 },
 	ZippyZipper = { targetX = 284 },
-	SteelStampede = { targetX = 284 },
+	SteelStampede = { targetX = 300 },
 	SpookySurprise = { targetX = 258, extras = { 284 } },
 } :: { [string]: { targetX: number?, stageWeight: number?, extras: { number }? } }
 WeaponRangeConfig.RequestGap = 0.2
@@ -97,6 +97,9 @@ WeaponRangeConfig.ClearRegion = { Left = 0.31, Right = 0.97, Top = 0.1, Bottom =
 WeaponRangeConfig.MinDistance = 48
 WeaponRangeConfig.MaxDistance = 125
 WeaponRangeConfig.FitSeconds = 0.8
+-- A weapon's own camera move (a satellite overhead, a jet's run) may pull back this far, and is glided to this fast.
+WeaponRangeConfig.KitMaxDistance = 230
+WeaponRangeConfig.KitGlideSeconds = 0.35
 -- The dummy is knocked back this far per point of damage (capped) and flashes.
 WeaponRangeConfig.KnockPerDamage = 0.03
 WeaponRangeConfig.KnockMax = 1.6

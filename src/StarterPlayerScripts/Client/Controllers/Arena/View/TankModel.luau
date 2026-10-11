@@ -190,7 +190,14 @@ local function rigMesh(model: Model, skinId: string)
 	model.joint = if joint and joint:IsA("BasePart") then joint.Position else Vector3.zero
 	model.jointPart = if joint and joint:IsA("BasePart") then joint else nil
 	model.cannon = if cannon and cannon:IsA("BasePart") then cannon else nil
-	local reach = if cannon and cannon:IsA("BasePart") then cannon.Position - model.joint else Vector3.zero
+	-- The barrel's rest pitch is read toward its Muzzle when it has one: a head-shaped cannon (the Dragon) has its part's
+	-- centre well above the line shots leave along, and aiming from that would point the head into the ground.
+	local point = cannon and cannon:FindFirstChild(MUZZLE_POINT)
+	local tip = if point and point:IsA("Attachment")
+		then point.WorldPosition
+		elseif cannon and cannon:IsA("BasePart") then cannon.Position
+		else model.joint
+	local reach = tip - model.joint
 	model.restPitch = if reach.Magnitude > 0.5 then math.atan2(reach.Y, reach.X) else 0
 	local box, size = mesh:GetBoundingBox()
 	model.top = box.Position.Y + size.Y / 2
@@ -299,6 +306,19 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 	paint(model, "alive")
 	instance.Parent = parent
 	return model
+end
+
+-- Plays a head weapon's wind-up and sneeze on the skin's own jaws; false when the skin has none.
+function TankModel.HasHead(model: Model): boolean
+	local flair = model.flair
+	return flair ~= nil and SkinFlair.HasJaw(flair)
+end
+
+function TankModel.Sneeze(model: Model, windup: number)
+	local flair = model.flair
+	if flair then
+		SkinFlair.Sneeze(flair, os.clock(), windup)
+	end
 end
 
 function TankModel.SetSkin(model: Model, skinId: string)

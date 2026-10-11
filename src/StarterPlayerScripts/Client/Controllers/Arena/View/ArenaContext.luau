@@ -56,6 +56,7 @@ export type TankView = {
 	tagRoot: GuiObject?,
 	label: TextLabel?,
 	marker: TextLabel?,
+	markerAt: UDim2?,
 	healthBar: TagBar?,
 	armorBar: TagBar?,
 	arrow: TextLabel?,

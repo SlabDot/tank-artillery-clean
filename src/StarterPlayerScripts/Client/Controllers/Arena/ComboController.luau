@@ -3,8 +3,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+
+local RoundState = Packet("RoundState")
 
 local COMBO = SceneryConfig.Fx.Combo
 local GUI = "MatchCombo"
@@ -15,7 +19,10 @@ type Pop = { frame: GuiObject, scale: UIScale, token: number }
 local ComboController = {}
 
 local view: { combo: Pop?, perfect: Pop?, count: TextLabel? } = {}
-local hits = 0
+-- Each player's run of enemy hits across their shots; a shot that hits no enemy ends it.
+local streaks: { [number]: number } = {}
+local landed: { [number]: boolean } = {}
+local shooter: number? = nil
 local perfectShown = false
 
 local function popOf(root: Instance, name: string): Pop?
@@ -69,9 +76,14 @@ local function play(name: string, pitch: number)
 	end
 end
 
--- A new shot starts a new combo.
-function ComboController:Reset()
-	hits, perfectShown = 0, false
+function ComboController:Reset(userId: number?)
+	if userId then
+		if landed[userId] == false then
+			streaks[userId] = 0
+		end
+		landed[userId] = false
+	end
+	shooter, perfectShown = userId, false
 	for _, target in { view.combo, view.perfect } :: { Pop? } do
 		if target then
 			hide(target, true)
@@ -81,10 +93,13 @@ end
 
 -- `enemyHits` is how many enemy tanks one blast of the current shot hurt; `perfect` is a direct hit on one.
 function ComboController:Add(enemyHits: number, perfect: boolean)
-	if enemyHits <= 0 then
+	local userId = shooter
+	if enemyHits <= 0 or not userId then
 		return
 	end
-	hits += enemyHits
+	landed[userId] = true
+	local hits = (streaks[userId] or 0) + enemyHits
+	streaks[userId] = hits
 	local perfectPop = view.perfect
 	if perfect and not perfectShown and perfectPop then
 		perfectShown = true
@@ -96,7 +111,7 @@ function ComboController:Add(enemyHits: number, perfect: boolean)
 		return
 	end
 	local colors = COMBO.Colors
-	count.Text = `{hits}x`
+	count.Text = `X{hits}`
 	count.TextColor3 = colors[math.min(hits - COMBO.MinHits + 1, #colors)]
 	pop(comboPop, COMBO.Seconds)
 	play(COMBO.Sound, 1 + (hits - COMBO.MinHits) * COMBO.PitchStep)
@@ -105,6 +120,12 @@ end
 function ComboController:Init() end
 
 function ComboController:Start()
+	RoundState.OnClientEvent:Connect(function(data: any)
+		if type(data) == "table" and data.phase == "Lobby" then
+			table.clear(streaks)
+			table.clear(landed)
+		end
+	end)
 	ClientReady.BindGui(GUI, function(gui: Instance)
 		local root = gui:FindFirstChild(ROOT)
 		if not root then

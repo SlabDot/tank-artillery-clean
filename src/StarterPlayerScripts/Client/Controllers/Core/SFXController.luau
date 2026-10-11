@@ -60,6 +60,12 @@ local VOLUME_NORMALIZE: { [string]: number } = {
 	Reveal_Burst = 0.6,
 	Reveal_Jackpot = 0.5,
 	Wheel_Win = 0.5,
+	Jet_Pass = 0.7,
+	Doom_Boom = 0.8,
+	Rock_Burst = 0.6,
+	Metal_Clang = 0.5,
+	Orbital_Whoosh = 0.5,
+	Energy_Surge = 0.5,
 }
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
@@ -67,6 +73,10 @@ local VARIANTS: { [string]: { string } } = {
 	Shell_Whoosh = { "9126229715", "9126229267", "9126229700" },
 	Notification = { "136001454409424", "122293143209564" },
 	MoneyLand = { "74054153559436", "9113818926", "9113820124" },
+	Animal_Fling = { "110155909255526", "70477990885226", "91975345493897", "525743689" },
+	Animal_Cluck = { "77584650945481", "101833869886488" },
+	Animal_Chirp = { "136598865488265", "70471553536780" },
+	Animal_Growl = { "9120039903", "9120040138" },
 }
 
 -- Created under SoundEffects on Start if the place file doesn't author them.
@@ -130,6 +140,19 @@ local DEFINED: { [string]: string } = {
 	Reveal_Burst = "9117841338",
 	Reveal_Jackpot = "1848281810",
 	Wheel_Win = "9038314266",
+	Jet_Pass = "9114377046",
+	Doom_Boom = "9125484367",
+	Rock_Burst = "9118577751",
+	Metal_Clang = "9116887596",
+	Orbital_Whoosh = "9119380579",
+	Energy_Surge = "9116426815",
+	Animal_Fling = "110155909255526",
+	Cow_Moo = "138223429",
+	Animal_Cluck = "77584650945481",
+	Animal_Gobble = "188831155",
+	Animal_Chirp = "136598865488265",
+	Animal_Growl = "9120039903",
+	Animal_Squeak = "122646293717106",
 }
 
 local player = Players.LocalPlayer

@@ -9,11 +9,15 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
-local AIM_DOTS = 10
-local AIM_DOT_SECONDS = 0.05
-local AIM_DOT_SIZE = 0.7
--- Dragging this far from the tank (a share of the screen's height) is full power.
-local AIM_REACH_SCREEN = 0.2
+local AIM_DOTS = 16
+local AIM_DOT_SECONDS = 0.06
+local AIM_DOT_SIZE = 1.15
+-- The first dot's transparency and how much the last one fades on top of it.
+local AIM_DOT_ALPHA = 0.05
+local AIM_DOT_FADE = 0.45
+-- A drag this long (a share of the screen's height) sweeps power from nothing to full, so a phone's small
+-- screen still gives fine control.
+local AIM_REACH_SCREEN = 0.32
 local AIM_TEMPLATE_FOLDER = "Assets"
 local AIM_TEMPLATE = "AimRing"
 local AIM_LOW_COLOR = Color3.fromRGB(255, 226, 120)
@@ -96,7 +100,7 @@ local function updateDots()
 		dotShown[index] = true
 		dot.Position = ArenaContext.WorldPosition(x, y)
 		dot.Color = color
-		dot.Transparency = 0.15 + 0.75 * (index / AIM_DOTS)
+		dot.Transparency = AIM_DOT_ALPHA + AIM_DOT_FADE * (index / AIM_DOTS)
 	end
 end
 
@@ -116,6 +120,16 @@ local function updateReadout()
 end
 
 AimGuide.PivotOnScreen = pivotOnScreen
+
+-- The aim's own point on screen: out from the pivot along `angle`, as far as `power` reaches. Drags move it.
+function AimGuide.HandleOnScreen(angle: number, power: number): Vector2?
+	local pivot, radius = pivotOnScreen()
+	if not pivot or radius <= 0 then
+		return nil
+	end
+	local radians = math.rad(angle)
+	return pivot + Vector2.new(math.cos(radians), -math.sin(radians)) * radius * power / TankConfig.PowerMax
+end
 
 function AimGuide.Build(screen: ScreenGui, container: Instance)
 	readout = buildReadout(screen)

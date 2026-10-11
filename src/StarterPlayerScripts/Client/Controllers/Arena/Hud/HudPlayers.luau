@@ -11,8 +11,10 @@ local HudWidgets = require(script.Parent.HudWidgets)
 local AvatarPortrait = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
 
 local PER_SIDE = 5
--- Cards keep their authored size up to this many a side, then shrink so a 5v5 header still fits.
+-- Up to this many a side every player gets a card; past it the header turns compact: just the player against the
+-- opponent in focus (whoever's turn it is, else the last one who had it), with a count of who is left.
 local FULL_SIZE_PER_SIDE = 2
+local ALIVE_LABEL = "alive_text"
 local SIDES = { "Left", "Right" }
 -- The slot art is red on the left and blue on the right, so team 2 (red) takes the left side.
 local TEAM_SIDE: { [number]: string } = { [2] = "Left", [1] = "Right" }
@@ -27,6 +29,9 @@ local slots: { [string]: HudTypes.Slot } = {}
 local slotOf: { [number]: HudTypes.Slot } = {}
 local layoutKey = ""
 local teamMode = false
+local focusId: number? = nil
+local aliveLabels: { TextLabel } = {}
+local aliveShown = ""
 
 local function meterAt(root: Instance, bar: string): HudTypes.Meter?
 	return HudWidgets.Meter(HudWidgets.Find(root, `{bar}/Fill`), HudWidgets.Find(root, `{bar}/Fill/Value`))
@@ -81,7 +86,17 @@ function HudPlayers.Bind(header: Instance)
 	for _, side in SIDES do
 		for index = 1, PER_SIDE do
 			local name = `{side}{index}`
-			slots[name] = bindSlot(header, name)
+			local slot = bindSlot(header, name)
+			if slot then
+				slots[name] = slot
+			end
+		end
+	end
+	for _, name in { ALIVE_LABEL, `{ALIVE_LABEL}_shadow` } do
+		local label = header:FindFirstChild(name, true)
+		if label and label:IsA("TextLabel") then
+			label.Visible = false
+			table.insert(aliveLabels, label)
 		end
 	end
 end
@@ -126,8 +141,67 @@ local function rowsKey(rows: { HudTypes.TankRow }): string
 	return table.concat(parts, ",")
 end
 
+-- The player and the opponent in focus: the one whose turn it is while that is an opponent, else whoever was last.
+local function compactRows(rows: { HudTypes.TankRow }, meUserId: number): { HudTypes.TankRow }
+	local mine: HudTypes.TankRow? = nil
+	for _, row in rows do
+		if row.userId == meUserId then
+			mine = row
+		end
+	end
+	local function rival(row: HudTypes.TankRow): boolean
+		return row.alive and row.userId ~= meUserId and (not teamMode or mine == nil or row.team ~= mine.team)
+	end
+	local focus: HudTypes.TankRow? = nil
+	for _, row in rows do
+		if rival(row) and (row.userId == HudState.activeUserId or (row.userId == focusId and not focus)) then
+			focus = row
+		end
+	end
+	if not focus then
+		for _, row in rows do
+			if rival(row) then
+				focus = row
+				break
+			end
+		end
+	end
+	focusId = if focus then focus.userId else nil
+	local shown = {}
+	if mine then
+		table.insert(shown, mine)
+	end
+	if focus then
+		table.insert(shown, focus)
+	end
+	return shown
+end
+
+local function paintAlive(rows: { HudTypes.TankRow }, compact: boolean)
+	local alive = 0
+	for _, row in rows do
+		if row.alive then
+			alive += 1
+		end
+	end
+	local text = if compact then `{alive} LEFT` else ""
+	if text == aliveShown then
+		return
+	end
+	aliveShown = text
+	for _, label in aliveLabels do
+		label.Text = text
+		label.Visible = compact
+	end
+end
+
 function HudPlayers.Clear()
 	layoutKey = ""
+	focusId = nil
+	aliveShown = ""
+	for _, label in aliveLabels do
+		label.Visible = false
+	end
 	table.clear(slotOf)
 	for _, slot in slots do
 		slot.root.Visible = false
@@ -139,18 +213,23 @@ function HudPlayers.Clear()
 	end
 end
 
-function HudPlayers.Sync(rows: { HudTypes.TankRow })
-	local key = rowsKey(rows)
-	if key == layoutKey then
-		return
-	end
-	HudPlayers.Clear()
-	layoutKey = key
+function HudPlayers.Sync(rows: { HudTypes.TankRow }, meUserId: number)
 	teamMode = false
 	for _, row in rows do
 		teamMode = teamMode or row.team > 0
 	end
-	local placed, perSide = assign(rows)
+	local _, needed = assign(rows)
+	local compact = needed > FULL_SIZE_PER_SIDE
+	local shown = if compact then compactRows(rows, meUserId) else rows
+	local key = `{compact}|{rowsKey(shown)}`
+	if key == layoutKey then
+		paintAlive(rows, compact)
+		return
+	end
+	HudPlayers.Clear()
+	layoutKey = key
+	paintAlive(rows, compact)
+	local placed, perSide = assign(shown)
 	fitCards(perSide)
 	for slotName, row in placed do
 		local slot = slots[slotName]

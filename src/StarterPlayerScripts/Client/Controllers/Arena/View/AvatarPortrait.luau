@@ -14,12 +14,28 @@ local CAMERA_FOV = 32
 local CAMERA_DISTANCE = 4.2
 local CAMERA_LIFT = 0.15
 local CAMERA_DROP = -0.35
+-- Built rigs kept for reuse; a long session meets many bot outfits, and each rig is a whole character model.
+local MAX_RIGS = 12
 
 local AvatarPortrait = {}
 
 -- Built avatars by look, so every slot showing the same bot clones one rig instead of building its own.
 local rigs: { [string]: Model } = {}
+local rigOrder: { string } = {}
 local building: { [string]: { () -> () } } = {}
+
+local function keep(key: string, rig: Model)
+	rigs[key] = rig
+	table.insert(rigOrder, key)
+	while #rigOrder > MAX_RIGS do
+		local oldest = table.remove(rigOrder, 1) :: string
+		local old = rigs[oldest]
+		rigs[oldest] = nil
+		if old then
+			old:Destroy()
+		end
+	end
+end
 
 local function keyOf(look: any): string
 	return `{look.skin}:{look.hair}:{look.hat or 0}:{look.glasses or 0}:{look.shirt}:{look.pants}`
@@ -34,7 +50,10 @@ local function withRig(look: any, key: string, done: (Model) -> ())
 	local waiting = building[key]
 	if waiting then
 		table.insert(waiting, function()
-			done(rigs[key])
+			local built = rigs[key]
+			if built then
+				done(built)
+			end
 		end)
 		return
 	end
@@ -57,7 +76,7 @@ local function withRig(look: any, key: string, done: (Model) -> ())
 		if humanoid then
 			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		end
-		rigs[key] = made
+		keep(key, made)
 		done(made)
 		for _, callback in queue do
 			callback()

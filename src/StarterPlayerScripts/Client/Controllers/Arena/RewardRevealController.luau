@@ -1,4 +1,5 @@
 --!strict
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -20,7 +21,9 @@ local ShopText = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild(
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
+local TextStyle = require(ReplicatedStorage.Shared.Util.TextStyle)
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
+local RevealPreview = require(script.Parent:WaitForChild("RevealPreview"))
 
 local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
@@ -30,11 +33,14 @@ local FunnelStep = Packet("FunnelStep")
 local GUI_NAME = "LobbyReveal"
 local ROOT_NAME = "Reveal"
 local FOCUS_KEY = "RewardReveal"
+-- Held from a PREVIEW press until the garage opens, so nothing auto-opens into the gap between them.
+local PREVIEW_FOCUS_KEY = "RewardRevealPreview"
 local PICK_CARD_ID = "PickCard"
 local GACHA_ID = "CoinGacha"
 local WHEEL_ID = "WheelSpin"
 -- Level-up unlocks reuse the reveal; this source has no crate, so it skips the tap-to-open and the drop odds.
 local LEVEL_UP_ID = "LevelUp"
+local MAX_QUEUED = 8
 
 local TIERS = { "Common", "Rare", "Epic", "Legendary" }
 -- A reward this likely or less (its share of the roll it came from) reads as that tier.
@@ -42,6 +48,8 @@ local RARE_CHANCE = 0.3
 local EPIC_CHANCE = 0.12
 local LEGENDARY_CHANCE = 0.05
 local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Fuel = true }
+-- The TextStyle each tier's name is written in, by TIERS index.
+local TIER_TEXT = { "ComicSilver", "ComicBlue", "ComicPurple", "Fire" }
 
 type TierStyle = { sparkles: number, confetti: number, flash: number, shake: number, sound: string, banner: string? }
 local TIER_STYLE: { [number]: TierStyle } = {
@@ -73,7 +81,8 @@ local CARD_FLOAT = 4
 local HOVER_SCALE = 1.08
 local HUB_BREATHE = 0.05
 local DIMMED_DISC = Color3.fromRGB(125, 125, 140)
-local CLAIM_HOVER = 1.1
+-- The tap that hurried the reveal along must not also collect it.
+local COLLECT_GUARD_SECONDS = 0.35
 local WIN_GLOW = 0.4
 local WIN_GLOW_PULSE = 0.15
 local PRIZE_FLY_SECONDS = 0.6
@@ -184,7 +193,8 @@ type Parts = {
 	sparkle: ImageLabel,
 	confetti: Frame,
 	coin: ImageLabel,
-	claim: GuiButton,
+	collect: TextLabel,
+	preview: GuiButton?,
 	rolls: Frame?,
 	rollRows: { GuiObject },
 	rollTile: GuiObject?,
@@ -205,11 +215,14 @@ local fast = false
 -- The wheel plays its own finish sting, so the tier sound after its prize would only pile on top.
 local stingPlayed = false
 local claiming = false
+local collectAt = math.huge
 local pickButtons: { GuiButton } = {}
 local pickedIndex: number? = nil
 local pickReadyAt = 0
 local shownCards: { { face: GuiObject, kind: string } } = {}
 local shownSource = ""
+local previewTarget: RevealPreview.Target? = nil
+local pendingPreview: RevealPreview.Target? = nil
 
 local function find(parent: Instance, name: string): any
 	return parent:FindFirstChild(name, true)
@@ -553,10 +566,20 @@ local function tapWord(): string
 	return if mode == "Gamepad" then "PRESS A" elseif mode == "Touch" then "TAP" else "CLICK"
 end
 
-local function showSubtitle(text: string, color: Color3?)
+-- Tier names and banners in their TextStyle (always text, never a pill); untiered prompts in split gold.
+local function paintTier(label: TextLabel, tier: number?)
+	TextStyle.Apply(label, if tier then TIER_TEXT[tier] else "ComicGold")
+end
+
+local function tagTier(tag: TextLabel, tier: number)
+	tag.Text = string.upper(TIERS[tier])
+	paintTier(tag, tier)
+end
+
+local function showSubtitle(text: string, tier: number?)
 	local subtitle = (parts :: Parts).subtitle
 	subtitle.Text = text
-	subtitle.TextColor3 = color or Color3.fromRGB(255, 226, 70)
+	paintTier(subtitle, tier)
 	subtitle.Visible = true
 	UiMotion.Pop(subtitle, 1.3)
 end
@@ -597,11 +620,23 @@ local function shineSweep(face: GuiObject)
 	tween(gradient, SHINE_SECONDS, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 end
 
+local claim: () -> ()
+
+-- No button: once everything is shown, a tap anywhere (A on a gamepad) collects it.
 local function showClaim()
-	local claim = (parts :: Parts).claim
-	claim.Visible = true
-	UiMotion.Pop(claim, 1.3)
-	play("UI_Pop", 1.1)
+	local collect = (parts :: Parts).collect
+	collect.Text = `{tapWord()} TO COLLECT`
+	collect.Visible = true
+	textAlpha(collect, 1)
+	textAlpha(collect, 0, 0.3)
+	UiMotion.Pop(collect, 1.2)
+	collectAt = os.clock() + COLLECT_GUARD_SECONDS
+	tapHandler = claim
+	local preview = (parts :: Parts).preview
+	if preview and previewTarget and RevealPreview.Available() then
+		preview.Visible = true
+		UiMotion.Pop(preview, 1.15)
+	end
 end
 
 local function cellSizeFor(count: number): UDim2
@@ -619,7 +654,7 @@ local function finishCards(tier: number)
 	local style = TIER_STYLE[tier]
 	pause(BANNER_DELAY)
 	if style.banner then
-		showSubtitle(style.banner, tierColor(tier))
+		showSubtitle(style.banner, tier)
 	end
 	if not stingPlayed then
 		play(style.sound)
@@ -660,8 +695,7 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 	glow.ImageColor3 = tierColor(tier)
 	amountLabel.Text = if amount ~= "" then amount else "+0"
 	nameLabel.Text = name
-	tag.Text = string.upper(TIERS[tier])
-	tag.BackgroundColor3 = tierColor(tier)
+	tagTier(tag, tier)
 	-- The tier banner under the title already names it; a pill on the prize would only repeat it.
 	tag.Visible = false
 	textAlpha(prize, 1)
@@ -753,8 +787,7 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 		local tag = find(face, "tier_text")
 		if tag and tag:IsA("TextLabel") then
 			tag.Visible = false
-			tag.Text = string.upper(TIERS[tier])
-			tag.BackgroundColor3 = tierColor(tier)
+			tagTier(tag, tier)
 		end
 		cell.Parent = view.rewards
 		flow:Add(cell, "Destroy")
@@ -837,7 +870,7 @@ local function resetParts()
 	for object, size in sizes do
 		object.Size = size
 	end
-	local sections: { GuiObject } = { view.item, view.rewards, view.picks, view.wheel, view.claim, view.subtitle, view.win, view.hubIcon }
+	local sections: { GuiObject } = { view.item, view.rewards, view.picks, view.wheel, view.collect, view.subtitle, view.win, view.hubIcon }
 	if view.rolls then
 		table.insert(sections, view.rolls)
 	end
@@ -860,7 +893,10 @@ local function resetParts()
 	view.hubScale.Scale = 1
 	view.hubLabel.Visible = true
 	textAlpha(view.stage, 0)
-	scaleOf(view.claim).Scale = 1
+	collectAt = math.huge
+	if view.preview then
+		view.preview.Visible = false
+	end
 	local prize = view.prize
 	if prize then
 		prize.Visible = false
@@ -906,12 +942,20 @@ local function close()
 		resetParts()
 	end
 	UiFocus.Unfocus(FOCUS_KEY)
+	previewTarget = nil
 	local nextResult = table.remove(queue, 1)
 	if nextResult then
 		task.defer(onResult, nextResult)
+		return
+	end
+	local target = pendingPreview
+	pendingPreview = nil
+	if target then
+		RevealPreview.Open(target)
 	else
 		LobbyPanels.SetHidden(false)
 	end
+	UiFocus.Unfocus(PREVIEW_FOCUS_KEY)
 end
 
 local function flyCoins(from: Vector2)
@@ -936,20 +980,23 @@ local function flyCoins(from: Vector2)
 	end
 end
 
-local function claim()
+claim = function()
 	local view = parts :: Parts
-	if claiming or not view.claim.Visible then
+	if claiming or not view.collect.Visible or os.clock() < collectAt then
 		return
 	end
 	claiming = true
 	tapHandler = nil
+	view.collect.Visible = false
+	if view.preview then
+		view.preview.Visible = false
+	end
 	if shownSource == CrateConfig.Starter.id then
 		StarterClaimed:Fire({})
 	else
 		FunnelStep:Fire({ funnel = "Crate", step = "RewardClaimed" })
 	end
 	play("Chaching")
-	tween(scaleOf(view.claim), 0.15, { Scale = 0 })
 	UiFocus.Unfocus(FOCUS_KEY)
 	local longest = 0.3
 	for index, entry in shownCards do
@@ -979,6 +1026,35 @@ local function claim()
 		textAlpha(view.title, 1, FADE_SECONDS)
 		after(FADE_SECONDS, close)
 	end)
+end
+
+-- PREVIEW collects the reveal as a tap would, then opens the garage on the new item once the last reveal is gone.
+local function preview()
+	local view = parts :: Parts
+	local target = previewTarget
+	local button = view.preview
+	if claiming or not target or not button or not button.Visible or os.clock() < collectAt then
+		return
+	end
+	pendingPreview = target
+	UiFocus.Focus(PREVIEW_FOCUS_KEY, nil, true)
+	claim()
+end
+
+local function overPreview(position: Vector3): boolean
+	local button = (parts :: Parts).preview
+	if not button or not button.Visible then
+		return false
+	end
+	local from, size = button.AbsolutePosition, button.AbsoluteSize
+	-- Input positions leave out the top bar inset that this full-screen gui covers; either reading counts.
+	local inset = GuiService:GetGuiInset()
+	for _, point in { Vector2.new(position.X, position.Y), Vector2.new(position.X, position.Y) + inset } do
+		if point.X >= from.X and point.X <= from.X + size.X and point.Y >= from.Y and point.Y <= from.Y + size.Y then
+			return true
+		end
+	end
+	return false
 end
 
 local function startBob(object: GuiObject, home: UDim2, phase: number, wobble: number)
@@ -1733,7 +1809,7 @@ local function revealPick(data: { [string]: any })
 			end
 			after(step * OTHERS_FLIP_STEP + FLIP_SECONDS * 2, function()
 				if best and #others > 0 then
-					showSubtitle("BEST PICK!", tierColor(4))
+					showSubtitle("BEST PICK!", 4)
 					play("Reveal_Chime", 1.2)
 					twinkle(button, tierColor(4), 6)
 				end
@@ -1776,12 +1852,26 @@ onResult = function(data: any)
 		return
 	end
 	if showing then
+		local last = queue[#queue]
+		if last and sourceId == LEVEL_UP_ID and last.crateId == LEVEL_UP_ID and type(last.rewards) == "table" then
+			for _, reward in rewards do
+				table.insert(last.rewards, reward)
+			end
+			last.title = data.title
+			return
+		end
 		table.insert(queue, data)
+		-- Everything shown here was already granted, so dropping the oldest waiting reveal loses no reward.
+		if #queue > MAX_QUEUED then
+			table.remove(queue, 1)
+		end
 		return
 	end
 	local count = tonumber(data.count) or 1
 	local name = ShopText.SourceName(sourceId)
 	shownSource = sourceId
+	-- The starter rolls lead straight into the first-match guide, so they keep a plain collect.
+	previewTarget = if sourceId == CrateConfig.Starter.id then nil else RevealPreview.Target(rewards)
 	if sourceId == LEVEL_UP_ID then
 		open(tostring(data.title))
 		revealCards(sourceId, rewards)
@@ -1872,7 +1962,8 @@ local function collect(root: Frame): Parts
 		sparkle = fx:FindFirstChild("sparkle") :: ImageLabel,
 		confetti = fx:FindFirstChild("confetti") :: Frame,
 		coin = fx:FindFirstChild("coin") :: ImageLabel,
-		claim = stage:FindFirstChild("claim_button") :: GuiButton,
+		collect = stage:FindFirstChild("collect_text") :: TextLabel,
+		preview = stage:FindFirstChild("preview_button") :: GuiButton?,
 		rolls = rolls,
 		rollRows = rollRows,
 		rollTile = rollTile,
@@ -1913,29 +2004,28 @@ local function bind()
 	table.sort(pickButtons, function(a, b)
 		return a.LayoutOrder < b.LayoutOrder
 	end)
-	if built.claim:GetAttribute("HoverScale") == nil then
-		built.claim:SetAttribute("HoverScale", CLAIM_HOVER)
-	end
 	-- Bound before anything here adds a UIScale to a button, or UiMotion would skip it as already animated.
 	UiMotion.Buttons(root)
 	resetParts()
-	local claimLabel = built.claim:FindFirstChild("button_text")
-	if claimLabel and claimLabel:IsA("GuiObject") then
-		janitor:Add(UiMotion.Breathe(claimLabel), "Cancel")
-	end
-	janitor:Add(built.claim.Activated:Connect(claim), "Disconnect")
+	janitor:Add(UiMotion.Breathe(built.collect), "Cancel")
 	janitor:Add(root.InputBegan:Connect(function(input: InputObject)
 		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 		local handler = tapHandler
-		if press and handler then
+		if press and handler and not overPreview(input.Position) then
 			handler()
 		end
 	end), "Disconnect")
-	-- A gamepad has nothing to tap the screen with: A does it, unless a button (CLAIM, a card) is selected for it.
+	local previewButton = built.preview
+	if previewButton then
+		janitor:Add(previewButton.Activated:Connect(preview), "Disconnect")
+	end
+	-- A gamepad has nothing to tap the screen with: A does it, unless a button (a card, the wheel) is selected for it.
 	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		local handler = tapHandler
 		if input.KeyCode == Enum.KeyCode.ButtonA and not processed and handler and root.Visible then
 			handler()
+		elseif input.KeyCode == Enum.KeyCode.ButtonX and not processed and root.Visible then
+			preview()
 		end
 	end), "Disconnect")
 end

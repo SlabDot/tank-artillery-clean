@@ -107,14 +107,18 @@ local function isPointer(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
-local function aimFromScreen(screenPosition: Vector3)
+-- Input positions exclude the top bar inset; WorldToViewportPoint (the pivot and handle) includes it.
+local function viewport(screenPosition: Vector3): Vector2
+	return Vector2.new(screenPosition.X, screenPosition.Y) + GuiService:GetGuiInset()
+end
+
+-- Aims so the aim's own point lands on `point` (viewport pixels).
+local function aimToward(point: Vector2)
 	local pivot, radius = AimGuide.PivotOnScreen()
 	if not pivot or not ArenaContext.MyTank() or radius <= 0 then
 		return
 	end
-	-- Input positions exclude the top bar inset; WorldToViewportPoint includes it.
-	local inset = GuiService:GetGuiInset()
-	local offset = Vector2.new(screenPosition.X, screenPosition.Y) + inset - pivot
+	local offset = point - pivot
 	if offset.Magnitude < 1 then
 		return
 	end
@@ -233,9 +237,17 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		return
 	end
 	if isPointer(input) then
+		-- A press only grabs the aim; dragging then moves it by as much as the pointer moves, so tapping never
+		-- snaps the aim to where the finger landed, and a finger anywhere on screen can steer it.
 		if ArenaContext.CanAim() and not ArenaContext.drag then
-			ArenaContext.drag = { input = input, angle = ArenaContext.angle, power = ArenaContext.power }
-			aimFromScreen(input.Position)
+			local grab = viewport(input.Position)
+			ArenaContext.drag = {
+				input = input,
+				angle = ArenaContext.angle,
+				power = ArenaContext.power,
+				grab = grab,
+				handle = AimGuide.HandleOnScreen(ArenaContext.angle, ArenaContext.power) or grab,
+			}
 		end
 		return
 	end
@@ -284,7 +296,7 @@ local function onDragMoved(input: InputObject)
 	local moved = input == current.input
 		or (dragType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
 	if moved then
-		aimFromScreen(input.Position)
+		aimToward(current.handle + viewport(input.Position) - current.grab)
 	end
 end
 

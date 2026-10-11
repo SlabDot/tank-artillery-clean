@@ -6,11 +6,6 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
-local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -24,6 +19,7 @@ local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
+local WeaponsPanelEntries = require(script.Parent:WaitForChild("WeaponsPanelEntries"))
 local ShopText = require(script.Parent:WaitForChild("ShopText"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
@@ -31,7 +27,6 @@ local RequestArsenal = Packet("RequestArsenal")
 local FunnelStep = Packet("FunnelStep")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
-local EquipLoadout = Packet("EquipLoadout")
 local UpgradeWeapon = Packet("UpgradeWeapon")
 local UpgradeResult = Packet("UpgradeResult")
 local PromptProduct = Packet("PromptProduct")
@@ -72,6 +67,7 @@ local SLIDES: { [string]: UDim2 } = {
 	info_slot = UDim2.fromScale(-0.45, 0),
 	dock = UDim2.fromScale(0, 0.35),
 	action_button = UDim2.fromScale(0.35, 0),
+	crate_button = UDim2.fromScale(0.35, 0),
 	close = UDim2.fromScale(0, -0.2),
 }
 local SLIDE_STEP = 0.05
@@ -108,32 +104,14 @@ local TABS = {
 	{ button = "tab_emotes", id = "Emotes" },
 }
 
-type Info = {
-	subtitle: string,
-	blurb: string,
-	detail: string,
-	stats: { WeaponView.Stat }?,
-	-- The same stats a level up, for a weapon that can still level.
-	nextStats: { WeaponView.Stat }?,
-	-- An unlocked weapon's level, which shows its level chip, track and XP row.
-	level: number?,
-	-- The big button's label, shown only when `onAction` gives it something to do.
-	action: string?,
-	onAction: (() -> ())?,
+local ACTION_TINTS: { [WeaponsPanelEntries.ActionKind]: Color3 } = {
+	Equip = Color3.fromRGB(29, 255, 93),
+	Shop = Color3.fromRGB(29, 255, 93),
+	Robux = Color3.fromRGB(255, 17, 1),
+	Level = Color3.fromRGB(90, 96, 112),
 }
 
-type Entry = {
-	id: string,
-	name: string,
-	status: string,
-	color: Color3,
-	dimmed: boolean,
-	image: string?,
-	model: string?,
-	glyph: string?,
-	glyphColor: Color3?,
-	info: Info,
-}
+type Entry = WeaponsPanelEntries.Entry
 
 type StatUi = { root: GuiObject, title: TextLabel?, number: TextLabel?, mask: UIGradient?, nextMask: UIGradient? }
 type Pip = { item: GuiObject, isPip: boolean, fill: GuiObject?, text: TextLabel?, lock: GuiObject? }
@@ -173,7 +151,14 @@ type Details = {
 	stats: { StatUi },
 }
 
-type Press = { button: GuiButton, text: TextLabel?, color: Color3, inactive: Color3 }
+type Press = {
+	button: GuiButton,
+	text: TextLabel?,
+	shadow: TextLabel?,
+	pulse: GuiObject?,
+	color: Color3,
+	inactive: Color3,
+}
 
 type Tab = { id: string, button: GuiButton, color: Color3, scale: UIScale }
 
@@ -190,6 +175,7 @@ local details: Details? = nil
 local rangeView: GuiObject? = nil
 local rangeWindow: GuiObject? = nil
 local actionUi: Press? = nil
+local crateUi: Press? = nil
 local rangeShown = false
 local tabs: { Tab } = {}
 local actionBreath: Tween? = nil
@@ -257,25 +243,62 @@ local function paintPress(ui: Press, enabled: boolean)
 	end
 end
 
+local function setPressText(ui: Press, text: string)
+	setText(ui.text, text)
+	setText(ui.shadow, text)
+end
+
 -- The action label pulses while shown, so EQUIP reads as the thing to do.
 local function paintAction(entry: Entry?)
 	local ui = actionUi
 	if not ui then
 		return
 	end
-	local action = if entry and entry.info.onAction then entry.info.action else nil
+	local info = entry and entry.info
+	local action = if info and info.onAction then info.action else nil
 	ui.button.Visible = action ~= nil
-	if action then
+	if action and info then
+		local tint = if info.actionKind then ACTION_TINTS[info.actionKind] else nil
+		if tint then
+			ui.color = tint
+		end
 		paintPress(ui, true)
-		setText(ui.text, action)
+		setPressText(ui, action)
 	end
-	if action and not actionBreath and ui.text then
-		actionBreath = UiMotion.Breathe(ui.text)
+	if action and not actionBreath and ui.pulse then
+		actionBreath = UiMotion.Breathe(ui.pulse)
 	elseif not action and actionBreath then
 		actionBreath:Cancel()
 		local scale = actionBreath.Instance :: UIScale
 		scale.Scale = 1
 		actionBreath = nil
+	end
+end
+
+-- The second button offers a crate that can drop the item: its name, price and currency (red Robux, green Medals).
+local function paintCrate(entry: Entry?)
+	local ui = crateUi
+	if not ui then
+		return
+	end
+	local offer = entry and entry.info.crate
+	ui.button.Visible = offer ~= nil
+	-- The crate button sits where the owned count reads, so the count steps aside while it shows.
+	show(countLabel, offer == nil)
+	if not offer then
+		return
+	end
+	local kind: WeaponsPanelEntries.ActionKind = if offer.robux then "Robux" else "Shop"
+	ui.color = ACTION_TINTS[kind]
+	paintPress(ui, true)
+	setPressText(ui, offer.name)
+	local price = offer.price
+	setText(textOf(ui.button, "price_text"), price)
+	setText(textOf(ui.button, "price_shadow"), price)
+	local icon = child(ui.button, "price_icon")
+	local image = ui.button:GetAttribute(if offer.robux then "RobuxIcon" else "MedalIcon")
+	if icon and icon:IsA("ImageLabel") and type(image) == "string" then
+		icon.Image = image
 	end
 end
 
@@ -381,7 +404,7 @@ local function paintUpgrade(entry: Entry)
 	if press then
 		press.button.Visible = ready
 		paintPress(press, not pending)
-		setText(press.text, if pending then "UPGRADING..." else `UPGRADE TO LV {level + 1}`)
+		setPressText(press, if pending then "UPGRADING..." else `UPGRADE TO LV {level + 1}`)
 	end
 end
 
@@ -471,6 +494,7 @@ end
 local function paintDetails(entry: Entry?)
 	local ui = details
 	paintAction(entry)
+	paintCrate(entry)
 	if not ui then
 		return
 	end
@@ -706,14 +730,6 @@ local function fillStrip()
 	end
 end
 
-local function isUnlocked(id: string): boolean
-	local weapon = WeaponConfig.Weapons[id]
-	if weapon == nil then
-		return false
-	end
-	return (not weapon.paid and weapon.unlockLevel <= ArenaArsenal.level) or ArenaArsenal.unlocked[id] == true
-end
-
 local render: () -> ()
 
 local function notify(text: string, kind: string)
@@ -741,197 +757,6 @@ local function requestUpgrade(id: string)
 	render()
 end
 
-local function weaponEntries(): ({ Entry }, string)
-	local list: { Entry } = {}
-	local unlockedCount = 0
-	for _, id in ArenaArsenal.Ordered() do
-		local weapon = WeaponConfig.Weapons[id]
-		local unlocked = isUnlocked(id)
-		local level = Loader.WeaponLevelsController:GetLevel(id)
-		local icon = ImagesConfig.Weapon(id)
-		if unlocked then
-			unlockedCount += 1
-		end
-		local lockedTag = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
-		local lockedDetail = if weapon.paid then "WIN IT FROM WAR CRATES" else `REACH LEVEL {weapon.unlockLevel}`
-		local needed = WeaponLevel.XpForNext(level)
-		local ready = needed ~= nil and xpOf(id) >= needed
-		table.insert(list, {
-			id = id,
-			name = weapon.name,
-			status = if not unlocked then lockedTag
-				elseif ready then "READY!"
-				else `LV {level}/{WeaponUpgradeConfig.MaxLevel}`,
-			color = ArenaArsenal.RarityColor(id),
-			dimmed = not unlocked,
-			image = if icon ~= "" then icon else nil,
-			model = id,
-			info = {
-				subtitle = string.upper(weapon.rarity),
-				blurb = weapon.blurb,
-				detail = if unlocked then `LEVEL {level} OF {WeaponUpgradeConfig.MaxLevel}` else lockedDetail,
-				stats = WeaponView.Stats(weapon, level),
-				nextStats = if unlocked and needed then WeaponView.Stats(weapon, level + 1) else nil,
-				level = if unlocked then level else nil,
-			},
-		})
-	end
-	local order: { [string]: number } = {}
-	for index, entry in list do
-		order[entry.id] = index
-	end
-	table.sort(list, function(a, b)
-		if a.dimmed ~= b.dimmed then
-			return not a.dimmed
-		end
-		return order[a.id] < order[b.id]
-	end)
-	return list, `{unlockedCount}/{#list} WEAPONS`
-end
-
-local function explosionState(id: string, free: boolean): (boolean, boolean)
-	local rows = cosmetics.explosions
-	if type(rows) == "table" then
-		for _, row in rows do
-			if type(row) == "table" and row.id == id then
-				return row.owned == true, row.equipped == true
-			end
-		end
-	end
-	local equipped = cosmetics.equippedExplosion or ExplosionConfig.Default
-	return free, id == equipped
-end
-
-local function explosionEntries(): ({ Entry }, string)
-	local list: { Entry } = {}
-	local ownedCount = 0
-	for _, explosion in ExplosionConfig.Explosions do
-		local id = explosion.id
-		local owned, equipped = explosionState(id, explosion.free)
-		if owned then
-			ownedCount += 1
-		end
-		local glyph, glyphColor = CardKit.BlastGlyphs(id)
-		local icon = ImagesConfig.Explosion(id)
-		local lockedDetail = if explosion.unlockLevel
-			then `REACH LEVEL {explosion.unlockLevel}`
-			else "WIN IT FROM BLAST CRATES"
-		table.insert(list, {
-			id = id,
-			name = explosion.name,
-			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else "LOCKED",
-			color = SkinConfig.TierColors[explosion.tier] or WHITE,
-			dimmed = not owned,
-			image = if icon ~= "" then icon else nil,
-			glyph = if icon == "" and glyph ~= "" then glyph else nil,
-			glyphColor = glyphColor,
-			info = {
-				subtitle = string.upper(explosion.tier),
-				blurb = explosion.description,
-				detail = if equipped then "EQUIPPED" elseif owned then "OWNED" else lockedDetail,
-				action = "EQUIP",
-				onAction = if owned and not equipped
-					then function()
-						EquipLoadout:Fire({ kind = "Explosion", id = id })
-					end
-					else nil,
-			},
-		})
-	end
-	return list, `{ownedCount}/{#list} EXPLOSIONS`
-end
-
--- Tanks differ only by skin. A paid skin the player lacks is bought for Robux right here; a crate-only one sends
--- them to the crates.
-local function tankAction(id: string, unlockLevel: number?, price: number?): (string?, (() -> ())?, string, string)
-	if price then
-		return `BUY {Format.Robux(price)}`, function()
-			PromptProduct:Fire({ kind = "skin", id = id })
-		end, "BUY OR WIN FROM SKIN CRATES", Format.Robux(price)
-	elseif unlockLevel then
-		return nil, nil, `REACH LEVEL {unlockLevel}`, `LVL {unlockLevel}`
-	end
-	return "GET", function()
-		local shop = Loader.LobbyShopController
-		if shop then
-			shop:ShowCrates()
-		end
-	end, "WIN IT FROM SKIN CRATES", "CRATE"
-end
-
-local function tankEntries(): ({ Entry }, string)
-	local owns: { [string]: boolean } = {}
-	for _, row in if type(cosmetics.skins) == "table" then cosmetics.skins else {} do
-		if type(row) == "table" and type(row.id) == "string" then
-			owns[row.id] = row.owned == true
-		end
-	end
-	local list: { Entry } = {}
-	local ownedCount = 0
-	for _, skin in SkinConfig.Skins do
-		local id = skin.id
-		local owned = owns[id] == true
-		local equipped = owned and cosmetics.equippedSkin == id
-		local tier = string.upper(skin.tier)
-		local action: string?, onAction: (() -> ())?, detail: string, status: string
-		if equipped then
-			detail, status = "EQUIPPED", tier
-		elseif owned then
-			detail, status, action = "OWNED", tier, "EQUIP"
-			onAction = function()
-				EquipLoadout:Fire({ kind = "Skin", id = id })
-			end
-		else
-			local product = PremiumShopConfig.SkinProducts[id]
-			local tierInfo = if product then PremiumShopConfig.SkinTiers[product.Tier] else nil
-			local price = if product
-				then ShopText.RobuxPrice(product.Product, if tierInfo then tierInfo.Robux else 0)
-				else nil
-			action, onAction, detail, status = tankAction(id, skin.unlockLevel, price)
-		end
-		if owned then
-			ownedCount += 1
-		end
-		local image = ImagesConfig.Skin(id)
-		table.insert(list, {
-			id = id,
-			name = skin.name,
-			status = status,
-			color = SkinConfig.TierColors[skin.tier] or WHITE,
-			dimmed = not owned,
-			image = if image ~= "" then image else nil,
-			info = {
-				subtitle = tier,
-				blurb = if skin.extra then `{skin.description} {skin.extra}` else skin.description,
-				detail = detail,
-				action = action,
-				onAction = onAction,
-			},
-		})
-	end
-	return list, `{ownedCount}/{#list} TANKS`
-end
-
-local function emoteEntries(): ({ Entry }, string)
-	local list: { Entry } = {}
-	for _, sticker in StickerConfig.List do
-		table.insert(list, {
-			id = sticker.id,
-			name = sticker.name,
-			status = "OWNED",
-			color = WeaponConfig.Rarities[1].color,
-			dimmed = false,
-			image = sticker.image,
-			info = {
-				subtitle = "EMOTE",
-				blurb = sticker.blurb,
-				detail = "OWNED",
-			},
-		})
-	end
-	return list, `{#list} EMOTES`
-end
-
 function render()
 	local frame = root
 	if not frame or not frame.Visible then
@@ -939,13 +764,13 @@ function render()
 	end
 	local count: string
 	if currentTab == "Explosions" then
-		entries, count = explosionEntries()
+		entries, count = WeaponsPanelEntries.Explosions(cosmetics)
 	elseif currentTab == "Emotes" then
-		entries, count = emoteEntries()
+		entries, count = WeaponsPanelEntries.Emotes()
 	elseif currentTab == "Tanks" then
-		entries, count = tankEntries()
+		entries, count = WeaponsPanelEntries.Tanks(cosmetics)
 	else
-		entries, count = weaponEntries()
+		entries, count = WeaponsPanelEntries.Weapons()
 	end
 	setText(countLabel, count)
 	fillStrip()
@@ -1137,9 +962,14 @@ local function bindPress(button: GuiButton): Press
 			scale.Scale = 1
 		end
 	end), "Disconnect")
+	local text = textOf(button, "button_text")
+	-- The label and its shadow sit in one `label` frame, so they pulse together.
+	local holder = guiOf(button, "label")
 	return {
 		button = button,
-		text = textOf(button, "button_text"),
+		text = text,
+		shadow = textOf(button, "button_text_shadow"),
+		pulse = holder or text,
 		color = if button:IsA("ImageButton") then button.ImageColor3 else WHITE,
 		inactive = if typeof(inactive) == "Color3" then inactive else DEFAULT_INACTIVE_COLOR,
 	}
@@ -1292,6 +1122,21 @@ local function bindAction(button: Instance?)
 	end), "Disconnect")
 end
 
+local function bindCrate(button: Instance?)
+	if not button or not button:IsA("GuiButton") then
+		return
+	end
+	crateUi = bindPress(button)
+	button.Visible = false
+	janitor:Add(button.Activated:Connect(function()
+		local entry = entryById(selected[currentTab])
+		local offer = if entry then entry.info.crate else nil
+		if offer then
+			offer.run()
+		end
+	end), "Disconnect")
+end
+
 local function connectButton(frame: Instance, name: string, onClick: () -> ())
 	local button = child(frame, name)
 	if button and button:IsA("GuiButton") then
@@ -1328,6 +1173,7 @@ local function bind(): boolean
 	details = bindDetails(card)
 	upgrade = bindUpgrade(card)
 	bindAction(child(frame, "action_button"))
+	bindCrate(child(frame, "crate_button"))
 	bindTabs(child(frame, "tabs"))
 	for _, connection in WeaponView.FitSlices(frame) do
 		janitor:Add(connection, "Disconnect")
@@ -1363,6 +1209,18 @@ function WeaponsPanelController:Show(tab: string, id: string?)
 	if lobby then
 		lobby:OpenDesigned(PANEL_NAME)
 	end
+end
+
+function WeaponsPanelController:ShowWeapon(weaponId: string)
+	self:Show("Weapons", weaponId)
+end
+
+function WeaponsPanelController:ShowSkin(skinId: string)
+	self:Show("Tanks", skinId)
+end
+
+function WeaponsPanelController:ShowExplosion(explosionId: string)
+	self:Show("Explosions", explosionId)
 end
 
 -- The button under the picked card (EQUIP, UPGRADE, BUY...), for the lobby guide to point at.

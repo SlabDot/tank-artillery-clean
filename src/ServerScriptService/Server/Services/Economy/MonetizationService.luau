@@ -119,6 +119,12 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	for itemId, count in grant.Items or {} do
 		Loader.InventoryService:AddItem(player, itemId, count)
 	end
+	local weapon = grant.Weapon and WeaponConfig.Weapons[grant.Weapon]
+	if weapon and not Loader.InventoryService:GrantWeapon(player, weapon.id) then
+		local medals = tonumber(grant.WeaponDuplicateMedals) or 0
+		notify(player, `You already have {weapon.name}: +{medals} Medals instead`, "success")
+		Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate")
+	end
 	return true
 end
 

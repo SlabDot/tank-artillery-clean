@@ -131,5 +131,7 @@ Packet("MatchWaiting", Packet.Any) -- server -> client (match servers) { phase =
 Packet("StarterClaimed", Packet.Any) -- client -> server {} (the starter rolls were claimed; the first match's first turn waits for it)
 Packet("TutorialStep", Packet.Any) -- client -> server { step = "Drive" | "Aim" | "Weapon" | "Tanks" | "Weapons" | "Daily" } (a first-match hint or lobby guide step was done, for the onboarding funnel)
 Packet("FunnelStep", Packet.Any) -- client -> server { funnel, step } (a panel opened or a reward claimed; only FunnelConfig's client steps count)
+Packet("ClaimLevelReward", Packet.Any) -- client -> server { level } (claim one reached level's reward from the Level Rewards panel)
+Packet("ClaimAllLevelRewards", Packet.Any) -- client -> server {} (claim every reached, unclaimed level reward)
 
 return {}

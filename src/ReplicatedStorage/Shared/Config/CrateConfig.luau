@@ -261,9 +261,9 @@ local LEVEL_UP_DROPS: { Drop } = {
 	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 1, duplicateMedals = 10 },
 }
 
--- Won by beating the Rookie Bot a second time, opened in the lobby guide: always Dragon Sneeze.
+-- Won by beating the Rookie Bot the first time, opened in the lobby guide: always Popcorn Party.
 local VICTORY_DROPS: { Drop } = {
-	{ kind = "Weapon", id = "DragonSneeze", name = "Dragon Sneeze", weight = 1, duplicateXp = 250 },
+	{ kind = "Weapon", id = "PopcornParty", name = "Popcorn Party", weight = 1, duplicateXp = 250 },
 }
 
 -- The Training Chest, paid for finishing the lobby guide: exactly one Skin Crate's worth, which it then has them

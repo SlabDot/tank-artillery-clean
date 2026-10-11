@@ -164,12 +164,28 @@ end)
 -- StarterGui clones its ScreenGuis into PlayerGui as soon as the character/gui is
 -- ready, which can land mid-loading-screen and flash the HUD through.
 local hiddenGuis: { ScreenGui } = {}
+-- The screens the doors open on start loading their art as soon as they arrive, alongside the server and save waits.
+local revealFound: { Instance } = {}
+local revealCount = 0
+for _ in REVEAL_GUIS do
+	revealCount += 1
+end
+local revealArtLoaded = false
 
 local function hideIfOther(inst: Instance)
 	if inst == loadingGui then return end
 	if inst:IsA("ScreenGui") and inst.Enabled then
 		inst.Enabled = false
 		table.insert(hiddenGuis, inst)
+		if REVEAL_GUIS[inst.Name] then
+			table.insert(revealFound, inst)
+			if #revealFound == revealCount then
+				task.spawn(function()
+					pcall(function() ContentProvider:PreloadAsync(revealFound) end)
+					revealArtLoaded = true
+				end)
+			end
+		end
 	end
 end
 
@@ -594,13 +610,10 @@ task.spawn(function()
 
 	-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
 	setStage(0.7, 1, "PREPARING THE LOBBY")
-	local revealGuis: { Instance } = {}
-	for _, gui in ipairs(hiddenGuis) do
-		if REVEAL_GUIS[gui.Name] then
-			table.insert(revealGuis, gui)
-		end
+	local giveUp = os.clock() + ASSET_WAIT_SECONDS
+	while not revealArtLoaded and os.clock() < giveUp do
+		task.wait(0.05)
 	end
-	preloadWithin(revealGuis, ASSET_WAIT_SECONDS)
 
 	-- Everything's ready, but don't blink the screen away.
 	local remaining = MIN_SHOW_SECONDS - (os.clock() - shownAt)

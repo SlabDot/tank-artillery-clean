@@ -13,7 +13,7 @@
 	modified client could hold any of these endpoints down and make the SERVER do the
 	work — for everyone in the server, not just itself. The two that actually hurt:
 
-	  * `RequestFriendBoostData` → FriendBoostService:RecalculateAll(), which is an
+	  * `RequestFriendBoostData` → a full friend recount (FriendBoostService now only re-sends the count), once an
 	    O(players²) sweep of `Player:IsFriendsWith` WEB CALLS across every player on
 	    the server. At 20 players that is ~380 web calls per packet. Held down, it
 	    trips Roblox's engine-wide throttle on the friends API, every IsFriendsWith

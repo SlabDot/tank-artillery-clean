@@ -158,17 +158,27 @@ function LeaderboardService:GetTop(boardName: string, n: number?)
 	return results
 end
 
+-- Every player who ever reaches a board lands in these caches, so a long-lived server starts them over past this.
+local USER_CACHE_MAX = 500
+
 local nameCache: { [number]: string } = {}
+local nameCount = 0
 local function getUserName(userId: number): string
 	if nameCache[userId] then return nameCache[userId] end
 	local ok, name = pcall(function() return Players:GetNameFromUserIdAsync(userId) end)
 	local result = (ok and name) or ("Player " .. userId)
+	if nameCount >= USER_CACHE_MAX then
+		table.clear(nameCache)
+		nameCount = 0
+	end
 	nameCache[userId] = result
+	nameCount += 1
 	return result
 end
 
 -- GetUserThumbnailAsync yields and is rate limited, so the render loop must not call it per row.
 local iconCache: { [number]: string } = {}
+local iconCount = 0
 local function setIcon(iconFrame: Instance?, userId: number)
 	if not iconFrame then return end
 	local img = iconFrame:FindFirstChildWhichIsA("ImageLabel")
@@ -184,7 +194,14 @@ local function setIcon(iconFrame: Instance?, userId: number)
 	if ok and content then
 		img.Image = content
 		-- Only cache once Roblox reports the thumbnail is ready; otherwise retry next render.
-		if isReady ~= false then iconCache[userId] = content end
+		if isReady ~= false then
+			if iconCount >= USER_CACHE_MAX then
+				table.clear(iconCache)
+				iconCount = 0
+			end
+			iconCache[userId] = content
+			iconCount += 1
+		end
 	end
 end
 

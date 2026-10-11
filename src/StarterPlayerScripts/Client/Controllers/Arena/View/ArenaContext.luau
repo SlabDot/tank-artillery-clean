@@ -71,7 +71,8 @@ export type TankView = {
 }
 
 export type Turn = { userId: number, timer: TimerKit.Timer, wind: number, pregame: boolean }
-export type Drag = { input: InputObject, angle: number, power: number }
+-- `grab` is where the press landed and `handle` where the aim's own point was then, both in viewport pixels.
+export type Drag = { input: InputObject, angle: number, power: number, grab: Vector2, handle: Vector2 }
 
 local player = Players.LocalPlayer
 

@@ -2,6 +2,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local LevelConfig = require(ReplicatedStorage.Shared.Config.LevelConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -12,6 +14,9 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local LevelTrack = require(script.Parent:WaitForChild("LevelTrack"))
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
+
+local ClaimLevelReward = Packet("ClaimLevelReward")
+local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
 
 local PANEL_NAME = "LevelRewards"
 local GUI_NAME = "LobbyLevelRewards"
@@ -32,12 +37,16 @@ local FILL_SECONDS = 0.6
 local ENTRANCE_FILL_DELAY = 0.5
 local ENTRANCE_FILL_SECONDS = 0.9
 local BADGE_POP = 1.25
+local NEW_BADGE_POP = 1.6
+local CLAIM_SPACING = 0.3
+local CLAIM_SOUND_GAP = 0.25
 
 type RoadNode = { root: GuiObject, icon: ImageLabel?, level: TextLabel? }
 
 type HudProgress = {
 	plate: Instance?,
 	badge: GuiObject?,
+	newBadge: GuiObject?,
 	level: TextLabel?,
 	shownLevel: number?,
 	mask: UIGradient?,
@@ -51,6 +60,11 @@ local janitor = Janitor.new()
 local root: GuiObject? = nil
 local xpValue: NumberValue? = nil
 local hud: HudProgress = { road = {} }
+local claimAll: GuiButton? = nil
+local hint: GuiObject? = nil
+local nextClaimAt = 0
+local shownPending = 0
+local claimSoundAt = 0
 
 local function xp(): number
 	return if xpValue then xpValue.Value else 0
@@ -92,6 +106,44 @@ function LevelRewardsController:Close()
 	end
 end
 
+local function currentLevel(): number
+	return (PlayerLevel.FromXp(xp()))
+end
+
+-- Something reached is still waiting to be claimed.
+function LevelRewardsController:HasClaimable(): boolean
+	return #LevelTrack.Pending(currentLevel()) > 0
+end
+
+-- The HUD plate's "!" and the panel's CLAIM ALL follow what is waiting; CLAIM ALL takes the hint line's spot.
+local function paintClaims()
+	local waiting = LevelRewardsController:HasClaimable()
+	local badge = hud.newBadge
+	if badge then
+		if waiting and not badge.Visible then
+			UiMotion.Pop(badge, NEW_BADGE_POP)
+		end
+		badge.Visible = waiting
+	end
+	if claimAll then
+		claimAll.Visible = waiting
+	end
+	if hint then
+		hint.Visible = not waiting
+	end
+end
+
+-- The server drops claims closer together than its guard's gap, so quick taps on several cards are spaced out.
+local function sendClaim(send: () -> ())
+	local at = math.max(os.clock(), nextClaimAt)
+	nextClaimAt = at + CLAIM_SPACING
+	if at <= os.clock() then
+		send()
+	else
+		task.delay(at - os.clock(), send)
+	end
+end
+
 local function page(direction: number, button: Instance?)
 	if LevelTrack.Page(direction) then
 		Sfx.Play("UI_Pop")
@@ -121,6 +173,19 @@ local function bind(): boolean
 	connectButton(background:FindFirstChild("close"), function()
 		LobbyPanels.Close(PANEL_NAME)
 	end)
+	local hintText = background:FindFirstChild("hint_text")
+	hint = if hintText and hintText:IsA("GuiObject") then hintText else nil
+	local all = background:FindFirstChild("claim_all_button")
+	if all and all:IsA("GuiButton") then
+		claimAll = all
+		all.Visible = false
+		connectButton(all, function()
+			Sfx.Play("UI_Pop")
+			sendClaim(function()
+				ClaimAllLevelRewards:Fire({})
+			end)
+		end)
+	end
 	return true
 end
 
@@ -230,9 +295,14 @@ local function bindHud()
 			end
 		end
 		local badge = plate:FindFirstChild("level_badge")
+		local newBadge = plate:FindFirstChild("badge")
+		if newBadge and newBadge:IsA("GuiObject") then
+			newBadge.Visible = false
+		end
 		hud = {
 			plate = plate,
 			badge = if badge and badge:IsA("GuiObject") then badge else nil,
+			newBadge = if newBadge and newBadge:IsA("GuiObject") then newBadge else nil,
 			level = textIn(plate, "Number_label"),
 			mask = moving and moving:FindFirstChildOfClass("UIGradient"),
 			xpText = textIn(plate, "xp_text"),
@@ -250,6 +320,7 @@ local function bindHud()
 			UiMotion.Breathe(next.root)
 		end
 		paintHud()
+		paintClaims()
 		local player = Players.LocalPlayer
 		if player:GetAttribute(LOADING_ATTRIBUTE) ~= true then
 			player:GetAttributeChangedSignal(LOADING_ATTRIBUTE):Wait()
@@ -300,6 +371,43 @@ function LevelRewardsController:Start()
 	bindOpeners()
 	bindHud()
 	ClientReady.BindPlayerData(function(data: Folder)
+		task.spawn(function()
+			local folder = data:WaitForChild("ClaimedLevelRewards", 10)
+			if not folder then
+				return
+			end
+			LevelTrack.SetClaims(folder, function(level: number)
+				Sfx.Play("UI_Pop")
+				sendClaim(function()
+					ClaimLevelReward:Fire({ level = level })
+				end)
+			end)
+			local function changed()
+				local pending = #LevelTrack.Pending(currentLevel())
+				-- CLAIM ALL lands as one mark per level in the same moment: one sound for the lot.
+				if self:IsOpen() and pending < shownPending and os.clock() - claimSoundAt > CLAIM_SOUND_GAP then
+					claimSoundAt = os.clock()
+					Sfx.Play("Claim")
+				end
+				shownPending = pending
+				paintClaims()
+				if self:IsOpen() then
+					LevelTrack.Refresh(xp())
+				end
+			end
+			janitor:Add(folder.ChildAdded:Connect(function(mark)
+				if mark:IsA("BoolValue") then
+					janitor:Add(mark.Changed:Connect(changed), "Disconnect")
+				end
+				changed()
+			end), "Disconnect")
+			for _, mark in folder:GetChildren() do
+				if mark:IsA("BoolValue") then
+					janitor:Add(mark.Changed:Connect(changed), "Disconnect")
+				end
+			end
+			changed()
+		end)
 		local found = data:WaitForChild("Xp", 10)
 		if not found or not found:IsA("NumberValue") then
 			return
@@ -308,6 +416,8 @@ function LevelRewardsController:Start()
 		paintHud()
 		janitor:Add(found.Changed:Connect(function()
 			paintHud(true)
+			shownPending = #LevelTrack.Pending(currentLevel())
+			paintClaims()
 			if self:IsOpen() then
 				LevelTrack.Paint(found.Value, false)
 			end

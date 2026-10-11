@@ -26,6 +26,7 @@ local LeaveQueue = Packet("LeaveQueue")
 local StartPractice = Packet("StartPractice")
 local Notify = Packet("Notify")
 
+local IN_MATCH_ATTRIBUTE = "InMatch"
 local TICK_SECONDS = 0.5
 local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
@@ -261,10 +262,21 @@ local function standingInZone(player: Player, zones: { BasePart }): boolean
 	return false
 end
 
+-- Players in a match have no queue UI up; each gets a fresh snapshot the moment it ends (watchMatchExit).
 local function broadcast()
 	for _, player in Players:GetPlayers() do
-		QueueState:FireClient(player, snapshotFor(player))
+		if player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
+			QueueState:FireClient(player, snapshotFor(player))
+		end
 	end
+end
+
+local function watchMatchExit(player: Player)
+	player:GetAttributeChangedSignal(IN_MATCH_ATTRIBUTE):Connect(function()
+		if player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true and player.Parent then
+			QueueState:FireClient(player, snapshotFor(player))
+		end
+	end)
 end
 
 local function leftQueue(player: Player, reason: string)
@@ -673,6 +685,11 @@ function MatchmakingService:Start()
 		for _, player in Players:GetPlayers() do
 			rejoin(player)
 		end
+	end
+
+	Players.PlayerAdded:Connect(watchMatchExit)
+	for _, player in Players:GetPlayers() do
+		watchMatchExit(player)
 	end
 
 	Players.PlayerRemoving:Connect(function(player)

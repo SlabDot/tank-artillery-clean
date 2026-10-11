@@ -3,11 +3,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
+
+local ClaimLevelReward = Packet("ClaimLevelReward")
+local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
+local Notify = Packet("Notify")
+
+local CLAIMED_KEY = "ClaimedLevelRewards"
 
 export type Payout = {
 	-- Medals, the only currency.
@@ -89,14 +97,40 @@ local function grantAccountXp(player: Player, amount: number)
 	local before = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	Loader.DataManager:AdjustValue(player, "Xp", amount)
 	local after = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	-- Level rewards wait in the Level Rewards panel until claimed (claimLevel).
 	for level = before + 1, after do
 		GameEvents.AccountLevelUp:Fire(player, level)
-		local reward = RewardsConfig.LevelRewards[level]
-		local grants = reward and reward.grants
-		if grants and Loader.InventoryService then
-			Loader.InventoryService:Grant(player, grants, `Level:{level}`)
+	end
+end
+
+-- Pays one reached level's reward once; false when it is not reached, has nothing to pay, or was paid already.
+local function claimLevel(player: Player, level: number): boolean
+	local reward = RewardsConfig.LevelRewards[level]
+	local grants = reward and reward.grants
+	local data = Loader.DataManager
+	local claimed = data:GetValue(player, CLAIMED_KEY)
+	local reached = PlayerLevel.FromXp(tonumber(data:GetValue(player, "Xp")) or 0)
+	if not grants or type(claimed) ~= "table" or claimed[tostring(level)] or level > reached then
+		return false
+	end
+	-- Marked before granting, so a second request racing this one can never pay twice.
+	data:SetValue(player, `{CLAIMED_KEY}.{level}`, true)
+	if not Loader.InventoryService:Grant(player, grants, `Level:{level}`) then
+		data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
+		return false
+	end
+	return true
+end
+
+local function claimAll(player: Player): number
+	local reached = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	local count = 0
+	for level = 2, reached do
+		if claimLevel(player, level) then
+			count += 1
 		end
 	end
+	return count
 end
 
 local function addStat(player: Player, stat: string, amount: number)
@@ -105,8 +139,8 @@ local function addStat(player: Player, stat: string, amount: number)
 	end
 end
 
+-- Only this match's players: other matches on the server are still running and keep their ledgers.
 function RewardService:_open(players: { Player })
-	table.clear(ledgers)
 	for _, player in players do
 		ledgers[player] = { turns = 0, damage = 0, kills = 0, shots = 0, hits = 0, died = false }
 	end
@@ -175,6 +209,24 @@ end
 function RewardService:Init() end
 
 function RewardService:Start()
+	-- Claims are actions: every one is validated by claimLevel (reached, has grants, not yet claimed), so none is
+	-- dropped by a rate limit and a repeat can never pay twice.
+	ClaimLevelReward.OnServerEvent:Connect(function(player: Player, data: any)
+		local level = if type(data) == "table" then tonumber(data.level) else nil
+		if not level or level ~= math.floor(level) or not RewardsConfig.LevelRewards[level] then
+			return
+		end
+		if claimLevel(player, level) then
+			Notify:FireClient(player, { text = `Level {level} reward claimed!`, kind = "success" })
+		end
+	end)
+	ClaimAllLevelRewards.OnServerEvent:Connect(function(player: Player)
+		local count = claimAll(player)
+		if count > 0 then
+			Notify:FireClient(player, { text = `{count} level reward{if count == 1 then "" else "s"} claimed!`, kind = "success" })
+		end
+	end)
+
 	GameEvents.RoundStarted:Connect(function(_matchId: number, players: { Player })
 		self:_open(players)
 	end)

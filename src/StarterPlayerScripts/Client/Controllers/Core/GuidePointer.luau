@@ -3,7 +3,6 @@
 -- target and, for a HUD control, the rest of the screen dims to grey around a clear hole over it. A target is a HUD
 -- control or a spot on screen (a tank in the arena). The pieces are authored in the guide's ScreenGui (`Overlay`
 -- with `Top`/`Bottom`/`Left`/`Right`, and `highlight`); this only places and animates them.
-local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -34,13 +33,10 @@ export type Pointer = {
 
 local GuidePointer = {}
 
-local function insetFor(object: GuiObject, screen: ScreenGui): Vector2
-	local owner = object:FindFirstAncestorOfClass("ScreenGui")
-	if owner and owner.IgnoreGuiInset == screen.IgnoreGuiInset then
-		return Vector2.zero
-	end
-	local inset = GuiService:GetGuiInset()
-	return if screen.IgnoreGuiInset then inset else -inset
+-- AbsolutePosition is measured from below the Roblox top bar on every ScreenGui, while a screen that ignores the
+-- inset places its children from the very top; the screen's own AbsolutePosition is that difference.
+local function onScreen(object: GuiObject, screen: ScreenGui): Vector2
+	return object.AbsolutePosition - screen.AbsolutePosition
 end
 
 local function setDim(pointer: Pointer, on: boolean)
@@ -91,7 +87,7 @@ local function step(pointer: Pointer)
 			hide(pointer)
 			return
 		end
-		origin = object.AbsolutePosition + insetFor(object, pointer.screen)
+		origin = onScreen(object, pointer.screen)
 		size = object.AbsoluteSize
 	else
 		local point = (target :: () -> Vector2?)()

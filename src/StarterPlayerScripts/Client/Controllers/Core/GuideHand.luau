@@ -3,7 +3,6 @@
 -- button and taps it, or presses and drags along a path, over and over. The pieces are authored in the guide's
 -- ScreenGui: `hand` (an ImageLabel with a UIScale, its two images in the `Mouse` and `Touch` attributes and where
 -- each one's tip sits in `MouseTip` and `TouchTip`) and `hand_ripple` (the ring a tap leaves). This only moves them.
-local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 
 local InputMode = require(script.Parent:WaitForChild("InputMode"))
@@ -24,7 +23,7 @@ local DRAG_FADE = 2.2
 local TAP_FROM = Vector2.new(70, 80)
 local PRESS_SCALE = 0.82
 local RIPPLE_SECONDS = 0.45
-local RIPPLE_FROM, RIPPLE_TO = 18, 90
+local RIPPLE_FROM, RIPPLE_TO = 24, 120
 
 export type Point = GuiObject | () -> Vector2?
 export type Hand = {
@@ -51,13 +50,8 @@ local function resolve(point: Point, screen: ScreenGui): Vector2?
 	if not object.Parent or not object.Visible or object.AbsoluteSize.X <= 0 then
 		return nil
 	end
-	local center = object.AbsolutePosition + object.AbsoluteSize / 2
-	local owner = object:FindFirstAncestorOfClass("ScreenGui")
-	if owner and owner.IgnoreGuiInset ~= screen.IgnoreGuiInset then
-		local inset = GuiService:GetGuiInset()
-		center += if screen.IgnoreGuiInset then inset else -inset
-	end
-	return center
+	-- AbsolutePosition is measured from below the Roblox top bar; the guide screen's own AbsolutePosition offsets it.
+	return object.AbsolutePosition - screen.AbsolutePosition + object.AbsoluteSize / 2
 end
 
 local function dress(hand: Hand)

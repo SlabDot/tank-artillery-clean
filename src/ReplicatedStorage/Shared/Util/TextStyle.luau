@@ -15,6 +15,14 @@ end
 
 function TextStyle.Gradient(name: string): ColorSequence
 	local style = styleOf(name)
+	local stops = style.stops
+	if stops then
+		local keys = {}
+		for _, stop in stops do
+			table.insert(keys, ColorSequenceKeypoint.new(stop.at, stop.color))
+		end
+		return ColorSequence.new(keys)
+	end
 	return ColorSequence.new({
 		ColorSequenceKeypoint.new(0, style.top),
 		ColorSequenceKeypoint.new(TextStyleConfig.MidPoint, style.mid),
@@ -58,7 +66,7 @@ function TextStyle.Apply(label: TextLabel, name: string)
 	end
 	local paint = gradient :: UIGradient
 	paint.Color = TextStyle.Gradient(name)
-	paint.Rotation = 90
+	paint.Rotation = styleOf(name).rotation or 90
 	local stroke = label:FindFirstChildOfClass("UIStroke")
 	if stroke then
 		stroke.Color = TextStyle.Stroke(name)

@@ -158,6 +158,11 @@ function UiFocus.IsFocused(): boolean
 	return focused
 end
 
+-- True while `key` holds focus (one particular panel or popup rather than any).
+function UiFocus.Holds(key: string): boolean
+	return holders[key] ~= nil
+end
+
 -- Runs `callback` now, or once the last panel closes and the HUD starts sliding back.
 function UiFocus.WhenClear(callback: () -> ())
 	if not focused and next(holders) == nil then

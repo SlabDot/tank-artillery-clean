@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local LevelConfig = require(ReplicatedStorage.Shared.Config.LevelConfig)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local LevelUnlocks = require(ReplicatedStorage.Shared.Util.LevelUnlocks)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
@@ -19,10 +20,16 @@ local FALLBACK_REACHED = Color3.fromRGB(255, 206, 64)
 local FALLBACK_NEXT = Color3.new(1, 1, 1)
 local FALLBACK_LOCKED = Color3.fromRGB(120, 126, 140)
 local LOCKED_ICON_FADE = 0.45
--- The next reward swells and settles over and over, once the cards have popped in.
-local NEXT_PULSE_SCALE = 1.08
-local NEXT_PULSE_SECONDS = 0.7
-local NEXT_PULSE_DELAY = 0.45
+local CLAIMED_ICON_FADE = 0.5
+-- A claimed card keeps the reached colour, darkened like an owned shop card.
+local CLAIMED_SHADE = 0.55
+-- A reward waiting to be claimed swells and settles over and over, once the cards have popped in.
+local PULSE_SCALE = 1.05
+local PULSE_SECONDS = 0.7
+local PULSE_DELAY = 0.45
+local CLAIM_POP = 1.2
+-- A second tap on the same card inside this window is the same claim, still on its way.
+local ASK_SECONDS = 1.5
 
 export type Reward = { name: string, image: string }
 
@@ -34,7 +41,14 @@ type Slot = {
 	check: GuiObject?,
 	outline: UIStroke?,
 	name: TextLabel?,
+	nameShadow: TextLabel?,
 	level: TextLabel?,
+	levelShadow: TextLabel?,
+	claim: GuiButton?,
+	hit: GuiButton?,
+	glow: GuiObject?,
+	shown: number,
+	waiting: boolean,
 }
 
 type NextCard = {
@@ -52,10 +66,41 @@ local grid: GuiObject? = nil
 local pageText: TextLabel? = nil
 local slots: { Slot } = {}
 local nextCard: NextCard? = nil
-local pulse: Tween? = nil
+local pulses: { Tween } = {}
 local pulseToken = 0
 local shownXp = 0
 local first = 1
+local claimed: Instance? = nil
+local onClaim: ((level: number) -> ())? = nil
+local asked: { [number]: number } = {}
+
+-- A reached level's reward waits for the player to claim it; pure unlocks (no grants) come with the level.
+-- Nothing counts until the claimed marks have arrived, so a joining player never sees every level as waiting.
+function LevelTrack.Claimable(level: number, current: number): boolean
+	local reward = RewardsConfig.LevelRewards[level]
+	if not claimed or level > current or not reward or not reward.grants or #reward.grants == 0 then
+		return false
+	end
+	local mark = claimed and claimed:FindFirstChild(tostring(level))
+	return not (mark and mark:IsA("BoolValue") and mark.Value)
+end
+
+-- Every claimable level up to `current`, lowest first.
+function LevelTrack.Pending(current: number): { number }
+	local list = {}
+	for level = 1, math.min(current, LevelConfig.MaxLevel) do
+		if LevelTrack.Claimable(level, current) then
+			table.insert(list, level)
+		end
+	end
+	return list
+end
+
+-- `folder` is PlayerData.ClaimedLevelRewards; `claim` asks the server for one level's reward.
+function LevelTrack.SetClaims(folder: Instance, claim: (level: number) -> ())
+	claimed = folder
+	onClaim = claim
+end
 
 local function iconAttribute(key: string): string
 	local art = grid and (grid:GetAttribute(`Icon_{key}`) or grid:GetAttribute("Icon_Default"))
@@ -105,6 +150,11 @@ local function guiChild(parent: Instance, name: string): GuiObject?
 	return if found and found:IsA("GuiObject") then found else nil
 end
 
+local function buttonChild(parent: Instance, name: string): GuiButton?
+	local found = parent:FindFirstChild(name)
+	return if found and found:IsA("GuiButton") then found else nil
+end
+
 local function bindNext(background: Instance)
 	local card = background:FindFirstChild(NEXT_NAME)
 	if not card then
@@ -142,7 +192,7 @@ function LevelTrack.Bind(background: Instance)
 	end)
 	for _, slot in list do
 		local icon = slot:FindFirstChild("icon")
-		table.insert(slots, {
+		local entry: Slot = {
 			root = slot,
 			scale = slot:FindFirstChildOfClass("UIScale"),
 			icon = if icon and icon:IsA("ImageLabel") then icon else nil,
@@ -150,49 +200,97 @@ function LevelTrack.Bind(background: Instance)
 			check = guiChild(slot, "check"),
 			outline = slot:FindFirstChildOfClass("UIStroke"),
 			name = textChild(slot, "name"),
+			nameShadow = textChild(slot, "name_shadow"),
 			level = textChild(slot, "level"),
-		})
+			levelShadow = textChild(slot, "level_shadow"),
+			claim = buttonChild(slot, "claim_button"),
+			hit = buttonChild(slot, "hit_button"),
+			glow = guiChild(slot, "glow"),
+			shown = 0,
+			waiting = false,
+		}
+		table.insert(slots, entry)
+		local function claim()
+			local level = entry.shown
+			local last = asked[level]
+			if not onClaim or not entry.waiting or (last and os.clock() - last < ASK_SECONDS) then
+				return
+			end
+			asked[level] = os.clock()
+			onClaim(level)
+		end
+		if entry.claim then
+			UiMotion.Button(entry.claim)
+			entry.claim.Activated:Connect(claim)
+		end
+		-- The whole card claims too, so the tap target is never just the pill.
+		if entry.hit then
+			entry.hit.Activated:Connect(claim)
+		end
 	end
 end
 
 local function paintSlot(slot: Slot, level: number, current: number)
 	local reward = LevelTrack.RewardAt(level)
 	local reached, upNext = level <= current, level == current + 1
+	local waiting = LevelTrack.Claimable(level, current)
+	local done = reached and not waiting
+	slot.shown = level
+	slot.waiting = waiting
 	local root = slot.root
 	if root:IsA("ImageLabel") then
-		root.ImageColor3 = if reached
-			then colorAttribute("ReachedColor", FALLBACK_REACHED)
+		local reachedColor = colorAttribute("ReachedColor", FALLBACK_REACHED)
+		root.ImageColor3 = if done
+			then colorAttribute("ClaimedColor", reachedColor:Lerp(Color3.new(0, 0, 0), CLAIMED_SHADE))
+			elseif reached then reachedColor
 			elseif upNext then colorAttribute("NextColor", FALLBACK_NEXT)
 			else colorAttribute("LockedColor", FALLBACK_LOCKED)
 	end
 	if slot.icon then
 		slot.icon.Image = reward.image
-		slot.icon.ImageTransparency = if reached or upNext then 0 else LOCKED_ICON_FADE
+		slot.icon.ImageTransparency = if done
+			then CLAIMED_ICON_FADE
+			elseif reached or upNext then 0
+			else LOCKED_ICON_FADE
 	end
 	if slot.lock then
 		slot.lock.Visible = not reached and not upNext
 	end
 	if slot.check then
-		slot.check.Visible = reached
+		slot.check.Visible = done
+	end
+	if slot.glow then
+		slot.glow.Visible = waiting
+	end
+	if slot.claim then
+		slot.claim.Visible = waiting
+	end
+	if slot.hit then
+		slot.hit.Visible = waiting
 	end
 	if slot.outline then
-		slot.outline.Enabled = upNext
+		slot.outline.Enabled = waiting
 	end
-	if slot.name then
-		slot.name.Text = string.upper(reward.name)
+	-- The CLAIM pill takes the name's place on a waiting card.
+	for _, label in { slot.name, slot.nameShadow } do
+		if label then
+			label.Visible = not waiting
+			label.Text = string.upper(reward.name)
+		end
 	end
-	if slot.level then
-		slot.level.Text = `LV {level}`
+	for _, label in { slot.level, slot.levelShadow } do
+		if label then
+			label.Text = `LV {level}`
+		end
 	end
 end
 
 local function stopPulse()
 	pulseToken += 1
-	local playing = pulse
-	if playing then
+	for _, playing in pulses do
 		playing:Cancel()
-		pulse = nil
 	end
+	table.clear(pulses)
 	for _, slot in slots do
 		if slot.scale then
 			slot.scale.Scale = 1
@@ -210,10 +308,10 @@ local function pulseSlot(slot: Slot, delay: number)
 		if pulseToken ~= token then
 			return
 		end
-		local info = TweenInfo.new(NEXT_PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local tween = TweenService:Create(scale, info, { Scale = NEXT_PULSE_SCALE })
+		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		local tween = TweenService:Create(scale, info, { Scale = PULSE_SCALE })
 		tween:Play()
-		pulse = tween
+		table.insert(pulses, tween)
 	end)
 end
 
@@ -264,9 +362,12 @@ local function paintPage(animate: boolean)
 	stopPulse()
 	for index, slot in slots do
 		local level = first + index - 1
+		local was = slot.shown == level and slot.waiting
 		paintSlot(slot, level, current)
-		if level == current + 1 then
-			pulseSlot(slot, if animate then NEXT_PULSE_DELAY else 0)
+		if slot.waiting then
+			pulseSlot(slot, if animate then PULSE_DELAY else 0)
+		elseif was then
+			UiMotion.Pop(slot.root, CLAIM_POP)
 		end
 	end
 	if pageText then
@@ -286,7 +387,7 @@ local function lastFirst(): number
 	return math.max(1, LevelConfig.MaxLevel - #slots + 1)
 end
 
--- Opens on the page holding the player's next level.
+-- Opens on the page holding the oldest reward still to claim, else the player's next level.
 function LevelTrack.Paint(xp: number, animate: boolean)
 	if #slots == 0 then
 		return
@@ -294,8 +395,18 @@ function LevelTrack.Paint(xp: number, animate: boolean)
 	shownXp = xp
 	local current = PlayerLevel.FromXp(xp)
 	paintNext(xp, current, animate)
-	first = math.clamp(math.floor(current / #slots) * #slots + 1, 1, lastFirst())
+	local focus = LevelTrack.Pending(current)[1] or current + 1
+	first = math.clamp(math.floor((focus - 1) / #slots) * #slots + 1, 1, lastFirst())
 	paintPage(animate)
+end
+
+-- Repaints the page in place after a claim, keeping the page the player is on.
+function LevelTrack.Refresh(xp: number)
+	if #slots == 0 then
+		return
+	end
+	shownXp = xp
+	paintPage(false)
 end
 
 -- Pages a whole grid of levels left (-1) or right (1). False at either end.

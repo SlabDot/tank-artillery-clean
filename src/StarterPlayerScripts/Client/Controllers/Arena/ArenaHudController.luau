@@ -1,7 +1,9 @@
 --!strict
 local ContentProvider = game:GetService("ContentProvider")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -23,7 +25,7 @@ local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("
 local MATCH_GUI = "MatchHud"
 local INVENTORY_GUI = "MatchWeaponGrid"
 local CONFIRM_GUI = "MatchLeaveConfirm"
--- Loaded while the player is still in the lobby, so match screens never appear with their art missing.
+-- Loaded in the lobby once the loading screen is gone, so match screens never appear with their art missing.
 local PRELOAD_GUIS = {
 	"MatchHud",
 	"MatchWeaponGrid",
@@ -38,6 +40,11 @@ local PRELOAD_GUIS = {
 	"MatchResults",
 }
 local MATCH_ROOT = "HUD_1"
+-- The top of the HUD hugs the screen edge unless it would sit under Roblox's own top-bar buttons; then it drops
+-- just below them. Each listed frame's authored `TopFit` UIPadding takes the drop.
+local TOP_FRAMES = { "Container_Up", "Button_Container" }
+local TOP_FIT = "TopFit"
+local TOP_GAP = 4
 
 export type TankRow = HudTypes.TankRow
 export type View = HudTypes.View
@@ -106,7 +113,7 @@ function ArenaHudController:Update(view: View)
 		return
 	end
 	HudTop.PaintTurn(view)
-	HudPlayers.Sync(view.rows)
+	HudPlayers.Sync(view.rows, view.meUserId)
 	HudPlayers.Paint(view.rows, view.meUserId)
 	paintPresence(view)
 	local canAct = view.myTurn and view.alive
@@ -160,7 +167,50 @@ local function bindMatchHud(): boolean
 	return true
 end
 
+-- True when `frame`'s visible children all sit inside Roblox's free strip of the top bar.
+local function clearOfTopbar(frame: GuiObject, inset: Rect): boolean
+	for _, child in frame:GetChildren() do
+		if child:IsA("GuiObject") and child.Visible then
+			local left, right = child.AbsolutePosition.X, child.AbsolutePosition.X + child.AbsoluteSize.X
+			if left < inset.Min.X or right > inset.Max.X then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function fitTop(root: Instance)
+	local inset = GuiService.TopbarInset
+	for _, name in TOP_FRAMES do
+		local frame = root:FindFirstChild(name)
+		local padding = frame and frame:FindFirstChild(TOP_FIT)
+		if frame and frame:IsA("GuiObject") and padding and padding:IsA("UIPadding") then
+			local clear = inset.Height <= 0 or clearOfTopbar(frame, inset)
+			padding.PaddingTop = UDim.new(0, if clear then TOP_GAP else inset.Max.Y + TOP_GAP)
+		end
+	end
+end
+
+local function watchTop(root: Instance)
+	local function refit()
+		fitTop(root)
+	end
+	janitor:Add(GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(refit), "Disconnect")
+	local function watchCamera()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			janitor:Add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(refit), "Disconnect", "TopViewport")
+		end
+		refit()
+	end
+	janitor:Add(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera), "Disconnect")
+	watchCamera()
+end
+
+-- Waits out the loading screen, so the lobby's own art loads first.
 local function preload(playerGui: Instance)
+	ClientReady.WaitForLoadingDone()
 	local guis = {}
 	for _, name in PRELOAD_GUIS do
 		local gui = playerGui:FindFirstChild(name)
@@ -185,6 +235,10 @@ function ArenaHudController:Start()
 	HudState.root = HudState.matchRoot
 
 	HudScale.Watch(janitor)
+	local matchRoot = HudState.matchRoot
+	if matchRoot then
+		watchTop(matchRoot)
+	end
 	task.spawn(preload, Players.LocalPlayer:WaitForChild("PlayerGui"))
 end
 

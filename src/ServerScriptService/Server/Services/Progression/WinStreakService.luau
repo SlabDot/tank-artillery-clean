@@ -26,7 +26,10 @@ local WinStreakService = {}
 local log = Log.new("WinStreakService")
 local store: OrderedDataStore? = nil
 local storeRows: { Entry } = {}
+-- Everyone who ever reaches the board lands here, so a long-lived server starts it over past this.
+local NAME_CACHE_MAX = 500
 local nameCache: { [number]: string } = {}
+local nameCount = 0
 local bestCache: { [Player]: number } = {}
 local dirty: { [Player]: boolean } = {}
 -- Each running match's players and the streak each brought in; a team match also waits for its winning side.
@@ -42,7 +45,12 @@ local function getUserName(userId: number): string
 		return Players:GetNameFromUserIdAsync(userId)
 	end)
 	local result = if ok and type(name) == "string" then name else `Player {userId}`
+	if nameCount >= NAME_CACHE_MAX then
+		table.clear(nameCache)
+		nameCount = 0
+	end
 	nameCache[userId] = result
+	nameCount += 1
 	return result
 end
 

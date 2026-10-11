@@ -1,10 +1,10 @@
 --!strict
 -- Walks a new player through the lobby after their first match, one step of FirstMatchConfig.LobbyFlow at a time:
--- open the level-up crate, equip its skin, the level road, beat the Rookie Bot again, open the victory crate,
--- upgrade its weapon, open the medal bag and buy a crate with it, the daily reward, then PLAY. The server names the
--- current step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks
--- up where they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as
--- STEP n of the flow and ends on NICE!.
+-- open the level-up crate, equip its skin, the level road, open the victory crate and upgrade its weapon, beat the
+-- Rookie Bot again with it, open the Training Chest and buy a crate with it, then PLAY. The server names the current
+-- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
+-- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
+-- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -40,7 +40,7 @@ local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
 local PARTY_GUI = "LobbyParty"
 local INVITE_BUTTON = "invite_button"
--- Steps up to PLAY are counted (STEP n/7); the invite comes a match later.
+-- Steps up to PLAY are counted; the invite comes a match later.
 local COUNTED_STEPS = table.find(FirstMatchConfig.LobbyFlow, "Play") or #FirstMatchConfig.LobbyFlow
 local TANKS_BUTTON = "customize_button"
 local WEAPONS_BUTTON = "weapons_button"
@@ -107,15 +107,16 @@ local function place()
 		return
 	end
 	local root = view.root
-	if LobbyPanels.Current() == nil then
-		root.AnchorPoint, root.Position = view.homeAnchor, view.home
-		return
-	end
+	-- Next to whatever is ringed, so on a small screen it never lands on the top bar or the medal counter.
 	local hole = pointer and pointer.hole
 	local screen = pointer and pointer.screen.AbsoluteSize
 	if not hole or not screen then
-		root.AnchorPoint = Vector2.new(0.5, 1)
-		root.Position = UDim2.fromScale(0.5, CALLOUT_BOTTOM)
+		if LobbyPanels.Current() == nil then
+			root.AnchorPoint, root.Position = view.homeAnchor, view.home
+		else
+			root.AnchorPoint = Vector2.new(0.5, 1)
+			root.Position = UDim2.fromScale(0.5, CALLOUT_BOTTOM)
+		end
 		return
 	end
 	local size = root.AbsoluteSize
@@ -127,6 +128,17 @@ local function place()
 	else
 		root.AnchorPoint = Vector2.new(0.5, 0)
 		root.Position = UDim2.fromOffset(x, hole.Max.Y + gap)
+	end
+end
+
+-- Writes a hint label and its `<name>_shadow` copy (the headline drop shadow, docs/UI_STYLE.md) together.
+local function setText(label: TextLabel, text: string, visible: boolean)
+	label.Text = text
+	label.Visible = visible
+	local shadow = label.Parent and label.Parent:FindFirstChild(`{label.Name}_shadow`)
+	if shadow and shadow:IsA("TextLabel") then
+		shadow.Text = text
+		shadow.Visible = visible
 	end
 end
 
@@ -157,13 +169,12 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 		return
 	end
 	local changed = view.title.Text ~= hint.title or not view.root.Visible
-	view.title.Text = hint.title
-	view.keys.Text = (if InputMode.IsGamepad() then hint.pad else nil) or hint.keys or ""
-	view.keys.Visible = view.keys.Text ~= ""
+	setText(view.title, hint.title, true)
+	local keys = (if InputMode.IsGamepad() then hint.pad else nil) or hint.keys or ""
+	setText(view.keys, keys, keys ~= "")
 	if view.step then
 		local counted = number ~= nil and number <= COUNTED_STEPS
-		view.step.Visible = counted
-		view.step.Text = if counted then `STEP {number}/{COUNTED_STEPS}` else ""
+		setText(view.step, if counted then `STEP {number}/{COUNTED_STEPS}` else "", counted)
 	end
 	view.root.Visible = true
 	place()
@@ -502,6 +513,11 @@ local function bind(): boolean
 	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
 	RunService.RenderStepped:Connect(place)
 	return true
+end
+
+-- True while a guide hint is on screen.
+function LobbyGuideController:IsShowing(): boolean
+	return parts ~= nil and parts.root.Visible
 end
 
 -- Called by the lobby's PLAY button first; true when the guide has taken the press.

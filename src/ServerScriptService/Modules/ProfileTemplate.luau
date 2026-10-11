@@ -8,7 +8,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 
 return {
 	-- 2: Coins (Currency, TotalCurrency) merged into Medals; DataManager migrates older saves.
-	SchemaVersion = 2,
+	SchemaVersion = 3,
 
 	-- { [classId] = true }. Standard is the free starting tank; ClassService equips it on a fresh profile.
 	OwnedClasses = { Standard = true },
@@ -42,6 +42,8 @@ return {
 	-- Account XP from matches. Shared/Util/PlayerLevel turns it into the level that unlocks weapons.
 	Xp = 0,
 	TotalXp = 0,
+	-- { [tostring(level)] = true } for each level reward claimed by hand from the Level Rewards panel.
+	ClaimedLevelRewards = {},
 	-- Premium currency (bought with Robux or earned from rewards) and keys (open reward crates).
 	Medals = 0,
 	TotalMedals = 0,

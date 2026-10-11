@@ -293,6 +293,9 @@ function LevelRewardsController:Start()
 		close = function()
 			self:Close()
 		end,
+		tabs = function(step: number)
+			page(step)
+		end,
 	})
 	bindOpeners()
 	bindHud()

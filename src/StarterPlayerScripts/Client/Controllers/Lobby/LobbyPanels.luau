@@ -1,21 +1,29 @@
 --!strict
 -- Keeps one authored lobby panel open at a time. Each panel controller registers how it opens and
 -- closes; the lobby HUD buttons and the panels themselves go through Open/Close here.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Signal = require(ReplicatedStorage.Packages.Signal)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 -- `root` returns the panel's frame, which then pops in and out and gets button feedback; a full-screen panel gives
 -- `slides` instead, and its parts slide in and out from their edges. A `sharp` panel leaves the world unblurred, for
--- panels that show the lobby tank beside them.
+-- panels that show the lobby tank beside them. `tabs` moves to the next (1) or previous (-1) tab or page, for a
+-- gamepad's bumpers.
 export type Panel = {
 	open: () -> (),
 	close: () -> (),
 	root: (() -> GuiObject?)?,
 	slides: (() -> { UiMotion.Slide })?,
 	sharp: boolean?,
+	tabs: ((step: number) -> ())?,
 }
 
 local LobbyPanels = {}
+
+-- Fires with the open panel's name (nil once none is) whenever that changes.
+LobbyPanels.Changed = Signal.new()
 
 local panels: { [string]: Panel } = {}
 local animated: { [GuiObject]: boolean } = setmetatable({} :: any, { __mode = "k" })
@@ -58,6 +66,7 @@ function LobbyPanels.Open(name: string)
 			UiMotion.Open(frame)
 		end
 	end
+	LobbyPanels.Changed:Fire(name)
 end
 
 -- The HUD only slides back once the panel has finished closing, so the two never move at once.
@@ -66,6 +75,7 @@ function LobbyPanels.Close(name: string?)
 	local panel = if target then panels[target] else nil
 	if target == current then
 		current = nil
+		LobbyPanels.Changed:Fire(nil)
 	end
 	if not target then
 		return
@@ -100,6 +110,38 @@ end
 
 function LobbyPanels.Current(): string?
 	return current
+end
+
+-- Moves the open panel to its next or previous tab; false when it has none.
+function LobbyPanels.StepTabs(step: number): boolean
+	local panel = if current then panels[current] else nil
+	local tabs = panel and panel.tabs
+	if not tabs then
+		return false
+	end
+	tabs(step)
+	return true
+end
+
+-- The id `step` places after `current` in `ids`, wrapping round and skipping any `usable` turns down.
+function LobbyPanels.Step(ids: { string }, current: string, step: number, usable: ((string) -> boolean)?): string
+	local list = {}
+	for _, id in ids do
+		if not usable or usable(id) then
+			table.insert(list, id)
+		end
+	end
+	if #list == 0 then
+		return current
+	end
+	local index = table.find(list, current) or 1
+	return list[(index - 1 + step) % #list + 1]
+end
+
+-- The open panel's frame, if it has one.
+function LobbyPanels.CurrentRoot(): GuiObject?
+	local panel = if current then panels[current] else nil
+	return if panel then frameOf(panel) else nil
 end
 
 -- Tucks the open panel away (or brings it back) without closing it, for a full-screen moment drawn over it.

@@ -5,7 +5,6 @@
 -- lobby guide sends them to only shows what winning it pays.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 require(ReplicatedStorage.Shared.PacketSync)
@@ -16,6 +15,7 @@ local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfi
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
@@ -72,8 +72,14 @@ local driveFrom: number? = nil
 local aimFrom: { angle: number, power: number }? = nil
 local weaponFrom: string? = nil
 
+local function hintText(hint: FirstMatchConfig.Hint): string
+	local mode = InputMode.Get()
+	local text = if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil
+	return text or hint.keys or ""
+end
+
 local function touchOnly(): boolean
-	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	return InputMode.IsTouch()
 end
 
 -- The player's own tank on screen, where aiming and driving start.
@@ -122,10 +128,15 @@ local function hudButton(path: string): GuiObject?
 	return if node and node:IsA("GuiObject") then node else nil
 end
 
--- Acts the hint out: drag to aim, tap a button (or, on touch, the drive arrow); driving by keys needs no hand.
+-- Acts the hint out: drag to aim, tap a button (or, on touch, the drive arrow); driving by keys needs no hand, and
+-- a gamepad has its hint text instead.
 local function gesture(name: string?)
 	local view = hand
 	if not view then
+		return
+	end
+	if InputMode.IsGamepad() then
+		GuideHand.Stop(view)
 		return
 	end
 	local target = if name == "Drive" and touchOnly() then hudButton(TOUCH_DRIVE)
@@ -156,7 +167,7 @@ local function show(name: string?)
 		return
 	end
 	view.title.Text = hint.title
-	view.keys.Text = if touchOnly() and hint.touch then hint.touch else hint.keys or ""
+	view.keys.Text = hintText(hint)
 	view.keys.Visible = view.keys.Text ~= ""
 	local number = COUNTED[name]
 	if view.step then

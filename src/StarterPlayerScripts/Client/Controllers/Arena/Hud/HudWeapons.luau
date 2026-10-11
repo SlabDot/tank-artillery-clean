@@ -374,6 +374,8 @@ function HudWeapons.Bind(gui: Instance)
 	local dismiss: TextButton = UiTheme.New("TextButton", {
 		Name = "Dismiss",
 		Text = "",
+		-- Screen-sized: a gamepad's selection landing here would close the grid on A.
+		Selectable = false,
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		Visible = false,

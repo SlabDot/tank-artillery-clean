@@ -696,6 +696,16 @@ function QuestController:Start()
 		close = function()
 			self:Close()
 		end,
+		tabs = function(step: number)
+			local ids, shown = {}, {}
+			for _, tab in tabs do
+				table.insert(ids, tab.board)
+				shown[tab.board] = tab.button.Visible
+			end
+			self:SelectBoard(LobbyPanels.Step(ids, selected, step, function(board)
+				return shown[board]
+			end))
+		end,
 	})
 	janitor:Add(task.spawn(function()
 		while true do

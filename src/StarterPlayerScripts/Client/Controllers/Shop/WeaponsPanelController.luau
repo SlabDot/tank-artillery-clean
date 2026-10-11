@@ -20,6 +20,7 @@ local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
+local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
 local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
@@ -643,6 +644,19 @@ local function bindCard(card: GuiObject, entry: Entry)
 			setHovered(nil)
 		end
 	end), "Disconnect")
+	-- A gamepad picks a card with A on its selection; mouse and touch go through the press below, which tells a tap
+	-- from a drag along the strip.
+	if card:IsA("GuiButton") then
+		stripJanitor:Add(card.Activated:Connect(function()
+			local current = entryById(id)
+			if current and InputMode.IsGamepad() then
+				onCardClicked(current)
+			end
+		end), "Disconnect")
+		stripJanitor:Add(card.SelectionGained:Connect(function()
+			setHovered(id)
+		end), "Disconnect")
+	end
 	local pressedAt: Vector3? = nil
 	stripJanitor:Add(card.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
@@ -1395,6 +1409,19 @@ function WeaponsPanelController:Start()
 		slides = slides,
 		-- The weapon range plays in the world in the middle of the screen, so the world stays unblurred.
 		sharp = true,
+		tabs = function(step: number)
+			local ids, shown = {}, {}
+			for _, tab in tabs do
+				table.insert(ids, tab.id)
+				shown[tab.id] = tab.button.Visible
+			end
+			local nextTab = LobbyPanels.Step(ids, currentTab, step, function(id)
+				return shown[id]
+			end)
+			if nextTab ~= currentTab then
+				selectTab(nextTab)
+			end
+		end,
 	})
 end
 

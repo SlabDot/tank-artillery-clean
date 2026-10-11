@@ -845,6 +845,14 @@ local function bindPanel(gui: Instance)
 			rows:Cleanup()
 			slotTiles:Cleanup()
 		end,
+		tabs = function(step: number)
+			local nextTab = LobbyPanels.Step({ LOBBY_TAB, FRIENDS_TAB }, tab, step)
+			if nextTab ~= tab then
+				tab = nextTab
+				paintPanel()
+				UiMotion.StaggerChildren(list)
+			end
+		end,
 		root = function()
 			return root
 		end,

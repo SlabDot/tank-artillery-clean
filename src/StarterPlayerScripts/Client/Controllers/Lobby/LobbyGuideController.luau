@@ -17,6 +17,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
@@ -139,13 +140,17 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	if pointer then
 		GuidePointer.Show(pointer, if hint then target else nil, true)
 	end
-	-- Every lobby step is a tap on what it rings.
+	-- Every lobby step is a tap on what it rings; on a gamepad what it rings is selected instead, ready for A.
+	local gamepad = InputMode.IsGamepad()
 	if hand then
-		if hint and target then
+		if hint and target and not gamepad then
 			GuideHand.Tap(hand, target)
 		else
 			GuideHand.Stop(hand)
 		end
+	end
+	if hint and gamepad and target and typeof(target) == "Instance" then
+		Loader.GamepadController:Offer(target :: GuiObject)
 	end
 	if not hint then
 		view.root.Visible = false
@@ -153,7 +158,7 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	end
 	local changed = view.title.Text ~= hint.title or not view.root.Visible
 	view.title.Text = hint.title
-	view.keys.Text = hint.keys or ""
+	view.keys.Text = (if InputMode.IsGamepad() then hint.pad else nil) or hint.keys or ""
 	view.keys.Visible = view.keys.Text ~= ""
 	if view.step then
 		local counted = number ~= nil and number <= COUNTED_STEPS

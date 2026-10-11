@@ -37,6 +37,7 @@ local LOCKED_TEXT = 0.5
 local COUNTER_ROLL_SECONDS = 0.6
 local BADGE_NAME = "badge"
 local BADGE_CHECK_SECONDS = 1
+local BADGE_QUIET_SECONDS = 10
 local PLAY_HOVER = 1.1
 local PLAY_PRESS = 0.92
 local PLAY_FEEDBACK_SECONDS = 0.12
@@ -356,36 +357,44 @@ local function findBadge(button: Instance?): GuiObject?
 	return badge
 end
 
--- Shows a button's authored `badge` whenever there is something to claim behind it.
+-- Shows a button's authored `badge` (the "!") whenever there is something waiting behind it, and says so in a
+-- toast the moment it becomes ready while the player is in the lobby (never for what was already waiting on join).
 local function bindBadges(hud: Instance)
-	local checks: { { badge: GuiObject, ready: () -> boolean } } = {}
-	local function add(buttonName: string, ready: () -> boolean)
+	local checks: { { badge: GuiObject, ready: () -> boolean, toast: string, was: boolean? } } = {}
+	local function add(buttonName: string, toast: string, ready: () -> boolean)
 		local badge = findBadge(hud:FindFirstChild(buttonName, true))
 		if badge then
-			table.insert(checks, { badge = badge, ready = ready })
+			table.insert(checks, { badge = badge, ready = ready, toast = toast })
 		end
 	end
-	add("rewards_button", function()
+	add("rewards_button", "A free gift is ready! Open REWARDS", function()
 		local gifts = Loader.GiftsController
 		return gifts ~= nil and gifts:IsReady()
 	end)
-	add("shop_button", function()
+	add("shop_button", "Your daily reward is ready in the SHOP!", function()
 		local shop = Loader.LobbyShopController
 		return shop ~= nil and shop:DailyReady()
 	end)
-	add("tasks_button", function()
+	add("tasks_button", "Quest complete! Claim it in QUESTS", function()
 		local quests = Loader.QuestController
 		return quests ~= nil and quests:HasClaimable()
+	end)
+	add("weapons_button", "A weapon is ready to upgrade in WEAPONS!", function()
+		local weapons = Loader.WeaponLevelsController
+		return weapons ~= nil and weapons:AnyReady()
 	end)
 	if #checks == 0 then
 		return
 	end
+	-- What arrives with the player's data in the first moments was waiting all along: no toast for it.
+	local quietUntil = os.clock() + BADGE_QUIET_SECONDS
 	local running = true
 	janitor:Add(function()
 		running = false
 	end, true)
 	task.spawn(function()
 		while running do
+			local inLobby = Players.LocalPlayer:GetAttribute("InMatch") ~= true
 			for _, check in checks do
 				local show = check.ready()
 				if show and not check.badge.Visible then
@@ -393,6 +402,11 @@ local function bindBadges(hud: Instance)
 					Sfx.Play("UI_Pop")
 				end
 				check.badge.Visible = show
+				local notifications = Loader.NotificationController
+				if show and check.was == false and inLobby and notifications and os.clock() >= quietUntil then
+					notifications:Show(check.toast, "info")
+				end
+				check.was = show
 			end
 			task.wait(BADGE_CHECK_SECONDS)
 		end

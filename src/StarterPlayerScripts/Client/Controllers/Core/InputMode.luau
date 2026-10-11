@@ -27,7 +27,7 @@ end
 local current: Mode = read()
 
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-	local mode = read()
+	local mode: Mode = read()
 	if mode ~= current then
 		current = mode
 		InputMode.Changed:Fire(mode)

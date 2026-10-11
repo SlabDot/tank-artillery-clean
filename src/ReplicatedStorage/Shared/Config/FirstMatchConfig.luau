@@ -1,6 +1,8 @@
 --!strict
 
-export type Hint = { title: string, keys: string?, touch: string? }
+-- `keys` is for a mouse and keyboard, `touch` for a touch screen and `pad` for a gamepad; a missing one falls back
+-- to `keys`.
+export type Hint = { title: string, keys: string?, touch: string?, pad: string? }
 
 local FirstMatchConfig = {}
 
@@ -88,20 +90,32 @@ FirstMatchConfig.LobbyGuideMaxMatches = 4
 FirstMatchConfig.LobbyGuideDelay = 1.5
 
 FirstMatchConfig.LobbyHints = {
-	Crate = { title = "LEVEL UP REWARD!", keys = "You won a Level Up Crate. Tap it open!" },
-	Tanks = { title = "NEW SKIN!", keys = "Tap TANKS to see your new skin" },
-	Equip = { title = "EQUIP IT!", keys = "Tap EQUIP to put it on your tank" },
-	Levels = { title = "LEVEL ROAD", keys = "Tap your level to see what you unlock next" },
+	Crate = { title = "LEVEL UP REWARD!", keys = "You won a Level Up Crate. Tap it open!", pad = "You won a Level Up Crate. Press A to open it!" },
+	Tanks = { title = "NEW SKIN!", keys = "Tap TANKS to see your new skin", pad = "Press A on TANKS to see your new skin" },
+	Equip = { title = "EQUIP IT!", keys = "Tap EQUIP to put it on your tank", pad = "Press A on EQUIP to put it on your tank" },
+	Levels = { title = "LEVEL ROAD", keys = "Tap your level to see what you unlock next", pad = "Press A on your level to see what you unlock next" },
 	LevelRoad = { title = "WIN TO LEVEL UP!", keys = "Every match earns XP, and every level unlocks a reward" },
-	Rematch = { title = "ROUND 2!", keys = "Beat the Rookie Bot again to win a NEW WEAPON. Tap PLAY!" },
-	WeaponCrate = { title = "VICTORY!", keys = "You won a Victory Crate. Tap it open!" },
-	Weapons = { title = "NEW WEAPON!", keys = "Tap WEAPONS to see Dragon Sneeze" },
-	Upgrade = { title = "UPGRADE IT!", keys = "Its weapon XP is full. Tap UPGRADE to make it stronger" },
+	Rematch = {
+		title = "ROUND 2!",
+		keys = "Beat the Rookie Bot again to win a NEW WEAPON. Tap PLAY!",
+		pad = "Beat the Rookie Bot again to win a NEW WEAPON. Press A on PLAY!",
+	},
+	WeaponCrate = { title = "VICTORY!", keys = "You won a Victory Crate. Tap it open!", pad = "You won a Victory Crate. Press A to open it!" },
+	Weapons = { title = "NEW WEAPON!", keys = "Tap WEAPONS to see Dragon Sneeze", pad = "Press A on WEAPONS to see Dragon Sneeze" },
+	Upgrade = {
+		title = "UPGRADE IT!",
+		keys = "Its weapon XP is full. Tap UPGRADE to make it stronger",
+		pad = "Its weapon XP is full. Press A on UPGRADE to make it stronger",
+	},
 	Complete = { title = "TRAINING COMPLETE!", keys = "You're ready for real battles. Here's your prize!" },
-	Shop = { title = "SPEND YOUR MEDALS", keys = "Tap CRATES to open the shop" },
-	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 500 to buy one with your medals" },
-	Play = { title = "READY TO BATTLE?", keys = "Tap PLAY to find a real match" },
-	Invite = { title = "PLAY WITH FRIENDS!", keys = "Tap INVITE to bring a friend into your party" },
+	Shop = { title = "SPEND YOUR MEDALS", keys = "Tap CRATES to open the shop", pad = "Press A on CRATES to open the shop" },
+	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 500 to buy one with your medals", pad = "Press A on 500 to buy one with your medals" },
+	Play = { title = "READY TO BATTLE?", keys = "Tap PLAY to find a real match", pad = "Press A on PLAY to find a real match" },
+	Invite = {
+		title = "PLAY WITH FRIENDS!",
+		keys = "Tap INVITE to bring a friend into your party",
+		pad = "Press A on INVITE to bring a friend into your party",
+	},
 	InviteParty = { title = "INVITE A FRIEND", keys = "Friends in your party queue together, and team up in 2v2" },
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
@@ -109,10 +123,19 @@ FirstMatchConfig.LobbyHints = {
 FirstMatchConfig.Hints = {
 	Goal = { title = "BEAT THE ROOKIE BOT!", keys = "Take turns shooting. Last tank standing wins" },
 	Rematch = { title = "WIN A NEW WEAPON!", keys = "Beat the Rookie Bot one more time" },
-	Drive = { title = "DRIVE", keys = "Hold A or D to move", touch = "Hold the arrows to move" },
-	Aim = { title = "AIM", keys = "Drag anywhere. The dots show your shot, pull farther for more power" },
-	Weapon = { title = "PICK A WEAPON", keys = "Choose one below, or press Q / E", touch = "Tap one below" },
-	Fire = { title = "FIRE!", keys = "Press FIRE or Space", touch = "Tap FIRE" },
+	Drive = { title = "DRIVE", keys = "Hold A or D to move", touch = "Hold the arrows to move", pad = "Push the left stick to move" },
+	Aim = {
+		title = "AIM",
+		keys = "Drag anywhere. The dots show your shot, pull farther for more power",
+		pad = "Right stick: left and right turns the barrel, up and down sets the power",
+	},
+	Weapon = {
+		title = "PICK A WEAPON",
+		keys = "Choose one below, or press Q / E",
+		touch = "Tap one below",
+		pad = "Press LB / RB to switch, or Y to see them all",
+	},
+	Fire = { title = "FIRE!", keys = "Press FIRE or Space", touch = "Tap FIRE", pad = "Press A to fire" },
 	Nice = { title = "NICE!", keys = "" },
 	BotTurn = { title = "ROOKIE BOT'S TURN", keys = "Watch where its shot lands. Wind bends every shot!" },
 	YourTurn = { title = "YOUR TURN!", keys = "Aim, pick a weapon and fire. Beat the bot!" },

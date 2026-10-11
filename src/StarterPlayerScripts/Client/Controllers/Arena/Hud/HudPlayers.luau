@@ -49,6 +49,8 @@ local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
 	local hit: TextButton = UiTheme.New("TextButton", {
 		Name = "OpenStats",
 		Text = "",
+		-- X opens the scoreboard on a gamepad; a header-sized button only gets in the way of its selection.
+		Selectable = false,
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = root.ZIndex + 5,

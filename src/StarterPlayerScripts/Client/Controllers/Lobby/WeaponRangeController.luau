@@ -35,6 +35,9 @@ local RoundState = Packet("RoundState")
 
 local RANGE = WeaponRangeConfig
 local SHOWCASE = WeaponRangeConfig.Showcase
+-- The right stick turns the showcase on a gamepad, this many degrees a second when pushed all the way.
+local PAD_SPIN_DEGREES = 220
+local PAD_DEADZONE = 0.2
 local SKIN_ATTRIBUTE = "SkinId"
 local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local CAMERA_BIND = "WeaponRangeCamera"
@@ -1100,15 +1103,43 @@ local function onDragMoved(input: InputObject)
 	show.lastX = input.Position.X
 end
 
+-- Unwound, so the ease back takes the short way round.
+local function unwind(show: Showcase)
+	local turns = math.floor((show.goal - SHOWCASE.Yaw) / 360 + 0.5) * 360
+	show.goal -= turns
+	show.yaw -= turns
+end
+
 local function onDragEnded(input: InputObject)
 	local show = showcase
 	if show and show.dragging and isPointer(input) then
 		show.dragging = false
 		show.touchedAt = os.clock()
-		-- Unwound, so the ease back takes the short way round.
-		local turns = math.floor((show.goal - SHOWCASE.Yaw) / 360 + 0.5) * 360
-		show.goal -= turns
-		show.yaw -= turns
+		unwind(show)
+	end
+end
+
+local padSpin = 0
+local padSpun = false
+
+local function onPadStick(input: InputObject)
+	if input.KeyCode == Enum.KeyCode.Thumbstick2 then
+		padSpin = if math.abs(input.Position.X) < PAD_DEADZONE then 0 else input.Position.X
+	end
+end
+
+local function spinFromPad(dt: number)
+	local show = showcase
+	if not show or show.dragging then
+		return
+	end
+	if padSpin ~= 0 then
+		show.goal += padSpin * PAD_SPIN_DEGREES * dt
+		show.touchedAt = os.clock()
+		padSpun = true
+	elseif padSpun then
+		padSpun = false
+		unwind(show)
 	end
 end
 
@@ -1237,6 +1268,8 @@ function WeaponRangeController:Start()
 	janitor:Add(UserInputService.InputBegan:Connect(onDragBegan), "Disconnect")
 	janitor:Add(UserInputService.InputChanged:Connect(onDragMoved), "Disconnect")
 	janitor:Add(UserInputService.InputEnded:Connect(onDragEnded), "Disconnect")
+	janitor:Add(UserInputService.InputChanged:Connect(onPadStick), "Disconnect")
+	janitor:Add(RunService.Heartbeat:Connect(spinFromPad), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
 		inMatch = RoundView.InMatch(data, player.UserId)
 		if inMatch and stage then

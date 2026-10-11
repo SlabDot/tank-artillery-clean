@@ -1,4 +1,5 @@
 --!strict
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,6 +22,8 @@ local SetSettingValue = Packet("SetSettingValue", Packet.Any)
 local PlayerStats = Packet("PlayerStats")
 local RequestPlayerStats = Packet("RequestPlayerStats")
 
+-- Volume points one D-pad press moves a selected volume bar.
+local GAMEPAD_VOLUME_STEP = 10
 local GUI_NAME = "LobbySettings"
 local PANEL_NAME = "Settings"
 local ROW_NAME = "setting_frame"
@@ -270,6 +273,19 @@ local function bindVolume(
 
 	local bar = row.bar
 	if bar then
+		-- On a gamepad the bar is selected like a button and the D-pad slides it; left and right stay on the bar.
+		bar.Selectable = true
+		bar.NextSelectionLeft = bar
+		bar.NextSelectionRight = bar
+		janitor:Add(UserInputService.InputBegan:Connect(function(input)
+			local key = input.KeyCode
+			if GuiService.SelectedObject ~= bar or (key ~= Enum.KeyCode.DPadLeft and key ~= Enum.KeyCode.DPadRight) then
+				return
+			end
+			local step = if key == Enum.KeyCode.DPadRight then GAMEPAD_VOLUME_STEP else -GAMEPAD_VOLUME_STEP
+			show(SettingsConfig.ClampVolume(value + step))
+			send(true)
+		end))
 		janitor:Add(bar.InputBegan:Connect(function(input)
 			if not isPress(input) then
 				return
@@ -738,6 +754,17 @@ function SettingsController:Start()
 		end,
 		close = function()
 			setOpen(false)
+		end,
+		tabs = function(step: number)
+			local ids = {}
+			for _, tab in TABS do
+				table.insert(ids, tab.id)
+			end
+			local show = showTab
+			local nextTab: any = LobbyPanels.Step(ids, currentTab, step)
+			if show and nextTab ~= currentTab then
+				show(nextTab)
+			end
 		end,
 	})
 

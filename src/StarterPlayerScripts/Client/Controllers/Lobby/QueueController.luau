@@ -296,6 +296,15 @@ function QueueController:GetMode(): string
 	return selected
 end
 
+-- True while the searching overlay is up (queued, not yet in a match).
+function QueueController:IsSearching(): boolean
+	return queue.inQueue and not inMatch
+end
+
+function QueueController:CancelSearch()
+	LeaveQueue:Fire({})
+end
+
 function QueueController:OpenModes()
 	local lobby = Loader.LobbyController
 	if lobby then

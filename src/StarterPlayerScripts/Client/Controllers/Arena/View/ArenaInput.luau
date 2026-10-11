@@ -3,6 +3,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
@@ -11,6 +12,7 @@ local ArenaArsenal = require(script.Parent:WaitForChild("ArenaArsenal"))
 local ArenaCamera = require(script.Parent:WaitForChild("ArenaCamera"))
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local AimGuide = require(script.Parent:WaitForChild("AimGuide"))
+local HudWeapons = require(script.Parent.Parent:WaitForChild("Hud"):WaitForChild("HudWeapons"))
 
 local AimUpdate = Packet("AimUpdate")
 local MoveIntent = Packet("MoveIntent")
@@ -19,6 +21,26 @@ local FireShot = Packet("FireShot")
 local ANGLE_RATE = 45
 local POWER_RATE = 35
 local MOVE_REFRESH = 0.2
+
+-- The gamepad: left stick drives, right stick aims (sideways turns the barrel, up and down sets power), the D-pad
+-- nudges the angle, A fires, LB/RB switch weapon, LT/RT zoom out and in, Y opens the weapons, X the scoreboard and
+-- D-pad down the stickers (B closing them is GamepadController's). Start and D-pad up belong to Roblox and the top
+-- bar.
+local STICK_DEADZONE = 0.2
+-- The server only takes -1, 0 or 1 to drive, so the stick drives once pushed this far.
+local DRIVE_THRESHOLD = 0.45
+local DPAD_AIM = 0.35
+local TRIGGER_DEADZONE = 0.1
+-- Zoom steps (mouse-wheel notches) per second with a trigger fully pulled.
+local TRIGGER_ZOOM_RATE = 4
+local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
+	[Enum.KeyCode.ButtonA] = "Fire",
+	[Enum.KeyCode.ButtonL1] = "PreviousWeapon",
+	[Enum.KeyCode.ButtonR1] = "NextWeapon",
+	[Enum.KeyCode.ButtonY] = "Weapons",
+	[Enum.KeyCode.ButtonX] = "Scoreboard",
+	[Enum.KeyCode.DPadDown] = "Stickers",
+}
 
 local KEY_HOLDS: { [Enum.KeyCode]: { key: string, value: number } } = {
 	[Enum.KeyCode.A] = { key = "move", value = -1 },
@@ -34,6 +56,10 @@ local ArenaInput = {}
 local lastAimSend = 0
 local lastMoveSend = 0
 local lastSentMove = 0
+-- What the pad is doing now, and what it last wrote into ArenaContext.held (so a key held at the same time is
+-- never cleared by the pad letting go).
+local pad = { driveX = 0, aimX = 0, aimY = 0, nudge = 0, zoomIn = 0, zoomOut = 0 }
+local padHeld: { [string]: number } = { move = 0, angle = 0, power = 0 }
 
 local function sendAim(force: boolean?)
 	local now = os.clock()
@@ -102,8 +128,108 @@ local function aimFromScreen(screenPosition: Vector3)
 	)
 end
 
+local function isGamepad(input: InputObject): boolean
+	return string.sub(input.UserInputType.Name, 1, 7) == "Gamepad"
+end
+
+local function deadzone(value: number): number
+	return if math.abs(value) < STICK_DEADZONE then 0 else value
+end
+
+local function setPadHold(key: string, value: number)
+	local before = padHeld[key]
+	if before == value then
+		return
+	end
+	padHeld[key] = value
+	local held = ArenaContext.held :: any
+	if value ~= 0 or held[key] == before then
+		held[key] = value
+	end
+	-- Like letting go of a drag: everyone else sees where the aim settled.
+	if value == 0 and key ~= "move" then
+		sendAim(true)
+	end
+end
+
+-- Turns the pad's sticks and D-pad into held drive and aim. While a menu has the pad's selection, the sticks
+-- belong to it.
+local function refreshPad()
+	local free = GuiService.SelectedObject == nil
+	local drive = if free and math.abs(pad.driveX) >= DRIVE_THRESHOLD then math.sign(pad.driveX) else 0
+	local angle = if free then (if pad.aimX ~= 0 then -pad.aimX else pad.nudge) else 0
+	setPadHold("move", drive)
+	setPadHold("angle", angle)
+	setPadHold("power", if free then pad.aimY else 0)
+end
+
+local function toggleWeapons()
+	HudWeapons.SetGridOpen(not HudWeapons.IsOpen())
+end
+
+local function onPadAction(action: string)
+	if action == "Fire" then
+		fire()
+	elseif action == "PreviousWeapon" then
+		cycleWeapon(-1)
+	elseif action == "NextWeapon" then
+		cycleWeapon(1)
+	elseif action == "Weapons" then
+		toggleWeapons()
+	elseif action == "Scoreboard" then
+		Loader.MatchStatsController:Toggle()
+	elseif action == "Stickers" then
+		Loader.StickerController:Toggle()
+	end
+end
+
+local function onPadChanged(input: InputObject)
+	if not ArenaContext.inArena or not isGamepad(input) then
+		return
+	end
+	local key, position = input.KeyCode, input.Position
+	if key == Enum.KeyCode.Thumbstick1 then
+		pad.driveX = position.X
+	elseif key == Enum.KeyCode.Thumbstick2 then
+		pad.aimX, pad.aimY = deadzone(position.X), deadzone(position.Y)
+	elseif key == Enum.KeyCode.ButtonL2 then
+		pad.zoomOut = position.Z
+	elseif key == Enum.KeyCode.ButtonR2 then
+		pad.zoomIn = position.Z
+	else
+		return
+	end
+	refreshPad()
+end
+
+local function onPadButton(input: InputObject, processed: boolean, down: boolean)
+	local key = input.KeyCode
+	if key == Enum.KeyCode.DPadLeft or key == Enum.KeyCode.DPadRight then
+		local value = if key == Enum.KeyCode.DPadLeft then DPAD_AIM else -DPAD_AIM
+		if down and not processed then
+			pad.nudge = value
+		elseif not down and pad.nudge == value then
+			pad.nudge = 0
+		end
+		refreshPad()
+		return
+	end
+	local action = PAD_ACTIONS[key]
+	-- While a menu has the pad's selection, its buttons get A and the rest.
+	if down and action and not processed then
+		onPadAction(action)
+	end
+end
+
 local function onInputBegan(input: InputObject, processed: boolean)
-	if processed or not ArenaContext.inArena then
+	if not ArenaContext.inArena then
+		return
+	end
+	if isGamepad(input) then
+		onPadButton(input, processed, true)
+		return
+	end
+	if processed then
 		return
 	end
 	if isPointer(input) then
@@ -163,6 +289,13 @@ local function onDragMoved(input: InputObject)
 end
 
 local function onInputEnded(input: InputObject)
+	if isGamepad(input) then
+		onPadButton(input, false, false)
+		if input.KeyCode == Enum.KeyCode.ButtonL2 or input.KeyCode == Enum.KeyCode.ButtonR2 then
+			onPadChanged(input)
+		end
+		return
+	end
 	local current = ArenaContext.drag
 	local released = current ~= nil
 		and (
@@ -190,10 +323,18 @@ function ArenaInput.Connect()
 		onPinch(scale, state, processed)
 	end)
 	UserInputService.InputChanged:Connect(onDragMoved)
+	UserInputService.InputChanged:Connect(onPadChanged)
 	UserInputService.InputEnded:Connect(onInputEnded)
+	-- A menu taking or giving back the pad's selection hands the sticks over.
+	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(refreshPad)
 end
 
 function ArenaInput.Step(dt: number)
+	local zoom = (if pad.zoomIn > TRIGGER_DEADZONE then pad.zoomIn else 0)
+		- (if pad.zoomOut > TRIGGER_DEADZONE then pad.zoomOut else 0)
+	if zoom ~= 0 and ArenaContext.inArena then
+		ArenaCamera.WheelZoom(zoom * TRIGGER_ZOOM_RATE * dt)
+	end
 	local held = ArenaContext.held
 	local mine = ArenaContext.MyTank()
 	if ArenaContext.IsMyTurn() and mine and mine.alive then

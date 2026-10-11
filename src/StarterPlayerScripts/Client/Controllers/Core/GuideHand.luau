@@ -5,7 +5,8 @@
 -- each one's tip sits in `MouseTip` and `TouchTip`) and `hand_ripple` (the ring a tap leaves). This only moves them.
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+
+local InputMode = require(script.Parent:WaitForChild("InputMode"))
 
 -- One tap: glide in, press, let go, rest, fade, and again.
 local TAP_SECONDS = 1.8
@@ -36,10 +37,6 @@ export type Hand = {
 
 local GuideHand = {}
 
-local function touchOnly(): boolean
-	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-end
-
 local function smooth(t: number): number
 	t = math.clamp(t, 0, 1)
 	return t * t * (3 - 2 * t)
@@ -64,7 +61,7 @@ local function resolve(point: Point, screen: ScreenGui): Vector2?
 end
 
 local function dress(hand: Hand)
-	local touch = touchOnly()
+	local touch = InputMode.IsTouch()
 	local image = hand.image
 	local art = image:GetAttribute(if touch then "Touch" else "Mouse")
 	local tip = image:GetAttribute(if touch then "TouchTip" else "MouseTip")

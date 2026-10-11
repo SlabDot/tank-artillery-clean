@@ -15,6 +15,7 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TextStyle = require(ReplicatedStorage.Shared.Util.TextStyle)
 local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
@@ -77,8 +78,7 @@ type Daily = { day: number, claimed: number, canClaim: boolean, secondsLeft: num
 -- tinted that rarity's colour.
 local RARITY_FLOORS = { 10, 5, 2, 0.5, 0.2, 0 }
 local TAB_POP = 1.08
--- A paid skin shows a rarity by its price tier: its name and the card's colour.
-local TIER_STYLES: { [string]: string } = { Low = "Rare", Mid = "Epic", High = "Legendary" }
+local SKIN_TIER_ORDER: { [string]: number } = { Common = 1, Rare = 2, Epic = 3, Legendary = 4 }
 
 local LobbyShopController = {}
 
@@ -538,13 +538,19 @@ local function paintBundles()
 			continue
 		end
 		local bundle = PremiumShopConfig.MedalBundles[id]
-		setText(child(card, "name_text"), string.upper(bundle.Name))
-		setText(child(card, "amount_text"), Format.Comma(bundle.Medals))
+		for _, label in { "name_text", "name_shadow" } do
+			setText(child(card, label), string.upper(bundle.Name))
+		end
+		for _, label in { "amount_text", "amount_shadow" } do
+			setText(child(card, label), Format.Comma(bundle.Medals))
+		end
 		local button = child(card, "buy_button")
 		setText(child(button, "price_text"), ShopText.RobuxAmount(bundle.Product, bundle.Robux))
-		connect(button, function()
+		local buy = function()
 			PromptProduct:Fire({ kind = "medals", id = id })
-		end)
+		end
+		connect(button, buy)
+		connect(child(card, "hit_button"), buy)
 	end
 end
 
@@ -557,9 +563,24 @@ local function tint(target: Instance?, days: Instance?, key: string)
 	if typeof(color) ~= "Color3" and days then
 		color = days:GetAttribute(key)
 	end
-	if typeof(color) == "Color3" then
-		target.BackgroundColor3 = color
+	if typeof(color) ~= "Color3" then
+		return
 	end
+	-- Cards and buttons on art take the colour as a tint; plain frames as their background.
+	local art = target :: any
+	if (target:IsA("ImageLabel") or target:IsA("ImageButton")) and art.Image ~= "" then
+		art.ImageColor3 = color
+	else
+		art.BackgroundColor3 = color
+	end
+end
+
+-- A day's reward art: the `Icon_<Keys|item id>` attribute on `days`, else its `Icon_Default`.
+local function dayIcon(days: Instance?, day: RewardsConfig.Day): string
+	local grant = day.grants[1]
+	local key = if grant and grant.kind == "Item" and grant.id then grant.id elseif grant then grant.kind else "Default"
+	local art = days and (days:GetAttribute(`Icon_{key}`) or days:GetAttribute("Icon_Default"))
+	return if type(art) == "string" then art else ""
 end
 
 -- A claimable day's CLAIM swells gently. Its label, not the button: the button's own scale is its hover.
@@ -577,21 +598,53 @@ local function pulseClaim(label: GuiObject, ready: boolean)
 	end
 end
 
+local function paintTimer(status: Daily?)
+	local timer = scroll and scroll:FindFirstChild("timer_text", true)
+	if not timer or not timer:IsA("TextLabel") then
+		return
+	end
+	local pill = timer.Parent
+	if pill and pill:IsA("GuiObject") then
+		pill.Visible = status ~= nil
+	end
+	if not status then
+		return
+	end
+	local text = if status.canClaim
+		then "REWARD READY!"
+		else `NEXT IN {Format.Clock(math.max(0, status.secondsLeft - (os.clock() - dailyAt)))}`
+	timer.Text = text
+	setText(pill and pill:FindFirstChild("timer_shadow"), text)
+end
+
 local function paintDays()
 	local status = daily
 	local days = child(scroll, "days")
+	paintTimer(status)
 	for index, day in RewardsConfig.Daily.Days do
 		local card = scroll and scroll:FindFirstChild(`day_{index}`, true)
 		if not card then
 			continue
 		end
 		setText(child(card, "day_text"), `DAY {index}`)
+		setText(child(card, "reward_text"), string.upper(day.text))
+		local icon = child(card, "reward_icon")
+		if icon and icon:IsA("ImageLabel") then
+			icon.Image = dayIcon(days, day)
+		end
 		local button = child(card, "claim_button")
 		local label = button and button:FindFirstChildOfClass("TextLabel")
 		local isToday = status ~= nil and status.day == index
 		local done = status ~= nil and index <= status.claimed
 		local ready = isToday and status ~= nil and status.canClaim
-		local text = day.text
+		local check = child(card, "owned_check")
+		if check and check:IsA("GuiObject") then
+			check.Visible = done
+		end
+		if icon and icon:IsA("ImageLabel") then
+			icon.ImageTransparency = if done then OWNED_FADE else 0
+		end
+		local text = "LOCKED"
 		if ready then
 			text = "CLAIM"
 		elseif isToday and status then
@@ -683,15 +736,23 @@ local function paintExplosions()
 end
 
 local function fillOffer(card: Instance, name: string, details: { string }, price: string, onBuy: (() -> ())?)
-	setText(child(child(card, "name_label"), "name_text"), string.upper(name))
+	local plate = child(card, "name_label")
+	for _, label in { "name_text", "name_shadow" } do
+		setText(child(plate, label), string.upper(name))
+	end
 	for index = 1, 2 do
 		setText(child(child(card, `detail_label_{index}`), "detail_text"), details[index] or "")
 	end
 	local button = child(card, "buy_button")
 	setText(child(button, "price_text"), price)
+	local coin = child(button, "coin_icon")
+	if coin and coin:IsA("GuiObject") then
+		coin.Visible = tonumber((string.gsub(price, ",", ""))) ~= nil
+	end
 	dim(button, onBuy == nil)
 	if onBuy then
 		connect(button, onBuy)
+		connect(child(card, "hit_button"), onBuy)
 	end
 end
 
@@ -724,13 +785,26 @@ local function paintGamepasses()
 	end
 end
 
-local function rarityColor(id: string): Color3
-	for _, rarity in WeaponConfig.Rarities do
-		if rarity.id == id then
-			return rarity.color
+-- The skins sold for Robux, rarest first.
+local function skinOrder(): { SkinConfig.Skin }
+	local skins = {}
+	for _, skin in SkinConfig.Skins do
+		if PremiumShopConfig.SkinProducts[skin.id] then
+			table.insert(skins, skin)
 		end
 	end
-	return WeaponConfig.Rarities[1].color
+	local rank: { [SkinConfig.Skin]: number } = {}
+	for index, skin in SkinConfig.Skins do
+		rank[skin] = index
+	end
+	table.sort(skins, function(a, b)
+		local ta, tb = SKIN_TIER_ORDER[a.tier] or 0, SKIN_TIER_ORDER[b.tier] or 0
+		if ta ~= tb then
+			return ta > tb
+		end
+		return rank[a] < rank[b]
+	end)
+	return skins
 end
 
 local function paintSkins()
@@ -740,42 +814,35 @@ local function paintSkins()
 	if not template then
 		return
 	end
-	local ids = {}
-	for id in PremiumShopConfig.SkinProducts do
-		table.insert(ids, id)
-	end
-	table.sort(ids, function(a, b)
-		return PremiumShopConfig.SkinProducts[a].Order < PremiumShopConfig.SkinProducts[b].Order
-	end)
-	-- The authored section holds sample cards; one card per paid skin is cloned from the first.
-	for index = #cards + 1, #ids do
+	local skins = skinOrder()
+	-- The authored section holds sample cards; one card per skin is cloned from the first.
+	for index = #cards + 1, #skins do
 		local copy = template:Clone()
-		copy.LayoutOrder = template.LayoutOrder + index
 		copy.Parent = section
 		table.insert(cards, copy)
 	end
 	local ownedSkins = if type(premium.ownedSkins) == "table" then premium.ownedSkins else {}
 	for index, card in cards do
-		local id = ids[index]
-		card.Visible = id ~= nil
-		if not id then
+		local skin = skins[index]
+		card.LayoutOrder = template.LayoutOrder + index
+		card.Visible = skin ~= nil
+		if not skin then
 			continue
 		end
-		local skin = PremiumShopConfig.SkinProducts[id]
-		local tier = PremiumShopConfig.SkinTiers[skin.Tier]
+		local id = skin.id
+		local offer = PremiumShopConfig.SkinProducts[id]
 		local owned = ownedSkins[id] == true
 		local plate = child(card, "name_label")
 		for _, label in { "name_text", "name_shadow" } do
-			setText(child(plate, label), string.upper(skin.Name))
+			setText(child(plate, label), string.upper(skin.name))
 		end
-		local style = TIER_STYLES[skin.Tier] or "Rare"
 		local tierText = card:FindFirstChild("tier_text", true)
 		if tierText and tierText:IsA("TextLabel") then
-			tierText.Text = string.upper(style)
-			TextStyle.Apply(tierText, style)
+			tierText.Text = string.upper(skin.tier)
+			TextStyle.Apply(tierText, skin.tier)
 		end
 		if card:IsA("ImageLabel") then
-			local color = rarityColor(style)
+			local color = SkinConfig.TierColors[skin.tier] or card.ImageColor3
 			card.ImageColor3 = if owned then color:Lerp(Color3.new(0, 0, 0), OWNED_DARKEN) else color
 		end
 		local fade = if owned then OWNED_FADE else 0
@@ -798,14 +865,16 @@ local function paintSkins()
 			check.Visible = owned
 		end
 		local button = child(card, "buy_button")
-		setText(child(button, "price_text"), if owned then "OWNED" else ShopText.RobuxAmount(skin.Product, if tier then tier.Robux else 0))
+		local tier = if offer then PremiumShopConfig.SkinTiers[offer.Tier] else nil
+		local price = if offer then ShopText.RobuxAmount(offer.Product, if tier then tier.Robux else 0) else ""
+		setText(child(button, "price_text"), if owned then "OWNED" else price)
 		local coin = child(button, "coin_icon")
 		if coin and coin:IsA("GuiObject") then
 			coin.Visible = not owned
 		end
 		dim(button, owned)
 		connect(button, function()
-			if not owned then
+			if not owned and offer then
 				PromptProduct:Fire({ kind = "skin", id = id })
 			end
 		end)
@@ -1113,6 +1182,21 @@ function LobbyShopController:Start()
 		close = close,
 		root = function()
 			return root
+		end,
+		tabs = function(step: number)
+			local ids = {}
+			for name, button in tabButtons do
+				if button.Visible then
+					table.insert(ids, name)
+				end
+			end
+			table.sort(ids, function(a, b)
+				return tabButtons[a].AbsolutePosition.X < tabButtons[b].AbsolutePosition.X
+			end)
+			local nextTab = LobbyPanels.Step(ids, currentPage, step)
+			if nextTab ~= currentPage then
+				showPage(nextTab, true)
+			end
 		end,
 	})
 end

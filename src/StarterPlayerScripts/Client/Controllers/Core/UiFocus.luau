@@ -72,6 +72,8 @@ local function getShade(): Frame
 	frame.BackgroundTransparency = 1
 	frame.Size = UDim2.fromScale(1, 1)
 	frame.Visible = false
+	-- A screen-sized button a gamepad's selection could land on, where A would close everything.
+	frame.Selectable = false
 	frame.Activated:Connect(dismiss)
 	frame.Parent = gui
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")

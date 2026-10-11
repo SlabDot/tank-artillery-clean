@@ -327,6 +327,16 @@ function LeaderboardController:Start()
 		root = function()
 			return root
 		end,
+		tabs = function(step: number)
+			local ids = {}
+			for _, tab in tabs do
+				table.insert(ids, tab.board)
+			end
+			local board = LobbyPanels.Step(ids, current, step)
+			if board ~= current then
+				selectBoard(board)
+			end
+		end,
 	})
 end
 

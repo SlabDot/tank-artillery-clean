@@ -6,6 +6,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Signal = require(ReplicatedStorage.Packages.Signal)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
+local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 
 local WeaponLevels = Packet("WeaponLevels")
 
@@ -26,6 +27,17 @@ end
 
 function WeaponLevelsController:GetAll(): { [string]: number }
 	return table.clone(levels)
+end
+
+-- Some weapon's XP is full, so it can be upgraded now (weapon XP only builds on weapons the player has).
+function WeaponLevelsController:AnyReady(): boolean
+	for id, earned in xp do
+		local needed = WeaponLevel.XpForNext(levels[id] or 1)
+		if needed and earned >= needed then
+			return true
+		end
+	end
+	return false
 end
 
 function WeaponLevelsController:HasData(): boolean

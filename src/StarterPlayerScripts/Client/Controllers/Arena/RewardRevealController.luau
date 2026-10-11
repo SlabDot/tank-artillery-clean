@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
@@ -18,6 +19,7 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local ShopText = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild("ShopText"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 
 local OpenCrate = Packet("OpenCrate")
@@ -543,6 +545,12 @@ local function tintBackdrop(color: Color3, visibility: number)
 	tween(view.glow, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.7 })
 	tween(view.raysBack, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.4 })
 	tween(view.raysFront, 0.3, { ImageColor3 = color, ImageTransparency = 1 - visibility * 0.75 })
+end
+
+-- "TAP" on a touch screen, "CLICK" with a mouse, "PRESS A" on a gamepad.
+local function tapWord(): string
+	local mode = InputMode.Get()
+	return if mode == "Gamepad" then "PRESS A" elseif mode == "Touch" then "TAP" else "CLICK"
 end
 
 local function showSubtitle(text: string, color: Color3?)
@@ -1081,7 +1089,7 @@ local function crateFlow(sourceId: string, rewards: { any })
 	end
 	after(DROP_SECONDS, function()
 		startBob(view.item, homes[view.item], 0, 3)
-		showSubtitle("TAP TO OPEN!")
+		showSubtitle(`{tapWord()} TO OPEN!`)
 		tapHandler = onTap
 		after(AUTO_SECONDS, openNow)
 	end)
@@ -1523,7 +1531,7 @@ local function wheelFlow(rewards: { any })
 		spinWheel(rewards, tier)
 	end
 	after(0.55, function()
-		showSubtitle("TAP TO SPIN!")
+		showSubtitle(`{tapWord()} TO SPIN!`)
 		tapHandler = spin
 		idle:Add(RunService.RenderStepped:Connect(function()
 			view.hubScale.Scale = 1 + math.sin(os.clock() * 5) * HUB_BREATHE
@@ -1920,6 +1928,13 @@ local function bind()
 		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 		local handler = tapHandler
 		if press and handler then
+			handler()
+		end
+	end), "Disconnect")
+	-- A gamepad has nothing to tap the screen with: A does it, unless a button (CLAIM, a card) is selected for it.
+	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		local handler = tapHandler
+		if input.KeyCode == Enum.KeyCode.ButtonA and not processed and handler and root.Visible then
 			handler()
 		end
 	end), "Disconnect")

@@ -1,6 +1,5 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
@@ -12,6 +11,7 @@ local HudStyle = require(script.Parent.HudStyle)
 local HudTypes = require(script.Parent.HudTypes)
 local HudWeapons = require(script.Parent.HudWeapons)
 local HudWidgets = require(script.Parent.HudWidgets)
+local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 
 local FUEL_GAUGE = "fuel_gauge"
 local DIAL_PANELS = { "power_panel", "angle_panel" }
@@ -198,8 +198,8 @@ local function bindMeter(battle: Instance, name: string): HudTypes.Meter?
 	return meter
 end
 
--- The POWER and ANGLE panels are touch controls; with a mouse and keyboard the aim readout by the tank is enough.
--- Following the last input keeps a touch laptop right whichever way it is being used.
+-- The POWER and ANGLE panels and the drive arrows are touch controls; a mouse and keyboard or a gamepad has its
+-- own. Following the preferred input keeps a touch laptop right whichever way it is being used.
 local function showDials(touch: boolean)
 	for _, panel in ui.dials do
 		panel.Visible = touch
@@ -207,13 +207,9 @@ local function showDials(touch: boolean)
 end
 
 local function bindTouchDials()
-	showDials(UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
-	UserInputService.LastInputTypeChanged:Connect(function(kind: Enum.UserInputType)
-		if kind == Enum.UserInputType.Touch then
-			showDials(true)
-		elseif kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Keyboard then
-			showDials(false)
-		end
+	showDials(InputMode.IsTouch())
+	InputMode.Changed:Connect(function(mode: InputMode.Mode)
+		showDials(mode == "Touch")
 	end)
 end
 

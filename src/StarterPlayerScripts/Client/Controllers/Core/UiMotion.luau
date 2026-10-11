@@ -257,6 +257,16 @@ function UiMotion.Button(button: GuiButton)
 		hovered, pressed = false, false
 		settle()
 	end)
+	-- A gamepad's selection is its hover.
+	button.SelectionGained:Connect(function()
+		hovered = true
+		Sfx.Play("UI_Hover")
+		settle()
+	end)
+	button.SelectionLost:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end)
 	button.MouseButton1Down:Connect(function()
 		pressed = true
 		settle()
@@ -289,6 +299,14 @@ function UiMotion.Hoverable(frame: GuiObject, hoverScale: number?, pressScale: n
 		settle()
 	end)
 	frame.MouseLeave:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end)
+	frame.SelectionGained:Connect(function()
+		hovered = true
+		settle()
+	end)
+	frame.SelectionLost:Connect(function()
 		hovered, pressed = false, false
 		settle()
 	end)

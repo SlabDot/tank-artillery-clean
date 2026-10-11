@@ -254,9 +254,8 @@ function ShopPanelController:Start()
 		if type(data) ~= "table" then
 			return
 		end
-		if data.ok == true then
-			Loader.NotificationController:Show("Purchase complete", "success")
-		else
+		-- The server already says "Unlocked ...!", "Not enough medals." and the locked reason itself.
+		if data.ok ~= true and data.reason ~= "Locked" and data.reason ~= "CannotAfford" then
 			Loader.NotificationController:Show(ShopText.Reason(data.reason), "error")
 		end
 	end), "Disconnect")

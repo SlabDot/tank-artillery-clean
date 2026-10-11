@@ -130,6 +130,7 @@ function WeaponUpgradeService:_upgrade(player: Player, weaponId: string): (numbe
 	if not writeEntry(player, "WeaponLevels", weaponId, level) then
 		return nil, "Upgrade failed, try again"
 	end
+	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
 	return level, nil
 end
 
@@ -139,6 +140,7 @@ function WeaponUpgradeService:GrantPaidLevel(player: Player, weaponId: string): 
 	if not level or not writeEntry(player, "WeaponLevels", weaponId, level) then
 		return nil
 	end
+	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
 	self:SendLevels(player)
 	UpgradeResult:FireClient(player, { ok = true, weaponId = weaponId, level = level })
 	return level

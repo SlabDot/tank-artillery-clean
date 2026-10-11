@@ -18,6 +18,9 @@ local EquipLoadout = Packet("EquipLoadout")
 local Notify = Packet("Notify")
 
 local EQUIP_GAP = 0.25
+-- Skins that used to unlock at these levels and are now won from skin crates. A player who had already reached the
+-- level owned it through the level alone, so they keep it as a real ownership.
+local FORMER_LEVEL_SKINS: { [string]: number } = { Wooden = 6, Pencil = 18, Snow = 38, Roadwork = 70 }
 
 export type Kind = "Skin" | "Explosion"
 
@@ -196,10 +199,21 @@ function CosmeticService:_onEquip(player: Player, payload: any)
 	end
 end
 
+function CosmeticService:_keepFormerLevelSkins(player: Player)
+	local inventory = Loader.InventoryService
+	local level = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	for id, unlockLevel in FORMER_LEVEL_SKINS do
+		if inventory and level >= unlockLevel then
+			inventory:GrantCosmetic(player, "Skin", id)
+		end
+	end
+end
+
 function CosmeticService:Init() end
 
 function CosmeticService:Start()
 	PlayerProfile.OnLoaded(function(player: Player)
+		self:_keepFormerLevelSkins(player)
 		self:_sync(player)
 	end)
 	Loader.DataManager.Changed:Connect(function(player: Player, path: string)

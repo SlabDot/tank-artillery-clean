@@ -48,7 +48,7 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /keys n, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
@@ -62,14 +62,8 @@ handlers["currency"] = function(player, args)
 	if not n then reply(player, "Usage: /currency <number>", "error") return end
 	local Currency = Loader.CurrencyService
 	if not Currency then reply(player, "CurrencyService unavailable", "error") return end
-	Currency:Grant(player, "Medals", math.floor(n), "Admin")
 	-- Money from nowhere; its own sku so economy averages can exclude it.
-	do
-		local Analytics = Loader.AnalyticsService
-		if Analytics then
-			pcall(function() Analytics:LogCurrencySource(player, math.floor(n), "Admin") end)
-		end
-	end
+	Currency:Grant(player, "Medals", math.floor(n), "Admin")
 	reply(player, "Added " .. tostring(math.floor(n)), "success")
 end
 
@@ -208,7 +202,8 @@ handlers["map"] = function(player, args)
 		reply(player, "No map matching '" .. query .. "'; /maps lists them", "error")
 		return
 	end
-	Arena:PinMap(name)
+	local match = Loader.RoundService:MatchOf(player)
+	Arena:PinMap(name, if match then match.id else nil)
 	reply(player, "Now playing " .. name .. " (and every round after); /map random undoes it", "success")
 end
 
@@ -290,12 +285,12 @@ handlers["win"] = function(player)
 	local tank = ownTank(player)
 	if not tank then return end
 	local Round = Loader.RoundService
-	if Round:GetPhase() ~= "Active" then
+	if Round:GetPhase(tank.matchId) ~= "Active" then
 		reply(player, "The match has to be in progress", "error")
 		return
 	end
 	local count = 0
-	for _, other in Loader.ArenaService:Tanks() do
+	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
 		local victim = other.player
 		if other == tank or not other.alive or (victim and Round:AreTeammates(player, victim)) then
 			continue
@@ -358,11 +353,21 @@ handlers["starter"] = function(player)
 	reply(player, "Starter rolls coming up", "success")
 end
 
+handlers["firstmatch"] = function(player)
+	DataManager = DataManager or Loader.DataManager
+	DataManager:SetValue(player, "StarterRolled", false)
+	if Loader.MatchmakingService:StartFirstMatch(player) then
+		reply(player, "Starting your first match", "success")
+	else
+		reply(player, "Can't start it right now (leave the queue, or wait for the round to end)", "error")
+	end
+end
+
 handlers["keys"] = function(player, args)
 	local n = tonumber(args[1])
 	if not n then reply(player, "Usage: /keys <number>", "error") return end
 	DataManager = DataManager or Loader.DataManager
-	DataManager:AdjustValue(player, "Keys", math.floor(n))
+	Loader.InventoryService:GrantOne(player, { kind = "Keys", amount = math.floor(n) }, "Admin")
 	reply(player, `Added {math.floor(n)} keys`, "success")
 end
 
@@ -411,9 +416,18 @@ end
 handlers["reset"] = doReset
 handlers["wipe"] = doReset
 
+-- A command can arrive twice (the AdminCommand packet and Player.Chatted both fire in some chat setups), so the
+-- same text from the same player inside this window runs once.
+local DUPLICATE_SECONDS = 1
+local lastCommand: { [Player]: { text: string, at: number } } = {}
+
 local function onChat(player: Player, message: string)
 	if type(message) ~= "string" or message:sub(1, 1) ~= "/" then return end
 	if not isAdmin(player) then return end
+	local last = lastCommand[player]
+	local now = os.clock()
+	if last and last.text == message and now - last.at < DUPLICATE_SECONDS then return end
+	lastCommand[player] = { text = message, at = now }
 
 	local parts = {}
 	for token in message:gmatch("%S+") do
@@ -459,6 +473,9 @@ function CommandService:Start()
 	for _, player in ipairs(Players:GetPlayers()) do
 		hook(player)
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastCommand[player] = nil
+	end)
 end
 
 return CommandService

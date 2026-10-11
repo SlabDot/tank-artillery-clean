@@ -29,9 +29,9 @@ local storeRows: { Entry } = {}
 local nameCache: { [number]: string } = {}
 local bestCache: { [Player]: number } = {}
 local dirty: { [Player]: boolean } = {}
-local trackedMatch = 0
-local tracked: { [Player]: number } = {}
-local pendingOutcome: GameEvents.RoundOutcome? = nil
+-- Each running match's players and the streak each brought in; a team match also waits for its winning side.
+type Tracking = { players: { [Player]: number }, pending: GameEvents.RoundOutcome? }
+local tracking: { [number]: Tracking } = {}
 
 local function getUserName(userId: number): string
 	local cached = nameCache[userId]
@@ -145,7 +145,7 @@ end
 local function grantMilestone(player: Player, streak: number)
 	for _, milestone in WinStreakConfig.Milestones do
 		if milestone.Streak == streak and milestone.Medals > 0 then
-			if Loader.InventoryService:AddMedals(player, milestone.Medals) then
+			if Loader.InventoryService:AddMedals(player, milestone.Medals, "WinStreak") then
 				local text = `{streak} win streak! +{milestone.Medals} Medals`
 				Notify:FireClient(player, { text = text, kind = "success" })
 			end
@@ -176,8 +176,13 @@ local function offerSave(player: Player, lost: number)
 	StreakSaveOffer:FireClient(player, { streak = lost, expiresAt = expiresAt })
 end
 
-local function settle(outcome: GameEvents.RoundOutcome, won: (Player) -> boolean)
-	for player, previous in tracked do
+local function settle(matchId: number, outcome: GameEvents.RoundOutcome, won: (Player) -> boolean)
+	local entry = tracking[matchId]
+	tracking[matchId] = nil
+	if not entry then
+		return
+	end
+	for player, previous in entry.players do
 		if not player.Parent then
 			continue
 		end
@@ -189,17 +194,14 @@ local function settle(outcome: GameEvents.RoundOutcome, won: (Player) -> boolean
 			offerSave(player, previous)
 		end
 	end
-	table.clear(tracked)
-	pendingOutcome = nil
 end
 
 local function onRoundStarted(matchId: number, players: { Player })
-	table.clear(tracked)
-	pendingOutcome = nil
-	trackedMatch = matchId
 	if #players < 2 then
 		return
 	end
+	local tracked: { [Player]: number } = {}
+	tracking[matchId] = { players = tracked, pending = nil }
 	local RoundService = Loader.RoundService
 	for _, player in players do
 		if RoundService:GetStatus(player) == "Alive" and PlayerProfile.IsLoaded(player) then
@@ -212,25 +214,27 @@ local function onRoundStarted(matchId: number, players: { Player })
 end
 
 local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, winner: Player?)
-	if matchId ~= trackedMatch then
+	local entry = tracking[matchId]
+	if not entry then
 		return
 	end
-	if GameModes.IsTeams(Loader.RoundService:GetMode()) then
-		pendingOutcome = outcome
+	if GameModes.IsTeams(Loader.RoundService:GetMode(matchId)) then
+		entry.pending = outcome
 		return
 	end
-	settle(outcome, function(player)
+	settle(matchId, outcome, function(player)
 		return player == winner
 	end)
 end
 
 local function onTeamRoundEnded(matchId: number, winnerTeam: number?)
-	if matchId ~= trackedMatch then
+	local entry = tracking[matchId]
+	if not entry then
 		return
 	end
 	local RoundService = Loader.RoundService
-	local outcome: GameEvents.RoundOutcome = pendingOutcome or (if winnerTeam then "Won" else "Draw")
-	settle(outcome, function(player)
+	local outcome: GameEvents.RoundOutcome = entry.pending or (if winnerTeam then "Won" else "Draw")
+	settle(matchId, outcome, function(player)
 		return winnerTeam ~= nil
 			and RoundService:GetTeam(player) == winnerTeam
 			and RoundService:GetStatus(player) ~= "Left"
@@ -282,7 +286,9 @@ function WinStreakService:Start()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
-		tracked[player] = nil
+		for _, entry in tracking do
+			entry.players[player] = nil
+		end
 		task.spawn(function()
 			flush(player)
 			bestCache[player] = nil

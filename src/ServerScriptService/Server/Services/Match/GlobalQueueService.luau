@@ -13,6 +13,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Matchmaker = require(ServerScriptService.Modules.Matchmaker)
 local QueueStore = require(ServerScriptService.Modules.QueueStore)
 local Teleporter = require(ServerScriptService.Modules.Teleporter)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
@@ -155,8 +156,11 @@ local function collect(ticket: Ticket)
 	tickets[ticket.id] = nil
 	QueueStore.ClearAssignment(ticket.id)
 	local leader = ticket.group[1]
-	Loader.MatchmakingService:Remove(leader)
-	if not Teleporter.ToMatch(ticket.group, assignment.accessCode) then
+	Loader.MatchmakingService:Remove(leader, "Matched")
+	for _, member in ticket.group do
+		GameEvents.MatchFound:Fire(member)
+	end
+	if not Teleporter.ToMatch(ticket.group, assignment.accessCode, Loader.FunnelService:Carry(ticket.group)) then
 		for _, member in ticket.group do
 			notify(member, "Couldn't reach your match - please queue again")
 		end
@@ -200,6 +204,42 @@ function GlobalQueueService:Size(mode: RoundConfig.ModeId): number?
 	return sizes[mode]
 end
 
+-- A local match formed in a lobby that already runs all the matches it may (MatchmakingConfig.MaxLocalMatches)
+-- goes to a match server of its own instead of waiting. `seats` are the formed seats: players (with their party
+-- leader's user id, so a party goes home together) and bots.
+function GlobalQueueService:LaunchLocal(mode: RoundConfig.ModeId, seats: { any }): boolean
+	if not self:Enabled() then
+		return false
+	end
+	local players: { Player } = {}
+	local rosterSeats: { any } = {}
+	for _, seat in seats do
+		local player: Player? = seat.player
+		if player then
+			table.insert(players, player)
+			table.insert(rosterSeats, { userId = player.UserId, team = seat.team, party = seat.party })
+		elseif seat.bot then
+			table.insert(rosterSeats, { team = seat.team, bot = seat.bot })
+		end
+	end
+	task.spawn(function()
+		local accessCode, serverId = Teleporter.Reserve()
+		local roster: QueueStore.Roster = { mode = mode, seats = rosterSeats }
+		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
+			for _, player in players do
+				notify(player, "Couldn't start your match - please queue again")
+			end
+			return
+		end
+		if not Teleporter.ToMatch(players, accessCode, Loader.FunnelService:Carry(players)) then
+			for _, player in players do
+				notify(player, "Couldn't reach your match - please queue again")
+			end
+		end
+	end)
+	return true
+end
+
 -- Training Camp and Practice Duels get a match server of their own, like any match.
 function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 	local roster: QueueStore.Roster
@@ -208,6 +248,12 @@ function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 			mode = BotConfig.Mode,
 			kind = "Bot",
 			seats = { { userId = player.UserId, team = 0 }, { team = 0, bot = Loader.BotService:TrainingBot() } },
+		}
+	elseif kind == "First" then
+		roster = {
+			mode = BotConfig.Mode,
+			kind = "First",
+			seats = { { userId = player.UserId, team = 0 }, { team = 0, bot = Loader.BotService:RookieBot() } },
 		}
 	elseif kind == "Solo" then
 		roster = { mode = RoundConfig.DefaultMode, kind = "Solo", seats = { { userId = player.UserId, team = 0 } } }

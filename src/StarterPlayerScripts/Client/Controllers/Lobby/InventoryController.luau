@@ -18,6 +18,7 @@ local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild(
 local InventoryUpdate = Packet("InventoryUpdate")
 local RequestInventory = Packet("RequestInventory")
 local OpenCrate = Packet("OpenCrate")
+local FunnelStep = Packet("FunnelStep")
 
 local PANEL_NAME = "Inventory"
 local GUI_NAME = "LobbyInventory"
@@ -256,6 +257,7 @@ local function open()
 	end
 	root.Visible = true
 	RequestInventory:Fire({})
+	FunnelStep:Fire({ funnel = "Crate", step = "CratesShown" })
 	render()
 	if scroll then
 		UiMotion.Stagger(CardKit.Cards(scroll))

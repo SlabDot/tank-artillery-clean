@@ -3,15 +3,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
-
-local Notify = Packet("Notify")
 
 export type Payout = {
 	-- Medals, the only currency.
@@ -99,9 +95,6 @@ local function grantAccountXp(player: Player, amount: number)
 			Loader.InventoryService:Grant(player, grants, `Level:{level}`)
 		end
 	end
-	if after > before then
-		Notify:FireClient(player, { text = `Level up! You are now level {after}`, kind = "success" })
-	end
 end
 
 local function addStat(player: Player, stat: string, amount: number)
@@ -167,7 +160,6 @@ function RewardService:Settle(
 		end
 	end
 
-	Notify:FireClient(player, { text = `+{currency} medals · +{accountXp} XP · +{xp} tank XP`, kind = "success" })
 	log:Info("%s earned %d medals, %d xp, %d tank xp (%s)", player.Name, currency, accountXp, xp, outcome)
 	return {
 		currency = currency,

@@ -42,7 +42,7 @@ local PLAY_PRESS = 0.92
 local PLAY_FEEDBACK_SECONDS = 0.12
 -- The bottom row's buttons are wide and sit close to PLAY, so a full-size hover pushes into it.
 local WIDE_HOVER = 1.03
-local WIDE_BUTTONS = { "shop_button", "settings_button", "inventory_button" }
+local WIDE_BUTTONS = { "shop_button", "customize_button", "inventory_button" }
 -- Where each HUD container slides to while a panel has focus, and slides in from on entrance.
 local HUD_PARTS: { [string]: UDim2 } = {
 	Container_Up = UDim2.fromScale(0, -0.5),
@@ -50,6 +50,7 @@ local HUD_PARTS: { [string]: UDim2 } = {
 	Button_Container = UDim2.fromScale(0, 0.5),
 	Container_Left = UDim2.fromScale(-0.5, 0),
 	Container_Right = UDim2.fromScale(0.5, 0),
+	Container_Center = UDim2.fromScale(0, 0.5),
 }
 
 type TaskRow = {
@@ -153,9 +154,6 @@ local function bindMenu(hud: Instance)
 		end,
 		crates_button = function()
 			showCrates()
-		end,
-		settings_button = function()
-			openDesigned("Settings")
 		end,
 		weapons_button = function()
 			openDesigned("Weapons")

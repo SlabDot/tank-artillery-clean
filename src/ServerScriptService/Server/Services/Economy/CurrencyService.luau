@@ -68,6 +68,14 @@ end
 function CurrencyService:Init()
 	wallet = WalletKit.new({
 		name = "Medals",
+		onChanged = function(player: Player, currency: string, delta: number, reason: string)
+			local Analytics = Loader.AnalyticsService
+			if delta > 0 then
+				Analytics:LogCurrencySource(player, delta, reason, currency)
+			else
+				Analytics:LogCurrencySink(player, -delta, reason, currency)
+			end
+		end,
 		currencies = {
 			Medals = {
 				get = balance,

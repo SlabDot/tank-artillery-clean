@@ -9,6 +9,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local Matchmaker = require(ServerScriptService.Modules.Matchmaker)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
@@ -31,7 +32,8 @@ local QUEUE_ZONE_KIND = "Queue"
 -- Queue-fill bots take user ids from here down; BotConfig.UserId (-1) stays the practice duel's.
 local FILL_BOT_FIRST_ID = -100
 
-type RoundSeat = { player: Player?, bot: BotIdentity.Identity?, team: number }
+-- `party` is the seated player's party leader's user id when they queued as a party.
+type RoundSeat = { player: Player?, bot: BotIdentity.Identity?, team: number, party: number? }
 
 local MatchmakingService = {}
 
@@ -41,6 +43,8 @@ local queues: { [RoundConfig.ModeId]: { Player } } = {}
 local queuedAt: { [Player]: number } = {}
 local queueMode: { [Player]: RoundConfig.ModeId } = {}
 local lastMode: { [Player]: RoundConfig.ModeId } = {}
+local queueScope: { [Player]: string } = {}
+local lastScope: { [Player]: string } = {}
 local open = true
 local zoneJoined: { [Player]: boolean } = {}
 -- Set by Leave while standing in the zone, so the next tick doesn't re-queue them on the spot.
@@ -50,7 +54,7 @@ local queuedGroup: { [Player]: { Player } } = {}
 -- A party member standing in the queue zone is told once why it does not queue them, not every tick.
 local zoneWarned: { [Player]: boolean } = {}
 -- Play Again presses waiting for the lobby: the mode to queue for, or the practice kind to restart.
-local again: { [Player]: { mode: RoundConfig.ModeId, practice: string? } } = {}
+local again: { [Player]: { mode: RoundConfig.ModeId, practice: string?, scope: string? } } = {}
 
 local function resetQueues()
 	for _, id in RoundConfig.ModeOrder do
@@ -100,6 +104,18 @@ local function global(): boolean
 	return ServerRole.UsesGlobalQueue()
 end
 
+-- Studio and lone servers have only the local queue.
+local function scopeFor(requested: any): string
+	if not global() then
+		return "Local"
+	end
+	local pick = if requested == "Local" or requested == "Global" then requested else MatchmakingConfig.DefaultScope
+	if pick == "Local" then
+		return "Local"
+	end
+	return "Global"
+end
+
 local function botFillSeconds(): number
 	return Loader.StudioTestService:CapWait(MatchmakingConfig.BotFillSeconds)
 end
@@ -112,12 +128,14 @@ local function ticketOf(group: { Player }, at: number): Matchmaker.Ticket
 	return { id = tostring(members[1]), members = members, queuedAt = at }
 end
 
--- The queue for `mode` as tickets, oldest first: each queued party once, as it queued.
-local function ticketsFor(mode: RoundConfig.ModeId): { Matchmaker.Ticket }
+-- This server's `scope` queue for `mode` as tickets, oldest first: each queued party once, as it queued.
+local function ticketsFor(mode: RoundConfig.ModeId, scope: string): { Matchmaker.Ticket }
 	local tickets: { Matchmaker.Ticket } = {}
 	local seen: { [Player]: boolean } = {}
 	for _, player in queues[mode] do
-		if not seen[player] then
+		-- A player still on their last match's results screen is matched once that match closes.
+		local busy = Loader.RoundService ~= nil and Loader.RoundService:MatchOf(player) ~= nil
+		if not seen[player] and queueScope[player] == scope and not busy then
 			local group = queuedGroup[player] or { player }
 			for _, member in group do
 				seen[member] = true
@@ -129,6 +147,16 @@ local function ticketsFor(mode: RoundConfig.ModeId): { Matchmaker.Ticket }
 		return a.queuedAt < b.queuedAt
 	end)
 	return tickets
+end
+
+local function playersQueued(mode: RoundConfig.ModeId, scope: string): number
+	local count = 0
+	for _, player in queues[mode] do
+		if queueScope[player] == scope then
+			count += 1
+		end
+	end
+	return count
 end
 
 local function levelOf(player: Player): number
@@ -165,14 +193,25 @@ local function snapshotFor(player: Player): { [string]: any }
 	local mode = queueMode[player] or lastMode[player] or RoundConfig.DefaultMode
 	local config = RoundConfig.Modes[mode]
 	local group = groupOf(player)
-	local sizes, allowed = {}, {}
+	local scope = queueScope[player] or lastScope[player] or scopeFor(nil)
+	local sizes, localSizes, globalSizes, allowed = {}, {}, {}, {}
 	for _, id in RoundConfig.ModeOrder do
-		sizes[id] = (if global() then Loader.GlobalQueueService:Size(id) else nil) or #queues[id]
+		localSizes[id] = playersQueued(id, "Local")
+		globalSizes[id] = if global() then Loader.GlobalQueueService:Size(id) or playersQueued(id, "Global") else 0
+		sizes[id] = if scope == "Global" then globalSizes[id] else localSizes[id]
 		allowed[id] = canJoin(player, id)
 	end
+	local RoundService = Loader.RoundService
 	return {
 		mode = mode,
+		scope = scope,
+		-- Whether this server offers the global queue at all (live lobbies only).
+		canGlobal = global(),
 		sizes = sizes,
+		localSizes = localSizes,
+		globalSizes = globalSizes,
+		-- A local match is being played here, so the local queue waits for it to end.
+		localBusy = RoundService ~= nil and not RoundService:CanStart(),
 		allowed = allowed,
 		inQueue = queueMode[player] ~= nil,
 		size = sizes[mode],
@@ -180,7 +219,7 @@ local function snapshotFor(player: Player): { [string]: any }
 		max = config.maxPlayers,
 		open = open,
 		-- Seconds until bots fill the empty seats and the match starts.
-		startsIn = Matchmaker.BotFillIn(ticketsFor(mode), os.clock(), botFillSeconds()),
+		startsIn = Matchmaker.BotFillIn(ticketsFor(mode, scope), os.clock(), botFillSeconds()),
 		leader = group[1] == player,
 		party = #group,
 		again = again[group[1]] ~= nil,
@@ -228,19 +267,26 @@ local function broadcast()
 	end
 end
 
-local function detach(player: Player): RoundConfig.ModeId?
+local function leftQueue(player: Player, reason: string)
+	local since = queuedAt[player]
+	GameEvents.QueueLeft:Fire(player, reason, if since then os.clock() - since else 0)
+end
+
+local function detach(player: Player, reason: string): RoundConfig.ModeId?
 	local mode = queueMode[player]
 	if not mode then
 		return nil
 	end
+	leftQueue(player, reason)
 	local index = table.find(queues[mode], player)
 	if index then
 		table.remove(queues[mode], index)
 	end
 	local group = queuedGroup[player]
-	if global() and group and group[1] then
+	if queueScope[player] == "Global" and global() and group and group[1] then
 		Loader.GlobalQueueService:Withdraw(group[1])
 	end
+	queueScope[player] = nil
 	queueMode[player] = nil
 	queuedGroup[player] = nil
 	queuedAt[player] = nil
@@ -255,15 +301,18 @@ function MatchmakingService:QueueSize(mode: RoundConfig.ModeId?): number
 	return #queues[mode or RoundConfig.DefaultMode]
 end
 
--- A party queues as one: only its leader may queue it, and every member must be allowed in the mode.
-function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): boolean
+-- A party queues as one: only its leader may queue it, and every member must be allowed in the mode. `scope` is
+-- "Local" or "Global" (see MatchmakingConfig.DefaultScope); nil takes the default.
+function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope: any): boolean
 	local target = mode or RoundConfig.DefaultMode
+	local where = scopeFor(scope)
 	local group = groupOf(player)
-	if not open or group[1] ~= player or queueMode[player] == target then
+	if not open or group[1] ~= player or (queueMode[player] == target and queueScope[player] == where) then
 		return false
 	end
+	local RoundService = Loader.RoundService
 	for _, member in group do
-		if not canJoin(member, target) then
+		if not canJoin(member, target) or (RoundService and RoundService:IsInRound(member)) then
 			return false
 		end
 	end
@@ -274,25 +323,31 @@ function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?): bool
 
 	local now = os.clock()
 	for _, member in group do
-		detach(member)
+		detach(member, "SwitchedMode")
 		queueMode[member] = target
+		queueScope[member] = where
+		lastScope[member] = where
 		queuedGroup[member] = group
 		queuedAt[member] = now
 		lastMode[member] = target
 		table.insert(queues[target], member)
 	end
-	if global() then
+	if where == "Global" then
 		Loader.GlobalQueueService:Publish(group, target)
 	end
 	broadcast()
+	for _, member in group do
+		GameEvents.QueueJoined:Fire(member)
+	end
 	return true
 end
 
-function MatchmakingService:Remove(player: Player): boolean
+-- `reason` is why the party left, for analytics: "Cancelled" (the default), "LeftZone", "Disconnected", "Matched".
+function MatchmakingService:Remove(player: Player, reason: string?): boolean
 	local removed = false
 	for _, member in groupOf(player) do
 		zoneJoined[member] = nil
-		removed = detach(member) ~= nil or removed
+		removed = detach(member, reason or "Cancelled") ~= nil or removed
 	end
 	if not removed then
 		return false
@@ -309,7 +364,7 @@ function MatchmakingService:_checkParties()
 	for player in table.clone(queueMode) do
 		local before = queuedGroup[player]
 		if before and not sameGroup(before, groupOf(player)) then
-			detach(player)
+			detach(player, "PartyChanged")
 			zoneJoined[player] = nil
 			changed = true
 			notify(player, "Your party changed, so you left the queue")
@@ -328,7 +383,11 @@ function MatchmakingService:WhyNotQueue(player: Player, mode: RoundConfig.ModeId
 		return "Only your party leader can queue the party"
 	end
 	if not open then
-		return "A match is being played - you can queue when it ends"
+		return "Matches are queued from the lobby"
+	end
+	local RoundService = Loader.RoundService
+	if RoundService and RoundService:IsInRound(player) then
+		return "You're in a match - you can queue when it ends"
 	end
 	if queueMode[player] == mode then
 		return nil
@@ -358,22 +417,10 @@ function MatchmakingService:WhyNotPractice(player: Player): string?
 	return nil
 end
 
--- Closed while a round is running or ending; RoundService reopens it after the lobby cooldown. A match server
--- never queues anyone: its players go back to a lobby to play again.
-function MatchmakingService:SetOpen(isOpen: boolean)
-	if ServerRole.IsMatchServer() then
-		isOpen = false
-	end
-	if open == isOpen then
-		return
-	end
-	open = isOpen
-	if not isOpen then
-		resetQueues()
-		table.clear(queueMode)
-		table.clear(queuedGroup)
-		table.clear(zoneJoined)
-	end
+-- A lobby's queues stay open through a local round: whoever is still queued locally waits for the next one, and
+-- the global queue goes on teleporting. A match server never queues anyone: its players go back to a lobby.
+function MatchmakingService:SetOpen(_isOpen: boolean)
+	open = not ServerRole.IsMatchServer()
 	broadcast()
 end
 
@@ -381,21 +428,26 @@ function MatchmakingService:IsOpen(): boolean
 	return open
 end
 
--- The match to start, or nil if no queue is ready: a full one at once, a partial one with bots in the empty seats
--- once its oldest party has waited MatchmakingConfig.BotFillSeconds. One round runs per server, so starting one
--- empties every queue.
+-- The local match to start, or nil if no local queue is ready: a full one at once, a partial one with bots in the
+-- empty seats once its oldest party has waited MatchmakingConfig.BotFillSeconds. Only its players leave the queue.
 function MatchmakingService:TakeReadyMatch(): (RoundConfig.ModeId?, { RoundSeat }?)
 	if not open then
 		return nil, nil
 	end
 	for _, mode in RoundConfig.ModeOrder do
-		local match = Matchmaker.Form(mode, ticketsFor(mode), os.clock(), botFillSeconds())
+		local match = Matchmaker.Form(mode, ticketsFor(mode, "Local"), os.clock(), botFillSeconds())
 		if match then
 			local seats = seatsOf(match)
-			resetQueues()
-			table.clear(queueMode)
-			table.clear(queuedGroup)
-			table.clear(zoneJoined)
+			for _, seat in seats do
+				local player = seat.player
+				if player then
+					local group = queuedGroup[player]
+					seat.party = if group and #group > 1 and group[1] then group[1].UserId else nil
+					GameEvents.MatchFound:Fire(player)
+					detach(player, "Matched")
+					zoneJoined[player] = nil
+				end
+			end
 			broadcast()
 			return mode, seats
 		end
@@ -412,7 +464,7 @@ function MatchmakingService:_syncQueueZones()
 			optedOut[player] = nil
 			zoneWarned[player] = nil
 			if zoneJoined[player] then
-				self:Remove(player)
+				self:Remove(player, "LeftZone")
 			end
 		elseif not queueMode[player] and not optedOut[player] then
 			if self:Add(player, RoundConfig.DefaultMode) then
@@ -445,12 +497,16 @@ end
 function MatchmakingService:PlayAgain(player: Player)
 	local group = groupOf(player)
 	local RoundService = Loader.RoundService
-	if group[1] ~= player or queueMode[player] or not RoundService then
+	local match = if RoundService then RoundService:MatchOf(player) else nil
+	if group[1] ~= player or queueMode[player] or not match then
 		return
 	end
+	GameEvents.PlayAgainPressed:Fire(player)
 	again[player] = {
-		mode = RoundService:GetMode(),
-		practice = if #group == 1 then RoundService:PracticeKind() else nil,
+		mode = match.mode,
+		scope = lastScope[player],
+		-- After the first match, Play Again goes on to a real match.
+		practice = if #group == 1 and match.practice ~= "First" then match.practice else nil,
 	}
 	self:_playAgain()
 	broadcast()
@@ -471,7 +527,7 @@ function MatchmakingService:_playAgain()
 			again[player] = nil
 		elseif not request.practice then
 			again[player] = nil
-			self:Add(player, request.mode)
+			self:Add(player, request.mode, request.scope)
 		elseif RoundService:CanStart() then
 			again[player] = nil
 			self:StartPractice(player, request.practice)
@@ -480,6 +536,10 @@ function MatchmakingService:_playAgain()
 end
 
 function MatchmakingService:StartPractice(player: Player, kind: any): boolean
+	-- The first match counts in full against an easy bot, so a request can never ask for one.
+	if kind == "First" then
+		return false
+	end
 	if global() then
 		if queueMode[player] or #groupOf(player) > 1 or type(kind) ~= "string" then
 			return false
@@ -498,7 +558,19 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 		return false
 	end
 	log:Info("starting a training round for %s", player.Name)
-	return RoundService:StartMatch(RoundConfig.DefaultMode, { { player = player, team = 0 } }, "Solo")
+	return (RoundService:StartMatch(RoundConfig.DefaultMode, { { player = player, team = 0 } }, "Solo"))
+end
+
+-- A new player's first match: a counted 1v1 against the rookie bot. Only the server starts it, never a request.
+function MatchmakingService:StartFirstMatch(player: Player): boolean
+	if global() then
+		return not queueMode[player] and Loader.GlobalQueueService:StartPractice(player, "First")
+	end
+	local RoundService = Loader.RoundService
+	if not open or queueMode[player] or not RoundService or not RoundService:CanStart() then
+		return false
+	end
+	return Loader.BotService:StartFirstMatch(player)
 end
 
 -- How long a party's leader, back from a match server, waits for the party to be put back together before
@@ -566,7 +638,7 @@ function MatchmakingService:Start()
 			return
 		end
 		local mode = parseMode(data)
-		if not self:Add(player, mode) then
+		if not self:Add(player, mode, if type(data) == "table" then data.scope else nil) then
 			local reason = self:WhyNotQueue(player, mode)
 			if reason then
 				notify(player, reason)
@@ -584,7 +656,7 @@ function MatchmakingService:Start()
 	end)
 
 	LeaveQueue.OnServerEvent:Connect(function(player)
-		if self:Remove(player) then
+		if self:Remove(player, "Cancelled") then
 			optedOut[player] = true
 		end
 	end)
@@ -604,9 +676,10 @@ function MatchmakingService:Start()
 	end
 
 	Players.PlayerRemoving:Connect(function(player)
-		self:Remove(player)
+		self:Remove(player, "Disconnected")
 		optedOut[player] = nil
 		lastMode[player] = nil
+		lastScope[player] = nil
 		again[player] = nil
 		zoneWarned[player] = nil
 	end)
@@ -620,8 +693,14 @@ function MatchmakingService:Start()
 			end
 			self:_playAgain()
 
+			-- Local matches start here side by side while the server has room; once it is full, a ready local
+			-- match goes to a match server of its own (live lobbies only) rather than waiting.
 			local RoundService = Loader.RoundService
-			if global() or not RoundService or not RoundService:CanStart() then
+			if not RoundService then
+				continue
+			end
+			local room = RoundService:CanStart()
+			if not room and not global() then
 				continue
 			end
 
@@ -629,8 +708,13 @@ function MatchmakingService:Start()
 			if not mode or not seats then
 				continue
 			end
-			log:Info("starting a %s round with %d seat(s)", mode, #seats)
-			RoundService:StartMatch(mode, seats)
+			if room then
+				log:Info("starting a local %s round with %d seat(s)", mode, #seats)
+				RoundService:StartMatch(mode, seats)
+			else
+				log:Info("this server is full; sending a %s match to its own server", mode)
+				Loader.GlobalQueueService:LaunchLocal(mode, seats)
+			end
 		end
 	end)
 end

@@ -13,6 +13,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
+local LevelUnlocks = require(ReplicatedStorage.Shared.Util.LevelUnlocks)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
@@ -77,6 +78,12 @@ local DEFEAT_TINT = Color3.fromRGB(255, 226, 226)
 -- The authored XP bar masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
 local MASK_EDGE = 0.496
 local XP_BAR = "ProgressBar/barbkg"
+-- After the reward tiles count up, the level strip fills; a level gained bumps the badge, then the reveal shows what
+-- it unlocked.
+local LEVEL_STRIP = "level_strip"
+local LEVEL_UP_SOUND = "Reveal_Chime"
+local LEVEL_UP_POP = 1.5
+local LEVEL_REVEAL_DELAY = 0.8
 local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } = {
 	Won = { gui = "MatchRoundWon", root = "Round_Won", level = { "Background", "level_icon", "Number_label" } },
 }
@@ -88,8 +95,21 @@ type Splash = {
 	xpText: TextLabel?,
 	banner: VictoryBanner.Banner?,
 }
+type LevelStrip = {
+	root: Instance,
+	badge: TextLabel?,
+	badgeHolder: GuiObject?,
+	mask: UIGradient?,
+	barText: TextLabel?,
+	gain: TextLabel?,
+	levelUp: GuiObject?,
+	nextIcon: ImageLabel?,
+	nextTitle: TextLabel?,
+	nextName: TextLabel?,
+}
 type Screen = {
 	root: GuiObject,
+	level: LevelStrip?,
 	shade: GuiObject?,
 	shadeRest: number,
 	banner: ImageLabel?,
@@ -123,6 +143,7 @@ local janitor = Janitor.new()
 local screen: Screen? = nil
 local splashes: { [string]: Splash } = {}
 local splashToken = 0
+local levelToken = 0
 local rows: { ImageLabel } = {}
 local stats: { StatRow } = {}
 local lastResult: { [string]: any }? = nil
@@ -393,6 +414,99 @@ local function playResultSound(key: string)
 	end
 end
 
+local function fillTo(mask: UIGradient, fraction: number, seconds: number): Tween
+	return UiTheme.Tween(mask, seconds, { Offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0) })
+end
+
+local function paintNext(strip: LevelStrip, level: number)
+	local nextLevel, unlock = LevelUnlocks.Next(level)
+	if strip.nextTitle then
+		strip.nextTitle.Text = if nextLevel then `NEXT: LV {nextLevel}` else "MAX LEVEL"
+	end
+	if strip.nextName then
+		strip.nextName.Text = if unlock then string.upper(LevelUnlocks.Name(unlock)) else "ALL UNLOCKED!"
+	end
+	local icon = strip.nextIcon
+	if icon then
+		local image = if unlock then LevelUnlocks.Image(unlock) else ""
+		local fallback = if unlock then strip.root:GetAttribute(`Icon_{unlock.kind}`) else nil
+		icon.Image = if image ~= "" then image elseif type(fallback) == "string" then fallback else ""
+	end
+end
+
+local function paintLevel(strip: LevelStrip, level: number, inLevel: number, need: number)
+	if strip.badge then
+		strip.badge.Text = `LEVEL {level}`
+	end
+	if strip.barText then
+		strip.barText.Text = `{Format.Comma(inLevel)} / {Format.Comma(need)} XP`
+	end
+	paintNext(strip, level)
+end
+
+local function celebrateLevel(strip: LevelStrip)
+	Sfx.Play(LEVEL_UP_SOUND)
+	if strip.badgeHolder then
+		HudFx.Pop(strip.badgeHolder, LEVEL_UP_POP, 0)
+	end
+	local levelUp = strip.levelUp
+	if levelUp then
+		levelUp.Visible = true
+		HudFx.Pop(levelUp, LEVEL_UP_POP, 0)
+	end
+end
+
+local function revealUnlocks(before: number, after: number, token: number)
+	task.delay(LEVEL_REVEAL_DELAY, function()
+		local reveal = Loader.RewardRevealController
+		if levelToken == token and reveal then
+			reveal:ShowLevelUp(after, LevelUnlocks.Between(before, after))
+		end
+	end)
+end
+
+-- Every result, won or lost, fills the level strip from where the match started to where it ended.
+local function playLevel(strip: LevelStrip, data: { [string]: any }, delay: number)
+	levelToken += 1
+	local token = levelToken
+	local total = if type(data.totalXp) == "number" then data.totalXp else 0
+	local gained = if type(data.accountXp) == "number" then data.accountXp else 0
+	local before, beforeIn, beforeNeed = PlayerLevel.FromXp(total - gained)
+	local after, afterIn, afterNeed = PlayerLevel.FromXp(total)
+	paintLevel(strip, before, beforeIn, beforeNeed)
+	if strip.gain then
+		strip.gain.Text = `+{Format.Comma(gained)} XP`
+	end
+	if strip.levelUp then
+		strip.levelUp.Visible = false
+	end
+	local mask = strip.mask
+	if not mask then
+		return
+	end
+	local seconds = ResultsConfig.Splash.FillSeconds
+	mask.Offset = Vector2.new(beforeIn / math.max(1, beforeNeed) - MASK_EDGE, 0)
+	task.delay(delay, function()
+		if levelToken ~= token then
+			return
+		end
+		if after == before then
+			fillTo(mask, afterIn / math.max(1, afterNeed), seconds)
+			return
+		end
+		fillTo(mask, 1, seconds / 2).Completed:Once(function()
+			if levelToken ~= token then
+				return
+			end
+			paintLevel(strip, after, afterIn, afterNeed)
+			celebrateLevel(strip)
+			mask.Offset = Vector2.new(-MASK_EDGE, 0)
+			fillTo(mask, afterIn / math.max(1, afterNeed), seconds / 2)
+			revealUnlocks(before, after, token)
+		end)
+	end)
+end
+
 local function show(data: { [string]: any }, withSound: boolean)
 	local current = screen
 	if not current then
@@ -417,6 +531,9 @@ local function show(data: { [string]: any }, withSound: boolean)
 	paintRows(data, firstShow)
 	paintTimer()
 	paintPlayAgain()
+	if firstShow and current.level then
+		playLevel(current.level, data, REWARD_DELAY + POP_SECONDS + COUNT_SECONDS)
+	end
 
 	if firstShow then
 		current.root.Visible = true
@@ -447,6 +564,7 @@ end
 
 local function hide()
 	hideSplashes()
+	levelToken += 1
 	lastResult = nil
 	if screen then
 		screen.root.Visible = false
@@ -486,10 +604,6 @@ local function bindSplash(key: string, spec: { gui: string, root: string, level:
 		xpText = if xpText and xpText:IsA("TextLabel") then xpText else nil,
 		banner = if key == "Won" and background then VictoryBanner.Bind(background) else nil,
 	}
-end
-
-local function fillTo(mask: UIGradient, fraction: number, seconds: number): Tween
-	return UiTheme.Tween(mask, seconds, { Offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0) })
 end
 
 local function playXp(splash: Splash, data: { [string]: any }, token: number, delay: number)
@@ -631,6 +745,32 @@ local function bindPlay(button: ImageButton)
 	end)
 end
 
+local function bindLevelStrip(panel: Instance?): LevelStrip?
+	local strip = find(panel, LEVEL_STRIP)
+	if not strip then
+		return nil
+	end
+	local badge = find(strip, "level_badge")
+	local moving = strip:FindFirstChild("BarMoving", true)
+	local levelUp = find(strip, "levelup_text")
+	local icon = find(strip, "next_icon")
+	if levelUp and levelUp:IsA("GuiObject") then
+		levelUp.Visible = false
+	end
+	return {
+		root = strip,
+		badge = textAt(badge, "level_text"),
+		badgeHolder = if badge and badge:IsA("GuiObject") then badge else nil,
+		mask = moving and moving:FindFirstChildOfClass("UIGradient"),
+		barText = if moving then textAt(moving, "xp_text") else nil,
+		gain = textAt(strip, "gain_text"),
+		levelUp = if levelUp and levelUp:IsA("GuiObject") then levelUp else nil,
+		nextIcon = if icon and icon:IsA("ImageLabel") then icon else nil,
+		nextTitle = textAt(strip, "next_title"),
+		nextName = textAt(strip, "next_name"),
+	}
+end
+
 local function bindScreen(gui: Instance)
 	local root = gui:FindFirstChild(RESULTS_ROOT)
 	if not root or not root:IsA("GuiObject") then
@@ -656,6 +796,7 @@ local function bindScreen(gui: Instance)
 	end
 	local current: Screen = {
 		root = root,
+		level = bindLevelStrip(panel),
 		shade = shade,
 		shadeRest = if shade then shade.BackgroundTransparency else 1,
 		banner = if banner and banner:IsA("ImageLabel") then banner else nil,

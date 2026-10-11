@@ -58,14 +58,15 @@ function InventoryService:Keys(player: Player): number
 	return if profile then tonumber(profile.Keys) or 0 else 0
 end
 
-function InventoryService:TakeKeys(player: Player, amount: number): boolean
+function InventoryService:TakeKeys(player: Player, amount: number, reason: string): boolean
 	if amount <= 0 then
 		return true
 	end
-	if self:Keys(player) < amount then
+	if self:Keys(player) < amount or Loader.DataManager:AdjustValue(player, "Keys", -amount) == nil then
 		return false
 	end
-	return Loader.DataManager:AdjustValue(player, "Keys", -amount) ~= nil
+	Loader.AnalyticsService:LogCurrencySink(player, amount, reason, "Keys")
+	return true
 end
 
 -- Counts level unlocks too, so a crate pays the duplicate rule for an explosion the level already gave.
@@ -121,12 +122,12 @@ function InventoryService:Medals(player: Player): number
 	return tonumber(Loader.DataManager:GetValue(player, "Medals")) or 0
 end
 
--- All or nothing: false (and nothing taken) when the balance is short.
-function InventoryService:TakeMedals(player: Player, amount: number): boolean
+-- All or nothing: false (and nothing taken) when the balance is short. `reason` is the economy sku.
+function InventoryService:TakeMedals(player: Player, amount: number, reason: string): boolean
 	if amount <= 0 then
 		return false
 	end
-	return Loader.CurrencyService:Spend(player, "Medals", amount, "Inventory")
+	return Loader.CurrencyService:Spend(player, "Medals", amount, reason)
 end
 
 function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, source: string): boolean
@@ -137,7 +138,11 @@ function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, s
 	if grant.kind == "Medals" then
 		return self:AddMedals(player, amount, source)
 	elseif grant.kind == "Keys" then
-		return Loader.DataManager:AdjustValue(player, "Keys", amount) ~= nil
+		if Loader.DataManager:AdjustValue(player, "Keys", amount) == nil then
+			return false
+		end
+		Loader.AnalyticsService:LogCurrencySource(player, amount, source, "Keys")
+		return true
 	elseif grant.kind == "Item" then
 		return grant.id ~= nil and self:AddItem(player, grant.id, amount)
 	elseif grant.kind == "CoinBoost" then

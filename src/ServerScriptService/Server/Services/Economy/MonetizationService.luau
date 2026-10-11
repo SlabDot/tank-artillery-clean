@@ -108,12 +108,8 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	if not amount or amount <= 0 then return true end
 	local CurrencyService = self.CurrencyService or Loader.CurrencyService
 	if not CurrencyService then return false end
-	CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
 	-- Its own sku so bought currency is never summed with earned currency when tuning.
-	local Analytics = Loader.AnalyticsService
-	if Analytics then
-		pcall(function() Analytics:LogCurrencySource(player, amount, "RobuxPack:" .. tostring(key)) end)
-	end
+	CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
 	return true
 end
 
@@ -199,11 +195,11 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		local tier = PremiumConfig.SkinTiers[skin.Tier]
 		local medals = if tier then tier.DuplicateMedals else 0
 		notify(player, `You already own {skin.Name}: +{medals} Medals instead`, "success")
-		return medals <= 0 or Inventory:AddMedals(player, medals)
+		return medals <= 0 or Inventory:AddMedals(player, medals, "SkinDuplicate")
 	end
 	local bundle = findMedalBundle(productKey)
 	if bundle then
-		if not Inventory:AddMedals(player, bundle.Medals) then
+		if not Inventory:AddMedals(player, bundle.Medals, `RobuxPack:{productKey}`) then
 			return false
 		end
 		notify(player, `+{bundle.Medals} Medals!`, "success")

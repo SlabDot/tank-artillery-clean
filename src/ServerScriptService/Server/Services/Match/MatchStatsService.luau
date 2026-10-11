@@ -33,16 +33,25 @@ type Row = {
 	damagedBy: { [number]: boolean },
 }
 
+-- One match's scoreboard; every match in this server keeps its own.
+type Board = {
+	matchId: number,
+	rows: { [number]: Row },
+	order: { number },
+	pending: boolean,
+}
+
 local MatchStatsService = {}
 
-local rows: { [number]: Row } = {}
-local order: { number } = {}
-local pending = false
+local boards: { [number]: Board } = {}
 
-local function payload(): { [string]: any }
+local function payload(board: Board?): { [string]: any }
+	if not board then
+		return { mode = "FFA", rows = {} }
+	end
 	local list = {}
-	for _, userId in order do
-		local row = rows[userId]
+	for _, userId in board.order do
+		local row = board.rows[userId]
 		table.insert(list, {
 			userId = row.userId,
 			name = row.name,
@@ -55,27 +64,27 @@ local function payload(): { [string]: any }
 			look = row.look,
 		})
 	end
-	local RoundService = Loader.RoundService
-	return { mode = if RoundService then RoundService:GetMode() else "FFA", rows = list }
+	return { mode = Loader.RoundService:GetMode(board.matchId), rows = list }
 end
 
-local function broadcast()
-	if pending then
+local function broadcast(board: Board)
+	if board.pending then
 		return
 	end
-	pending = true
+	board.pending = true
 	task.delay(BROADCAST_GAP, function()
-		pending = false
-		MatchStats:Fire(payload())
+		board.pending = false
+		if boards[board.matchId] == board then
+			Loader.RoundService:Fire(board.matchId, MatchStats, payload(board))
+		end
 	end)
 end
 
 -- Every tank in the round gets a row, bots included, so the scoreboard lists everyone who is playing.
-local function open()
-	table.clear(rows)
-	table.clear(order)
-	for _, tank in Loader.ArenaService:Tanks() do
-		rows[tank.userId] = {
+local function open(matchId: number)
+	local board: Board = { matchId = matchId, rows = {}, order = {}, pending = false }
+	for _, tank in Loader.ArenaService:Tanks(matchId) do
+		board.rows[tank.userId] = {
 			userId = tank.userId,
 			name = tank.name,
 			team = tank.team,
@@ -87,13 +96,25 @@ local function open()
 			look = tank.look,
 			damagedBy = {},
 		}
-		table.insert(order, tank.userId)
+		table.insert(board.order, tank.userId)
 	end
-	broadcast()
+	boards[matchId] = board
+	broadcast(board)
+end
+
+-- Player and bot ids are unique across the server's matches, so the victim's tank names the scoreboard.
+local function boardOf(userId: number): Board?
+	local tank = Loader.ArenaService:TankById(userId)
+	return if tank then boards[tank.matchId] else nil
 end
 
 -- `attackerId` is nil for self and teammate hits, which count toward nobody.
 local function onHit(victimId: number, attackerId: number?, amount: number, killed: boolean)
+	local board = boardOf(victimId)
+	if not board then
+		return
+	end
+	local rows = board.rows
 	local victimRow = rows[victimId]
 	local attackerRow = if attackerId then rows[attackerId] else nil
 	if attackerRow and attackerId then
@@ -114,16 +135,12 @@ local function onHit(victimId: number, attackerId: number?, amount: number, kill
 			end
 		end
 	end
-	broadcast()
+	broadcast(board)
 end
 
-local function refreshPing()
-	local RoundService = Loader.RoundService
-	if not RoundService or RoundService:GetPhase() == "Lobby" or #order == 0 then
-		return
-	end
-	for _, userId in order do
-		local row = rows[userId]
+local function refreshPing(board: Board)
+	for _, userId in board.order do
+		local row = board.rows[userId]
 		local player = Players:GetPlayerByUserId(userId)
 		if player then
 			row.ping = math.floor(player:GetNetworkPing() * 1000 + 0.5)
@@ -132,7 +149,7 @@ local function refreshPing()
 			row.ping = math.clamp(row.ping + drift, BOT_PING_MIN, BOT_PING_MAX)
 		end
 	end
-	broadcast()
+	broadcast(board)
 end
 
 function MatchStatsService:Init() end
@@ -140,15 +157,21 @@ function MatchStatsService:Init() end
 function MatchStatsService:Start()
 	GameEvents.RoundStarted:Connect(open)
 	GameEvents.TankHit:Connect(onHit)
+	GameEvents.MatchClosed:Connect(function(matchId: number)
+		boards[matchId] = nil
+	end)
 
 	PacketGuard.connect(RequestMatchStats, "RequestMatchStats", 1, function(player)
-		MatchStats:FireClient(player, payload())
+		local match = Loader.RoundService:MatchOf(player)
+		MatchStats:FireClient(player, payload(if match then boards[match.id] else nil))
 	end)
 
 	task.spawn(function()
 		while true do
 			task.wait(PING_SECONDS)
-			refreshPing()
+			for _, board in boards do
+				refreshPing(board)
+			end
 		end
 	end)
 end

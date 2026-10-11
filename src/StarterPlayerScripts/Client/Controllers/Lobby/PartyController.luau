@@ -119,7 +119,6 @@ local state: State = {
 	sent = {},
 	ghosts = {},
 }
-local roundData: { [string]: any }? = nil
 local inMatch = false
 local queued = false
 local answered: { [number]: true } = {}
@@ -208,9 +207,11 @@ local function paintStar(row: Instance, level: number?)
 	end
 end
 
+-- Each match only talks to its own players, so another player's match shows as the InMatch attribute RoundService
+-- sets on them.
 local function playerInMatch(userId: number): boolean
-	local data = roundData
-	return data ~= nil and IN_MATCH_PHASES[data.phase] == true and RoundView.InMatch(data, userId)
+	local other = Players:GetPlayerByUserId(userId)
+	return other ~= nil and other:GetAttribute("InMatch") == true
 end
 
 local function readRows(list: any): { Row }
@@ -659,7 +660,6 @@ local function applyRound(data: any)
 	if type(data) ~= "table" or type(data.phase) ~= "string" then
 		return
 	end
-	roundData = data
 	inMatch = IN_MATCH_PHASES[data.phase] == true and RoundView.InMatch(data, Players.LocalPlayer.UserId)
 	if inMatch then
 		LobbyPanels.Close(PANEL_NAME)
@@ -900,7 +900,14 @@ function PartyController:Start()
 			paintCard()
 		end
 	end), "Disconnect")
-	janitor:Add(Players.PlayerAdded:Connect(function()
+	local function watchInMatch(other: Player)
+		janitor:Add(other:GetAttributeChangedSignal("InMatch"):Connect(paintPanel))
+	end
+	for _, other in Players:GetPlayers() do
+		watchInMatch(other)
+	end
+	janitor:Add(Players.PlayerAdded:Connect(function(other: Player)
+		watchInMatch(other)
 		paintPanel()
 	end))
 	janitor:Add(Players.PlayerRemoving:Connect(function()

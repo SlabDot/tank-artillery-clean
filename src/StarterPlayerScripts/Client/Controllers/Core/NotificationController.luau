@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
@@ -7,12 +8,14 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local Notify = Packet("Notify")
+local RoundState = Packet("RoundState")
 
 local GUI_NAME = "Notifications"
 local ROOT_NAME = "Toasts"
@@ -20,7 +23,13 @@ local TEMPLATE_NAME = "toast"
 local TEXT_NAME = "text"
 local HOLD_SECONDS = 2.2
 local EXIT_SECONDS = 0.2
-local MAX_VISIBLE = 3
+local MAX_VISIBLE = 2
+-- Everything but errors and warnings waits its turn: one toast at a time, this far apart, and only the newest few
+-- wait (older ones are dropped), so a burst (a round's rewards, joining) never floods the screen.
+local MIN_GAP_SECONDS = 0.8
+local MAX_QUEUED = 3
+-- Errors and warnings answer something the player just did, so they show at once, even mid-match.
+local URGENT_KINDS: { [string]: boolean } = { error = true, warn = true }
 local ENTER_FROM = 0.7
 local ENTER_FADE_SECONDS = 0.15
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
@@ -46,6 +55,11 @@ local order = 0
 local shown: { [GuiObject]: { text: string, token: number } } = {}
 local lastBottomText = ""
 local lastBottomAt = 0
+local queue: { { text: string, kind: string?, bottom: boolean? } } = {}
+local lastShownAt = 0
+local pumping = false
+-- While the player's own round is being played, everything else waits for it to end.
+local holding = false
 
 local function dismiss(toast: GuiObject)
 	if not toast.Parent then
@@ -131,15 +145,15 @@ local function findShown(toasts: { GuiObject }, text: string): GuiObject?
 	return nil
 end
 
-function NotificationController:Show(text: string, kind: string?, bottom: boolean?)
+local function present(text: string, kind: string?, bottom: boolean?)
 	local container = if bottom then ui.bottom else ui.top
 	local template = templateFor(kind)
 	if not container or not template then
 		return
 	end
 	Sfx.Play(KIND_SOUNDS[kind or ""] or "Notification")
+	lastShownAt = os.clock()
 	local toasts = if bottom then live.bottom else live.top
-	text = tostring(text)
 	local repeated = findShown(toasts, text)
 	if repeated then
 		UiMotion.Pop(repeated, ENTER_FROM)
@@ -174,6 +188,43 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 	holdThenDismiss(toast, toasts)
 end
 
+local function pump()
+	if pumping then
+		return
+	end
+	pumping = true
+	task.spawn(function()
+		while #queue > 0 and not holding do
+			local wait = MIN_GAP_SECONDS - (os.clock() - lastShownAt)
+			if wait > 0 then
+				task.wait(wait)
+				continue
+			end
+			local nextToast = table.remove(queue, 1) :: { text: string, kind: string?, bottom: boolean? }
+			present(nextToast.text, nextToast.kind, nextToast.bottom)
+		end
+		pumping = false
+	end)
+end
+
+function NotificationController:Show(text: string, kind: string?, bottom: boolean?)
+	text = tostring(text)
+	if URGENT_KINDS[kind or ""] then
+		present(text, kind, bottom)
+		return
+	end
+	for _, waiting in queue do
+		if waiting.text == text then
+			return
+		end
+	end
+	table.insert(queue, { text = text, kind = kind, bottom = bottom })
+	while #queue > MAX_QUEUED do
+		table.remove(queue, 1)
+	end
+	pump()
+end
+
 function NotificationController:ShowBottom(text: string, kind: string?)
 	local now = os.clock()
 	if text == lastBottomText and now - lastBottomAt < BOTTOM_DEBOUNCE_SECONDS then
@@ -190,6 +241,15 @@ function NotificationController:Start()
 	janitor:Add(Notify.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and type(data.text) == "string" then
 			self:Show(data.text, if type(data.kind) == "string" then data.kind else nil)
+		end
+	end), "Disconnect")
+	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" then
+			return
+		end
+		holding = data.phase == "Active" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		if not holding then
+			pump()
 		end
 	end), "Disconnect")
 	if not StarterGui:FindFirstChild(GUI_NAME) then

@@ -49,6 +49,8 @@ local MatchServerService = {}
 local log = Log.new("MatchServerService")
 local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local kind: string? = nil
+-- The one match this server plays, once it has started.
+local roundMatchId: number? = nil
 local seats: { Seat } = {}
 local phase: Phase = "Waiting"
 local startsAt = 0
@@ -265,9 +267,11 @@ local function runWaitingRoom()
 	task.wait(GLOBAL.ReadySeconds)
 
 	local RoundService = Loader.RoundService
-	local practice = if kind == "Solo" or kind == "Bot" then kind else nil
+	local practice = if kind == "Solo" or kind == "Bot" or kind == "First" then kind else nil
 	for _ = 1, 20 do
-		if RoundService:StartMatch(mode, roundSeats() :: any, practice :: any) then
+		local started, matchId = RoundService:StartMatch(mode, roundSeats() :: any, practice :: any)
+		if started then
+			roundMatchId = matchId
 			phase = "Playing"
 			broadcast()
 			log:Info("match server started its %s round", mode)
@@ -338,6 +342,11 @@ end
 
 function MatchServerService:Init() end
 
+-- The practice kind this match server was reserved for ("Solo", "Bot", "First"); nil for a real match.
+function MatchServerService:Kind(): string?
+	return kind
+end
+
 function MatchServerService:Start()
 	ServerRole.Publish()
 	if not ServerRole.IsMatchServer() then
@@ -377,7 +386,7 @@ function MatchServerService:Start()
 			if phase ~= "Playing" or not RoundService then
 				continue
 			end
-			local current = RoundService:GetPhase()
+			local current = RoundService:GetPhase(roundMatchId)
 			if current ~= "Lobby" then
 				sawRound = true
 			end

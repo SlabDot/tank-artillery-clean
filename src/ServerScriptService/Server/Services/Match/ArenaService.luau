@@ -75,22 +75,30 @@ export type Tank = {
 	ammoAdd: number,
 	moveDir: number,
 	moveUntil: number,
+	-- The match this tank plays in.
+	matchId: number,
+}
+
+-- One match's ground and tanks. Every match in this server has its own; nothing is shared between them.
+type Arena = {
+	matchId: number,
+	heights: Terrain.Heights,
+	tanks: { Tank },
+	origin: Vector3,
+	seed: number,
+	mode: RoundConfig.ModeId,
+	activeTank: Tank?,
+	freeMove: boolean,
+	lastMoveBroadcast: number,
 }
 
 local ArenaService = {}
 
 local log = Log.new("ArenaService")
-local heights: Terrain.Heights = {}
-local tanks: { Tank } = {}
+local arenas: { [number]: Arena } = {}
 local tankOf: { [Player]: Tank } = {}
-local origin = DEFAULT_ORIGIN
-local seed = 0
+local tankById: { [number]: Tank } = {}
 local pinnedMap: string? = nil
-local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
-local built = false
-local activeTank: Tank? = nil
-local freeMove = false
-local lastMoveBroadcast = 0
 local lastAim: { [Player]: number } = {}
 local sentLevel: { [Player]: number } = {}
 
@@ -119,23 +127,35 @@ local function view(tank: Tank): { [string]: any }
 	}
 end
 
-local function views(): { { [string]: any } }
+local function views(arena: Arena): { { [string]: any } }
 	local list = {}
-	for _, tank in tanks do
+	for _, tank in arena.tanks do
 		table.insert(list, view(tank))
 	end
 	return list
 end
 
-local function snapshot(matchId: number): { [string]: any }
+local function snapshot(arena: Arena): { [string]: any }
 	return {
-		matchId = matchId,
-		mode = mode,
-		seed = seed,
-		heights = heights,
-		origin = origin,
-		tanks = views(),
+		matchId = arena.matchId,
+		mode = arena.mode,
+		seed = arena.seed,
+		heights = arena.heights,
+		origin = arena.origin,
+		tanks = views(arena),
 	}
+end
+
+-- Sends a match's packet to that match's players only.
+local function fireArena(arena: Arena, packet: any, data: any)
+	Loader.RoundService:Fire(arena.matchId, packet, data)
+end
+
+local function sendView(tank: Tank)
+	local arena = arenas[tank.matchId]
+	if arena then
+		fireArena(arena, TankUpdate, view(tank))
+	end
 end
 
 local function shuffle<T>(list: { T })
@@ -194,7 +214,7 @@ local function baseFuel(level: number): number
 	return fuel
 end
 
-local function newTank(seat: Seat, x: number): Tank
+local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	local player, bot = seat.player, seat.bot
 	local ClassService = if player then Loader.ClassService else nil
 	local perk = function(name: string): number
@@ -226,7 +246,7 @@ local function newTank(seat: Seat, x: number): Tank
 		explosionId = if type(explosionId) == "string" then explosionId else nil,
 		look = if bot then bot.look else nil,
 		x = x,
-		y = Terrain.HeightAt(heights, x),
+		y = Terrain.HeightAt(arena.heights, x),
 		angle = if x < Terrain.Width() / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
 		power = TankConfig.PowerStart,
 		health = maxHealth,
@@ -247,6 +267,7 @@ local function newTank(seat: Seat, x: number): Tank
 		ammoAdd = perk("AmmoAdd"),
 		moveDir = 0,
 		moveUntil = 0,
+		matchId = arena.matchId,
 	}
 end
 
@@ -254,12 +275,12 @@ local function sendArsenal(player: Player)
 	if player.Parent == nil then
 		return
 	end
-	local snapshot = Arsenal.Snapshot(player)
-	sentLevel[player] = snapshot.level
-	ArsenalSnapshot:FireClient(player, snapshot)
+	local arsenalSnapshot = Arsenal.Snapshot(player)
+	sentLevel[player] = arsenalSnapshot.level
+	ArsenalSnapshot:FireClient(player, arsenalSnapshot)
 end
 
-local function tryMove(tank: Tank, dt: number)
+local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	if tank.moveDir == 0 or os.clock() > tank.moveUntil or tank.fuel <= 0 then
 		return false
 	end
@@ -282,46 +303,54 @@ local function tryMove(tank: Tank, dt: number)
 	return true
 end
 
-function ArenaService:IsBuilt(): boolean
-	return built
+local function mayDrive(tank: Tank): boolean
+	local arena = arenas[tank.matchId]
+	return arena ~= nil and tank.alive and (tank == arena.activeTank or arena.freeMove)
 end
 
-function ArenaService:Heights(): Terrain.Heights
-	return heights
+function ArenaService:IsBuilt(matchId: number): boolean
+	return arenas[matchId] ~= nil
 end
 
-function ArenaService:Tanks(): { Tank }
-	return tanks
+function ArenaService:Heights(matchId: number): Terrain.Heights
+	local arena = arenas[matchId]
+	return if arena then arena.heights else {}
+end
+
+function ArenaService:Tanks(matchId: number): { Tank }
+	local arena = arenas[matchId]
+	return if arena then arena.tanks else {}
 end
 
 function ArenaService:TankOf(player: Player): Tank?
 	return tankOf[player]
 end
 
--- Relays a tank's aim to every client the way a player's own aim is relayed, so a bot's barrel sweeps smoothly.
+-- Relays a tank's aim to its match the way a player's own aim is relayed, so a bot's barrel sweeps smoothly.
 function ArenaService:BroadcastAim(tank: Tank)
-	AimUpdate:Fire({ userId = tank.userId, angle = tank.angle, power = tank.power })
-end
-
-function ArenaService:TankById(userId: number): Tank?
-	for _, tank in tanks do
-		if tank.userId == userId then
-			return tank
-		end
+	local arena = arenas[tank.matchId]
+	if arena then
+		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
 	end
-	return nil
 end
 
-function ArenaService:Views(): { { [string]: any } }
-	return views()
+-- Player and bot ids are unique across every match in the server.
+function ArenaService:TankById(userId: number): Tank?
+	return tankById[userId]
+end
+
+function ArenaService:Views(matchId: number): { { [string]: any } }
+	local arena = arenas[matchId]
+	return if arena then views(arena) else {}
 end
 
 function ArenaService:View(tank: Tank): { [string]: any }
 	return view(tank)
 end
 
-function ArenaService:Mode(): RoundConfig.ModeId
-	return mode
+function ArenaService:Mode(matchId: number): RoundConfig.ModeId
+	local arena = arenas[matchId]
+	return if arena then arena.mode else RoundConfig.DefaultMode
 end
 
 -- Clients pick the map from the seed, so pinning a map means nudging the seed until it lands on it.
@@ -337,17 +366,18 @@ local function seedFor(base: number): number
 	return base
 end
 
--- Mid-round the seed only picks the look (the ground lives in `heights`), so moving it and resending the state
--- swaps the map in place through the clients' normal resync, craters and all.
-function ArenaService:PinMap(name: string?)
+-- Pins the map of every arena built from now on. Mid-round the seed only picks the look (the ground lives in
+-- `heights`), so moving match `matchId`'s seed and resending its state swaps its map in place, craters and all.
+function ArenaService:PinMap(name: string?, matchId: number?)
 	pinnedMap = name
-	if not built or not name then
+	local arena = if matchId then arenas[matchId] else nil
+	if not arena or not name then
 		return
 	end
-	local moved = seedFor(seed)
-	if moved ~= seed then
-		seed = moved
-		ArenaState:Fire(snapshot(Loader.RoundService:GetMatchId()))
+	local moved = seedFor(arena.seed)
+	if moved ~= arena.seed then
+		arena.seed = moved
+		fireArena(arena, ArenaState, snapshot(arena))
 	end
 end
 
@@ -355,73 +385,102 @@ function ArenaService:PinnedMap(): string?
 	return pinnedMap
 end
 
+-- Builds match `matchId`'s arena beside any others; its players must already be seated in RoundService.
 function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundConfig.ModeId?): boolean
-	self:Teardown()
+	self:Teardown(matchId)
 	if #seats < 1 then
 		return false
 	end
 	local tankCount = #seats
-
-	seed = seedFor(math.random(1, 2 ^ 30))
-	heights = Terrain.Generate(seed, tankCount)
-	origin = Maps.Origin("Arena") or DEFAULT_ORIGIN
-
-	mode = buildMode or RoundConfig.DefaultMode
-	local teamMode = GameModes.IsTeams(mode)
+	local seed = seedFor(math.random(1, 2 ^ 30))
+	local arenaMode: RoundConfig.ModeId = buildMode or RoundConfig.DefaultMode :: RoundConfig.ModeId
+	-- Clients draw only their own match's arena, so every arena can share the one origin without meeting another.
+	local arena: Arena = {
+		matchId = matchId,
+		heights = Terrain.Generate(seed, tankCount),
+		tanks = {},
+		origin = Maps.Origin("Arena") or DEFAULT_ORIGIN,
+		seed = seed,
+		mode = arenaMode,
+		activeTank = nil,
+		freeMove = false,
+		lastMoveBroadcast = 0,
+	}
+	local teamMode = GameModes.IsTeams(arenaMode)
 	local seating: { Seat } = if teamMode then teamSeating(seats) else seats
 	local slots = spawnPositions(tankCount, not teamMode)
 	for index, seat in seating do
-		local tank = newTank(seat, slots[index])
-		table.insert(tanks, tank)
+		local tank = newTank(seat, slots[index], arena)
+		table.insert(arena.tanks, tank)
+		tankById[tank.userId] = tank
 		if seat.player then
 			tankOf[seat.player] = tank
 		end
 	end
-	built = true
+	arenas[matchId] = arena
 
-	ArenaState:Fire(snapshot(matchId))
-	log:Info("arena built: seed %d, %d tank(s)", seed, #tanks)
+	fireArena(arena, ArenaState, snapshot(arena))
+	log:Info("match %d arena built: seed %d, %d tank(s)", matchId, seed, #arena.tanks)
 	return true
 end
 
-function ArenaService:Teardown()
-	table.clear(tanks)
-	table.clear(tankOf)
-	table.clear(lastAim)
-	heights = {}
-	activeTank = nil
-	freeMove = false
-	built = false
-	mode = RoundConfig.DefaultMode
-end
-
-function ArenaService:SetActive(tank: Tank?)
-	if activeTank then
-		activeTank.moveDir = 0
+function ArenaService:Teardown(matchId: number)
+	local arena = arenas[matchId]
+	if not arena then
+		return
 	end
-	activeTank = if tank and tank.alive then tank else nil
-	if activeTank then
-		activeTank.fuel = activeTank.maxFuel
-		activeTank.studsPerFuel = TankConfig.StudsPerFuel * (activeTank.frostMul or 1)
-		activeTank.frostMul = nil
-		TankUpdate:Fire(view(activeTank))
+	arenas[matchId] = nil
+	for _, tank in arena.tanks do
+		if tankById[tank.userId] == tank then
+			tankById[tank.userId] = nil
+		end
+		local player: Player? = tank.player
+		if player and tankOf[player] == tank then
+			tankOf[player] = nil
+			lastAim[player] = nil
+		end
 	end
 end
 
--- While on, every living tank may drive (the pre-game). Fuel is topped up both ways; a turn refills it anyway.
-function ArenaService:SetFreeMove(on: boolean)
-	freeMove = on
-	for _, tank in tanks do
+-- The tank whose turn it is in match `matchId` (nil between turns).
+function ArenaService:SetActive(matchId: number, tank: Tank?)
+	local arena = arenas[matchId]
+	if not arena then
+		return
+	end
+	local previous = arena.activeTank
+	if previous then
+		previous.moveDir = 0
+	end
+	local active = if tank and tank.alive then tank else nil
+	arena.activeTank = active
+	if active then
+		active.fuel = active.maxFuel
+		active.studsPerFuel = TankConfig.StudsPerFuel * (active.frostMul or 1)
+		active.frostMul = nil
+		fireArena(arena, TankUpdate, view(active))
+	end
+end
+
+-- While on, every living tank in match `matchId` may drive (the pre-game). Fuel is topped up both ways; a turn
+-- refills it anyway.
+function ArenaService:SetFreeMove(matchId: number, on: boolean)
+	local arena = arenas[matchId]
+	if not arena then
+		return
+	end
+	arena.freeMove = on
+	for _, tank in arena.tanks do
 		tank.moveDir = 0
 		if tank.alive then
 			tank.fuel = tank.maxFuel
-			TankUpdate:Fire(view(tank))
+			fireArena(arena, TankUpdate, view(tank))
 		end
 	end
 end
 
 function ArenaService:SendTank(tank: Tank)
-	TankUpdate:Fire(view(tank))
+	sendView(tank)
 end
 
 function ArenaService:Remove(player: Player)
@@ -431,18 +490,21 @@ function ArenaService:Remove(player: Player)
 	end
 	tank.alive = false
 	tank.moveDir = 0
-	if activeTank == tank then
-		activeTank = nil
+	local arena = arenas[tank.matchId]
+	if arena and arena.activeTank == tank then
+		arena.activeTank = nil
 	end
-	TankUpdate:Fire(view(tank))
+	sendView(tank)
 end
 
 function ArenaService:Init() end
 
 function ArenaService:Start()
 	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
-		if built then
-			ArenaState:FireClient(player, snapshot(Loader.RoundService:GetMatchId()))
+		local tank = tankOf[player]
+		local arena = if tank then arenas[tank.matchId] else nil
+		if arena then
+			ArenaState:FireClient(player, snapshot(arena))
 		end
 	end)
 	PacketGuard.connect(RequestArsenal, "RequestArsenal", 1, sendArsenal)
@@ -459,7 +521,8 @@ function ArenaService:Start()
 
 	AimUpdate.OnServerEvent:Connect(function(player: Player, data: any)
 		local tank = tankOf[player]
-		if type(data) ~= "table" or tank == nil or tank ~= activeTank or type(data.angle) ~= "number" then
+		local arena = if tank then arenas[tank.matchId] else nil
+		if type(data) ~= "table" or not tank or not arena or tank ~= arena.activeTank or type(data.angle) ~= "number" then
 			return
 		end
 		local now = os.clock()
@@ -474,12 +537,12 @@ function ArenaService:Start()
 		end
 		tank.angle = math.clamp(data.angle, TankConfig.AngleMin, TankConfig.AngleMax)
 		tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
-		AimUpdate:Fire({ userId = tank.userId, angle = tank.angle, power = tank.power })
+		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
 	end)
 
 	MoveIntent.OnServerEvent:Connect(function(player: Player, data: any)
 		local tank = tankOf[player]
-		if type(data) ~= "table" or tank == nil or not tank.alive or (tank ~= activeTank and not freeMove) then
+		if type(data) ~= "table" or tank == nil or not mayDrive(tank) then
 			return
 		end
 		local dir = data.dir
@@ -492,23 +555,25 @@ function ArenaService:Start()
 
 	RunService.Heartbeat:Connect(function(dt)
 		local now = os.clock()
-		local broadcast = now - lastMoveBroadcast >= MOVE_BROADCAST_GAP
-		local sent = false
-		for _, tank in tanks do
-			if not tank.alive or (tank ~= activeTank and not freeMove) then
-				continue
+		for _, arena in arenas do
+			local broadcast = now - arena.lastMoveBroadcast >= MOVE_BROADCAST_GAP
+			local sent = false
+			for _, tank in arena.tanks do
+				if not tank.alive or (tank ~= arena.activeTank and not arena.freeMove) then
+					continue
+				end
+				local moved = tryMove(tank, dt, arena.heights)
+				if moved and broadcast then
+					sent = true
+					fireArena(arena, TankUpdate, view(tank))
+				elseif not moved and tank.moveDir ~= 0 then
+					tank.moveDir = 0
+					fireArena(arena, TankUpdate, view(tank))
+				end
 			end
-			local moved = tryMove(tank, dt)
-			if moved and broadcast then
-				sent = true
-				TankUpdate:Fire(view(tank))
-			elseif not moved and tank.moveDir ~= 0 then
-				tank.moveDir = 0
-				TankUpdate:Fire(view(tank))
+			if sent then
+				arena.lastMoveBroadcast = now
 			end
-		end
-		if sent then
-			lastMoveBroadcast = now
 		end
 	end)
 

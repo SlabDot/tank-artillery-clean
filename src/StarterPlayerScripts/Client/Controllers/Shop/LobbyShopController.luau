@@ -25,6 +25,7 @@ local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild(
 
 local ShopSnapshot = Packet("ShopSnapshot")
 local RequestShop = Packet("RequestShop")
+local FunnelStep = Packet("FunnelStep")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
@@ -733,6 +734,13 @@ end
 function LobbyShopController:ShowCrates()
 	LobbyPanels.Open(PANEL_NAME)
 	scrollTo(CRATES_TAB, true)
+	FunnelStep:Fire({ funnel = "Crate", step = "CratesShown" })
+end
+
+-- Opens the shop at today's daily reward (the top bar's DAILY icon).
+function LobbyShopController:ShowDaily()
+	LobbyPanels.Open(PANEL_NAME)
+	scrollTo(DAILY_TAB, true)
 end
 
 local function bind(): boolean

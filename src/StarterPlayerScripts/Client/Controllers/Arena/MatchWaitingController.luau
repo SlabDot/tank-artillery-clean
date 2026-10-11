@@ -221,11 +221,12 @@ end
 local function bind(): boolean
 	local screen = ClientReady.WaitForGui(GUI_NAME)
 	local root = screen and screen:FindFirstChild(ROOT_NAME)
-	local first = root and root:FindFirstChild("team_a")
-	local second = root and root:FindFirstChild("team_b")
+	local seatsFrame = root and root:FindFirstChild("seats")
+	local first = seatsFrame and seatsFrame:FindFirstChild("team_a")
+	local second = seatsFrame and seatsFrame:FindFirstChild("team_b")
 	local sample = first and first:FindFirstChild(SEAT_NAME)
 	if not root or not root:IsA("GuiObject") or not first or not second or not sample or not sample:IsA("GuiObject") then
-		warn(`[MatchWaitingController] {GUI_NAME}/{ROOT_NAME} is missing its seat columns`)
+		warn(`[MatchWaitingController] {GUI_NAME}/{ROOT_NAME} is missing seats/team_a and seats/team_b with a sample seat`)
 		return false
 	end
 	local template = sample:Clone()

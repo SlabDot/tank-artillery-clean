@@ -2,6 +2,7 @@
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -38,6 +39,8 @@ local PRELOAD_GUIS = {
 	"MatchResults",
 }
 local MATCH_ROOT = "HUD_1"
+-- How far the header slides up while a first-match hint takes its place.
+local HEADER_TUCK = UDim2.fromScale(0, -0.45)
 
 export type TankRow = HudTypes.TankRow
 export type View = HudTypes.View
@@ -47,6 +50,8 @@ local ArenaHudController = {}
 
 local janitor = Janitor.new()
 local entrance: { { frame: GuiObject, from: UDim2, delay: number } } = {}
+local header: GuiObject? = nil
+local headerHome: UDim2? = nil
 
 local function paintPresence(view: View)
 	local playing = view.participant and view.alive
@@ -91,6 +96,9 @@ function ArenaHudController:SetVisible(visible: boolean)
 		end
 		return
 	end
+	if header and headerHome then
+		header.Position = headerHome
+	end
 	HudState.Reset()
 	HudPlayers.Clear()
 	HudWeapons.SetGridOpen(false)
@@ -98,6 +106,17 @@ function ArenaHudController:SetVisible(visible: boolean)
 	HudTop.Reset()
 	HudDock.Reset()
 	HudConfirm.Close()
+end
+
+-- Slides the top header (turn timer and player labels) out of the way, or back.
+function ArenaHudController:SetHeaderTucked(tucked: boolean)
+	local frame, home = header, headerHome
+	if not frame or not home then
+		return
+	end
+	local direction = if tucked then Enum.EasingDirection.In else Enum.EasingDirection.Out
+	local info = TweenInfo.new(HudStyle.Motion.SlideSeconds, Enum.EasingStyle.Back, direction)
+	TweenService:Create(frame, info, { Position = if tucked then home + HEADER_TUCK else home }):Play()
 end
 
 function ArenaHudController:Update(view: View)
@@ -122,9 +141,9 @@ end
 local function bindMatchHud(): boolean
 	local gui = ClientReady.WaitForGui(MATCH_GUI)
 	local root = HudWidgets.Find(gui, MATCH_ROOT)
-	local header = HudWidgets.Find(gui, `{MATCH_ROOT}/Container_Up/match_header`)
+	local matchHeader = HudWidgets.Find(gui, `{MATCH_ROOT}/Container_Up/match_header`)
 	local battle = HudWidgets.Find(gui, `{MATCH_ROOT}/Container_Bottom/Battle_HUD`)
-	if not root or not header or not battle then
+	if not root or not matchHeader or not battle then
 		return false
 	end
 	root.Visible = false
@@ -152,8 +171,10 @@ local function bindMatchHud(): boolean
 			UiFocus.RegisterHud(frame, part.away)
 		end
 	end
-	HudTop.Bind(header)
-	HudPlayers.Bind(header)
+	header = matchHeader
+	headerHome = matchHeader.Position
+	HudTop.Bind(matchHeader)
+	HudPlayers.Bind(matchHeader)
 	HudDock.Bind(battle)
 	HudWeapons.Bind(ClientReady.WaitForGui(INVENTORY_GUI))
 	HudConfirm.Bind(ClientReady.WaitForGui(CONFIRM_GUI))

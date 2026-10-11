@@ -19,14 +19,24 @@ local GROUND_SAMPLES = 5
 local TUNNEL_DIRECTIONS = { { 0, 1 }, { 1, 0 }, { -1, 0 } }
 
 type Point = { x: number, y: number, extent: number }
+-- One match's field objects; every match in this server has its own.
+type MatchField = { matchId: number, objects: { Field.Object }, round: number }
 
 local FieldService = {}
 
 local log = Log.new("FieldService")
 local rng = Random.new()
-local objects: { Field.Object } = {}
+local fields: { [number]: MatchField } = {}
 local nextId = 0
-local round = 0
+
+local function fieldOf(matchId: number): MatchField
+	local field = fields[matchId]
+	if not field then
+		field = { matchId = matchId, objects = {}, round = 0 }
+		fields[matchId] = field
+	end
+	return field
+end
 
 local function distance(dx: number, dy: number): number
 	return math.sqrt(dx * dx + dy * dy)
@@ -37,9 +47,9 @@ local function extentOf(kind: FieldConfig.Kind): number
 	return spec.radius or math.max(spec.halfWidth or 0, spec.halfHeight or 0)
 end
 
-local function points(): { Point }
+local function points(field: MatchField): { Point }
 	local list = {}
-	for _, object in objects do
+	for _, object in field.objects do
 		local extent = extentOf(object.kind)
 		table.insert(list, { x = object.x, y = object.y, extent = extent })
 		if object.x2 and object.y2 then
@@ -49,9 +59,9 @@ local function points(): { Point }
 	return list
 end
 
-local function clear(x: number, y: number, extent: number, taken: { Point }): boolean
+local function clear(field: MatchField, x: number, y: number, extent: number, taken: { Point }): boolean
 	local placement = FieldConfig.Placement
-	for _, tank in Loader.ArenaService:Tanks() do
+	for _, tank in Loader.ArenaService:Tanks(field.matchId) do
 		if tank.alive then
 			local bodyY = tank.y + TankConfig.BodySize.Y
 			local muzzleX, muzzleY = Ballistics.Muzzle(tank.x, bodyY, tank.angle)
@@ -72,9 +82,15 @@ local function clear(x: number, y: number, extent: number, taken: { Point }): bo
 end
 
 -- A random open-air spot for something `extent` wide, or nil when the field has no room.
-local function findSpot(extent: number, taken: { Point }, awayFromX: number?, minGap: number?): (number?, number?)
+local function findSpot(
+	field: MatchField,
+	extent: number,
+	taken: { Point },
+	awayFromX: number?,
+	minGap: number?
+): (number?, number?)
 	local placement = FieldConfig.Placement
-	local heights = Loader.ArenaService:Heights()
+	local heights = Loader.ArenaService:Heights(field.matchId)
 	local width = Terrain.Width()
 	for _ = 1, placement.Attempts do
 		local x = rng:NextNumber(placement.EdgeMargin, width - placement.EdgeMargin)
@@ -87,16 +103,16 @@ local function findSpot(extent: number, taken: { Point }, awayFromX: number?, mi
 			ground = math.max(ground, Terrain.HeightAt(heights, math.clamp(at, 0, width)))
 		end
 		local y = ground + extent + rng:NextNumber(placement.MinAir, placement.MaxAir)
-		if y + extent <= ArenaConfig.MaxHeight and clear(x, y, extent, taken) then
+		if y + extent <= ArenaConfig.MaxHeight and clear(field, x, y, extent, taken) then
 			return x, y
 		end
 	end
 	return nil, nil
 end
 
-local function damageBubbles(): number
+local function damageBubbles(field: MatchField): number
 	local count = 0
-	for _, object in objects do
+	for _, object in field.objects do
 		if FieldConfig.Objects[object.kind].damageMul then
 			count += 1
 		end
@@ -104,13 +120,13 @@ local function damageBubbles(): number
 	return count
 end
 
-local function pickKind(): FieldConfig.Kind?
+local function pickKind(field: MatchField): FieldConfig.Kind?
 	local eligible: { FieldConfig.Kind } = {}
 	local total = 0
 	for _, kind in FieldConfig.Order do
 		local spec = FieldConfig.Objects[kind]
-		local blocked = spec.damageMul ~= nil and damageBubbles() >= FieldConfig.MaxDamageBubbles
-		if round >= spec.earliest and spec.weight > 0 and not blocked then
+		local blocked = spec.damageMul ~= nil and damageBubbles(field) >= FieldConfig.MaxDamageBubbles
+		if field.round >= spec.earliest and spec.weight > 0 and not blocked then
 			table.insert(eligible, kind)
 			total += spec.weight
 		end
@@ -125,18 +141,18 @@ local function pickKind(): FieldConfig.Kind?
 	return eligible[#eligible]
 end
 
-local function spawn(kind: FieldConfig.Kind): Field.Object?
+local function spawn(field: MatchField, kind: FieldConfig.Kind): Field.Object?
 	local extent = extentOf(kind)
-	local taken = points()
-	local x, y = findSpot(extent, taken)
+	local taken = points(field)
+	local x, y = findSpot(field, extent, taken)
 	if not x or not y then
 		return nil
 	end
 	nextId += 1
-	local object: Field.Object = { id = nextId, kind = kind, x = x, y = y, untilRound = round + FieldConfig.Lifetime - 1 }
+	local object: Field.Object = { id = nextId, kind = kind, x = x, y = y, untilRound = field.round + FieldConfig.Lifetime - 1 }
 	if kind == "WarpGates" then
 		table.insert(taken, { x = x, y = y, extent = extent })
-		local x2, y2 = findSpot(extent, taken, x, FieldConfig.Objects["WarpGates"].minGap)
+		local x2, y2 = findSpot(field, extent, taken, x, FieldConfig.Objects["WarpGates"].minGap)
 		if not x2 or not y2 then
 			return nil
 		end
@@ -145,17 +161,20 @@ local function spawn(kind: FieldConfig.Kind): Field.Object?
 		local direction = TUNNEL_DIRECTIONS[rng:NextInteger(1, #TUNNEL_DIRECTIONS)]
 		object.dirX, object.dirY = direction[1], direction[2]
 	end
-	table.insert(objects, object)
+	table.insert(field.objects, object)
 	return object
 end
 
-function FieldService:Objects(): { Field.Object }
-	return objects
+function FieldService:Objects(matchId: number): { Field.Object }
+	local field = fields[matchId]
+	return if field then field.objects else {}
 end
 
-function FieldService:Broadcast()
+function FieldService:Broadcast(matchId: number)
+	local field = fieldOf(matchId)
+	local round = field.round
 	local list = {}
-	for _, object in objects do
+	for _, object in field.objects do
 		table.insert(list, {
 			id = object.id,
 			kind = object.kind,
@@ -168,33 +187,40 @@ function FieldService:Broadcast()
 			roundsLeft = object.untilRound - round + 1,
 		})
 	end
-	FieldState:Fire({ round = round, objects = list })
+	Loader.RoundService:Fire(matchId, FieldState, { round = round, objects = list })
 end
 
--- Called by TurnService before the first turn of every round, so nothing appears or vanishes mid-shot.
-function FieldService:BeginRound(number: number)
-	round = number
+-- Called by TurnService before the first turn of every round of match `matchId`, so nothing appears or vanishes
+-- mid-shot.
+function FieldService:BeginRound(matchId: number, number: number)
+	local field = fieldOf(matchId)
+	field.round = number
+	local objects = field.objects
 	for index = #objects, 1, -1 do
-		if objects[index].untilRound < round then
+		if objects[index].untilRound < number then
 			table.remove(objects, index)
 		end
 	end
 	local roomy = #objects < FieldConfig.MaxActive
-	if round >= FieldConfig.FirstRound and roomy and rng:NextNumber() < FieldConfig.SpawnChance then
-		local kind = pickKind()
-		local object = if kind then spawn(kind) else nil
+	if number >= FieldConfig.FirstRound and roomy and rng:NextNumber() < FieldConfig.SpawnChance then
+		local kind = pickKind(field)
+		local object = if kind then spawn(field, kind) else nil
 		if object then
-			log:Debug("round %d: spawned %s", round, object.kind)
+			log:Debug("match %d round %d: spawned %s", matchId, number, object.kind)
 		end
 	end
-	self:Broadcast()
+	self:Broadcast(matchId)
 end
 
-function FieldService:Collect(id: number)
-	for index, object in objects do
+function FieldService:Collect(matchId: number, id: number)
+	local field = fields[matchId]
+	if not field then
+		return
+	end
+	for index, object in field.objects do
 		if object.id == id then
-			table.remove(objects, index)
-			self:Broadcast()
+			table.remove(field.objects, index)
+			self:Broadcast(matchId)
 			return
 		end
 	end
@@ -203,15 +229,17 @@ end
 function FieldService:Init() end
 
 function FieldService:Start()
-	GameEvents.RoundStarted:Connect(function()
-		table.clear(objects)
-		round = 0
-		self:Broadcast()
+	GameEvents.RoundStarted:Connect(function(matchId: number)
+		fields[matchId] = nil
+		self:Broadcast(matchId)
 	end)
-	GameEvents.RoundEnded:Connect(function()
-		table.clear(objects)
-		round = 0
-		self:Broadcast()
+	GameEvents.RoundEnded:Connect(function(matchId: number)
+		fields[matchId] = nil
+		self:Broadcast(matchId)
+		fields[matchId] = nil
+	end)
+	GameEvents.MatchClosed:Connect(function(matchId: number)
+		fields[matchId] = nil
 	end)
 end
 

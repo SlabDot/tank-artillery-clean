@@ -9,6 +9,7 @@ local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
+local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
@@ -23,6 +24,10 @@ local TRAINING_BOT = {
 	explosionId = ExplosionConfig.Default,
 	classId = "Standard",
 }
+local ROOKIE_BOT = table.clone(TRAINING_BOT)
+ROOKIE_BOT.name = FirstMatchConfig.Bot.Name
+ROOKIE_BOT.displayName = FirstMatchConfig.Bot.Name
+ROOKIE_BOT.level = FirstMatchConfig.Bot.Level
 
 -- ArenaService.Tank; the bot's own tank has `bot = true` and no player.
 type Tank = any
@@ -32,19 +37,26 @@ local BotService = {}
 local log = Log.new("BotService")
 local plansSinceYield = 0
 
+type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
+
+-- The rookie bot in a new player's first match plays the easier hand.
+local function tuning(tank: Tank): Tuning
+	return if Loader.RoundService:PracticeKind(tank.matchId) == "First" then FirstMatchConfig.Bot else BotConfig
+end
+
 local function stillTurn(tank: Tank, turn: number): boolean
 	local TurnService = Loader.TurnService
-	return tank.alive and TurnService:CurrentTank() == tank and TurnService:TurnNumber() == turn
+	return tank.alive and TurnService:CurrentTank(tank.matchId) == tank and TurnService:TurnNumber(tank.matchId) == turn
 end
 
 local function teammates(a: Tank, b: Tank): boolean
-	return a.team ~= 0 and a.team == b.team and GameModes.IsTeams(Loader.RoundService:GetMode())
+	return a.team ~= 0 and a.team == b.team and GameModes.IsTeams(Loader.RoundService:GetMode(a.matchId))
 end
 
 local function pickTarget(tank: Tank): Tank?
 	local best: Tank? = nil
 	local bestGap = math.huge
-	for _, other in Loader.ArenaService:Tanks() do
+	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
 		local gap = math.abs(other.x - tank.x)
 		if other ~= tank and other.alive and not teammates(tank, other) and gap < bestGap then
 			best, bestGap = other, gap
@@ -70,7 +82,7 @@ local function pickWeapon(tank: Tank): WeaponConfig.Weapon?
 			table.insert(if weapon.ammo == nil then unlimited else specials, weapon :: WeaponConfig.Weapon)
 		end
 	end
-	if #specials > 0 and math.random() < BotConfig.SpecialChance then
+	if #specials > 0 and math.random() < tuning(tank).SpecialChance then
 		return specials[math.random(#specials)]
 	end
 	if usable(tank, default) then
@@ -94,7 +106,7 @@ local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angl
 		local blast = op.blast
 		if blast then
 			best = math.min(best, math.sqrt((blast.x - target.x) ^ 2 + (blast.y - aimY) ^ 2))
-			for _, other in Loader.ArenaService:Tanks() do
+			for _, other in Loader.ArenaService:Tanks(tank.matchId) do
 				local own = other == tank or teammates(tank, other)
 				if own and other.alive and math.abs(blast.x - other.x) < blast.radius + TankConfig.HitRadius then
 					selfHit = true
@@ -145,6 +157,23 @@ function BotService:TrainingBot(): { [string]: any }
 	return table.clone(TRAINING_BOT)
 end
 
+-- The first match's opponent: the training bot under another name, at a lower level, playing an easier hand.
+function BotService:RookieBot(): { [string]: any }
+	return table.clone(ROOKIE_BOT)
+end
+
+function BotService:StartFirstMatch(player: Player): boolean
+	if player.Parent == nil then
+		return false
+	end
+	local seats: { any } = { { player = player, team = 0 }, { bot = ROOKIE_BOT, team = 0 } }
+	local started = Loader.RoundService:StartMatch(BotConfig.Mode :: any, seats, "First")
+	if started then
+		log:Info("first match for %s", player.Name)
+	end
+	return started
+end
+
 function BotService:StartDuel(player: Player): boolean
 	if player.Parent == nil then
 		return false
@@ -175,7 +204,8 @@ local function sweep(tank: Tank, turn: number, angle: number, power: number)
 end
 
 function BotService:PlayTurn(tank: Tank, turn: number)
-	task.wait(math.max(0.3, BotConfig.ThinkSeconds + jitter(BotConfig.ThinkJitter)))
+	local hand = tuning(tank)
+	task.wait(math.max(0.3, hand.ThinkSeconds + jitter(BotConfig.ThinkJitter)))
 	if not stillTurn(tank, turn) then
 		return
 	end
@@ -192,8 +222,8 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 	sweep(
 		tank,
 		turn,
-		math.clamp(angle + jitter(BotConfig.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(power + jitter(BotConfig.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
+		math.clamp(angle + jitter(hand.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax),
+		math.clamp(power + jitter(hand.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
 	)
 	if not stillTurn(tank, turn) then
 		return

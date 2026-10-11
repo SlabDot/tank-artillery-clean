@@ -21,6 +21,8 @@ local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForCh
 
 local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
+local StarterClaimed = Packet("StarterClaimed")
+local FunnelStep = Packet("FunnelStep")
 
 local GUI_NAME = "LobbyReveal"
 local ROOT_NAME = "Reveal"
@@ -28,13 +30,15 @@ local FOCUS_KEY = "RewardReveal"
 local PICK_CARD_ID = "PickCard"
 local GACHA_ID = "CoinGacha"
 local WHEEL_ID = "WheelSpin"
+-- Level-up unlocks reuse the reveal; this source has no crate, so it skips the tap-to-open and the drop odds.
+local LEVEL_UP_ID = "LevelUp"
 
 local TIERS = { "Common", "Rare", "Epic", "Legendary" }
 -- A reward this likely or less (its share of the roll it came from) reads as that tier.
 local RARE_CHANCE = 0.3
 local EPIC_CHANCE = 0.12
 local LEGENDARY_CHANCE = 0.05
-local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true }
+local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Fuel = true }
 
 type TierStyle = { sparkles: number, confetti: number, flash: number, shake: number, sound: string, banner: string? }
 local TIER_STYLE: { [number]: TierStyle } = {
@@ -105,29 +109,32 @@ local OTHERS_FLIP_STEP = 0.2
 local OTHERS_DIM = Color3.fromRGB(95, 95, 110)
 
 -- Starter rolls: each row is a strip of weapon tiles that slides under the needle and stops on its weapon.
-local ROLL_TILES = 40
-local ROLL_START_INDEX = 3
-local ROLL_WIN_INDEX = 36
-local ROLL_TILE_HEIGHT = 0.9
-local ROLL_TILE_GAP = 0.35
--- Stops somewhere on the winning tile rather than dead centre, then eases onto it.
-local ROLL_JITTER = 0.3
-local ROLL_SECONDS = 3.2
-local ROLL_STAGGER = 0.45
-local ROLL_ROW_IN = 0.12
-local ROLL_ROW_FROM = 0.85
-local ROLL_LENS = 0.18
-local ROLL_LAND_BOOST = 0.3
-local ROLL_BOOST_DECAY = 0.88
-local ROLL_HOLD_SECONDS = 0.8
-local ROLL_FADE_SECONDS = 0.3
-local ROLL_BACKDROP = 0.15
-local ROLL_SKIP_SECONDS = 0.25
-local ROLL_SETTLE_SECONDS = 0.3
-local ROLL_DIM = 0.6
--- Five strips tick at once; one shared gap keeps the ratchet from turning into a buzz.
-local ROLL_TICK_GAP = 0.04
-local STARTER_LOADING_WAIT = 30
+-- One table, not locals: this module is near Luau's 200-local limit.
+local ROLL = {
+	TILES = 40,
+	START_INDEX = 3,
+	WIN_INDEX = 36,
+	TILE_HEIGHT = 0.9,
+	TILE_GAP = 0.35,
+	-- Stops somewhere on the winning tile rather than dead centre, then eases onto it.
+	JITTER = 0.3,
+	SECONDS = 3.2,
+	STAGGER = 0.45,
+	ROW_IN = 0.12,
+	ROW_FROM = 0.85,
+	LENS = 0.18,
+	LAND_BOOST = 0.3,
+	BOOST_DECAY = 0.88,
+	HOLD_SECONDS = 0.8,
+	FADE_SECONDS = 0.3,
+	BACKDROP = 0.15,
+	SKIP_SECONDS = 0.25,
+	SETTLE_SECONDS = 0.3,
+	DIM = 0.6,
+	-- Five strips tick at once; one shared gap keeps the ratchet from turning into a buzz.
+	TICK_GAP = 0.04,
+	LOADING_WAIT = 30,
+}
 
 local COIN_COUNT = 6
 local COIN_SPREAD = 70
@@ -199,6 +206,7 @@ local pickButtons: { GuiButton } = {}
 local pickedIndex: number? = nil
 local pickReadyAt = 0
 local shownCards: { { face: GuiObject, kind: string } } = {}
+local shownSource = ""
 
 local function find(parent: Instance, name: string): any
 	return parent:FindFirstChild(name, true)
@@ -253,6 +261,11 @@ local function iconFor(reward: { [string]: any }): string
 		art = ImagesConfig.Weapon(id)
 	elseif kind == "Skin" then
 		art = ImagesConfig.Skin(id)
+	elseif kind == "Explosion" then
+		art = ImagesConfig.Explosion(id)
+	elseif kind == "Item" then
+		local item = attribute(`Icon_{id}`)
+		art = if type(item) == "string" then item else ""
 	end
 	if art ~= "" then
 		return art
@@ -286,6 +299,11 @@ local function rewardLines(reward: { [string]: any }): (string, string)
 		return "NEW!", string.upper(if weapon then weapon.name else id)
 	elseif kind == "Skin" or kind == "Explosion" then
 		return "NEW!", string.upper(ShopText.DropName(id))
+	elseif kind == "Item" then
+		local item = CrateConfig.Items[id]
+		return "", string.upper(if item then item.name else id)
+	elseif kind == "Fuel" then
+		return `+{tonumber(reward.amount) or 0}`, "MAX FUEL"
 	end
 	return "", string.upper(kind)
 end
@@ -912,6 +930,11 @@ local function claim()
 	end
 	claiming = true
 	tapHandler = nil
+	if shownSource == CrateConfig.Starter.id then
+		StarterClaimed:Fire({})
+	else
+		FunnelStep:Fire({ funnel = "Crate", step = "RewardClaimed" })
+	end
 	play("Chaching")
 	tween(scaleOf(view.claim), 0.15, { Scale = 0 })
 	UiFocus.Unfocus(FOCUS_KEY)
@@ -1059,7 +1082,9 @@ local function crateFlow(sourceId: string, rewards: { any })
 	end)
 end
 
-local function rarityColor(weaponId: string): Color3
+local Rolls = {}
+
+function Rolls.rarityColor(weaponId: string): Color3
 	local weapon = WeaponConfig.Weapons[weaponId]
 	for _, info in WeaponConfig.Rarities do
 		if weapon and info.id == weapon.rarity then
@@ -1069,9 +1094,9 @@ local function rarityColor(weaponId: string): Color3
 	return Color3.new(1, 1, 1)
 end
 
-local function paintTile(tile: GuiObject, weaponId: string)
+function Rolls.paintTile(tile: GuiObject, weaponId: string)
 	if tile:IsA("ImageLabel") then
-		tile.ImageColor3 = rarityColor(weaponId)
+		tile.ImageColor3 = Rolls.rarityColor(weaponId)
 	end
 	local icon = tile:FindFirstChild("icon")
 	if icon and icon:IsA("ImageLabel") then
@@ -1079,7 +1104,7 @@ local function paintTile(tile: GuiObject, weaponId: string)
 	end
 end
 
-local function fillerWeapons(): { string }
+function Rolls.fillerWeapons(): { string }
 	local pool = {}
 	for _, weaponId in WeaponConfig.Order do
 		if ImagesConfig.Weapon(weaponId) ~= "" then
@@ -1104,32 +1129,32 @@ type RollRow = {
 	land: () -> (),
 }
 
-local function stripOffsetFor(roll: RollRow, index: number, jitter: number): UDim2
+function Rolls.stripOffsetFor(roll: RollRow, index: number, jitter: number): UDim2
 	return UDim2.fromOffset(roll.row.AbsoluteSize.X / 2 - roll.direction * (index - 1 + jitter) * roll.pitch, 0)
 end
 
 -- Which tile sits under the needle right now (1 is the first), fractional while the strip moves.
-local function rollPosition(roll: RollRow): number
+function Rolls.rollPosition(roll: RollRow): number
 	return (roll.row.AbsoluteSize.X / 2 - roll.strip.Position.X.Offset) / (roll.direction * roll.pitch) + 1
 end
 
-local function buildRoll(row: GuiObject, template: GuiObject, weaponId: string, pool: { string }, direction: number): RollRow?
+function Rolls.buildRoll(row: GuiObject, template: GuiObject, weaponId: string, pool: { string }, direction: number): RollRow?
 	local strip = row:FindFirstChild("strip")
 	if not strip or not strip:IsA("Frame") then
 		return nil
 	end
-	local side = row.AbsoluteSize.Y * ROLL_TILE_HEIGHT
+	local side = row.AbsoluteSize.Y * ROLL.TILE_HEIGHT
 	local aspect = template:FindFirstChildOfClass("UIAspectRatioConstraint")
-	local pitch = side * (if aspect then aspect.AspectRatio else 1) + row.AbsoluteSize.Y * ROLL_TILE_GAP
+	local pitch = side * (if aspect then aspect.AspectRatio else 1) + row.AbsoluteSize.Y * ROLL.TILE_GAP
 	local tiles, scales = {}, {}
-	for index = 1, ROLL_TILES do
+	for index = 1, ROLL.TILES do
 		local tile = template:Clone()
 		tile.Name = "tile"
 		tile.AnchorPoint = Vector2.new(0.5, 0.5)
 		tile.Size = UDim2.fromOffset(side, side)
 		tile.Position = UDim2.new(0, direction * (index - 1) * pitch, 0.5, 0)
 		tile.Visible = true
-		paintTile(tile, if index == ROLL_WIN_INDEX then weaponId else pool[math.random(1, #pool)])
+		Rolls.paintTile(tile, if index == ROLL.WIN_INDEX then weaponId else pool[math.random(1, #pool)])
 		tile.Parent = strip
 		flow:Add(tile, "Destroy")
 		tiles[index] = tile
@@ -1142,48 +1167,48 @@ local function buildRoll(row: GuiObject, template: GuiObject, weaponId: string, 
 		scales = scales,
 		pitch = pitch,
 		direction = direction,
-		color = rarityColor(weaponId),
+		color = Rolls.rarityColor(weaponId),
 		tier = 1,
 		boost = 0,
-		lastIndex = ROLL_START_INDEX,
+		lastIndex = ROLL.START_INDEX,
 		landed = false,
 		land = function() end,
 	}
-	strip.Position = stripOffsetFor(roll, ROLL_START_INDEX, 0)
+	strip.Position = Rolls.stripOffsetFor(roll, ROLL.START_INDEX, 0)
 	return roll
 end
 
 -- Tiles swell as they pass under the needle; the winner gets an extra kick when its row lands.
-local function magnify(roll: RollRow, dt: number)
-	local at = rollPosition(roll)
+function Rolls.magnify(roll: RollRow, dt: number)
+	local at = Rolls.rollPosition(roll)
 	local nearest = math.floor(at + 0.5)
 	for index = math.max(1, nearest - 2), math.min(#roll.tiles, nearest + 2) do
 		local lens = math.max(0, 1 - math.abs(index - at))
-		local boost = if index == ROLL_WIN_INDEX then roll.boost else 0
-		roll.scales[index].Scale = 1 + ROLL_LENS * lens + boost
+		local boost = if index == ROLL.WIN_INDEX then roll.boost else 0
+		roll.scales[index].Scale = 1 + ROLL.LENS * lens + boost
 	end
-	roll.boost *= ROLL_BOOST_DECAY ^ (dt * 60)
+	roll.boost *= ROLL.BOOST_DECAY ^ (dt * 60)
 end
 
-local function landRoll(roll: RollRow, order: number)
-	local winner = roll.tiles[ROLL_WIN_INDEX]
-	tween(roll.strip, ROLL_SETTLE_SECONDS, { Position = stripOffsetFor(roll, ROLL_WIN_INDEX, 0) }, Enum.EasingStyle.Back)
+function Rolls.landRoll(roll: RollRow, order: number)
+	local winner = roll.tiles[ROLL.WIN_INDEX]
+	tween(roll.strip, ROLL.SETTLE_SECONDS, { Position = Rolls.stripOffsetFor(roll, ROLL.WIN_INDEX, 0) }, Enum.EasingStyle.Back)
 	for index, tile in roll.tiles do
-		if index == ROLL_WIN_INDEX then
+		if index == ROLL.WIN_INDEX then
 			continue
 		end
 		if tile:IsA("ImageLabel") then
-			tween(tile, 0.3, { ImageTransparency = ROLL_DIM })
+			tween(tile, 0.3, { ImageTransparency = ROLL.DIM })
 		end
 		local icon = tile:FindFirstChild("icon")
 		if icon and icon:IsA("ImageLabel") then
-			tween(icon, 0.3, { ImageTransparency = ROLL_DIM })
+			tween(icon, 0.3, { ImageTransparency = ROLL.DIM })
 		end
 	end
 	local style = TIER_STYLE[roll.tier]
 	local color = if roll.tier > 1 then tierColor(roll.tier) else roll.color
-	roll.boost = ROLL_LAND_BOOST * (1 + (roll.tier - 1) * 0.5)
-	after(ROLL_SETTLE_SECONDS * 0.5, function()
+	roll.boost = ROLL.LAND_BOOST * (1 + (roll.tier - 1) * 0.5)
+	after(ROLL.SETTLE_SECONDS * 0.5, function()
 		local center = centerOf(winner)
 		shockwave(center, color, winner.AbsoluteSize.X * (2.4 + roll.tier * 0.4), 0.5)
 		sparkles(center, style.sparkles, color, winner.AbsoluteSize.X)
@@ -1197,15 +1222,15 @@ local function landRoll(roll: RollRow, order: number)
 end
 
 -- The rows fade away and the weapons fly out of the middle as ordinary reward cards.
-local function finishRolls(spins: { RollRow }, rewards: { any })
+function Rolls.finishRolls(spins: { RollRow }, rewards: { any })
 	local view = parts :: Parts
 	local rolls = view.rolls :: Frame
-	pause(ROLL_HOLD_SECONDS)
+	pause(ROLL.HOLD_SECONDS)
 	for _, roll in spins do
 		if roll.row:IsA("CanvasGroup") then
-			tween(roll.row, ROLL_FADE_SECONDS, { GroupTransparency = 1 })
+			tween(roll.row, ROLL.FADE_SECONDS, { GroupTransparency = 1 })
 		end
-		tween(scaleOf(roll.row), ROLL_FADE_SECONDS, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		tween(scaleOf(roll.row), ROLL.FADE_SECONDS, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	end
 	local needle = rolls:FindFirstChild("needle")
 	if needle and needle:IsA("GuiObject") then
@@ -1215,7 +1240,7 @@ local function finishRolls(spins: { RollRow }, rewards: { any })
 	play("Reveal_Burst")
 	flash(0.6)
 	local origin = centerOf(rolls)
-	after(ROLL_FADE_SECONDS, function()
+	after(ROLL.FADE_SECONDS, function()
 		rolls.Visible = false
 		revealCards(CrateConfig.Starter.id, rewards, origin)
 	end)
@@ -1228,7 +1253,7 @@ local function rollFlow(rewards: { any }): boolean
 	if not rolls or not template or #view.rollRows == 0 then
 		return false
 	end
-	local pool = fillerWeapons()
+	local pool = Rolls.fillerWeapons()
 	if #pool == 0 then
 		return false
 	end
@@ -1239,7 +1264,7 @@ local function rollFlow(rewards: { any }): boolean
 	rolls.Visible = true
 	-- The rows have no AbsoluteSize until the frame has been laid out once.
 	RunService.Heartbeat:Wait()
-	tween(view.root, FADE_SECONDS, { BackgroundTransparency = ROLL_BACKDROP })
+	tween(view.root, FADE_SECONDS, { BackgroundTransparency = ROLL.BACKDROP })
 	local spins: { RollRow } = {}
 	local shownRewards = {}
 	for index, row in view.rollRows do
@@ -1250,7 +1275,7 @@ local function rollFlow(rewards: { any }): boolean
 			continue
 		end
 		local direction = if index % 2 == 0 then -1 else 1
-		local roll = buildRoll(row, template, tostring(reward.id), pool, direction)
+		local roll = Rolls.buildRoll(row, template, tostring(reward.id), pool, direction)
 		if roll then
 			roll.tier = tierOf(CrateConfig.Starter.id, reward)
 			table.insert(spins, roll)
@@ -1260,53 +1285,53 @@ local function rollFlow(rewards: { any }): boolean
 	local remaining = #spins
 	for order, roll in spins do
 		local rowScale = scaleOf(roll.row)
-		rowScale.Scale = ROLL_ROW_FROM
+		rowScale.Scale = ROLL.ROW_FROM
 		if roll.row:IsA("CanvasGroup") then
 			roll.row.GroupTransparency = 1
 		end
-		after((order - 1) * ROLL_ROW_IN, function()
+		after((order - 1) * ROLL.ROW_IN, function()
 			tween(rowScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
 			if roll.row:IsA("CanvasGroup") then
 				tween(roll.row, 0.3, { GroupTransparency = 0 })
 			end
 			play("UI_Pop", 0.9 + order * 0.08, 0.5)
 		end)
-		local jitter = (math.random() * 2 - 1) * ROLL_JITTER
-		local seconds = ROLL_SECONDS + (order - 1) * ROLL_STAGGER
+		local jitter = (math.random() * 2 - 1) * ROLL.JITTER
+		local seconds = ROLL.SECONDS + (order - 1) * ROLL.STAGGER
 		roll.land = function()
 			if roll.landed then
 				return
 			end
 			roll.landed = true
-			landRoll(roll, order)
+			Rolls.landRoll(roll, order)
 			remaining -= 1
 			if remaining == 0 then
 				tapHandler = nil
 				flow:Add(task.spawn(function()
-					task.wait(ROLL_SETTLE_SECONDS)
-					finishRolls(spins, shownRewards)
+					task.wait(ROLL.SETTLE_SECONDS)
+					Rolls.finishRolls(spins, shownRewards)
 				end), true)
 			end
 		end
-		after(#spins * ROLL_ROW_IN + 0.25, function()
+		after(#spins * ROLL.ROW_IN + 0.25, function()
 			if roll.landed then
 				return
 			end
-			tween(roll.strip, seconds, { Position = stripOffsetFor(roll, ROLL_WIN_INDEX, jitter) }, Enum.EasingStyle.Quart)
+			tween(roll.strip, seconds, { Position = Rolls.stripOffsetFor(roll, ROLL.WIN_INDEX, jitter) }, Enum.EasingStyle.Quart)
 			after(seconds, roll.land)
 		end)
 	end
 	local lastTick = 0
 	flow:Add(RunService.RenderStepped:Connect(function(dt: number)
 		for _, roll in spins do
-			magnify(roll, dt)
-			local index = math.floor(rollPosition(roll) + 0.5)
+			Rolls.magnify(roll, dt)
+			local index = math.floor(Rolls.rollPosition(roll) + 0.5)
 			if index == roll.lastIndex then
 				continue
 			end
 			roll.lastIndex = index
 			local now = os.clock()
-			if not roll.landed and now - lastTick >= ROLL_TICK_GAP then
+			if not roll.landed and now - lastTick >= ROLL.TICK_GAP then
 				lastTick = now
 				play("Angle_Adjust", 1 + math.random() * 0.15, 0.4)
 			end
@@ -1318,8 +1343,8 @@ local function rollFlow(rewards: { any }): boolean
 		tapHandler = nil
 		for _, roll in spins do
 			if not roll.landed then
-				tween(roll.strip, ROLL_SKIP_SECONDS, { Position = stripOffsetFor(roll, ROLL_WIN_INDEX, 0) }, Enum.EasingStyle.Quad)
-				after(ROLL_SKIP_SECONDS, roll.land)
+				tween(roll.strip, ROLL.SKIP_SECONDS, { Position = Rolls.stripOffsetFor(roll, ROLL.WIN_INDEX, 0) }, Enum.EasingStyle.Quad)
+				after(ROLL.SKIP_SECONDS, roll.land)
 			end
 		end
 	end
@@ -1714,7 +1739,7 @@ onResult = function(data: any)
 	if sourceId == CrateConfig.Starter.id and data.waitedForLoading == nil then
 		data.waitedForLoading = true
 		task.spawn(function()
-			ClientReady.WaitForLoadingDone(STARTER_LOADING_WAIT)
+			ClientReady.WaitForLoadingDone(ROLL.LOADING_WAIT)
 			onResult(data)
 		end)
 		return
@@ -1743,6 +1768,12 @@ onResult = function(data: any)
 	end
 	local count = tonumber(data.count) or 1
 	local name = ShopText.SourceName(sourceId)
+	shownSource = sourceId
+	if sourceId == LEVEL_UP_ID then
+		open(tostring(data.title))
+		revealCards(sourceId, rewards)
+		return
+	end
 	open(if count > 1 then `{count} x {name}` else name)
 	if sourceId == WHEEL_ID then
 		wheelFlow(rewards)
@@ -1887,6 +1918,15 @@ local function bind()
 			handler()
 		end
 	end), "Disconnect")
+end
+
+-- Shows what a level-up unlocked (LevelUnlocks lists), queued behind any reveal already on screen. The server has
+-- already granted them; this only presents them.
+function RewardRevealController:ShowLevelUp(level: number, rewards: { any })
+	if #rewards == 0 then
+		return
+	end
+	onResult({ ok = true, crateId = LEVEL_UP_ID, title = `LEVEL {level}!`, rewards = rewards })
 end
 
 function RewardRevealController:Init() end

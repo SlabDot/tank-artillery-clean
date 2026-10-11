@@ -125,6 +125,14 @@ function AnalyticsService:LogOnboardingStep(player: Player, step: number): boole
 	return true
 end
 
+-- One step of a recurring funnel (FunnelService), under that attempt's session id.
+function AnalyticsService:LogFunnelStep(player: Player, funnelName: string, sessionId: string, step: number, stepName: string)
+	if not RobloxAnalytics or not player or not player.Parent then return end
+	safeLog(function()
+		RobloxAnalytics:LogFunnelStepEvent(player, funnelName, sessionId, step, stepName)
+	end)
+end
+
 -- Returns true if the step was newly logged.
 function AnalyticsService:LogJoinStep(player: Player, step: number): boolean
 	if not player or not player.Parent then return false end
@@ -159,8 +167,10 @@ function AnalyticsService:LogCustom(player: Player, eventName: string, value: nu
 end
 
 -- Roblox caps an experience at 5 currency types, 20 transaction types and 100 SKUs (extra SKUs are dropped
--- silently), so there is one currency, built-in transaction names only, and SKU details must stay bounded.
+-- silently), so there are two currencies (Medals, Keys), built-in transaction names only, and SKU details must
+-- stay bounded.
 local CURRENCY_NAME = "Medals"
+local CURRENCIES: { [string]: boolean } = { Medals = true, Keys = true }
 
 -- The bucket is the SKU part before ":". Unlisted buckets fall back to Gameplay.
 local SKU_TX: { [string]: string } = {
@@ -170,8 +180,29 @@ local SKU_TX: { [string]: string } = {
 	Quest      = "Gameplay",
 	Group      = "Gameplay",
 	RobuxPack  = "IAP",
+	UpgradeRefund = "IAP",
+	StreakSaveRefund = "IAP",
+	SkinDuplicate = "IAP",
 	Admin      = "Gameplay",
 	Shop       = "Shop",
+	ShopRefund = "Shop",
+	CrateOpen  = "Shop",
+	DraftReroll = "Shop",
+	DraftAllWeapons = "Shop",
+	QuestSkip  = "Shop",
+	QuestReset = "Shop",
+	QuestCompleteAll = "Shop",
+}
+
+-- Buckets whose detail is a short fixed list (shop entries, products, crates, items) keep it; any other detail
+-- (levels, quest positions) is dropped, so the SKU count stays far under the cap.
+local DETAILED_BUCKETS: { [string]: boolean } = {
+	Shop = true,
+	RobuxPack = true,
+	CrateOpen = true,
+	Crate = true,
+	MedalCrate = true,
+	Item = true,
 }
 
 local function txTypeFor(sku: string): string
@@ -179,10 +210,15 @@ local function txTypeFor(sku: string): string
 	return SKU_TX[bucket] or "Gameplay"
 end
 
-local function currencyBalance(player: Player): number
+local function boundedSku(sku: string): string
+	local bucket = string.match(sku, "^([^:]+)") or sku
+	return if DETAILED_BUCKETS[bucket] then sku else bucket
+end
+
+local function currencyBalance(player: Player, currency: string?): number
 	local DataManager = Loader.DataManager
 	if not DataManager then return 0 end
-	return tonumber(DataManager:GetValue(player, "Medals")) or 0
+	return tonumber(DataManager:GetValue(player, currency or CURRENCY_NAME)) or 0
 end
 
 -- Custom-field values are capped at 8,000 unique combinations, so every value is bucketed.
@@ -279,24 +315,27 @@ local function flushAll()
 	end
 end
 
-function AnalyticsService:LogCurrencySource(player: Player, amount: number, sku: string)
+-- `currency` is "Medals" (the default) or "Keys"; `sku` is the grant's source, e.g. "Shop:Rookie".
+function AnalyticsService:LogCurrencySource(player: Player, amount: number, sku: string, currency: string?)
 	if not player or not player.Parent then return end
 	amount = math.floor(tonumber(amount) or 0)
-	if amount <= 0 then return end
-	if isTrickle(sku) then
+	if amount <= 0 or not CURRENCIES[currency or CURRENCY_NAME] then return end
+	sku = boundedSku(sku)
+	if isTrickle(sku) and (currency or CURRENCY_NAME) == CURRENCY_NAME then
 		accumulate(player, Enum.AnalyticsEconomyFlowType.Source, sku, amount)
 		return
 	end
-	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Source, CURRENCY_NAME,
-		amount, currencyBalance(player), txTypeFor(sku), sku, dimensions(player))
+	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Source, currency or CURRENCY_NAME,
+		amount, currencyBalance(player, currency), txTypeFor(sku), sku, dimensions(player))
 end
 
-function AnalyticsService:LogCurrencySink(player: Player, amount: number, sku: string)
+function AnalyticsService:LogCurrencySink(player: Player, amount: number, sku: string, currency: string?)
 	if not player or not player.Parent then return end
 	amount = math.floor(tonumber(amount) or 0)
-	if amount <= 0 then return end
-	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Sink, CURRENCY_NAME,
-		amount, currencyBalance(player), txTypeFor(sku), sku, dimensions(player))
+	if amount <= 0 or not CURRENCIES[currency or CURRENCY_NAME] then return end
+	sku = boundedSku(sku)
+	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Sink, currency or CURRENCY_NAME,
+		amount, currencyBalance(player, currency), txTypeFor(sku), sku, dimensions(player))
 end
 
 function AnalyticsService:Init()

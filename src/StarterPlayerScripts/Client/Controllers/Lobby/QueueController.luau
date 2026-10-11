@@ -19,6 +19,7 @@ local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild(
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
 local JoinQueue = Packet("JoinQueue")
+local StartPractice = Packet("StartPractice")
 local LeaveQueue = Packet("LeaveQueue")
 local RoundState = Packet("RoundState")
 
@@ -36,6 +37,9 @@ local CARD_MODES: { [string]: RoundConfig.ModeId } = {
 	Mode_Teams5 = "Teams5",
 }
 local LOCKED_TRANSPARENCY = 0.55
+-- The queue toggle: the picked side at full colour, the other one dimmed.
+local SCOPE_DIM = Color3.fromRGB(120, 120, 130)
+local SCOPE_BUTTONS: { [string]: string } = { Local = "scope_local", Global = "scope_global" }
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
 local DOTS_PER_SECOND = 2
@@ -97,6 +101,15 @@ local selected: RoundConfig.ModeId = RoundConfig.DefaultMode :: RoundConfig.Mode
 local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max = 0, startsIn = nil :: number?, since = 0 }
 local allowed: { [string]: boolean } = {}
 local queued: { [string]: number } = {}
+local localQueued: { [string]: number } = {}
+local globalQueued: { [string]: number } = {}
+-- "Local" plays the match in this server; "Global" matches across every lobby and teleports. Studio has only Local.
+local scope = "Global"
+local scopePicked = false
+local canGlobal = false
+local localBusy = false
+local scopeToggle: GuiObject? = nil
+local scopeButtons: { [string]: GuiButton } = {}
 local hovered: RoundConfig.ModeId? = nil
 local inMatch = false
 
@@ -139,7 +152,7 @@ local function paintCards()
 		if card.info then
 			card.info.Text = describe(card.mode)
 		end
-		local waiting = queued[mode] or 0
+		local waiting = (if scope == "Local" then localQueued[mode] else globalQueued[mode]) or queued[mode] or 0
 		if card.badge then
 			local was = card.badge.Visible
 			card.badge.Visible = waiting > 0
@@ -161,7 +174,21 @@ local function paintCards()
 	if selectedLabel then
 		selectedLabel.Text = if queue.inQueue
 			then `SEARCHING: {string.upper(GameModes.Name(queue.mode))}`
+			elseif scope == "Local" and localBusy then "EVERY ARENA HERE IS BUSY - YOURS STARTS NEXT"
 			else "PICK A MODE TO PLAY"
+	end
+	if scopeToggle then
+		scopeToggle.Visible = canGlobal
+	end
+	for side, button in scopeButtons do
+		local picked = side == scope
+		if button:IsA("ImageButton") then
+			button.ImageColor3 = if picked then Color3.new(1, 1, 1) else SCOPE_DIM
+		end
+		local label = button:FindFirstChild("button_text")
+		if label and label:IsA("TextLabel") then
+			label.TextTransparency = if picked then 0 else 0.35
+		end
 	end
 	if hudChip then
 		hudChip.Text = SHORT_NAMES[selected] or string.upper(GameModes.Name(selected))
@@ -249,7 +276,11 @@ local function paintSearch()
 	local found = startsIn ~= nil and queue.max > 0 and queue.size >= queue.max
 	if searchTitle then
 		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
-		searchTitle.Text = if found then "MATCH FOUND" else `SEARCHING FOR PLAYERS{dots}`
+		local waitingHere = scope == "Local" and localBusy
+		searchTitle.Text = if found
+			then "MATCH FOUND"
+			elseif waitingHere then `WAITING FOR A FREE ARENA{dots}`
+			else `SEARCHING FOR PLAYERS{dots}`
 		if found and not shownFound then
 			UiMotion.Pop(searchTitle, 1.35)
 			Sfx.Play("UI_Pop")
@@ -302,7 +333,7 @@ local function play()
 	if queue.inQueue then
 		LeaveQueue:Fire({})
 	end
-	JoinQueue:Fire({ mode = selected })
+	JoinQueue:Fire({ mode = selected, scope = scope })
 	LobbyPanels.Close(PANEL_NAME)
 end
 
@@ -417,6 +448,35 @@ local function bindModes()
 			LobbyPanels.Close(PANEL_NAME)
 		end), "Disconnect")
 	end
+	-- Training Camp is a practice match against the bot, not a queue mode, so it starts straight away.
+	local training = child(background, "training_button")
+	if training and training:IsA("GuiButton") then
+		UiMotion.Button(training)
+		janitor:Add(training.Activated:Connect(function()
+			Sfx.Play("UI_Pop")
+			StartPractice:Fire({ kind = "Bot" })
+			LobbyPanels.Close(PANEL_NAME)
+		end), "Disconnect")
+	end
+	local toggle = child(background, "scope_toggle")
+	if toggle and toggle:IsA("GuiObject") then
+		scopeToggle = toggle
+		for side, name in SCOPE_BUTTONS do
+			local button = child(toggle, name)
+			if button and button:IsA("GuiButton") then
+				scopeButtons[side] = button
+				UiMotion.Button(button)
+				janitor:Add(button.Activated:Connect(function()
+					if scope ~= side then
+						scope = side
+						scopePicked = true
+						Sfx.Play("UI_Pop")
+						paintCards()
+					end
+				end), "Disconnect")
+			end
+		end
+	end
 	-- Picking a card queues at once; the old PLAY button stays hidden if the screen still has it.
 	local playBackground = child(background, "button_background")
 	if playBackground and playBackground:IsA("GuiObject") then
@@ -482,6 +542,21 @@ local function applyQueue(data: any)
 		for mode, size in data.sizes do
 			queued[mode] = if type(size) == "number" then size else 0
 		end
+	end
+	for _, pair in { { data.localSizes, localQueued }, { data.globalSizes, globalQueued } } do
+		if type(pair[1]) == "table" then
+			for mode, size in pair[1] do
+				pair[2][mode] = if type(size) == "number" then size else 0
+			end
+		end
+	end
+	canGlobal = data.canGlobal == true
+	localBusy = data.localBusy == true
+	-- The server's choice (where the player is queued, or last queued) until the player picks a side here.
+	if not canGlobal then
+		scope = "Local"
+	elseif (queue.inQueue or not scopePicked) and (data.scope == "Local" or data.scope == "Global") then
+		scope = data.scope
 	end
 	if queue.inQueue and CARD_MODES[`Mode_{queue.mode}`] ~= nil then
 		selected = queue.mode

@@ -17,6 +17,7 @@ local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild(
 
 local QuestStatePacket = Packet("QuestState")
 local RequestQuests = Packet("RequestQuests")
+local FunnelStep = Packet("FunnelStep")
 local ClaimQuest = Packet("ClaimQuest")
 local SkipQuest = Packet("SkipQuest")
 local CompleteAllQuests = Packet("CompleteAllQuests")
@@ -529,6 +530,7 @@ function QuestController:Open()
 	if frame.Visible then
 		return
 	end
+	FunnelStep:Fire({ funnel = "Quest", step = "PanelOpened" })
 	paint()
 	frame.Visible = true
 	UiMotion.StaggerChildren(list)

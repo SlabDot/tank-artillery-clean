@@ -235,9 +235,9 @@ local function noteWeapon(player: Player, weaponId: string)
 	end
 end
 
-local function settleMatch(won: (Player) -> boolean)
+local function settleMatch(matchId: number, won: (Player) -> boolean)
 	local RoundService = Loader.RoundService
-	for _, player in RoundService:GetPlayers() do
+	for _, player in RoundService:GetPlayers(matchId) do
 		if player.Parent and RoundService:GetStatus(player) ~= "Left" then
 			matchFinished:Fire(player, won(player))
 		end
@@ -402,8 +402,10 @@ function QuestService:Claim(player: Player, boardId: string, questId: string): b
 	if not ok then
 		log:Debug("%s claim %s/%s refused: %s", player.Name, boardId, questId, tostring(reason))
 		self:SendState(player)
+		return false
 	end
-	return ok
+	GameEvents.QuestClaimed:Fire(player, questId)
+	return true
 end
 
 function QuestService:Skip(player: Player, boardId: string, questId: string): boolean
@@ -514,11 +516,16 @@ end
 function QuestService:Init()
 	medals = WalletKit.new({
 		name = "QuestMedals",
+		onChanged = function(player: Player, currency: string, delta: number, reason: string)
+			if delta < 0 then
+				Loader.AnalyticsService:LogCurrencySink(player, -delta, reason, currency)
+			end
+		end,
 		currencies = {
 			Medals = {
 				get = medalBalance,
-				add = function(player: Player, amount: number)
-					return Loader.InventoryService:AddMedals(player, amount)
+				add = function(player: Player, amount: number, source: string)
+					return Loader.InventoryService:AddMedals(player, amount, source)
 				end,
 				remove = function(player: Player, amount: number)
 					local balance = medalBalance(player)
@@ -551,11 +558,11 @@ function QuestService:Start()
 		if outcome == "Abandoned" then
 			return
 		end
-		if GameModes.IsTeams(Loader.RoundService:GetMode()) then
+		if GameModes.IsTeams(Loader.RoundService:GetMode(matchId)) then
 			teamMatchPending = matchId
 			return
 		end
-		settleMatch(function(player)
+		settleMatch(matchId, function(player)
 			return player == winner
 		end)
 	end)
@@ -564,7 +571,7 @@ function QuestService:Start()
 			return
 		end
 		teamMatchPending = nil
-		settleMatch(function(player)
+		settleMatch(matchId, function(player)
 			return winnerTeam ~= nil and Loader.RoundService:GetTeam(player) == winnerTeam
 		end)
 	end)

@@ -24,7 +24,8 @@ local function canSend(player: Player): boolean
 	if not RoundService then
 		return false
 	end
-	local phase = RoundService:GetPhase()
+	local match = RoundService:MatchOf(player)
+	local phase = if match then match.phase else "Lobby"
 	if phase ~= "Countdown" and phase ~= "Active" then
 		return false
 	end
@@ -45,7 +46,10 @@ local function onSend(player: Player, data: any)
 		return
 	end
 	lastSentAt[player] = now
-	StickerShown:Fire({ userId = player.UserId, id = data.id })
+	local match = Loader.RoundService:MatchOf(player)
+	if match then
+		Loader.RoundService:Fire(match.id, StickerShown, { userId = player.UserId, id = data.id })
+	end
 end
 
 function StickerService:Init()

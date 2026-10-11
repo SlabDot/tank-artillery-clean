@@ -4,6 +4,13 @@ local MatchmakingConfig = {}
 
 -- Seconds the longest-waiting player in a queue waits for real opponents before bots fill the empty seats.
 MatchmakingConfig.BotFillSeconds = 30
+-- A live lobby has two queues: "Local" matches only the players in this server and plays the match right here (up to
+-- MaxLocalMatches side by side), "Global" matches across every lobby and teleports to a match server. A queue request
+-- that names neither (the queue zones, Play Again from a match server) uses this one.
+MatchmakingConfig.DefaultScope = "Global"
+-- Matches one server runs side by side, each in its own arena (clients only ever draw their own, so the cost is the
+-- server's simulation). A full lobby sends the next local match to a match server of its own instead.
+MatchmakingConfig.MaxLocalMatches = 12
 
 -- The cross-server queue (live lobbies) and the match servers it sends players to.
 MatchmakingConfig.Global = {

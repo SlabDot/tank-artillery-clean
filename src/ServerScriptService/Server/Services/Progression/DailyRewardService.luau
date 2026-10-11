@@ -8,6 +8,7 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 
@@ -83,6 +84,7 @@ function DailyRewardService:Claim(player: Player): boolean
 	DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
 	DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
 	Loader.InventoryService:Grant(player, reward.grants, "Daily")
+	GameEvents.DailyRewardClaimed:Fire(player, status.day)
 
 	Notify:FireClient(player, { text = `Day {status.day} reward: {reward.text}!`, kind = "success" })
 	log:Info("%s claimed daily day %d (streak %d)", player.Name, status.day, status.streak + 1)
@@ -108,6 +110,7 @@ function DailyRewardService:Start()
 		self:SendUpdate(player)
 		if self:GetStatus(player).canClaim then
 			Notify:FireClient(player, { text = "Your daily reward is ready in the Shop!", kind = "success" })
+			GameEvents.DailyRewardOffered:Fire(player)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

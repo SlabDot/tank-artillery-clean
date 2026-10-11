@@ -19,10 +19,32 @@ export type Event<T...> = {
 export type GameEvents = {
 	RoundStarted: Event<(number, { Player })>,
 	RoundEnded: Event<(number, RoundOutcome, Player?)>,
+	-- A match's record is gone (after its results, or a countdown that fell through): match id.
+	MatchClosed: Event<(number)>,
 	TeamRoundEnded: Event<(number, number?)>,
 	PlayerJoinedRound: Event<(Player, number)>,
 	TurnStarted: Event<(Player, number)>,
 	ShotFired: Event<(Player, string)>,
+	-- A player (or a party's leader, for the whole party) joined a match queue.
+	QueueJoined: Event<(Player)>,
+	-- A player left a match queue: player, why ("Matched", "Cancelled", "LeftZone", "PartyChanged", "Disconnected",
+	-- "Closed", "SwitchedMode"), seconds they had waited.
+	QueueLeft: Event<(Player, string, number)>,
+	-- A player left a round still alive: player, why ("Quit", "Idle", "Disconnected").
+	PlayerLeftRound: Event<(Player, string)>,
+	-- A match was formed with this player in it (on a lobby, just before the teleport).
+	MatchFound: Event<(Player)>,
+	PlayAgainPressed: Event<(Player)>,
+	-- Crates or items opened (any way but the starter rolls): player, crate or item id.
+	CrateOpened: Event<(Player, string)>,
+	-- A weapon reached a new level, with XP or Robux: player, weapon id, level.
+	WeaponUpgraded: Event<(Player, string, number)>,
+	-- A quest's reward was claimed: player, quest id.
+	QuestClaimed: Event<(Player, string)>,
+	-- The daily reward was ready when the player joined.
+	DailyRewardOffered: Event<(Player)>,
+	-- The daily reward was claimed: player, day.
+	DailyRewardClaimed: Event<(Player, number)>,
 	-- The victim of TankDamaged and TankDestroyed may be a bot's stand-in (RoundService.BotProxy: UserId, Name,
 	-- DisplayName); the attacker is only ever a Player.
 	TankDamaged: Event<(Player, Player?, number)>,
@@ -49,10 +71,21 @@ end
 local GameEvents: GameEvents = {
 	RoundStarted = event(),
 	RoundEnded = event(),
+	MatchClosed = event(),
 	TeamRoundEnded = event(),
 	PlayerJoinedRound = event(),
 	TurnStarted = event(),
 	ShotFired = event(),
+	QueueJoined = event(),
+	QueueLeft = event(),
+	PlayerLeftRound = event(),
+	MatchFound = event(),
+	PlayAgainPressed = event(),
+	CrateOpened = event(),
+	WeaponUpgraded = event(),
+	QuestClaimed = event(),
+	DailyRewardOffered = event(),
+	DailyRewardClaimed = event(),
 	TankDamaged = event(),
 	WeaponDamage = event(),
 	TankDestroyed = event(),

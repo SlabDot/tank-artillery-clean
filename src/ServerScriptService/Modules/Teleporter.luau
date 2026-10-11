@@ -33,9 +33,13 @@ local function send(players: { Player }, options: TeleportOptions): boolean
 	return false
 end
 
-function Teleporter.ToMatch(players: { Player }, accessCode: string): boolean
+-- `data` rides along to the match server (e.g. analytics funnel attempts).
+function Teleporter.ToMatch(players: { Player }, accessCode: string, data: { [string]: any }?): boolean
 	local options = Instance.new("TeleportOptions")
 	options.ReservedServerAccessCode = accessCode
+	if data then
+		options:SetTeleportData(data)
+	end
 	return send(players, options)
 end
 

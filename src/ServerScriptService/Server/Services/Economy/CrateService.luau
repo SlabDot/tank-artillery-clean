@@ -10,6 +10,7 @@ local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local CrateRoller = require(ServerScriptService.Modules.Economy.CrateRoller)
 local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
 local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
@@ -78,7 +79,7 @@ local function applyDrop(player: Player, drop: CrateConfig.Drop, rewards: { Rewa
 			return true
 		end
 		local medals = drop.duplicateMedals or 0
-		if medals > 0 and Inventory:AddMedals(player, medals) then
+		if medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
 			addReward(rewards, "Medals", drop.id, medals, true)
 		end
 		return true
@@ -132,7 +133,7 @@ local function openSkinTickets(player: Player, count: number): { Reward }
 		local drop = CrateRoller.Pick(unownedPaidSkins(player), dropWeight)
 		if drop then
 			applyDrop(player, drop, rewards, "SkinTicket")
-		elseif Loader.InventoryService:AddMedals(player, CrateConfig.SkinTicketFallbackMedals) then
+		elseif Loader.InventoryService:AddMedals(player, CrateConfig.SkinTicketFallbackMedals, "CrateDuplicate") then
 			addReward(rewards, "Medals", "SkinTicket", CrateConfig.SkinTicketFallbackMedals, true)
 		end
 	end
@@ -200,7 +201,7 @@ function CrateService:OpenWithMedals(player: Player, crateId: string, count: num
 	if not RandomItemPolicy.IsAllowed(player) then
 		return false, "NotAllowed"
 	end
-	if not Loader.InventoryService:TakeMedals(player, pack.medals :: number) then
+	if not Loader.InventoryService:TakeMedals(player, pack.medals :: number, `CrateOpen:{crateId}`) then
 		return false, "NeedMedals"
 	end
 	local rewards = rollDrops(player, crate.drops, count, `MedalCrate:{crateId}`)
@@ -215,6 +216,9 @@ function CrateService:SendResult(player: Player, crateId: string, rewards: { Rew
 		payload[key] = value
 	end
 	CrateResult:FireClient(player, payload)
+	if crateId ~= CrateConfig.Starter.id then
+		GameEvents.CrateOpened:Fire(player, crateId)
+	end
 end
 
 function CrateService:OpenItem(player: Player, itemId: string, count: number): (boolean, string?)
@@ -239,7 +243,7 @@ function CrateService:OpenItem(player: Player, itemId: string, count: number): (
 	if not Inventory:TakeItem(player, itemId, count) then
 		return false, "NotOwned"
 	end
-	if not Inventory:TakeKeys(player, keyCost) then
+	if not Inventory:TakeKeys(player, keyCost, `CrateOpen:{itemId}`) then
 		Inventory:AddItem(player, itemId, count)
 		return false, "NeedKeys"
 	end
@@ -257,12 +261,13 @@ function CrateService:OpenItem(player: Player, itemId: string, count: number): (
 	return true, nil
 end
 
-function CrateService:ShowStarterRolls(player: Player)
+-- Shows the starter rolls unless `player` has had them; true when they are on their way.
+function CrateService:ShowStarterRolls(player: Player, delaySeconds: number?): boolean
 	local starter = CrateConfig.Starter
 	if Loader.DataManager:GetValue(player, "StarterRolled") ~= false then
-		return
+		return false
 	end
-	task.delay(starter.delaySeconds, function()
+	task.delay(delaySeconds or starter.delaySeconds, function()
 		if not player.Parent or Loader.DataManager:SetValue(player, "StarterRolled", true) == nil then
 			return
 		end
@@ -272,13 +277,16 @@ function CrateService:ShowStarterRolls(player: Player)
 		end
 		self:SendResult(player, starter.id, rewards, { count = #starter.weapons })
 	end)
+	return true
 end
 
 function CrateService:Init() end
 
 function CrateService:Start()
 	PlayerProfile.OnLoaded(function(player: Player)
-		self:ShowStarterRolls(player)
+		if not Loader.FirstMatchService:OwnsStarterRolls(player) then
+			self:ShowStarterRolls(player)
+		end
 	end)
 	OpenCrate.OnServerEvent:Connect(function(player: Player, data: any)
 		if type(data) ~= "table" or type(data.crateId) ~= "string" or not PlayerProfile.IsLoaded(player) then

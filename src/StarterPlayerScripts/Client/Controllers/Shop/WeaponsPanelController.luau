@@ -15,6 +15,7 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local TextStyle = require(ReplicatedStorage.Shared.Util.TextStyle)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
@@ -26,6 +27,7 @@ local ShopText = require(script.Parent:WaitForChild("ShopText"))
 
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
+local FunnelStep = Packet("FunnelStep")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
 local EquipLoadout = Packet("EquipLoadout")
@@ -87,7 +89,6 @@ local TRACK_COLORS = {
 -- A step's rim is its fill this much darker.
 local RIM_SHADE = 0.45
 -- The rarity name is a top-to-bottom gradient from its colour lightened this much down to the colour itself.
-local TIER_LIGHTEN = 0.55
 local GAIN_COLOR = "#8CFF5A"
 local FILL_SECONDS = 0.35
 local PIP_POP = 1.3
@@ -155,7 +156,6 @@ type Details = {
 	card: GuiObject,
 	name: TextLabel?,
 	tier: TextLabel?,
-	tierGradient: UIGradient?,
 	heroIcon: ImageLabel?,
 	heroGlyph: TextLabel?,
 	glow: ImageLabel?,
@@ -481,12 +481,10 @@ local function paintDetails(entry: Entry?)
 	end
 	local info = entry.info
 	setText(ui.name, string.upper(entry.name))
-	local tierColor = if entry.dimmed then entry.color:Lerp(BLACK, LOCKED_DIM) else entry.color
-	if ui.tierGradient then
-		setText(ui.tier, info.subtitle, WHITE)
-		ui.tierGradient.Color = ColorSequence.new(tierColor:Lerp(WHITE, TIER_LIGHTEN), tierColor)
-	else
-		setText(ui.tier, info.subtitle, tierColor)
+	local tier = ui.tier
+	if tier then
+		setText(tier, info.subtitle, WHITE)
+		TextStyle.Apply(tier, TextStyle.ForName(info.subtitle) or TextStyle.Nearest(entry.color))
 	end
 	if ui.glow then
 		ui.glow.ImageColor3 = entry.color
@@ -567,6 +565,9 @@ local function pick(id: string)
 		return
 	end
 	selectEntry(id)
+	if currentTab == "Weapons" then
+		FunnelStep:Fire({ funnel = "Upgrade", step = "WeaponPicked" })
+	end
 	local layout, card = strip, cards[id]
 	if layout and card then
 		UiMotion.Pop(card, CARD_POP)
@@ -996,6 +997,7 @@ local function open()
 	frame.Visible = true
 	RequestArsenal:Fire({})
 	RequestCosmetics:Fire({})
+	FunnelStep:Fire({ funnel = "Upgrade", step = "PanelOpened" })
 	selectTab(currentTab)
 end
 
@@ -1245,7 +1247,6 @@ local function bindDetails(card: GuiObject): Details
 		card = card,
 		name = textOf(card, "name_text"),
 		tier = tier,
-		tierGradient = if tier then tier:FindFirstChildOfClass("UIGradient") else nil,
 		heroIcon = if heroIcon and heroIcon:IsA("ImageLabel") then heroIcon else nil,
 		heroGlyph = textOf(card, "hero_glyph"),
 		glow = if glow and glow:IsA("ImageLabel") then glow else nil,

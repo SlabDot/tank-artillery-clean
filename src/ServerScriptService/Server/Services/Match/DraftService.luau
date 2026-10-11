@@ -80,7 +80,7 @@ end
 
 local function finishedTurns(tank: Tank): number
 	local taken = Loader.TurnService:TurnsTaken(tank)
-	return if Loader.TurnService:CurrentTank() == tank then taken - 1 else taken
+	return if Loader.TurnService:CurrentTank(tank.matchId) == tank then taken - 1 else taken
 end
 
 local function allOpen(tank: Tank, hand: Hand): boolean
@@ -188,7 +188,7 @@ function DraftService:Reroll(player: Player): boolean
 		return false
 	end
 	local inventory = Loader.InventoryService
-	if not isOpen(hand) or not untouched(tank, hand) or not inventory:TakeMedals(player, DraftConfig.RerollCost) then
+	if not isOpen(hand) or not untouched(tank, hand) or not inventory:TakeMedals(player, DraftConfig.RerollCost, "DraftReroll") then
 		send(tank, hand)
 		return false
 	end
@@ -209,7 +209,7 @@ function DraftService:TakeAll(player: Player): boolean
 	end
 	local inventory = Loader.InventoryService
 	local price = allPrice(tank)
-	if not isOpen(hand) or not allOpen(tank, hand) or (price > 0 and not inventory:TakeMedals(player, price)) then
+	if not isOpen(hand) or not allOpen(tank, hand) or (price > 0 and not inventory:TakeMedals(player, price, "DraftAllWeapons")) then
 		send(tank, hand)
 		return false
 	end
@@ -229,9 +229,18 @@ end
 function DraftService:Init() end
 
 function DraftService:Start()
-	GameEvents.RoundEnded:Connect(function()
-		table.clear(hands)
-		table.clear(allUses)
+	-- Only the ended match's hands go; every other match in the server plays on.
+	GameEvents.RoundEnded:Connect(function(matchId: number)
+		for tank in table.clone(hands) do
+			if tank.matchId == matchId then
+				hands[tank] = nil
+			end
+		end
+		for tank in table.clone(allUses) do
+			if tank.matchId == matchId then
+				allUses[tank] = nil
+			end
+		end
 	end)
 
 	DraftPick.OnServerEvent:Connect(function(player: Player, data: any)

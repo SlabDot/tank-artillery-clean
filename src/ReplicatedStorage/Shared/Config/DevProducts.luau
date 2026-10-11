@@ -40,6 +40,15 @@ DevProducts.Pending = {
 	MedalBundleSuper = 3717822934,
 	MedalBundleUltra = 3717822938,
 	MedalBundleExotic = 3717822945,
+	WeaponSteelStampede = 3717865085,
+	WeaponWarthogRun = 3717865087,
+	WeaponBunkerBuster = 3717865092,
+	WeaponDoomsday = 3717865094,
+	WeaponSkybreaker = 3717865096,
+	ExplosionGalaxyGulp = 3717865822,
+	ExplosionDragonHiccup = 3717865828,
+	ExplosionJackpotJamboree = 3717865830,
+	ExplosionRoyalCatastrophe = 3717865834,
 } :: { [string]: number }
 
 -- Dashboard name by id, so a GetDeveloperProductsAsync dump can be diffed against source.
@@ -76,6 +85,15 @@ DevProducts.Names = {
 	[3717822934] = "MedalBundleSuper",
 	[3717822938] = "MedalBundleUltra",
 	[3717822945] = "MedalBundleExotic",
+	[3717865085] = "WeaponSteelStampede",
+	[3717865087] = "WeaponWarthogRun",
+	[3717865092] = "WeaponBunkerBuster",
+	[3717865094] = "WeaponDoomsday",
+	[3717865096] = "WeaponSkybreaker",
+	[3717865822] = "ExplosionGalaxyGulp",
+	[3717865828] = "ExplosionDragonHiccup",
+	[3717865830] = "ExplosionJackpotJamboree",
+	[3717865834] = "ExplosionRoyalCatastrophe",
 } :: { [number]: string }
 
 function DevProducts.IsOurs(id: number?): boolean

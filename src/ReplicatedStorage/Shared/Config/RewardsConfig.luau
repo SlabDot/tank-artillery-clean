@@ -97,7 +97,7 @@ end
 
 RewardsConfig.LevelRewards = {
 	[1] = unlock("Starting loadout"),
-	[2] = unlock("Scrapyard Tank skin"),
+	[2] = item("LevelUpCrate", "Level Up Crate"),
 	[3] = medals(5),
 	[4] = unlock("Bubble Burst effect"),
 	[5] = medals(5),

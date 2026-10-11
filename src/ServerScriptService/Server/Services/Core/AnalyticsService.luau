@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Funnel = require(ReplicatedStorage.Shared.Config.OnboardingFunnel)
+local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 
@@ -15,19 +16,24 @@ local AnalyticsService = {}
 
 local RobloxAnalytics: any
 
--- Keyed by userId, not session: later onboarding steps land in later sessions.
-local ONBOARDING_FUNNEL_NAME = "onboarding funnel"
-
--- Session-scoped. Steps 1-4 fire server-side on the join path; step 5 is the client saying the loading
--- screen handed off, the only step that proves the player saw the game. Names are dashboard-stable.
+-- Session-scoped. Joined, DataLoaded and Spawned fire server-side on the join path; Revealed is the client saying
+-- the loading screen handed off, the only step that proves the player saw the game. Names are dashboard-stable.
 local JOIN_FUNNEL_NAME = "join funnel"
 local JOIN_STEPS: { string } = {
 	"Joined",
 	"DataLoaded",
-	"LobbyReady",
 	"Spawned",
 	"Revealed",
 }
+local JOIN_SPAWNED = table.find(JOIN_STEPS, "Spawned") :: number
+local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
+
+-- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
+-- whose numbers mean other steps now: such a player is past onboarding if they have played, else starts over.
+local STORED_BASE = 2000
+-- Progression paths: how long players take to clear each account level and each rank.
+local LEVEL_PATH = "AccountLevel"
+local RANK_PATH = "Rank"
 
 -- Cache of the persisted FunnelStep so hot paths skip the profile read.
 local funnelStep: { [number]: number } = {}
@@ -58,8 +64,22 @@ local function readFunnelStep(player: Player): number?
 	local DataManager = Loader.DataManager
 	if not DataManager then return nil end
 	local saved = tonumber(DataManager:GetValue(player, "FunnelStep")) or 0
-	funnelStep[player.UserId] = saved
-	return saved
+	local step = saved - STORED_BASE
+	if saved > 0 and saved < STORED_BASE then
+		local played = tonumber(DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+		step = if played > 0 then Funnel.Final else 0
+		pcall(function() DataManager:SetValue(player, "FunnelStep", STORED_BASE + step) end)
+	end
+	step = math.max(0, step)
+	funnelStep[player.UserId] = step
+	return step
+end
+
+local function saveFunnelStep(player: Player, step: number)
+	local DataManager = Loader.DataManager
+	if DataManager then
+		pcall(function() DataManager:SetValue(player, "FunnelStep", STORED_BASE + step) end)
+	end
 end
 
 -- Raises the stored step without logging, so a player already past a step doesn't replay it.
@@ -70,14 +90,12 @@ function AnalyticsService:MarkOnboardingStep(player: Player, step: number)
 	local prev = readFunnelStep(player)
 	if not prev or prev >= step then return end
 	funnelStep[player.UserId] = step
-	local DataManager = Loader.DataManager
-	if DataManager then
-		pcall(function() DataManager:SetValue(player, "FunnelStep", step) end)
-	end
+	saveFunnelStep(player, step)
 end
 
 -- Admin/test only (/resettutorial): the dedupe is persisted, so replayed steps would otherwise be
--- swallowed. Clears the cache too, or it would shadow the field. Double-counts that account on purpose.
+-- swallowed. Clears the cache too, or it would shadow the field. Roblox keeps only a player's first pass through
+-- the onboarding funnel, so a replay never reaches the dashboard.
 function AnalyticsService:ResetFunnel(player: Player)
 	if not player then return end
 	funnelStep[player.UserId] = nil
@@ -92,8 +110,8 @@ function AnalyticsService:GetOnboardingStep(player: Player): number
 	return readFunnelStep(player) or 0
 end
 
--- At most once per player lifetime. Steps are a ladder, so a skipped step is filled in rather than logged
--- out of order. Returns true if anything new was logged.
+-- At most once per player lifetime. Steps are a ladder: only the step reached is sent, because Roblox completes
+-- any earlier step that was skipped. Returns true if anything new was logged.
 function AnalyticsService:LogOnboardingStep(player: Player, step: number): boolean
 	if not player or not player.Parent then return false end
 	step = math.floor(tonumber(step) or 0)
@@ -104,24 +122,12 @@ function AnalyticsService:LogOnboardingStep(player: Player, step: number): boole
 	if not prev or prev >= step then return false end
 
 	funnelStep[player.UserId] = step
-	local DataManager = Loader.DataManager
-	if DataManager then
-		pcall(function() DataManager:SetValue(player, "FunnelStep", step) end)
-	end
+	saveFunnelStep(player, step)
 
 	if not RobloxAnalytics then return true end
-	local funnelKey = tostring(player.UserId)
-	for s = prev + 1, step do
-		local name = Funnel.Names[s]
-		if name then
-			safeLog(function()
-				RobloxAnalytics:LogOnboardingFunnelStepEvent(player, s, name)
-			end)
-			safeLog(function()
-				RobloxAnalytics:LogFunnelStepEvent(player, ONBOARDING_FUNNEL_NAME, funnelKey, s, name)
-			end)
-		end
-	end
+	safeLog(function()
+		RobloxAnalytics:LogOnboardingFunnelStepEvent(player, step, stepName)
+	end)
 	return true
 end
 
@@ -166,9 +172,8 @@ function AnalyticsService:LogCustom(player: Player, eventName: string, value: nu
 	end)
 end
 
--- Roblox caps an experience at 5 currency types, 20 transaction types and 100 SKUs (extra SKUs are dropped
--- silently), so there are two currencies (Medals, Keys), built-in transaction names only, and SKU details must
--- stay bounded.
+-- Roblox groups anything past its currency, 20 transaction-type and 100 SKU limits into "Other", so there are
+-- two currencies (Medals, Keys), built-in transaction names only, and SKU details must stay bounded.
 local CURRENCY_NAME = "Medals"
 local CURRENCIES: { [string]: boolean } = { Medals = true, Keys = true }
 
@@ -410,7 +415,24 @@ local function logLeave(player: Player)
 	if leaveTotal % TALLY_EVERY == 0 then dumpTally("rolling") end
 end
 
+-- Logs `level` of `path` as cleared.
+function AnalyticsService:LogProgressionComplete(player: Player, path: string, level: number)
+	if not RobloxAnalytics or not player or not player.Parent or level < 1 then return end
+	safeLog(function()
+		RobloxAnalytics:LogProgressionCompleteEvent(player, path, level, `{path} {level}`)
+	end)
+end
+
 function AnalyticsService:Start()
+	-- Reaching a level or rank clears the one below it.
+	GameEvents.AccountLevelUp:Connect(function(player: Player, level: number)
+		AnalyticsService:LogProgressionComplete(player, LEVEL_PATH, level - 1)
+	end)
+	GameEvents.RankChanged:Connect(function(player: Player, newRank: number, oldRank: number)
+		for rank = oldRank, newRank - 1 do
+			AnalyticsService:LogProgressionComplete(player, RANK_PATH, rank)
+		end
+	end)
 	local function logJoin(player: Player)
 		AnalyticsService:LogJoinStep(player, 1)
 		if not player:GetAttribute("DataLoaded") then
@@ -420,13 +442,17 @@ function AnalyticsService:Start()
 		if not player.Parent or player:GetAttribute("DataLoaded") ~= true then return end
 		AnalyticsService:LogJoinStep(player, 2)
 		warn(("[Join] funnel=%s"):format(Funnel.NameFor(AnalyticsService:GetOnboardingStep(player))))
+		if not player.Character then
+			player.CharacterAdded:Wait()
+		end
+		AnalyticsService:LogJoinStep(player, JOIN_SPAWNED)
 	end
 	Players.PlayerAdded:Connect(function(player) task.spawn(logJoin, player) end)
 	for _, player in ipairs(Players:GetPlayers()) do task.spawn(logJoin, player) end
 
 	-- LogJoinStep dedupes, so a repeated or spoofed packet cannot spam the custom event.
 	JoinTelemetryPacket.OnServerEvent:Connect(function(player, data)
-		if AnalyticsService:LogJoinStep(player, 5) then
+		if AnalyticsService:LogJoinStep(player, JOIN_REVEALED) then
 			local secs = (type(data) == "table") and tonumber(data.revealSeconds) or nil
 			if secs and secs == secs and secs >= 0 then
 				secs = math.clamp(math.round(secs), 0, 600)

@@ -129,7 +129,7 @@ Packet("WeaponPreview", Packet.Any) -- server -> client { weaponId, level, shoot
 Packet("ResetDailyQuests", Packet.Any) -- client -> server {} (swap in new daily quests once every one is claimed)
 Packet("MatchWaiting", Packet.Any) -- server -> client (match servers) { phase = "Waiting" | "Starting" | "Leaving", mode, startsAt, seats = { { userId, name, level?, look?, team, joined } } }
 Packet("StarterClaimed", Packet.Any) -- client -> server {} (the starter rolls were claimed; the first match's first turn waits for it)
-Packet("TutorialStep", Packet.Any) -- client -> server { step = "Drive" | "Aim" | "Weapon" } (a first-match hint was done, for the onboarding funnel)
+Packet("TutorialStep", Packet.Any) -- client -> server { step = "Drive" | "Aim" | "Weapon" | "Tanks" | "Weapons" | "Daily" } (a first-match hint or lobby guide step was done, for the onboarding funnel)
 Packet("FunnelStep", Packet.Any) -- client -> server { funnel, step } (a panel opened or a reward claimed; only FunnelConfig's client steps count)
 
 return {}

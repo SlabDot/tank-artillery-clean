@@ -12,6 +12,7 @@ local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local DraftConfig = require(ReplicatedStorage.Shared.Config.DraftConfig)
+local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
@@ -193,7 +194,12 @@ local function beginTurn(turns: Turns)
 	turns.turnNumber += 1
 	turns.current = tank
 	turns.wind = math.random(-ArenaConfig.WindMax, ArenaConfig.WindMax)
-	turns.timer = TimerKit.Start(if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds)
+	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
+	-- A new player reading the first match's hints never runs out of time.
+	if tank.player and Loader.RoundService:PracticeKind(turns.matchId) == "First" then
+		seconds = FirstMatchConfig.TurnSeconds
+	end
+	turns.timer = TimerKit.Start(seconds)
 	Loader.ArenaService:SetActive(turns.matchId, tank)
 	fire(turns, TurnState, {
 		userId = tank.userId,
@@ -242,11 +248,40 @@ local function applyPull(turns: Turns, pull: BlastOps.Pull)
 	end
 end
 
+-- Nothing hurts the new player in a match against the Rookie Bot, so they always win: whatever the bot's aimed miss
+-- still grazes is undone, and so is a shot of their own that lands on themselves.
+local function spareFromRookie(turns: Turns): { [Tank]: { health: number, armor: number } }
+	local spared = {}
+	if Loader.RoundService:PracticeKind(turns.matchId) ~= "First" then
+		return spared
+	end
+	for _, tank in tanksOf(turns) do
+		if tank.player then
+			spared[tank] = { health = tank.health, armor = tank.armor }
+		end
+	end
+	return spared
+end
+
 local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: BlastOps.Blast, index: number)
 	local ArenaService = Loader.ArenaService
 	local RoundService = Loader.RoundService
 	local heights = ArenaService:Heights(turns.matchId)
+	local spared = spareFromRookie(turns)
 	local first, last, hits = BlastOps.Apply(heights, tanksOf(turns) :: any, blast, shot.damageMul)
+	if next(spared) then
+		local kept = {}
+		for _, hit in hits do
+			local saved = spared[hit.tank :: any]
+			if saved then
+				local tank = hit.tank :: any
+				tank.health, tank.armor, tank.alive = saved.health, saved.armor, true
+			else
+				table.insert(kept, hit)
+			end
+		end
+		hits = kept
+	end
 	local slice = {}
 	if first and last then
 		table.move(heights, first, last, 1, slice)

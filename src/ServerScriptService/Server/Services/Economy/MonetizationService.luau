@@ -11,6 +11,7 @@ local PremiumConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local WinStreakConfig = require(ReplicatedStorage.Shared.Config.WinStreakConfig)
 local ReceiptLedger = require(ServerScriptService.Modules.Economy.ReceiptLedger)
@@ -126,6 +127,24 @@ local function findSkinByProduct(productKey: string): (string?, SkinProduct?)
 	return nil, nil
 end
 
+local function findWeaponByProduct(productKey: string): string?
+	for weaponId, weapon in PremiumConfig.WeaponProducts do
+		if weapon.Product == productKey then
+			return weaponId
+		end
+	end
+	return nil
+end
+
+local function findExplosionByProduct(productKey: string): string?
+	for explosionId, explosion in PremiumConfig.ExplosionProducts do
+		if explosion.Product == productKey then
+			return explosionId
+		end
+	end
+	return nil
+end
+
 local function findMedalBundle(productKey: string): MedalBundle?
 	for _, bundle in PremiumConfig.MedalBundles do
 		if bundle.Product == productKey then
@@ -197,6 +216,27 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		notify(player, `You already own {skin.Name}: +{medals} Medals instead`, "success")
 		return medals <= 0 or Inventory:AddMedals(player, medals, "SkinDuplicate")
 	end
+	local weaponId = findWeaponByProduct(productKey)
+	if weaponId then
+		local name = WeaponConfig.Weapons[weaponId].name
+		if Inventory:GrantWeapon(player, weaponId) then
+			notify(player, `Unlocked {name}!`, "success")
+			return true
+		end
+		local medals = PremiumConfig.WeaponProducts[weaponId].Robux
+		notify(player, `You already own {name}: +{medals} Medals instead`, "success")
+		return Inventory:AddMedals(player, medals, "WeaponDuplicate")
+	end
+	local explosionId = findExplosionByProduct(productKey)
+	if explosionId then
+		if Inventory:GrantCosmetic(player, "Explosion", explosionId) then
+			notify(player, "Unlocked a new explosion!", "success")
+			return true
+		end
+		local medals = PremiumConfig.ExplosionProducts[explosionId].Robux
+		notify(player, `You already own that explosion: +{medals} Medals instead`, "success")
+		return Inventory:AddMedals(player, medals, "ExplosionDuplicate")
+	end
 	local bundle = findMedalBundle(productKey)
 	if bundle then
 		if not Inventory:AddMedals(player, bundle.Medals, `RobuxPack:{productKey}`) then
@@ -258,6 +298,12 @@ function MonetizationService:_economyKey(data: any): string?
 	elseif data.kind == "skin" and type(data.id) == "string" then
 		local skin = PremiumConfig.SkinProducts[data.id]
 		return skin and skin.Product
+	elseif data.kind == "weapon" and type(data.id) == "string" then
+		local weapon = PremiumConfig.WeaponProducts[data.id]
+		return weapon and weapon.Product
+	elseif data.kind == "explosion" and type(data.id) == "string" then
+		local explosion = PremiumConfig.ExplosionProducts[data.id]
+		return explosion and explosion.Product
 	elseif data.kind == "medals" and type(data.id) == "string" then
 		local bundle = PremiumConfig.MedalBundles[data.id]
 		return bundle and bundle.Product
@@ -274,6 +320,10 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		if not RandomItemPolicy.IsAllowed(player) then return "Crates are not available for your account." end
 	elseif data.kind == "skin" and Loader.InventoryService:Owns(player, "Skin", tostring(data.id)) then
 		return "You already own that skin."
+	elseif data.kind == "weapon" and Loader.InventoryService:OwnsWeapon(player, tostring(data.id)) then
+		return "You already own that weapon."
+	elseif data.kind == "explosion" and Loader.InventoryService:Owns(player, "Explosion", tostring(data.id)) then
+		return "You already own that explosion."
 	elseif data.kind == "streakSave" and not Loader.WinStreakService:CanRestore(player) then
 		return "There is no streak to save."
 	end
@@ -406,6 +456,8 @@ function MonetizationService:_buildReverseMaps()
 	end
 	for _, skin in PremiumConfig.SkinProducts do table.insert(economyKeys, skin.Product) end
 	for _, bundle in PremiumConfig.MedalBundles do table.insert(economyKeys, bundle.Product) end
+	for _, weapon in PremiumConfig.WeaponProducts do table.insert(economyKeys, weapon.Product) end
+	for _, explosion in PremiumConfig.ExplosionProducts do table.insert(economyKeys, explosion.Product) end
 	for _, step in WeaponUpgradeConfig.Levels do
 		if step.product then table.insert(economyKeys, step.product) end
 	end

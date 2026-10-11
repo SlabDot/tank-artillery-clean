@@ -9,6 +9,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
@@ -357,6 +358,10 @@ local function rewardChance(sourceId: string, reward: { [string]: any }): number
 end
 
 local function tierOf(sourceId: string, reward: { [string]: any }): number
+	local fixed = FirstMatchConfig.RevealTiers[sourceId]
+	if fixed then
+		return table.find(TIERS, fixed) or 1
+	end
 	if sourceId == CrateConfig.Starter.id then
 		local name = CrateConfig.Starter.revealTiers[tostring(reward.id)]
 		return if name then table.find(TIERS, name) or 1 else 1

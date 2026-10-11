@@ -8,6 +8,8 @@ local CRATE_SWAY_DEGREES = 4
 local CRATE_SWAY_SPEED = 2.2
 local CARD_HOVER = 1.04
 local CARD_PRESS = 0.97
+local DROPS_DELAY = 0.15
+local DROPS_ROW_STEP = 0.08
 local GLOWS = { card_glow = true, crate_glow = true }
 local CARDS = { Weapon_image = true, explosion_card = true, offer_card = true, drop_card = true }
 
@@ -64,36 +66,30 @@ function ShopMotion.Tabs(tabs: { GuiObject })
 	UiMotion.Stagger(ordered)
 end
 
--- After a tab jump, the cards of the section it landed on pop in.
-function ShopMotion.Section(list: Instance, header: GuiObject)
-	local after = {}
-	for _, item in list:GetChildren() do
-		if item:IsA("GuiObject") and item.Visible and item.LayoutOrder > header.LayoutOrder then
-			table.insert(after, item)
+-- The crates' drop cards deal in left to right, a row after the sections cascade in.
+function ShopMotion.Drops(list: Instance)
+	local rows = {}
+	for _, row in list:GetChildren() do
+		local drops = row:FindFirstChild("drops")
+		if row:IsA("GuiObject") and row.Visible and drops then
+			table.insert(rows, { row = row, drops = drops })
 		end
 	end
-	table.sort(after, function(a, b)
-		return a.LayoutOrder < b.LayoutOrder
+	table.sort(rows, function(a, b)
+		return a.row.LayoutOrder < b.row.LayoutOrder
 	end)
-	local items = {}
-	for _, item in after do
-		if string.match(item.Name, "^header_") then
-			break
-		end
+	for index, entry in rows do
 		local cards = {}
-		for _, card in item:GetDescendants() do
-			if isCard(card) and card:IsA("GuiObject") and card.Visible and card.Name ~= "drop_card" then
+		for _, card in entry.drops:GetChildren() do
+			if card.Name == "drop_card" and card:IsA("GuiObject") and card.Visible then
 				table.insert(cards, card)
 			end
 		end
-		if #cards == 0 then
-			table.insert(items, item)
-		end
-		for _, card in cards do
-			table.insert(items, card)
-		end
+		table.sort(cards, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		task.delay(DROPS_DELAY + (index - 1) * DROPS_ROW_STEP, UiMotion.Stagger, cards)
 	end
-	UiMotion.Stagger(items)
 end
 
 return ShopMotion

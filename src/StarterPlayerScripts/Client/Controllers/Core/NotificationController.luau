@@ -60,6 +60,8 @@ local lastShownAt = 0
 local pumping = false
 -- While the player's own round is being played, everything else waits for it to end.
 local holding = false
+-- In a match the top of the screen belongs to the match header, kill feed and hints, so every toast uses the bottom.
+local inMatch = false
 
 local function dismiss(toast: GuiObject)
 	if not toast.Parent then
@@ -146,6 +148,7 @@ local function findShown(toasts: { GuiObject }, text: string): GuiObject?
 end
 
 local function present(text: string, kind: string?, bottom: boolean?)
+	bottom = bottom or inMatch
 	local container = if bottom then ui.bottom else ui.top
 	local template = templateFor(kind)
 	if not container or not template then
@@ -247,7 +250,8 @@ function NotificationController:Start()
 		if type(data) ~= "table" then
 			return
 		end
-		holding = data.phase == "Active" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		holding = data.phase == "Active" and inMatch
 		if not holding then
 			pump()
 		end

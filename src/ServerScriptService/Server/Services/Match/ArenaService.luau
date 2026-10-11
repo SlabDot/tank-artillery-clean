@@ -14,6 +14,7 @@ local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
 local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
+local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
@@ -221,7 +222,9 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		return if ClassService then ClassService:Perk(player, name) else (if string.sub(name, -3) == "Mul" then 1 else 0)
 	end
 
-	local maxHealth = math.floor(TankConfig.MaxHealth * perk("HealthMul"))
+	local rookie = bot ~= nil and Loader.RoundService:PracticeKind(arena.matchId) == "First"
+	local maxHealth = if rookie then FirstMatchConfig.Bot.Health else math.floor(TankConfig.MaxHealth * perk("HealthMul"))
+	local maxArmor = if rookie then FirstMatchConfig.Bot.Armor else TankConfig.MaxArmor
 	local level = if player then Arsenal.Level(player) elseif bot then bot.level else 1
 	local skinId = if player then player:GetAttribute("SkinId") elseif bot then bot.skinId else nil
 	local explosionId = if player then player:GetAttribute("ExplosionId") elseif bot then bot.explosionId else nil
@@ -251,8 +254,8 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		power = TankConfig.PowerStart,
 		health = maxHealth,
 		maxHealth = maxHealth,
-		armor = TankConfig.MaxArmor,
-		maxArmor = TankConfig.MaxArmor,
+		armor = maxArmor,
+		maxArmor = maxArmor,
 		fuel = maxFuel,
 		maxFuel = maxFuel,
 		moveSpeed = TankConfig.MoveSpeed * perk("MoveSpeedMul"),

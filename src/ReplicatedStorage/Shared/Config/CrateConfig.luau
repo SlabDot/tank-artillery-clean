@@ -255,6 +255,22 @@ CrateConfig.Crates = {
 	},
 } :: { [string]: Crate }
 
+-- The level 2 reward, which the lobby guide has a new player open: always the Scrapyard skin.
+local LEVEL_UP_DROPS: { Drop } = {
+	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 1, duplicateMedals = 5 },
+}
+
+-- Won by beating the Rookie Bot a second time, opened in the lobby guide: always Dragon Sneeze.
+local VICTORY_DROPS: { Drop } = {
+	{ kind = "Weapon", id = "DragonSneeze", name = "Dragon Sneeze", weight = 1, duplicateXp = 250 },
+}
+
+-- The Training Chest, paid for finishing the lobby guide: exactly one Skin Crate's worth, which it then has them
+-- spend.
+local MEDAL_BAG_DROPS: { Drop } = {
+	{ kind = "Medals", id = "Medals500", name = "500 Medals", weight = 1, amount = 500 },
+}
+
 -- Unopened reward items, keyed by the id stored in profile Items.
 CrateConfig.Items = {
 	SkinTicket = { name = "Skin Ticket", blurb = "Free skins!", order = 1, opener = "SkinTicket" },
@@ -265,6 +281,9 @@ CrateConfig.Items = {
 	WheelSpin = { name = "Wheel Spin", blurb = "Spin to win!", order = 6, opener = "Drops", drops = WHEEL_DROPS },
 	PurplePack = { name = "Purple Pack", blurb = "Super cool!", order = 7, opener = "Drops", drops = PURPLE_DROPS },
 	ExplosionCrate = { name = "Effect Crate", blurb = "Free effect!", order = 8, opener = "Drops", drops = FREE_EXPLOSION_DROPS },
+	LevelUpCrate = { name = "Level Up Crate", blurb = "A new tank skin!", order = 9, opener = "Drops", drops = LEVEL_UP_DROPS },
+	VictoryCrate = { name = "Victory Crate", blurb = "A new weapon!", order = 10, opener = "Drops", drops = VICTORY_DROPS },
+	MedalBag = { name = "Training Chest", blurb = "Your graduation prize!", order = 11, opener = "Drops", drops = MEDAL_BAG_DROPS },
 } :: { [string]: Item }
 
 -- Shown once to a new player as five crate rolls. Rigged on purpose: everyone gets the same level-0

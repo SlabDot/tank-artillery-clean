@@ -11,6 +11,7 @@ local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
 local SELF_HIT_PENALTY = 1000
@@ -148,6 +149,14 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 	return toward(bestElevation), bestPower
 end
 
+-- Where the Rookie Bot aims instead of at its target: on the ground MissDistance studs short of it, so its shells
+-- still fly at the player but always land in front of them.
+local function shortOf(tank: Tank, target: Tank): Tank
+	local toward = if target.x >= tank.x then 1 else -1
+	local x = target.x - toward * FirstMatchConfig.Bot.MissDistance
+	return { x = x, y = Terrain.HeightAt(Loader.ArenaService:Heights(tank.matchId), x) }
+end
+
 local function jitter(amount: number): number
 	return (math.random() * 2 - 1) * amount
 end
@@ -215,7 +224,8 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 		return
 	end
 
-	local angle, power = aim(tank, target, weapon)
+	local rookie = Loader.RoundService:PracticeKind(tank.matchId) == "First"
+	local angle, power = aim(tank, if rookie then shortOf(tank, target) else target, weapon)
 	if not stillTurn(tank, turn) then
 		return
 	end

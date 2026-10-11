@@ -3,15 +3,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Maps = require(ReplicatedStorage.Shared.Util.Maps)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local TankModel = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
-local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 
 local SKIN_ATTRIBUTE = "SkinId"
 local VIEW_NAME = "PlayerTankView"
@@ -52,8 +49,6 @@ local SHOW_SIDE = -1
 local SHOW_TOWARD_CAMERA = math.rad(35)
 local SPIN_FOLLOW = 12
 local LOADING_ATTRIBUTE = "LoadingScreenDone"
--- A press that moves further than this is a camera drag, not a click on the tank.
-local CLICK_SLOP = 8
 
 local LobbyTankController = {}
 
@@ -228,30 +223,6 @@ local function animate()
 	TankModel.Pose(model, Vector3.new(back, height, 0), 0, 0, angle, false)
 end
 
--- The tank's parts are not queryable, so a click is tested against its box projected onto the screen.
-function LobbyTankController:HitTest(point: Vector2): boolean
-	local model, camera = view, Workspace.CurrentCamera
-	local mesh = if model then model.instance:FindFirstChildOfClass("Model") else nil
-	if not mesh or not camera then
-		return false
-	end
-	local box, size = mesh:GetBoundingBox()
-	local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
-	for _, x in { -0.5, 0.5 } do
-		for _, y in { -0.5, 0.5 } do
-			for _, z in { -0.5, 0.5 } do
-				local screen, onScreen = camera:WorldToScreenPoint(box * (size * Vector3.new(x, y, z)))
-				if not onScreen then
-					return false
-				end
-				local flat = Vector2.new(screen.X, screen.Y)
-				low, high = low:Min(flat), high:Max(flat)
-			end
-		end
-	end
-	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
-end
-
 -- Turns the tank by `radians` on top of its standing angle, as when a viewer drags it round.
 function LobbyTankController:Spin(radians: number)
 	spin.goal += radians
@@ -268,30 +239,6 @@ end
 function LobbyTankController:Preview(skinId: string?)
 	previewId = if skinId and SkinConfig.Exists(skinId) then skinId else nil
 	show()
-end
-
-local function isPointer(input: InputObject): boolean
-	local kind = input.UserInputType
-	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch
-end
-
--- The tank has no button of its own, so a click on it in the world opens the Weapons panel's TANKS tab.
-local function bindClick()
-	local pressedAt: Vector3? = nil
-	janitor:Add(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		pressedAt = if not processed and isPointer(input) then input.Position else nil
-	end), "Disconnect")
-	janitor:Add(UserInputService.InputEnded:Connect(function(input: InputObject, processed: boolean)
-		local start = pressedAt
-		pressedAt = nil
-		if processed or not start or not isPointer(input) or (input.Position - start).Magnitude > CLICK_SLOP then
-			return
-		end
-		local point = Vector2.new(input.Position.X, input.Position.Y)
-		if LobbyPanels.Current() == nil and LobbyTankController:HitTest(point) then
-			Loader.WeaponsPanelController:Show("Tanks")
-		end
-	end), "Disconnect")
 end
 
 local function awaitMarker(): BasePart
@@ -321,7 +268,6 @@ function LobbyTankController:Start()
 	startIntro()
 	janitor:Add(player:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(show), "Disconnect")
 	janitor:Add(RunService.RenderStepped:Connect(animate), "Disconnect")
-	bindClick()
 end
 
 return LobbyTankController

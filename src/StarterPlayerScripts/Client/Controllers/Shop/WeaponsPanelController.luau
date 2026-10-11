@@ -1335,8 +1335,11 @@ local function bind(): boolean
 	return true
 end
 
--- Opens the panel on a tab (Tanks, Weapons, Explosions or Emotes); clicking your tank in the lobby opens Tanks.
-function WeaponsPanelController:Show(tab: string)
+-- Opens the panel on a tab (Tanks, Weapons, Explosions or Emotes), with `id` picked if given.
+function WeaponsPanelController:Show(tab: string, id: string?)
+	if id then
+		selected[tab] = id
+	end
 	if LobbyPanels.Current() == PANEL_NAME then
 		selectTab(tab)
 		return
@@ -1346,6 +1349,19 @@ function WeaponsPanelController:Show(tab: string)
 	if lobby then
 		lobby:OpenDesigned(PANEL_NAME)
 	end
+end
+
+-- The button under the picked card (EQUIP, UPGRADE, BUY...), for the lobby guide to point at.
+function WeaponsPanelController:ActionButton(): GuiObject?
+	local ui = actionUi
+	return if ui then ui.button else nil
+end
+
+-- The picked weapon's UPGRADE button (shown only once its XP is full), for the lobby guide to point at.
+function WeaponsPanelController:UpgradeButton(): GuiObject?
+	local ui = upgrade
+	local press = ui and ui.press
+	return if press then press.button else nil
 end
 
 function WeaponsPanelController:Init() end

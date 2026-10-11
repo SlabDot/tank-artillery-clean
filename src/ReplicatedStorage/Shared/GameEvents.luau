@@ -62,6 +62,8 @@ export type GameEvents = {
 	-- Every hit on a tank, bots included, by user id: victim, attacker (nil for self or teammate hits), damage,
 	-- whether it destroyed the tank.
 	TankHit: Event<(number, number?, number, boolean)>,
+	-- The account level a player just reached (once per level crossed).
+	AccountLevelUp: Event<(Player, number)>,
 }
 
 local function event(): any
@@ -98,6 +100,7 @@ local GameEvents: GameEvents = {
 	QuestCompleted = event(),
 	ShopPurchase = event(),
 	TankHit = event(),
+	AccountLevelUp = event(),
 }
 
 return GameEvents

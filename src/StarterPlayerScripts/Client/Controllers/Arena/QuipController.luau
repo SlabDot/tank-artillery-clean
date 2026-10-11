@@ -280,7 +280,12 @@ local function fadeBanner(banner: GuiObject)
 			UiTheme.Tween(item, FEED.FadeSeconds, { BackgroundTransparency = 1 })
 		end
 	end
-	UiTheme.Tween(banner, FEED.FadeSeconds, { BackgroundTransparency = 1 })
+	-- The banner is the HUD's stone plate, an image, so its art fades along with the rest.
+	local goal: { [string]: any } = { BackgroundTransparency = 1 }
+	if banner:IsA("ImageLabel") then
+		goal.ImageTransparency = 1
+	end
+	UiTheme.Tween(banner, FEED.FadeSeconds, goal)
 	task.delay(FEED.FadeSeconds + 0.05, function()
 		banner:Destroy()
 	end)

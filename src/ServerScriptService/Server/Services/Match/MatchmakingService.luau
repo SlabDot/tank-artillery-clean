@@ -498,15 +498,15 @@ function MatchmakingService:PlayAgain(player: Player)
 	local group = groupOf(player)
 	local RoundService = Loader.RoundService
 	local match = if RoundService then RoundService:MatchOf(player) else nil
-	if group[1] ~= player or queueMode[player] or not match then
+	-- The first match and its rematch go back to the lobby guide instead.
+	if group[1] ~= player or queueMode[player] or not match or match.practice == "First" then
 		return
 	end
 	GameEvents.PlayAgainPressed:Fire(player)
 	again[player] = {
 		mode = match.mode,
 		scope = lastScope[player],
-		-- After the first match, Play Again goes on to a real match.
-		practice = if #group == 1 and match.practice ~= "First" then match.practice else nil,
+		practice = if #group == 1 then match.practice else nil,
 	}
 	self:_playAgain()
 	broadcast()

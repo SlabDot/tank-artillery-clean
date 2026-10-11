@@ -50,6 +50,7 @@ PremiumShopConfig.ItemDisplay = {
 -- DuplicateMedals is paid instead when a receipt arrives for a skin the player already owns.
 export type SkinTier = { Name: string, Robux: number, DuplicateMedals: number }
 export type SkinProduct = { Product: string, Tier: string, Name: string, Order: number }
+export type WeaponProduct = { Product: string, Robux: number }
 export type MedalBundle = { Product: string, Name: string, Robux: number, Medals: number, Order: number }
 
 -- Robux is the target price shown until the product has an id; the dashboard price is charged.
@@ -75,5 +76,24 @@ PremiumShopConfig.MedalBundles = {
 	MedalBundleUltra = { Product = "MedalBundleUltra", Name = "Ultra Medal Bundle", Robux = 1649, Medals = 1999, Order = 4 },
 	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 3999, Order = 5 },
 } :: { [string]: MedalBundle }
+
+-- War weapons sold directly, by WeaponConfig id, priced by rarity (Epic 999, Legendary 1,499, Mythic 1,999).
+-- Robux is shown until the Marketplace price loads; a receipt for one already owned pays Robux as Medals.
+PremiumShopConfig.WeaponProducts = {
+	SteelStampede = { Product = "WeaponSteelStampede", Robux = 999 },
+	WarthogRun = { Product = "WeaponWarthogRun", Robux = 999 },
+	BunkerBuster = { Product = "WeaponBunkerBuster", Robux = 1499 },
+	Doomsday = { Product = "WeaponDoomsday", Robux = 1499 },
+	Skybreaker = { Product = "WeaponSkybreaker", Robux = 1999 },
+} :: { [string]: WeaponProduct }
+
+-- Paid explosions sold directly, by ExplosionConfig id, priced by how rare they are in the Premium Blast Crate.
+-- Same shape and duplicate rule as WeaponProducts.
+PremiumShopConfig.ExplosionProducts = {
+	GalaxyGulp = { Product = "ExplosionGalaxyGulp", Robux = 199 },
+	DragonHiccup = { Product = "ExplosionDragonHiccup", Robux = 299 },
+	JackpotJamboree = { Product = "ExplosionJackpotJamboree", Robux = 499 },
+	RoyalCatastrophe = { Product = "ExplosionRoyalCatastrophe", Robux = 799 },
+} :: { [string]: WeaponProduct }
 
 return PremiumShopConfig

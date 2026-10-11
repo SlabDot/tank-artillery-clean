@@ -83,6 +83,11 @@ function InventoryService:GrantCosmetic(player: Player, kind: string, id: string
 	return Loader.DataManager:SetValue(player, `{key}.{id}`, true) ~= nil
 end
 
+function InventoryService:OwnsWeapon(player: Player, weaponId: string): boolean
+	local weapon = WeaponConfig.Weapons[weaponId]
+	return weapon ~= nil and Arsenal.Has(player, weapon)
+end
+
 -- False when already owned, so the caller can pay the duplicate rule instead.
 function InventoryService:GrantWeapon(player: Player, weaponId: string): boolean
 	local weapon = WeaponConfig.Weapons[weaponId]

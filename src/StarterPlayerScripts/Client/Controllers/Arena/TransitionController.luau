@@ -138,6 +138,10 @@ function TransitionController:WhenOpening(callback: () -> ())
 	table.insert(onOpening, callback)
 end
 
+function TransitionController:IsOpen(): boolean
+	return state == "Open"
+end
+
 -- Runs `callback` now if the doors are open, or once they next finish opening.
 function TransitionController:WhenOpen(callback: () -> ())
 	if state == "Open" then

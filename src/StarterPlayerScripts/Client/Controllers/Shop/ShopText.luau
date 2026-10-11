@@ -67,6 +67,11 @@ function ShopText.Robux(productKey: string, fallback: number): string
 	return Format.Robux(ShopText.RobuxPrice(productKey, fallback))
 end
 
+-- The bare amount, for a price label that already sits beside the Robux icon.
+function ShopText.RobuxAmount(productKey: string, fallback: number): string
+	return Format.Comma(ShopText.RobuxPrice(productKey, fallback))
+end
+
 function ShopText.Percent(value: number): string
 	return string.format("%.2f%%", value)
 end

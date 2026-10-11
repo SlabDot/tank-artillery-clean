@@ -147,6 +147,8 @@ local levelToken = 0
 local rows: { ImageLabel } = {}
 local stats: { StatRow } = {}
 local lastResult: { [string]: any }? = nil
+-- The first match and its rematch end in the lobby, where the guide picks up, so they offer no Play Again.
+local tutorialRound = false
 local pulse: Tween? = nil
 local defeatGrade: ColorCorrectionEffect? = nil
 
@@ -209,6 +211,7 @@ local function paintPlayAgain()
 	if not current or not current.play then
 		return
 	end
+	current.play.Visible = not tutorialRound
 	local labels = ResultsConfig.PlayAgain
 	local waiting = queue.queued or queue.again or not queue.leader
 	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
@@ -845,6 +848,7 @@ function ResultsController:Start()
 		if type(data) ~= "table" then
 			return
 		end
+		tutorialRound = data.practice == "First"
 		if data.phase == "Ending" then
 			if type(data.startedAt) == "number" and type(data.duration) == "number" then
 				endingTimer = { startedAt = data.startedAt, duration = data.duration }

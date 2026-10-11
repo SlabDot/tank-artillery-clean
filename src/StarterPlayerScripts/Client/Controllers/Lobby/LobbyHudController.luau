@@ -445,6 +445,10 @@ function LobbyHudController:Start()
 	end)
 	bindBadges(frame)
 	connect(playButton, function()
+		local guide = Loader.LobbyGuideController
+		if guide and guide:TakePlay() then
+			return
+		end
 		local queue = Loader.QueueController
 		if queue then
 			queue:OpenModes()

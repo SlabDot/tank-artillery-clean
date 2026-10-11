@@ -24,15 +24,22 @@ local OPENERS = {
 -- that runs into the next level's reward. Tapping it opens this panel.
 local HUD_GUI = "LobbyHud"
 local HUD_ROOT = "HUD_3"
+local LOADING_ATTRIBUTE = "LoadingScreenDone"
 local ROAD_LENGTH = 1
 -- The bar's mask (UIGradient transparency) turns clear here, so Offset = fill - MASK_EDGE.
 local MASK_EDGE = 0.496
+local FILL_SECONDS = 0.6
+local ENTRANCE_FILL_DELAY = 0.5
+local ENTRANCE_FILL_SECONDS = 0.9
+local BADGE_POP = 1.25
 
 type RoadNode = { root: GuiObject, icon: ImageLabel?, level: TextLabel? }
 
 type HudProgress = {
 	plate: Instance?,
+	badge: GuiObject?,
 	level: TextLabel?,
+	shownLevel: number?,
 	mask: UIGradient?,
 	xpText: TextLabel?,
 	road: { RoadNode },
@@ -141,16 +148,52 @@ local function rewardArt(level: number): string
 	return if type(art) == "string" then art else ""
 end
 
-local function paintHud()
+local function levelFraction(inLevel: number, need: number): number
+	return inLevel / math.max(1, need)
+end
+
+local function fillOffset(fraction: number): Vector2
+	return Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0)
+end
+
+local function popBadge()
+	if hud.badge then
+		UiMotion.Pop(hud.badge, BADGE_POP)
+	end
+end
+
+-- A level-up runs the bar to the end, pops the star, then fills the new level from empty.
+local function fillTo(mask: UIGradient, fraction: number, levelledUp: boolean)
+	if not levelledUp then
+		UiMotion.Fill(mask, fillOffset(fraction), FILL_SECONDS)
+		return
+	end
+	UiMotion.Fill(mask, fillOffset(1), FILL_SECONDS)
+	task.delay(FILL_SECONDS, function()
+		popBadge()
+		mask.Offset = fillOffset(0)
+		UiMotion.Fill(mask, fillOffset(fraction), FILL_SECONDS)
+	end)
+end
+
+local function paintHud(animate: boolean?)
 	local level, inLevel, need = PlayerLevel.FromXp(xp())
+	local levelledUp = hud.shownLevel ~= nil and level > hud.shownLevel
+	hud.shownLevel = level
 	if hud.level then
 		hud.level.Text = tostring(level)
 	end
 	if hud.xpText then
 		hud.xpText.Text = `{Format.Comma(inLevel)} / {Format.Comma(need)} XP`
 	end
-	if hud.mask then
-		hud.mask.Offset = Vector2.new(math.clamp(inLevel / math.max(1, need), 0, 1) - MASK_EDGE, 0)
+	local mask = hud.mask
+	if mask then
+		local fraction = levelFraction(inLevel, need)
+		if animate then
+			fillTo(mask, fraction, levelledUp)
+		else
+			mask.Offset = fillOffset(fraction)
+		end
 	end
 	for index, node in hud.road do
 		local reward = level + index
@@ -186,8 +229,10 @@ local function bindHud()
 				})
 			end
 		end
+		local badge = plate:FindFirstChild("level_badge")
 		hud = {
 			plate = plate,
+			badge = if badge and badge:IsA("GuiObject") then badge else nil,
 			level = textIn(plate, "Number_label"),
 			mask = moving and moving:FindFirstChildOfClass("UIGradient"),
 			xpText = textIn(plate, "xp_text"),
@@ -205,6 +250,19 @@ local function bindHud()
 			UiMotion.Breathe(next.root)
 		end
 		paintHud()
+		local player = Players.LocalPlayer
+		if player:GetAttribute(LOADING_ATTRIBUTE) ~= true then
+			player:GetAttributeChangedSignal(LOADING_ATTRIBUTE):Wait()
+		end
+		local mask = hud.mask
+		if mask then
+			mask.Offset = fillOffset(0)
+			task.delay(ENTRANCE_FILL_DELAY, function()
+				local _, inLevel, need = PlayerLevel.FromXp(xp())
+				UiMotion.Fill(mask, fillOffset(levelFraction(inLevel, need)), ENTRANCE_FILL_SECONDS)
+				popBadge()
+			end)
+		end
 	end)
 end
 
@@ -246,7 +304,7 @@ function LevelRewardsController:Start()
 		xpValue = found
 		paintHud()
 		janitor:Add(found.Changed:Connect(function()
-			paintHud()
+			paintHud(true)
 			if self:IsOpen() then
 				LevelTrack.Paint(found.Value, false)
 			end

@@ -20,7 +20,9 @@ local Notify = Packet("Notify")
 local EQUIP_GAP = 0.25
 -- Skins that used to unlock at these levels and are now won from skin crates. A player who had already reached the
 -- level owned it through the level alone, so they keep it as a real ownership.
-local FORMER_LEVEL_SKINS: { [string]: number } = { Wooden = 6, Pencil = 18, Snow = 38, Roadwork = 70 }
+local FORMER_LEVEL_SKINS: { [string]: number } = { Wooden = 6, Pencil = 18, Snow = 38, Roadwork = 70, Scrapyard = 2 }
+-- Former level skins that the level now pays as a crate: whoever still holds the crate gets the skin by opening it.
+local LEVEL_CRATES: { [string]: string } = { Scrapyard = "LevelUpCrate" }
 
 export type Kind = "Skin" | "Explosion"
 
@@ -203,7 +205,9 @@ function CosmeticService:_keepFormerLevelSkins(player: Player)
 	local inventory = Loader.InventoryService
 	local level = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	for id, unlockLevel in FORMER_LEVEL_SKINS do
-		if inventory and level >= unlockLevel then
+		local crate = LEVEL_CRATES[id]
+		local unopened = inventory and crate and inventory:ItemCount(player, crate) > 0
+		if inventory and level >= unlockLevel and not unopened then
 			inventory:GrantCosmetic(player, "Skin", id)
 		end
 	end

@@ -4,6 +4,15 @@ local TweenService = game:GetService("TweenService")
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local MENUS = { "buttons_1_frame", "buttons_2_frame" }
+-- The bottom row's buttons, each with the child that moves like a menu icon. They sit by the tank in the middle of
+-- the screen, so their hover is only a slight grow, with no tilt.
+local BOTTOM_BUTTONS: { [string]: { icon: string, hoverScale: number } } = {
+	shop_button = { icon = "ImageLabel", hoverScale = 1.06 },
+	customize_button = { icon = "ImageLabel", hoverScale = 1.06 },
+	play_button = { icon = "play_text", hoverScale = 1 },
+}
+-- PLAY's own UIScale is busy breathing, so the cascade only spins its text in.
+local BREATHING_BUTTON = "play_button"
 local CASCADE_STEP = 0.06
 local CASCADE_ICON_DELAY = 0.12
 local CASCADE_ICON_SECONDS = 0.35
@@ -18,7 +27,14 @@ local WAVE_TILTS = { 12, -9, 5, 0 }
 local WAVE_TILT_SECONDS = 0.09
 local WAVE_LIFT = 1.12
 
-type Entry = { button: GuiButton, icon: GuiObject?, scale: UIScale?, hovered: boolean }
+type Entry = {
+	button: GuiButton,
+	icon: GuiObject?,
+	scale: UIScale?,
+	hovered: boolean,
+	hoverScale: number,
+	hoverTilt: number,
+}
 
 local HudMenuMotion = {}
 
@@ -27,8 +43,30 @@ local function tween(target: Instance, seconds: number, props: { [string]: any }
 end
 
 local function iconOf(button: GuiButton): GuiObject?
-	local icon = button:FindFirstChild("menu_icon") or button:FindFirstChildOfClass("ImageLabel")
+	local bottom = BOTTOM_BUTTONS[button.Name]
+	local icon = if bottom then button:FindFirstChild(bottom.icon)
+		else button:FindFirstChild("menu_icon") or button:FindFirstChildOfClass("ImageLabel")
 	return if icon and icon:IsA("GuiObject") then icon else nil
+end
+
+local function entryFor(button: GuiButton): Entry
+	local icon = iconOf(button)
+	local scale: UIScale? = nil
+	if icon then
+		local made = Instance.new("UIScale")
+		made.Name = "IconMotion"
+		made.Parent = icon
+		scale = made
+	end
+	local bottom = BOTTOM_BUTTONS[button.Name]
+	return {
+		button = button,
+		icon = icon,
+		scale = scale,
+		hovered = false,
+		hoverScale = if bottom then bottom.hoverScale else ICON_HOVER_SCALE,
+		hoverTilt = if bottom then 0 else ICON_HOVER_TILT,
+	}
 end
 
 local function collect(hud: Instance): { Entry }
@@ -39,18 +77,15 @@ local function collect(hud: Instance): { Entry }
 			continue
 		end
 		for _, button in menu:GetChildren() do
-			if not button:IsA("GuiButton") then
-				continue
+			if button:IsA("GuiButton") then
+				table.insert(entries, entryFor(button))
 			end
-			local icon = iconOf(button)
-			local scale: UIScale? = nil
-			if icon then
-				local made = Instance.new("UIScale")
-				made.Name = "IconMotion"
-				made.Parent = icon
-				scale = made
-			end
-			table.insert(entries, { button = button, icon = icon, scale = scale, hovered = false })
+		end
+	end
+	for name in BOTTOM_BUTTONS do
+		local button = hud:FindFirstChild(name, true)
+		if button and button:IsA("GuiButton") then
+			table.insert(entries, entryFor(button))
 		end
 	end
 	return entries
@@ -61,10 +96,10 @@ local function settleIcon(entry: Entry, pressed: boolean)
 	if not icon or not scale then
 		return
 	end
-	local size = if pressed then ICON_PRESS_SCALE elseif entry.hovered then ICON_HOVER_SCALE else 1
+	local size = if pressed then ICON_PRESS_SCALE elseif entry.hovered then entry.hoverScale else 1
 	local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
 	tween(scale, ICON_SECONDS, { Scale = size }, style)
-	tween(icon, ICON_SECONDS, { Rotation = if entry.hovered then ICON_HOVER_TILT else 0 }, style)
+	tween(icon, ICON_SECONDS, { Rotation = if entry.hovered then entry.hoverTilt else 0 }, style)
 end
 
 local function wiggle(entry: Entry)
@@ -95,12 +130,16 @@ local function visibleInOrder(entries: { Entry }): { Entry }
 		end
 	end
 	table.sort(shown, function(a, b)
-		return a.button.AbsolutePosition.Y < b.button.AbsolutePosition.Y
+		local ay, by = a.button.AbsolutePosition.Y, b.button.AbsolutePosition.Y
+		if math.abs(ay - by) > 1 then
+			return ay < by
+		end
+		return a.button.AbsolutePosition.X < b.button.AbsolutePosition.X
 	end)
 	return shown
 end
 
--- Binds the left menu's buttons. Returns the entrance cascade and the stop function.
+-- Binds the left menu's and the bottom row's buttons. Returns the entrance cascade and the stop function.
 function HudMenuMotion.Bind(hud: GuiObject): (() -> (), () -> ())
 	local entries = collect(hud)
 	local connections: { RBXScriptConnection } = {}
@@ -138,13 +177,15 @@ function HudMenuMotion.Bind(hud: GuiObject): (() -> (), () -> ())
 		local shown = visibleInOrder(entries)
 		local buttons: { GuiObject } = {}
 		for index, entry in shown do
-			table.insert(buttons, entry.button)
+			if entry.button.Name ~= BREATHING_BUTTON then
+				table.insert(buttons, entry.button)
+			end
 			local icon, scale = entry.icon, entry.scale
 			if icon and scale then
 				scale.Scale = 0
 				icon.Rotation = CASCADE_ICON_SPIN
 				task.delay(CASCADE_ICON_DELAY + (index - 1) * CASCADE_STEP, function()
-					local size = if entry.hovered then ICON_HOVER_SCALE else 1
+					local size = if entry.hovered then entry.hoverScale else 1
 					tween(scale, CASCADE_ICON_SECONDS, { Scale = size }, Enum.EasingStyle.Back)
 					tween(icon, CASCADE_ICON_SECONDS, { Rotation = 0 }, Enum.EasingStyle.Back)
 				end)

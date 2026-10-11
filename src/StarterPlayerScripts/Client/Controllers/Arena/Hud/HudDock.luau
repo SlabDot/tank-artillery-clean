@@ -15,6 +15,8 @@ local HudWidgets = require(script.Parent.HudWidgets)
 
 local FUEL_GAUGE = "fuel_gauge"
 local DIAL_PANELS = { "power_panel", "angle_panel" }
+-- Touch has no A/D keys: these drive the tank while held, and show with the touch dials.
+local DRIVE_BUTTONS: { [string]: number } = { drive_left = -1, drive_right = 1 }
 local DIAL_LIMITS = {
 	power = { min = TankConfig.PowerMin, max = TankConfig.PowerMax },
 	angle = { min = TankConfig.AngleMin, max = TankConfig.AngleMax },
@@ -222,6 +224,13 @@ function HudDock.Bind(battle: Instance)
 	bindFuel(battle)
 	ui.powerText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[1]), "power", -1)
 	ui.angleText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[2]), "angle", 1)
+	for name, direction in DRIVE_BUTTONS do
+		local button = HudWidgets.Find(battle, name)
+		if button and button:IsA("GuiButton") then
+			HudWidgets.BindHold(button, "move", direction)
+			table.insert(ui.dials, button)
+		end
+	end
 	bindTouchDials()
 	bindFire(battle)
 	bindLeave(battle)

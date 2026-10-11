@@ -89,6 +89,7 @@ local function grantAccountXp(player: Player, amount: number)
 	Loader.DataManager:AdjustValue(player, "Xp", amount)
 	local after = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	for level = before + 1, after do
+		GameEvents.AccountLevelUp:Fire(player, level)
 		local reward = RewardsConfig.LevelRewards[level]
 		local grants = reward and reward.grants
 		if grants and Loader.InventoryService then

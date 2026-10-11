@@ -1,17 +1,25 @@
 --!strict
+-- The first match's hints: the goal, then one control at a time (drive, aim, pick a weapon, fire) with a NICE! beat
+-- after each, then the bot's turn and the player's next one. Each hint names what to do, counts its step, and rings
+-- what to use; the battlefield is only dimmed for the HUD buttons, never while driving or aiming. The rematch the
+-- lobby guide sends them to only shows what winning it pays.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
+local AimGuide = require(script.Parent:WaitForChild("View"):WaitForChild("AimGuide"))
 local ArenaContext = require(script.Parent:WaitForChild("View"):WaitForChild("ArenaContext"))
 
 local RoundState = Packet("RoundState")
@@ -19,22 +27,46 @@ local TutorialStep = Packet("TutorialStep")
 
 local GUI_NAME = "MatchTutorial"
 local ROOT_NAME = "Hint"
-local STEPS = { "Goal", "Drive", "Aim", "Weapon", "Fire", "Wind" }
+local HUD_GUI = "MatchHud"
+local BATTLE_HUD = { "HUD_1", "Container_Bottom", "Battle_HUD" }
+local FIRST_STEPS = { "Goal", "Drive", "Aim", "Weapon", "Fire", "BotTurn", "YourTurn" }
+local REMATCH_STEPS = { "Rematch" }
+local ROUND_ATTRIBUTE = "FirstMatchRound"
+-- The controls taught, numbered for the STEP n/4 line; each is followed by NICE!.
+local COUNTED: { [string]: number } = { Drive = 1, Aim = 2, Weapon = 3, Fire = 4 }
+local COUNTED_TOTAL = 4
 -- Hints whose completion the onboarding funnel counts (the shot itself is counted on the server).
 local REPORTED: { [string]: boolean } = { Drive = true, Aim = true, Weapon = true }
-local WIND_STEP = table.find(STEPS, "Wind") :: number
+-- What each hint rings: a control in MatchHud's Battle_HUD, or "Tank" for the player's own tank.
+local POINT_AT: { [string]: string } = {
+	Drive = "Tank",
+	Aim = "Tank",
+	Weapon = "weapon_button",
+	Fire = "fire_plate/fire_button",
+}
+-- Touch has no keys to drive with, so its drive hint taps the on-screen arrow instead.
+local TOUCH_DRIVE = "drive_right"
+-- The aim demo presses this far out from the tank and drags this far, in aim radii, up toward the enemy's side.
+local AIM_DRAG_FROM, AIM_DRAG_TO = 0.15, 0.85
+-- Only the HUD buttons get the dimmed spotlight; driving and aiming need the whole battlefield in view.
+local DIMMED: { [string]: boolean } = { Weapon = true, Fire = true }
 -- Lets the weapon roll take the screen first, so the hints wait for it rather than slipping in ahead.
 local SETTLE_SECONDS = 0.6
 
-type Parts = { root: GuiObject, title: TextLabel, keys: TextLabel }
+type Parts = { root: GuiObject, title: TextLabel, keys: TextLabel, step: TextLabel? }
 
 local FirstMatchController = {}
 
 local parts: Parts? = nil
+local pointer: GuidePointer.Pointer? = nil
+local hand: GuideHand.Hand? = nil
+local battleHud: Instance? = nil
 local lesson = Janitor.new()
 local matchId: number? = nil
+local steps = FIRST_STEPS
 local step = 0
 local stepStarted = 0
+local niceUntil = 0
 local shown: string? = nil
 local driveFrom: number? = nil
 local aimFrom: { angle: number, power: number }? = nil
@@ -44,6 +76,70 @@ local function touchOnly(): boolean
 	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 end
 
+-- The player's own tank on screen, where aiming and driving start.
+local function myTankOnScreen(): Vector2?
+	local mine = ArenaContext.MyTank()
+	local camera = Workspace.CurrentCamera
+	if not mine or not camera then
+		return nil
+	end
+	local point, visible = camera:WorldToViewportPoint(
+		ArenaContext.WorldPosition(mine.displayX, mine.displayY + TankConfig.BodySize.Y)
+	)
+	return if visible then Vector2.new(point.X, point.Y) else nil
+end
+
+local function targetFor(name: string?): GuidePointer.Target?
+	local path = if name then POINT_AT[name] else nil
+	if path == "Tank" then
+		return myTankOnScreen
+	end
+	local node: Instance? = if path then battleHud else nil
+	for part in string.gmatch(path or "", "[^/]+") do
+		node = node and node:FindFirstChild(part)
+	end
+	return if node and node:IsA("GuiObject") then node else nil
+end
+
+-- A point along the aim drag: `reach` aim radii out from the tank, up and toward the screen's far side.
+local function aimPoint(reach: number): () -> Vector2?
+	return function()
+		local pivot, radius = AimGuide.PivotOnScreen()
+		local camera = Workspace.CurrentCamera
+		if not pivot or not camera or radius <= 0 then
+			return nil
+		end
+		local toward = if pivot.X < camera.ViewportSize.X / 2 then 1 else -1
+		return pivot + Vector2.new(toward, -1).Unit * radius * reach
+	end
+end
+
+local function hudButton(path: string): GuiObject?
+	local node: Instance? = battleHud
+	for part in string.gmatch(path, "[^/]+") do
+		node = node and node:FindFirstChild(part, true)
+	end
+	return if node and node:IsA("GuiObject") then node else nil
+end
+
+-- Acts the hint out: drag to aim, tap a button (or, on touch, the drive arrow); driving by keys needs no hand.
+local function gesture(name: string?)
+	local view = hand
+	if not view then
+		return
+	end
+	local target = if name == "Drive" and touchOnly() then hudButton(TOUCH_DRIVE)
+		elseif name == "Drive" or name == "Aim" then nil
+		else targetFor(name)
+	if name == "Aim" then
+		GuideHand.Drag(view, aimPoint(AIM_DRAG_FROM), aimPoint(AIM_DRAG_TO))
+	elseif target then
+		GuideHand.Tap(view, target)
+	else
+		GuideHand.Stop(view)
+	end
+end
+
 local function show(name: string?)
 	local view = parts
 	if not view or shown == name then
@@ -51,19 +147,29 @@ local function show(name: string?)
 	end
 	shown = name
 	local hint = if name then FirstMatchConfig.Hints[name] else nil
-	local hud = Loader.ArenaHudController
-	if hud then
-		hud:SetHeaderTucked(hint ~= nil)
+	if pointer then
+		GuidePointer.Show(pointer, if hint then targetFor(name) else nil, name ~= nil and DIMMED[name] == true)
 	end
-	if not hint then
+	gesture(if hint then name else nil)
+	if not hint or not name then
 		view.root.Visible = false
 		return
 	end
 	view.title.Text = hint.title
 	view.keys.Text = if touchOnly() and hint.touch then hint.touch else hint.keys or ""
+	view.keys.Visible = view.keys.Text ~= ""
+	local number = COUNTED[name]
+	if view.step then
+		view.step.Visible = number ~= nil
+		view.step.Text = if number then `STEP {number}/{COUNTED_TOTAL}` else ""
+	end
 	view.root.Visible = true
-	UiMotion.Pop(view.root, 1.25)
-	Sfx.Play("UI_Pop", 0.7, 1.1)
+	UiMotion.Pop(view.root, if name == "Nice" then 1.4 else 1.2)
+	if name == "Nice" then
+		Sfx.Play("Success", 0.6)
+	else
+		Sfx.Play("UI_Pop", 0.7, 1.1)
+	end
 end
 
 local function goTo(index: number)
@@ -75,32 +181,46 @@ end
 local function stop()
 	lesson:Cleanup()
 	step = 0
+	niceUntil = 0
 	show(nil)
 end
 
+-- Moves on to the next hint; a taught control gets its NICE! first.
 local function advance()
-	local name = STEPS[step]
+	local name = steps[step]
 	if name and REPORTED[name] then
 		TutorialStep:Fire({ step = name })
 	end
-	Sfx.Play("UI_Pop", 0.6, 1.4)
+	if name and COUNTED[name] then
+		niceUntil = os.clock() + FirstMatchConfig.NiceSeconds
+	end
 	goTo(step + 1)
 end
 
 local function update()
-	local name = STEPS[step]
+	local name = steps[step]
 	local mine = ArenaContext.MyTank()
 	if not name or not ArenaContext.inArena or not mine or not mine.alive then
 		stop()
 		return
 	end
 	local shooting = ArenaContext.waitingForShot or ArenaContext.shotActive
-	-- Firing at any point covers the controls, whichever of them the hints had reached.
-	if shooting and step < WIND_STEP then
-		goTo(WIND_STEP)
+	-- Firing early covers whatever controls the hints had not reached yet.
+	local fireStep = table.find(steps, "Fire")
+	if shooting and fireStep and step < fireStep then
+		goTo(fireStep)
+	end
+	if shooting and steps[step] == "Fire" then
+		advance()
+		name = steps[step]
+	end
+	if os.clock() < niceUntil then
+		show("Nice")
+		stepStarted = os.clock()
+		return
 	end
 	local elapsed = os.clock() - stepStarted
-	if name == "Goal" then
+	if name == "Goal" or name == "Rematch" then
 		show(name)
 		if elapsed >= FirstMatchConfig.GoalSeconds then
 			advance()
@@ -116,15 +236,19 @@ local function update()
 		if math.abs(mine.x - from) >= FirstMatchConfig.DriveDistance then
 			advance()
 		end
-	elseif name == "Wind" then
-		if shooting then
-			show(nil)
-			stepStarted = os.clock()
-		else
+	elseif name == "BotTurn" then
+		local turn = ArenaContext.turn
+		if ArenaContext.IsMyTurn() and not shooting then
+			goTo(step + 1)
+		elseif turn and not turn.pregame and turn.userId ~= ArenaContext.player.UserId then
 			show(name)
-			if elapsed >= FirstMatchConfig.WindSeconds then
-				advance()
-			end
+		else
+			show(nil)
+		end
+	elseif name == "YourTurn" then
+		show(name)
+		if shooting or elapsed >= FirstMatchConfig.YourTurnSeconds then
+			stop()
 		end
 	elseif not ArenaContext.CanAim() then
 		show(nil)
@@ -161,6 +285,7 @@ local function begin()
 			if matchId ~= forMatch then
 				return
 			end
+			steps = if ArenaContext.player:GetAttribute(ROUND_ATTRIBUTE) == 2 then REMATCH_STEPS else FIRST_STEPS
 			lesson:Add(task.delay(FirstMatchConfig.HintStartDelay, function()
 				goTo(1)
 				lesson:Add(RunService.Heartbeat:Connect(update), "Disconnect")
@@ -197,8 +322,23 @@ local function bind()
 		warn(`[FirstMatchController] {GUI_NAME}/{ROOT_NAME} with title_text and keys_text is missing`)
 		return
 	end
+	local stepLabel = root:FindFirstChild("step_text")
 	root.Visible = false
-	parts = { root = root, title = title, keys = keys }
+	parts = {
+		root = root,
+		title = title,
+		keys = keys,
+		step = if stepLabel and stepLabel:IsA("TextLabel") then stepLabel else nil,
+	}
+	pointer = if gui:IsA("ScreenGui") then GuidePointer.Bind(gui) else nil
+	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
+	task.spawn(function()
+		local node: Instance? = ClientReady.WaitForGui(HUD_GUI)
+		for _, part in BATTLE_HUD do
+			node = node and node:WaitForChild(part, 10)
+		end
+		battleHud = node
+	end)
 end
 
 function FirstMatchController:Init() end

@@ -40,6 +40,8 @@ RoundConfig.Turn = {
 	PreGameSeconds = 6,
 	-- Pause after a blast settles before the next turn starts.
 	ResolveSeconds = 1.2,
+	-- Extra pause after the shot that settles the round, so everyone sees the death explosion before the results.
+	FinalBlowSeconds = 2.5,
 	-- Turns per player before the round is called by remaining health.
 	MaxRoundsPerPlayer = 12,
 	-- A player who lets this many turns time out in a row is dropped from the round.

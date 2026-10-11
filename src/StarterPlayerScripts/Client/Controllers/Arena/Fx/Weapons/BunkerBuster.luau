@@ -125,6 +125,7 @@ end
 -- Underground blast: a flash, a column of fire up out of the hole and rocks flung high.
 local function eruption(x: number, y: number, radius: number)
 	local center = FxDraw.At(x, y)
+	FxSound.Cue(WEAPON_ID, "Erupt", center)
 	FxCamera.Flash()
 	FxCamera.Frame(center + Vector3.new(0, radius, 0), RELEASE_WIDTH, RELEASE_SECONDS)
 	for index = 1, COLUMN_PUFFS do

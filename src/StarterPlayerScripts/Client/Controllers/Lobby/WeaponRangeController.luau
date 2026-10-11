@@ -537,6 +537,27 @@ local function react(current: Stage, data: { [string]: any }, timeline: Timeline
 	end
 end
 
+-- The explosion preview shows a kill: the effects are told the dummy's hit was lethal (the dummy itself lives), so it
+-- goes up in the previewed style exactly as a tank killed in a match would.
+local function asKill(data: { [string]: any }): { [string]: any }
+	local hits = {}
+	local found = false
+	for _, hit in if type(data.hits) == "table" then data.hits else {} do
+		if type(hit) == "table" and hit.userId == RANGE.TargetId then
+			hit = table.clone(hit)
+			hit.health = 0
+			found = true
+		end
+		table.insert(hits, hit)
+	end
+	if not found then
+		table.insert(hits, { userId = RANGE.TargetId, damage = 0, health = 0 })
+	end
+	local shown = table.clone(data)
+	shown.hits = hits
+	return shown
+end
+
 local function playBlast(current: Stage, data: any, timeline: Timeline)
 	if type(data) ~= "table" then
 		return
@@ -546,7 +567,8 @@ local function playBlast(current: Stage, data: any, timeline: Timeline)
 		RangeGround.Apply(current.ground, first, last, slice)
 	end
 	applyTanks(current, data.tanks, timeline)
-	Loader.ProjectileFxController:PlayBlast(current.fxId, data)
+	local shown = if FxArena.explosionFor[RANGE.ShooterId] then asKill(data) else data
+	Loader.ProjectileFxController:PlayBlast(current.fxId, shown)
 	react(current, data, timeline)
 end
 
@@ -1116,7 +1138,7 @@ function WeaponRangeController:Show(who: string, weaponId: string, frame: GuiObj
 	play(weaponId, styled)
 end
 
--- Plays the default weapon's shot with its blast in explosion `explosionId`'s style.
+-- Plays the default weapon's shot, then blows the dummy up in explosion `explosionId`'s style, as a kill would.
 function WeaponRangeController:ShowExplosion(who: string, explosionId: string, frame: GuiObject?)
 	if not ExplosionConfig.Get(explosionId) or not begin(who, frame) then
 		return

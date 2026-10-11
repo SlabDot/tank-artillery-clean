@@ -247,6 +247,18 @@ ImagesConfig.Skins = {
 	Dragon = url(117396954822078),
 } :: { [string]: string }
 
+-- Explosion icons by ExplosionConfig id; one without an icon falls back to its glyphs.
+ImagesConfig.Explosions = {
+	ClassicKaboom = url(112743159314299),
+	BubbleBurst = url(140175014302615),
+	SlimeSplash = url(94059850787388),
+	PetalPop = url(82555774306616),
+	GalaxyGulp = url(122328701299604),
+	DragonHiccup = url(84322754773553),
+	JackpotJamboree = url(114623674652160),
+	RoyalCatastrophe = url(83306809270141),
+} :: { [string]: string }
+
 function ImagesConfig.Backdrop(name: string): string
 	return ImagesConfig.Backdrops[name] or ""
 end
@@ -273,6 +285,10 @@ end
 
 function ImagesConfig.Skin(skinId: string): string
 	return ImagesConfig.Skins[skinId] or ""
+end
+
+function ImagesConfig.Explosion(explosionId: string): string
+	return ImagesConfig.Explosions[explosionId] or ""
 end
 
 return ImagesConfig

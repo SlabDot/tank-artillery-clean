@@ -49,6 +49,7 @@ local ITEMS = {
 	{ kind = "cmd", text = "🔑  +10 Keys",      cmd = "/keys 10",    color = PURPLE },
 	{ kind = "cmd", text = "⚡  +10 Min Boost",  cmd = "/boost 10",   color = PURPLE },
 	{ kind = "cmd", text = "🧹  Clear Items",    cmd = "/clearitems", color = PURPLE },
+	{ kind = "cmd", text = "🎰  Starter Rolls",  cmd = "/starter",    color = PURPLE },
 
 	{ kind = "header", text = "PARTY (SIMULATED)" },
 	{ kind = "cmd", text = "👥  +3 Lobby Players", cmd = "/party fake 3", color = BLUE },

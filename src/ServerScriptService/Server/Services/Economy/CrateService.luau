@@ -257,7 +257,7 @@ function CrateService:OpenItem(player: Player, itemId: string, count: number): (
 	return true, nil
 end
 
-function CrateService:_showStarterRolls(player: Player)
+function CrateService:ShowStarterRolls(player: Player)
 	local starter = CrateConfig.Starter
 	if Loader.DataManager:GetValue(player, "StarterRolled") ~= false then
 		return
@@ -278,7 +278,7 @@ function CrateService:Init() end
 
 function CrateService:Start()
 	PlayerProfile.OnLoaded(function(player: Player)
-		self:_showStarterRolls(player)
+		self:ShowStarterRolls(player)
 	end)
 	OpenCrate.OnServerEvent:Connect(function(player: Player, data: any)
 		if type(data) ~= "table" or type(data.crateId) ~= "string" or not PlayerProfile.IsLoaded(player) then

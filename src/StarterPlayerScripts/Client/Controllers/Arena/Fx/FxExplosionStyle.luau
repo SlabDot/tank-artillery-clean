@@ -29,8 +29,7 @@ local function explosionOf(userId: number): ExplosionConfig.Explosion
 	return (chosen or ExplosionConfig.Get(ExplosionConfig.Default)) :: ExplosionConfig.Explosion
 end
 
-function FxExplosionStyle.For(userId: number, weaponColor: Color3, defaultHot: Color3): Look
-	local explosion = explosionOf(userId)
+local function lookOf(explosion: ExplosionConfig.Explosion, weaponColor: Color3, defaultHot: Color3): Look
 	local palette = explosion.palette
 	if not palette then
 		return { color = weaponColor, hot = defaultHot, ring = weaponColor, explosion = explosion }
@@ -43,6 +42,16 @@ function FxExplosionStyle.For(userId: number, weaponColor: Color3, defaultHot: C
 		smoke = ColorSequence.new(palette.smokeDark, palette.smokeLight),
 		explosion = explosion,
 	}
+end
+
+-- The equipped style of `userId`: what their kills explode in.
+function FxExplosionStyle.For(userId: number, weaponColor: Color3, defaultHot: Color3): Look
+	return lookOf(explosionOf(userId), weaponColor, defaultHot)
+end
+
+-- The default style every shell blast uses, whoever fired it.
+function FxExplosionStyle.Default(weaponColor: Color3, defaultHot: Color3): Look
+	return lookOf(ExplosionConfig.Get(ExplosionConfig.Default) :: ExplosionConfig.Explosion, weaponColor, defaultHot)
 end
 
 local function glyph(folder: Folder, position: Vector3, target: Vector3, explosion: ExplosionConfig.Explosion)

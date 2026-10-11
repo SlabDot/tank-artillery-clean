@@ -53,7 +53,7 @@ WeaponRangeConfig.Setups = {
 	DirtShark = { targetX = 286 },
 	PiggyPlunge = { targetX = 284, stageWeight = 400 },
 	ZippyZipper = { targetX = 284 },
-	SteelStampede = { targetX = 252 },
+	SteelStampede = { targetX = 300 },
 	SpookySurprise = { targetX = 258, extras = { 284 } },
 } :: { [string]: { targetX: number?, stageWeight: number?, extras: { number }? } }
 WeaponRangeConfig.RequestGap = 0.2

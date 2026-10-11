@@ -15,6 +15,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local ArenaFx = script.Parent:WaitForChild("Fx")
 local FxMover = require(ArenaFx.FxMover)
 local FxQuality = require(ArenaFx.FxQuality)
+local SceneryAnimals = require(ArenaFx.SceneryAnimals)
 local SceneryBackdrop = require(ArenaFx.SceneryBackdrop)
 local SceneryBounds = require(ArenaFx.SceneryBounds)
 local SceneryClouds = require(ArenaFx.SceneryClouds)
@@ -66,6 +67,9 @@ end
 
 local function onHeartbeat(dt: number)
 	ScenerySky.FollowCamera()
+	if SceneryAnimals.Step(dt) then
+		FxMover.Flush()
+	end
 	sinceTick += dt
 	if sinceTick < TICK_SECONDS then
 		return
@@ -93,6 +97,7 @@ local function clear()
 	SceneryClouds.Clear()
 	SceneryCritters.Clear()
 	SceneryDecor.Clear()
+	SceneryAnimals.Clear()
 	SceneryBackdrop.Clear()
 	SceneryUnderground.Clear()
 	table.clear(heights)
@@ -112,6 +117,16 @@ local function isParticipant(tankData: any): boolean
 		end
 	end
 	return false
+end
+
+local function tankColumns(tankData: any): { number }
+	local list = {}
+	for _, row in tankData do
+		if type(row) == "table" and type(row.x) == "number" then
+			table.insert(list, row.x)
+		end
+	end
+	return list
 end
 
 local function build(data: { [string]: any })
@@ -151,6 +166,7 @@ local function build(data: { [string]: any })
 	SceneryBounds.Build(context)
 	SceneryDecor.Build(context, heights)
 	SceneryUnderground.Build(context)
+	SceneryAnimals.Build(context, heights, tankColumns(data.tanks), seed)
 	-- Parenting the finished tree once avoids a render/physics update for every part as it is built.
 	root.Parent = Workspace
 
@@ -183,6 +199,12 @@ local function onBlast(data: any)
 	end
 	SceneryDecor.Prune(first, last)
 	SceneryBackdrop.Settle(heights)
+	-- A cone's x, y is the shooter's muzzle and a mound only piles dirt; neither should fling anything.
+	local flings = data.shape ~= "Cone" and not data.mound
+	if flings and type(data.x) == "number" and type(data.y) == "number" and type(data.radius) == "number" then
+		SceneryAnimals.Blast(data.x, data.y, data.radius)
+	end
+	SceneryAnimals.Settle()
 end
 
 local function onTurn(data: any)

@@ -286,7 +286,7 @@ local function onShot(data: any)
 	FxArena.lastShooter = data.userId
 	local combo = Loader.ComboController
 	if owner == "arena" and combo then
-		combo:Reset()
+		combo:Reset(if type(data.userId) == "number" then data.userId else nil)
 	end
 	local sound = soundOf(data.weaponId)
 	playSound(
@@ -349,9 +349,12 @@ local function playImpact(data: { [string]: any }, where: Vector3, radius: numbe
 	end
 end
 
--- A weapon with its own impact art leads with it; the generic explosion shrinks to an accent. The default weapon keeps
--- the full explosion, since it is what shows off a player's explosion style.
-local function explosionAccent(weaponId: any): number
+-- A weapon with its own impact art leads with it; the generic explosion shrinks to an accent. So does a blast that
+-- kills, since the killer's death explosion goes off on the same spot a moment later.
+local function explosionAccent(weaponId: any, killing: boolean): number
+	if killing then
+		return FX.Blast.OwnFxAccent
+	end
 	if weaponId == WeaponConfig.Default then
 		return 1
 	end
@@ -418,7 +421,11 @@ local function onBlast(data: any)
 	local quiet = FxWeapons.Quiet(data)
 	local drawn = radius * FX.Blast.VisualScale
 	if not quiet then
-		FxBlasts.Blast(x, y, drawn, crater, style, hitstop, mound, explosionAccent(data.weaponId))
+		local killing = false
+		for _, row in rows do
+			killing = killing or row.lethal
+		end
+		FxBlasts.Blast(x, y, drawn, crater, style, hitstop, mound, explosionAccent(data.weaponId, killing))
 		FxVfx.Impact(data.weaponId, FxArena.World(x, y, 0), drawn, hitstop)
 	end
 	FxWeapons.Blast(data, style)

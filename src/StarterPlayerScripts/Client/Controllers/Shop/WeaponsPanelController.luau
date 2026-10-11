@@ -797,6 +797,7 @@ local function explosionEntries(): ({ Entry }, string)
 			ownedCount += 1
 		end
 		local glyph, glyphColor = CardKit.BlastGlyphs(id)
+		local icon = ImagesConfig.Explosion(id)
 		local lockedDetail = if explosion.unlockLevel
 			then `REACH LEVEL {explosion.unlockLevel}`
 			else "WIN IT FROM BLAST CRATES"
@@ -806,7 +807,8 @@ local function explosionEntries(): ({ Entry }, string)
 			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else "LOCKED",
 			color = SkinConfig.TierColors[explosion.tier] or WHITE,
 			dimmed = not owned,
-			glyph = if glyph ~= "" then glyph else nil,
+			image = if icon ~= "" then icon else nil,
+			glyph = if icon == "" and glyph ~= "" then glyph else nil,
 			glyphColor = glyphColor,
 			info = {
 				subtitle = string.upper(explosion.tier),

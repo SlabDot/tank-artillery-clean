@@ -273,6 +273,8 @@ CrateConfig.Starter = {
 	id = "Starter",
 	name = "Starter Crates",
 	weapons = { "PopShot", "TripleScoop", "TickTock", "KittyLitter", "DonutDash" },
+	-- Reveal tier per weapon (Common, Rare, Epic, Legendary); unlisted ones show as Common.
+	revealTiers = { KittyLitter = "Rare", DonutDash = "Epic" } :: { [string]: string },
 	delaySeconds = 4,
 }
 

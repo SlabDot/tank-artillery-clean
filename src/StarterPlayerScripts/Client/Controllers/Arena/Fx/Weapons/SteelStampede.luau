@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local FxArena = require(script.Parent.Parent.FxArena)
 local FxCamera = require(script.Parent.Parent.FxCamera)
@@ -22,8 +23,8 @@ local BOB_HEIGHT = 0.04
 local LEAN = math.rad(5)
 local WHEEL_SPIN = 30
 local DUST_EVERY = 0.06
-local FOLLOW_WIDTH = 85
-local FOLLOW_LEAD = 1
+-- One steady shot from the shell landing to the end of the charge, this much wider than the charge.
+local FRAME_PAD = 50
 local LANDING_LEAD = 0.35
 local OPEN_SECONDS = 0.9
 local LID_SECONDS = 0.45
@@ -31,6 +32,8 @@ local LID_SECONDS = 0.45
 type Tank = { model: Model, wheels: { BasePart } }
 
 local Kit: FxKitTypes.Kit = {}
+
+local TUNE = WeaponConfig.Weapons.SteelStampede.tune
 
 local function wheelsOf(model: Model): { BasePart }
 	local wheels = {}
@@ -74,7 +77,9 @@ local function crackOpen(position: Vector3, studs: number, level: number?)
 end
 
 local function shellRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
-	local last = info.samples[#info.samples]
+	local first, last = info.samples[1], info.samples[#info.samples]
+	local dir = if last[1] >= first[1] then 1 else -1
+	local run = TUNE.step * (TUNE.count - 1)
 	local landing = FxArena.World(last[1], last[2], 0)
 	local studs: number? = nil
 	local framed = false
@@ -85,7 +90,9 @@ local function shellRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			end
 			if not framed and info.flight - elapsed <= LANDING_LEAD then
 				framed = true
-				FxCamera.Frame(landing, FOLLOW_WIDTH, info.flight - elapsed + OPEN_SECONDS)
+				local center = landing + Vector3.new(dir * run / 2, 0, 0)
+				local seconds = info.flight - elapsed + TUNE.gap * (TUNE.count - 1) + OPEN_SECONDS
+				FxCamera.Frame(center, run + FRAME_PAD, seconds)
 			end
 		end,
 		Finish = function(position: Vector3)
@@ -141,7 +148,6 @@ local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 				nextDust = elapsed + DUST_EVERY
 				FxKitArt.Puff(position - Vector3.new(dir * studs * 0.4, 0, 0), 2, DUST, 0.5)
 			end
-			FxCamera.Frame(position + Vector3.new(dir * studs * FOLLOW_LEAD, 0, 0), FOLLOW_WIDTH, 0.3)
 		end,
 		Finish = function()
 			for _, escort in escorts do

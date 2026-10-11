@@ -243,8 +243,14 @@ local function move(shell: Shell, elapsed: number)
 			else elapsed * shell.tumble
 		body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll))
 	end
-	if shell.kit then
-		shell.kit:PivotTo(CFrame.new(position))
+	local kit = shell.kit
+	if kit then
+		-- A kit authored as a pointed projectile (an exhaust at its tail) carries NoseAngle and turns to fly nose-first.
+		local kitNose = kit:GetAttribute(NOSE_ATTRIBUTE)
+		local turn = if type(kitNose) == "number" and heading.Magnitude > 1e-3
+			then math.atan2(heading.Y, heading.X) - math.rad(kitNose)
+			else 0
+		kit:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, turn))
 	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)

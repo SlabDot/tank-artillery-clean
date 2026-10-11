@@ -22,6 +22,7 @@ local FxArena = require(script.Parent:WaitForChild("Fx"):WaitForChild("FxArena")
 local ArenaContext = require(View:WaitForChild("ArenaContext"))
 local AvatarPortrait = require(View:WaitForChild("AvatarPortrait"))
 local DeathmatchBanner = require(View:WaitForChild("DeathmatchBanner"))
+local IntroShots = require(View:WaitForChild("IntroShots"))
 local TankModel = require(View:WaitForChild("TankModel"))
 local TankPaint = require(View:WaitForChild("TankPaint"))
 
@@ -320,50 +321,18 @@ local function fillCard(card: GuiObject, entry: Entry)
 	end
 end
 
-local function ball(world: Instance, position: Vector3, size: number, color: Color3, neon: boolean): Part
-	local part = Instance.new("Part")
-	part.Shape = Enum.PartType.Ball
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CastShadow = false
-	part.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	part.Color = color
-	part.Size = Vector3.one * size
-	part.Position = position
-	part.Parent = world
-	return part
-end
-
-local function between(range: NumberRange): number
-	return range.Min + math.random() * (range.Max - range.Min)
-end
-
--- A direction within `angle` of `direction`.
-local function spread(direction: Vector3, angle: number): Vector3
-	local turn = CFrame.Angles((math.random() * 2 - 1) * angle, (math.random() * 2 - 1) * angle, 0)
-	return (CFrame.lookAt(Vector3.zero, direction) * turn).LookVector
-end
-
--- Moves `part` from `from` at `velocity` under `gravity` for `seconds`, then removes it.
-local function fly(part: BasePart, from: Vector3, velocity: Vector3, gravity: number, seconds: number)
-	local started = os.clock()
-	local connection: RBXScriptConnection
-	connection = RunService.RenderStepped:Connect(function()
-		local t = os.clock() - started
-		if t >= seconds or not part.Parent then
-			connection:Disconnect()
-			part:Destroy()
-			return
-		end
-		part.Position = from + velocity * t + Vector3.new(0, -gravity / 2 * t * t, 0)
-	end)
-end
+local ball, between, spread, fly = IntroShots.Ball, IntroShots.Between, IntroShots.Spread, IntroShots.Fly
 
 -- The tip is read from the aimed pose before the recoil starts, so everything leaves the end of the barrel.
 local function fire(shot: Shot)
 	local tip, direction = TankModel.Muzzle(shot.model)
 	shot.firedAt = os.clock()
+	-- A skin with its own shot (the Dragon breathes fire) plays that instead of the plain shell.
+	local camera = shot.view.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	if tip and direction and IntroShots.Fire(shot.model.skinId, shot.model.world, tip, direction, eye) then
+		return
+	end
 	Sfx.Play("Tank_Shot")
 	if not tip or not direction then
 		return

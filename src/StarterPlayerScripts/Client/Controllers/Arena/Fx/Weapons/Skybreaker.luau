@@ -1,5 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
@@ -28,31 +29,29 @@ local DRONE_STUDS = 3.5
 local DRONE_HOVER = 2.5
 local PING_EVERY = 0.45
 local UPLINK_WIDTH = 0.25
-local LOCK_WIDTH = 0.2
 local RETICLE_FROM = 7
-local BEAM_WIDTH = 3.2
-local CORE_WIDTH = 1.2
--- The beam leaves the satellite this long before the strike lands, so it reaches the ground with the blast.
+local BEAM_WIDTH = 3
+local CORE_WIDTH = 1.1
+local FLICKER = 0.18
+local FLICKER_SPEED = 40
+-- The laser leaves the satellite this long before the first strike lands, so it reaches the ground with the blast.
 local BEAM_LEAD = 0.14
+local SPARK_EVERY = 0.06
+local HOTSPOT_SIZE = 4
 local BEAM_HOLD = 0.2
 local BEAM_FADE = 0.25
-local FLARE_SIZE = 3
+local FLARE_SIZE = 4
 local FRAME_WIDTH = 180
--- Rods of one wave start falling within this of each other, so only the first charges up.
-local CHARGE_WAVE_GAP = 0.4
-local CHARGE_PITCH_STEP = 0.12
-local BEAM_PITCH_STEP = 0.05
 
 local Kit: FxKitTypes.Kit = {}
 
 local TUNE = WeaponConfig.Weapons.Skybreaker.tune
 
--- `beamTop` is the arena height of the satellite's emitter once it is in place.
-type Satellite = { emitter: () -> Vector3, beamTop: number }
+-- `target` is the marked spot on the ground the laser fires at.
+type Satellite = { emitter: () -> Vector3, target: Vector3 }
 
 -- The satellite overhead for each shooter's strike, so its beams can fire from it.
 local satellites: { [number]: Satellite } = {}
-local lastCharge = -math.huge
 
 local function strikeSeconds(): number
 	local lastStart = TUNE.delay + (TUNE.waves - 1) * TUNE.waveGap + (TUNE.perWave - 1) * TUNE.dropGap
@@ -100,12 +99,11 @@ local function summon(userId: number, x: number, surface: number, level: number?
 	local folded = panels(model)
 	local emitterPart = model:FindFirstChild("DownNeon", true)
 	local glowing: BasePart? = if emitterPart and emitterPart:IsA("BasePart") then emitterPart else nil
-	local emitterDrop = if glowing then glowing.Position.Y - model:GetPivot().Position.Y else 0
 	satellites[userId] = {
 		emitter = function(): Vector3
 			return if glowing then glowing.Position else model:GetPivot().Position
 		end,
-		beamTop = rest.Y - FxArena.origin.Y + emitterDrop,
+		target = FxArena.World(x, surface, rest.Z - FxArena.origin.Z),
 	}
 	FxSound.Cue(WEAPON_ID, "Arrive", rest)
 	FxKitArt.Fly(model, ARRIVE_SECONDS, function(t: number): CFrame
@@ -186,58 +184,87 @@ local function flare(satellite: Satellite)
 	end
 end
 
--- The beam slams down from the satellite's height to the ground, arriving as the strike lands, holds and thins out.
-local function slam(x: number, ground: number, top: number)
-	local length = top - ground
-	local lead, hold = FxArena.Real(BEAM_LEAD), FxArena.Real(BEAM_HOLD)
-	local lasts = lead + hold + BEAM_FADE
-	local layers = {
-		{ name = "SkyBeam", color = CYAN, width = BEAM_WIDTH, transparency = 0.15 },
-		{ name = "SkyCore", color = CORE, width = CORE_WIDTH, transparency = 0 },
-	}
-	for _, layer in layers do
-		local width = layer.width
-		local look = { material = Enum.Material.Neon, transparency = layer.transparency }
-		local start = CFrame.new(FxDraw.At(x, top))
-		local part = FxKitArt.Piece(layer.name, Vector3.new(width, 0.1, width), layer.color, start, lasts, look)
-		if part then
-			local full = { Size = Vector3.new(width, length, width), CFrame = CFrame.new(FxDraw.At(x, (top + ground) / 2)) }
-			FxArena.Tween(part, lead, full, Enum.EasingStyle.Linear)
-			local gone = { Size = Vector3.new(0.05, length, 0.05), Transparency = 1 }
-			FxArena.Tween(part, BEAM_FADE, gone, Enum.EasingStyle.Quad, Enum.EasingDirection.In, lead + hold)
-		end
+-- One shooter's laser: on from the first strike landing to the last, in shot time.
+type Firing = { first: number, last: number }
+
+local firings: { [number]: Firing } = {}
+
+-- The laser: straight out of the satellite's emitter onto the marked spot, flickering, until the last strike lands.
+local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
+	local folder = FxDraw.Folder()
+	local beam = FxKitArt.Piece("SkyLaser", Vector3.one, CYAN, CFrame.new(), 30, {
+		material = Enum.Material.Neon,
+		transparency = 0.2,
+	})
+	local core = FxKitArt.Piece("SkyLaserCore", Vector3.one, CORE, CFrame.new(), 30, { material = Enum.Material.Neon })
+	local hotspot = FxKitArt.Piece("SkyHotspot", Vector3.one * HOTSPOT_SIZE, CORE, CFrame.new(satellite.target), 30, {
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+		transparency = 1,
+	})
+	if not folder or not beam or not core or not hotspot then
+		return
 	end
+	local nextSpark = 0
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function()
+		local now = FxArena.Clock()
+		local endAt = firing.last + BEAM_HOLD
+		if not FxArena.active or FxDraw.Folder() ~= folder or now > endAt + BEAM_FADE then
+			(connection :: RBXScriptConnection):Disconnect()
+			beam:Destroy()
+			core:Destroy()
+			hotspot:Destroy()
+			if firings[userId] == firing then
+				firings[userId] = nil
+			end
+			return
+		end
+		local from, to = satellite.emitter(), satellite.target
+		local reach = math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1)
+		local fade = math.clamp((now - endAt) / BEAM_FADE, 0, 1)
+		local flicker = 1 + math.sin(now * FLICKER_SPEED) * FLICKER
+		local width = flicker * (1 - fade * 0.9)
+		local tip = from:Lerp(to, reach)
+		span(beam, from, tip, BEAM_WIDTH * width)
+		span(core, from, tip, CORE_WIDTH * width)
+		beam.Transparency = 0.2 + 0.8 * fade
+		core.Transparency = fade
+		if reach < 1 then
+			return
+		end
+		hotspot.Size = Vector3.one * HOTSPOT_SIZE * width
+		hotspot.Transparency = 0.2 + 0.8 * fade
+		if now >= nextSpark and fade == 0 then
+			nextSpark = now + SPARK_EVERY
+			FxDraw.Spray(to, 3, SPARKS, 32, true, 0.4)
+		end
+	end)
 end
 
--- Each strike: a thin lock-on line and a reticle closing on the spot while it falls, then the beam slams down.
+-- Every strike tells the laser how long to stay on, with a reticle closing on its spot; the first one fires it.
 local function strike(info: FxKitTypes.ShellInfo)
-	local wave = info.variant or 1
 	local last = info.samples[#info.samples]
-	local x, ground = last[1], last[2]
-	local satellite = satellites[info.userId]
-	local top = if satellite then satellite.beamTop else ground + TUNE.height + SATELLITE_ABOVE
-	local spot = FxDraw.At(x, ground)
-	local now = os.clock()
-	if now - lastCharge >= FxArena.Real(CHARGE_WAVE_GAP) then
-		lastCharge = now
-		FxSound.Cue(WEAPON_ID, "Charge", spot, 1 + (wave - 1) * CHARGE_PITCH_STEP)
+	local lands = FxArena.Clock() + info.flight
+	FxDraw.Ring(last[1], last[2], RETICLE_FROM, 1, math.max(0, info.flight - BEAM_LEAD), CYAN)
+	local firing = firings[info.userId]
+	if firing then
+		firing.first = math.min(firing.first, lands)
+		firing.last = math.max(firing.last, lands)
+		return
 	end
-	local fire = math.max(0, info.flight - BEAM_LEAD)
-	local lockSize = Vector3.new(LOCK_WIDTH, top - ground, LOCK_WIDTH)
-	local lockAt = CFrame.new(FxDraw.At(x, (top + ground) / 2))
-	local lockLook = { material = Enum.Material.Neon, transparency = 0.7 }
-	local lock = FxKitArt.Piece("SkyLock", lockSize, CYAN, lockAt, FxArena.Real(fire), lockLook)
-	if lock then
-		FxArena.Tween(lock, FxArena.Real(fire), { Transparency = 0.25 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	end
-	FxDraw.Ring(x, ground, RETICLE_FROM, 1, fire, CYAN)
-	FxDraw.Later(fire, function()
-		FxSound.Cue(WEAPON_ID, "Beam", spot, 1 + FxArena.rng:NextNumber(-1, 1) * BEAM_PITCH_STEP)
-		local overhead = satellites[info.userId]
-		if overhead then
-			flare(overhead)
+	local fresh: Firing = { first = lands, last = lands }
+	firings[info.userId] = fresh
+	FxSound.Cue(WEAPON_ID, "Charge", FxDraw.At(last[1], last[2]))
+	FxDraw.Later(math.max(0, info.flight - BEAM_LEAD), function()
+		local satellite = satellites[info.userId]
+		if not satellite then
+			firings[info.userId] = nil
+			return
 		end
-		slam(x, ground, top)
+		FxSound.Cue(WEAPON_ID, "Beam", satellite.target)
+		flare(satellite)
+		fireLaser(info.userId, satellite, fresh)
 	end)
 end
 

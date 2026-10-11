@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local FxArena = require(script.Parent.FxArena)
 local FxQuality = require(script.Parent.FxQuality)
@@ -13,6 +14,7 @@ local SHELLS = "ShellFx"
 -- The authored effects were built for a blast of this radius in studs; a template's FxRadius overrides it.
 local AUTHORED_RADIUS = 40
 local RADIUS_ATTRIBUTE = "FxRadius"
+local TILT_ATTRIBUTE = "CameraTilt"
 local LOOPING_SECONDS = 0.4
 local MAX_SECONDS = 6
 local KIT_LINGER = 1.5
@@ -355,7 +357,9 @@ function FxVfx.Explosion(explosionId: string, position: Vector3, radius: number,
 	if not template or not template:IsA("Model") then
 		return false
 	end
-	playLater(template, position, radius, delay)
+	local tilt = template:GetAttribute(TILT_ATTRIBUTE)
+	local degrees = if type(tilt) == "number" then tilt else ExplosionConfig.CameraTilt
+	playLater(template, position, radius, delay, CFrame.Angles(math.rad(degrees), 0, 0))
 	return true
 end
 

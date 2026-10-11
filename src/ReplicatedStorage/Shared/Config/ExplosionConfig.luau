@@ -23,6 +23,8 @@ export type Explosion = {
 	palette: Palette?,
 	glyphs: { string },
 	glyphColors: { Color3 },
+	-- An SFXController sound played over DeathBoom when this style goes off.
+	sound: string?,
 }
 
 local ExplosionConfig = {}
@@ -30,6 +32,13 @@ local ExplosionConfig = {}
 ExplosionConfig.Default = "ClassicKaboom"
 
 ExplosionConfig.WeaponBlend = 0.25
+-- A style plays as the death explosion of a tank its owner destroys, this big (studs of radius).
+ExplosionConfig.DeathRadius = 28
+-- Every death explosion booms with this; a style's own `sound` plays on top.
+ExplosionConfig.DeathBoom = "Blast_Big"
+-- Degrees an authored explosion leans toward the side-on camera, so rings and splashes laid on the ground read as
+-- shapes instead of lines. A `CameraTilt` attribute on an Assets/ExplosionFx model overrides it.
+ExplosionConfig.CameraTilt = 55
 ExplosionConfig.GlyphCount = 6
 ExplosionConfig.GlyphSeconds = 0.9
 ExplosionConfig.GlyphTextSize = 30
@@ -72,6 +81,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "○" },
 		glyphColors = RAINBOW,
+		sound = "Bubble_Pop",
 	},
 	{
 		id = "SlimeSplash",
@@ -90,6 +100,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "●" },
 		glyphColors = { rgb(140, 230, 40), rgb(90, 200, 30) },
+		sound = "Splat",
 	},
 	{
 		id = "FrostyFizzle",
@@ -108,6 +119,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "❄", "✦" },
 		glyphColors = { rgb(255, 255, 255), rgb(150, 210, 255) },
+		sound = "Zap",
 	},
 	{
 		id = "PetalPop",
@@ -126,6 +138,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "✿", "❀" },
 		glyphColors = { rgb(255, 120, 180), rgb(255, 210, 80), rgb(180, 120, 255) },
+		sound = "Reveal_Chime",
 	},
 	{
 		id = "PartyPoof",
@@ -144,6 +157,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "🎉", "🎈" },
 		glyphColors = { rgb(255, 255, 255) },
+		sound = "Reveal_Burst",
 	},
 	{
 		id = "GalaxyGulp",
@@ -162,6 +176,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "✦", "★" },
 		glyphColors = { rgb(255, 255, 255), rgb(200, 150, 255), rgb(120, 210, 255) },
+		sound = "Doom_Boom",
 	},
 	{
 		id = "DragonHiccup",
@@ -180,6 +195,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "✦" },
 		glyphColors = { rgb(255, 215, 80), rgb(255, 240, 160) },
+		sound = "Flame_Whoosh",
 	},
 	{
 		id = "JackpotJamboree",
@@ -198,6 +214,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "💰", "⭐", "🎉" },
 		glyphColors = { rgb(255, 255, 255) },
+		sound = "Chaching",
 	},
 	{
 		id = "RoyalCatastrophe",
@@ -216,6 +233,7 @@ ExplosionConfig.Explosions = {
 		},
 		glyphs = { "👑", "🐾" },
 		glyphColors = { rgb(255, 255, 255) },
+		sound = "Reveal_Jackpot",
 	},
 } :: { Explosion }
 

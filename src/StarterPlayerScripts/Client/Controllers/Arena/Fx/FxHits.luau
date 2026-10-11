@@ -76,9 +76,10 @@ local function wordKind(rows: { HitRow }, direct: boolean): (string, boolean)
 end
 
 local function scheduleKillBoom(spot: FxArena.TankSpot)
+	local killerId = FxArena.lastShooter
 	task.delay(FX.Kill.BoomDelay, function()
 		if FxArena.active then
-			FxBlasts.KillBoom(spot)
+			FxBlasts.KillBoom(spot, killerId)
 		end
 	end)
 end

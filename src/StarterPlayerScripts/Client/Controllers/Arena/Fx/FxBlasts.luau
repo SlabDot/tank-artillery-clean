@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local FxArena = require(script.Parent.FxArena)
@@ -10,6 +11,7 @@ local FxCamera = require(script.Parent.FxCamera)
 local FxExplosionStyle = require(script.Parent.FxExplosionStyle)
 local FxLabels = require(script.Parent.FxLabels)
 local FxPartPool = require(script.Parent.FxPartPool)
+local FxSound = require(script.Parent.FxSound)
 local FxVfx = require(script.Parent.FxVfx)
 
 local FX = SceneryConfig.Fx
@@ -277,7 +279,7 @@ function FxBlasts.Blast(
 	local share = accent or 1
 	local full = share >= 1
 	local burst = radius * share
-	local look = FxExplosionStyle.For(FxArena.lastShooter, style.color, BLAST.FireballHot)
+	local look = FxExplosionStyle.Default(style.color, BLAST.FireballHot)
 	local authored = FxVfx.Explosion(look.explosion.id, position, burst, delay)
 	if not authored then
 		fireball(position, burst, look.color, delay, look.hot)
@@ -310,10 +312,30 @@ function FxBlasts.Blast(
 	end
 end
 
-function FxBlasts.KillBoom(spot: FxArena.TankSpot)
+-- A destroyed tank goes up in its killer's explosion style.
+function FxBlasts.KillBoom(spot: FxArena.TankSpot, killerId: number)
 	local position = FxArena.World(spot.x, spot.y + HULL_LIFT, 1)
 	local radius = KILL.BoomRadius
-	fireball(position, radius, BLAST.EmberColor, 0)
+	local look = FxExplosionStyle.For(killerId, BLAST.EmberColor, BLAST.FireballHot)
+	local styled = ExplosionConfig.DeathRadius
+	if not FxVfx.Explosion(look.explosion.id, position, styled, 0) then
+		fireball(position, styled, look.color, 0, look.hot)
+		embers(position, look.sparks)
+	end
+	FxExplosionStyle.Glyphs(position, styled, look, 0)
+	FxSound.Play(ExplosionConfig.DeathBoom, position)
+	local sound = look.explosion.sound
+	if sound then
+		FxSound.Play(sound, position)
+	end
+	FxLabels.Ring(position, {
+		from = styled * 0.3,
+		to = styled * 2.6,
+		color = look.ring,
+		seconds = BLAST.RingSeconds,
+		thickness = BLAST.RingStroke,
+		delay = 0,
+	})
 	FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, 3))
 	local rng = FxArena.rng
 	for _ = 1, FxArena.Count(KILL.Scrap) do
@@ -331,8 +353,9 @@ function FxBlasts.KillBoom(spot: FxArena.TankSpot)
 			grounded = true,
 		})
 	end
-	smoke(position, radius / 12, math.ceil(BLAST.SmokePuffs / 2))
-	FxCamera.Shake(radius * FX.Camera.ShakePerRadius * FX.Camera.ShakeBigBonus)
+	smoke(position, radius / 12, math.ceil(BLAST.SmokePuffs / 2), look.smoke)
+	FxCamera.Flash()
+	FxCamera.Shake(styled * FX.Camera.ShakePerRadius * FX.Camera.ShakeBigBonus)
 end
 
 return FxBlasts

@@ -354,6 +354,7 @@ local function paintDrops(row: Instance, crate: CrateConfig.Crate)
 		local render = if drop.kind == "Skin"
 			then ImagesConfig.Skin(drop.id)
 			elseif drop.kind == "Weapon" then ImagesConfig.Weapon(drop.id)
+			elseif drop.kind == "Explosion" then ImagesConfig.Explosion(drop.id)
 			else ""
 		local pictured = CardKit.Picture(icon, render)
 		if icon and icon:IsA("ImageLabel") then
@@ -371,7 +372,7 @@ local function paintDrops(row: Instance, crate: CrateConfig.Crate)
 		local glyph = child(card, "drop_glyph")
 		if glyph and glyph:IsA("TextLabel") then
 			local symbols, color = CardKit.BlastGlyphs(drop.id)
-			glyph.Visible = drop.kind == "Explosion"
+			glyph.Visible = drop.kind == "Explosion" and not pictured
 			glyph.Text = symbols
 			glyph.TextColor3 = color or Color3.new(1, 1, 1)
 		end
@@ -545,8 +546,10 @@ local function paintExplosions()
 		local owned = ownedExplosions[explosion.id] == true
 		setText(child(child(card, "name_label"), "name_text"), string.upper(explosion.name))
 		tintGlow(card, if explosion.palette then explosion.palette.fireball else nil)
+		local pictured = CardKit.Picture(child(card, "explosion_icon"), ImagesConfig.Explosion(explosion.id))
 		local glyph = child(card, "glyph_text")
 		if glyph and glyph:IsA("TextLabel") then
+			glyph.Visible = not pictured
 			local text, color = CardKit.BlastGlyphs(explosion.id)
 			glyph.Text = text
 			glyph.TextColor3 = color or glyph.TextColor3

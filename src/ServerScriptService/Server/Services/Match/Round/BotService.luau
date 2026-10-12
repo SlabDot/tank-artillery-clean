@@ -205,33 +205,41 @@ function BotService:RookieBot(): { [string]: any }
 	return table.clone(ROOKIE_BOT)
 end
 
--- A stage's bots, as seated in a round or filed in a match server's roster: the training bot under each spec's name,
--- level, skill and health.
+-- A stage bot: the training bot under its spec's name, level, skill and health, dressed like a queue bot of its level
+-- (avatar, skin, explosion, crate weapons).
+local function stageBot(spec: StageConfig.BotSpec): { [string]: any }
+	local bot: { [string]: any } = BotIdentity.Make(1, spec.level, TRAINING_BOT.userId)[1] :: any
+	bot.name = spec.name
+	bot.displayName = spec.name
+	bot.level = spec.level
+	bot.skill = spec.skill
+	bot.health = spec.health
+	bot.skinId = spec.skinId or bot.skinId
+	bot.explosionId = spec.explosionId or bot.explosionId
+	if spec.weapons then
+		bot.weapons = table.clone(spec.weapons)
+	end
+	return bot
+end
+
+-- A stage's opposing bots, as seated in a round or filed in a match server's roster.
 function BotService:StageBots(stage: StageConfig.Stage): { { [string]: any } }
 	local list = {}
 	for _, spec in stage.bots do
-		-- Dressed like a queue bot of its level (avatar, skin, explosion, crate weapons), under the stage's own name.
-		local bot: { [string]: any } = BotIdentity.Make(1, spec.level, TRAINING_BOT.userId)[1] :: any
-		bot.name = spec.name
-		bot.displayName = spec.name
-		bot.level = spec.level
-		bot.skill = spec.skill
-		bot.health = spec.health
-		bot.skinId = spec.skinId or bot.skinId
-		bot.explosionId = spec.explosionId or bot.explosionId
-		if spec.weapons then
-			bot.weapons = table.clone(spec.weapons)
-		end
-		table.insert(list, bot)
+		table.insert(list, stageBot(spec))
 	end
 	return list
 end
 
--- The seats of a stage match: the player alone on one side, its bots on the other.
+-- The seats of a stage match: the player (with any `allies` bots beside them) on one side, its bots on the other.
 function BotService:StageSeats(stage: StageConfig.Stage, player: any): { any }
-	local seats: { any } = { { player = player, team = if stage.mode == "Teams" then 1 else 0 } }
+	local teams = stage.mode == "Teams"
+	local seats: { any } = { { player = player, team = if teams then 1 else 0 } }
+	for _, spec in (stage :: any).allies or {} do
+		table.insert(seats, { bot = stageBot(spec), team = if teams then 1 else 0 })
+	end
 	for _, bot in self:StageBots(stage) do
-		table.insert(seats, { bot = bot, team = if stage.mode == "Teams" then 2 else 0 })
+		table.insert(seats, { bot = bot, team = if teams then 2 else 0 })
 	end
 	return seats
 end

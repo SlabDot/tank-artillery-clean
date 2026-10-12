@@ -16,6 +16,11 @@ local SubscriptionConfig = {
 	RoadNoRandomMedals = 150,
 }
 
+-- Whether the Club can be bought yet; until then nothing advertises it.
+function SubscriptionConfig.IsLive(): boolean
+	return SubscriptionConfig.Id ~= ""
+end
+
 -- The crate a member's claim at `level` opens, or nil when the level has none.
 function SubscriptionConfig.RoadCrate(level: number): string?
 	if level < 1 or level % SubscriptionConfig.RoadEvery ~= 0 then

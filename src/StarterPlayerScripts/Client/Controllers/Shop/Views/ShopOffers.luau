@@ -163,7 +163,7 @@ function ShopOffers.PaintGamepasses(state: State)
 			cards[2].Visible = open
 		end
 		if club then
-			club.Visible = not open
+			club.Visible = not open and SubscriptionConfig.IsLive()
 		end
 	end
 	placeOffers()

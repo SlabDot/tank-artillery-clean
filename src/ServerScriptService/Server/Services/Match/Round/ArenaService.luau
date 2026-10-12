@@ -92,6 +92,8 @@ type Arena = {
 	activeTank: Tank?,
 	freeMove: boolean,
 	lastMoveBroadcast: number,
+	-- Every tank fights at weapon level 1 (RoundConfig.WeaponLevelCapBelowLevel).
+	baseWeapons: boolean,
 }
 
 local ArenaService = {}
@@ -152,6 +154,7 @@ local function snapshot(arena: Arena): { [string]: any }
 		heights = arena.heights,
 		origin = arena.origin,
 		tanks = views(arena),
+		baseWeapons = arena.baseWeapons,
 	}
 end
 
@@ -171,6 +174,25 @@ local function shuffle<T>(list: { T })
 	for index = #list, 2, -1 do
 		local swap = math.random(index)
 		list[index], list[swap] = list[swap], list[index]
+	end
+end
+
+-- Uneven teams: each tank on a smaller side starts with more armor (and a higher max) for every tank it is short.
+local function giveHeroArmor(arena: Arena)
+	local sizes: { [number]: number } = {}
+	local biggest = 0
+	for _, tank in arena.tanks do
+		if tank.team ~= 0 then
+			sizes[tank.team] = (sizes[tank.team] or 0) + 1
+			biggest = math.max(biggest, sizes[tank.team])
+		end
+	end
+	for _, tank in arena.tanks do
+		local short = if tank.team ~= 0 then biggest - sizes[tank.team] else 0
+		if short > 0 and tank.maxArmor > 0 then
+			tank.maxArmor += TankConfig.HeroArmorPerExtra * short
+			tank.armor = tank.maxArmor
+		end
 	end
 end
 
@@ -310,7 +332,7 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		studsPerFuel = TankConfig.StudsPerFuel,
 		damageMul = perk("DamageMul"),
 		blastMul = perk("BlastRadiusMul"),
-		weaponLevels = if player then savedWeaponLevels(player) else {},
+		weaponLevels = if player and not arena.baseWeapons then savedWeaponLevels(player) else {},
 		weaponStars = if player then savedWeaponStars(player) else {},
 		alive = true,
 		ammo = {},
@@ -461,7 +483,13 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 		activeTank = nil,
 		freeMove = false,
 		lastMoveBroadcast = 0,
+		baseWeapons = arenaMode == "Beginner",
 	}
+	for _, seat in seats do
+		if seat.player and Arsenal.Level(seat.player) < RoundConfig.WeaponLevelCapBelowLevel then
+			arena.baseWeapons = true
+		end
+	end
 	local teamMode = GameModes.IsTeams(arenaMode)
 	local seating: { Seat } = if teamMode then teamSeating(seats) elseif tutorial then playerFirst(seats) else seats
 	local slots = spawnPositions(tankCount, not teamMode and not tutorial)
@@ -473,6 +501,7 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 			tankOf[seat.player] = tank
 		end
 	end
+	giveHeroArmor(arena)
 	arenas[matchId] = arena
 
 	fireArena(arena, ArenaState, snapshot(arena))

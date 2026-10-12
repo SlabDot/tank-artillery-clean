@@ -17,13 +17,13 @@ local MasteryConfig = {}
 MasteryConfig.Stars = {
 	{
 		level = 2,
-		tasks = { { stat = "Uses", goal = 50 }, { stat = "Damage", goal = 5000 } },
+		tasks = { { stat = "Uses", goal = 25 }, { stat = "Damage", goal = 1500 } },
 		grants = { { kind = "Item", id = "WheelSpin", amount = 1 }, { kind = "Medals", amount = 25 } },
 		trail = { Color3.fromRGB(255, 226, 120), Color3.fromRGB(255, 170, 40) },
 	},
 	{
 		level = 3,
-		tasks = { { stat = "Kills", goal = 15 }, { stat = "Damage", goal = 25000 } },
+		tasks = { { stat = "Kills", goal = 8 }, { stat = "Damage", goal = 6000 } },
 		grants = { { kind = "Item", id = "WeaponCrate", amount = 1 }, { kind = "CoinBoost", amount = 900 } },
 		trail = {
 			Color3.fromRGB(255, 80, 80),
@@ -35,7 +35,7 @@ MasteryConfig.Stars = {
 	},
 	{
 		level = 4,
-		tasks = { { stat = "Kills", goal = 50 }, { stat = "Damage", goal = 75000 } },
+		tasks = { { stat = "Kills", goal = 25 }, { stat = "Damage", goal = 18000 } },
 		grants = {
 			{ kind = "Item", id = "PurplePack", amount = 1 },
 			{ kind = "Keys", amount = 1 },

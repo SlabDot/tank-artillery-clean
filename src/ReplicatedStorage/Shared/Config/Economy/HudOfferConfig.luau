@@ -6,8 +6,8 @@ local HudOfferConfig = {}
 
 HudOfferConfig.RotateSeconds = 120
 -- Crates featured for accounts that may buy them, in this order (CrateConfig ids; disabled ones are skipped).
--- The Weapons Crate comes round most often; the skin and blast crates are rarer features.
-HudOfferConfig.Crates = { "Weapon", "War", "Weapon", "Skin", "Weapon", "FreeSkin", "Weapon", "Explosion", "Weapon", "FreeExplosion" }
+-- The Weapons Crate leads and comes round twice; every other crate once.
+HudOfferConfig.Crates = { "Weapon", "War", "Skin", "FreeSkin", "Weapon", "Explosion", "FreeExplosion" }
 -- The countdown turns red and the card shakes gently in the starter offer's last this-many seconds.
 HudOfferConfig.HurrySeconds = 120
 -- A shine sweeps the card this often while it shows.

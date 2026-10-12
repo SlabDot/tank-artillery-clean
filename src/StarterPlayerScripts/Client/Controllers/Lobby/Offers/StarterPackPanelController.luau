@@ -121,8 +121,14 @@ local function paint()
 	if view.price then
 		view.price.Text = ShopText.RobuxAmount(STARTER_KEY, starter.Robux or 0)
 	end
+	local was = starter.OldRobux or 0
 	if view.oldPrice then
-		view.oldPrice.Text = Format.Comma(starter.OldRobux or 0)
+		view.oldPrice.Text = Format.Comma(was)
+		-- The "was" tag only shows a price the pack was really sold at.
+		local tag = view.oldPrice.Parent
+		if tag and tag:IsA("GuiObject") and tag.Name == "old_tag" then
+			tag.Visible = was > (starter.Robux or 0)
+		end
 	end
 end
 

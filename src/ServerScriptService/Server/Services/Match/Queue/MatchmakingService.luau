@@ -1,4 +1,5 @@
 --!strict
+local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 
@@ -772,7 +773,7 @@ function MatchmakingService:Start()
 		while true do
 			task.wait(TICK_SECONDS)
 			self:_syncQueueZones()
-			if GameConfig.Debug.AutoPlay then
+			if GameConfig.Debug.AutoPlay and RunService:IsStudio() then
 				self:_autoQueue()
 			end
 			self:_playAgain()

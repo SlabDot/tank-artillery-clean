@@ -1,4 +1,5 @@
 --!strict
+local TeleportService = game:GetService("TeleportService")
 -- Runs a reserved match server: reads the roster a lobby filed for it, holds a waiting room while its players
 -- arrive (bots appear to join one by one too), starts the round (bots take the seats of anyone who never came),
 -- and sends everyone back to a lobby when it ends, carrying a Play Again request with them.
@@ -24,6 +25,7 @@ local StudioConfig = require("@game/ReplicatedStorage/Shared/Config/Core/StudioC
 local MatchWaiting = Packet("MatchWaiting")
 
 local GLOBAL = MatchmakingConfig.Global
+local RETRY_HOME_SECONDS = 3
 local TICK_SECONDS = 0.5
 -- Bots standing in for players who never arrived take ids below the queue-fill bots'.
 local STAND_IN_FIRST_ID = -200
@@ -397,6 +399,18 @@ function MatchServerService:Start()
 	if not ServerRole.IsMatchServer() then
 		return
 	end
+	-- A trip home can fail after it has started: it must not strand the player on this server. Before the round
+	-- closes, the close sends them again; after it, they are retried here.
+	TeleportService.TeleportInitFailed:Connect(function(player: Player)
+		sentHome[player] = nil
+		if phase == "Leaving" then
+			task.delay(RETRY_HOME_SECONDS, function()
+				if player.Parent then
+					sendGroupsHome({ player })
+				end
+			end)
+		end
+	end)
 	task.spawn(function()
 		local roster = loadRoster()
 		if not roster then

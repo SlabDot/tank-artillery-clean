@@ -1,4 +1,5 @@
 --!strict
+local TeleportService = game:GetService("TeleportService")
 -- The lobby side of the cross-server queue. MatchmakingService still owns who is queued in this lobby; this
 -- publishes each queued party as a ticket, matches the modes its parties wait in (one lobby per mode at a time),
 -- and teleports a party to its reserved match server once its ticket is matched. Practice rounds get a match
@@ -317,6 +318,11 @@ function GlobalQueueService:Start()
 	if not self:Enabled() then
 		return
 	end
+	-- A teleport can fail after it has started (TeleportAsync already returned): say so, and let them try again.
+	TeleportService.TeleportInitFailed:Connect(function(player: Player)
+		launching[player] = nil
+		notify(player, "Couldn't reach the match - please try again")
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		launching[player] = nil
 		self:Withdraw(player)

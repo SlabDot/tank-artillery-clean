@@ -86,6 +86,17 @@ local function tasksDone(progress: Progress, star: MasteryConfig.Star): boolean
 	return true
 end
 
+function MasteryController:Get(weaponId: string): Progress?
+	return weapons[weaponId]
+end
+
+-- Whether `weaponId`'s next star has both its tasks done (its weapon level aside).
+function MasteryController:TasksDone(weaponId: string): boolean
+	local progress = weapons[weaponId]
+	local star = if progress then MasteryConfig.Stars[progress.stars + 1] else nil
+	return progress ~= nil and star ~= nil and tasksDone(progress, star)
+end
+
 function MasteryController:Stars(weaponId: string): number
 	local progress = weapons[weaponId]
 	return if progress then progress.stars else 0
@@ -128,7 +139,7 @@ local function paintTask(holder: Instance?, task: MasteryConfig.Task?, progress:
 	if label and label:IsA("TextLabel") then
 		TextStyle.Apply(label, STAT_STYLES[task.stat])
 	end
-	setText(holder, "progress_text", if earned then "COMPLETED" else `{Format.Short(have)}/{Format.Short(task.goal)}`)
+	setText(holder, "progress_text", if done then "COMPLETED" else `{Format.Short(have)}/{Format.Short(task.goal)}`)
 	-- The fill is masked by a hard-edged UIGradient, so it keeps the bar's rounded ends: offset = fraction - 0.5.
 	local fill = find(holder, "BarMoving")
 	local mask = fill and fill:FindFirstChildOfClass("UIGradient")
@@ -145,8 +156,6 @@ local function paintTask(holder: Instance?, task: MasteryConfig.Task?, progress:
 	if icon and icon:IsA("ImageLabel") and type(art) == "string" then
 		icon.Image = art
 	end
-	-- A claimed star's bars already say COMPLETED, so the ticks are only for tasks still waiting on their claim.
-	show(holder, "task_done", done and not earned and not locked)
 	local fade = if locked then LOCKED_FADE else 0
 	for _, name in { "task_icon", "task_text", "progress_text" } do
 		local part = find(holder, name)

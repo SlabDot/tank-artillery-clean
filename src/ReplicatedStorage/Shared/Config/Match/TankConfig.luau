@@ -2,9 +2,15 @@
 
 local TankConfig = {}
 
-TankConfig.MaxHealth = 100
+TankConfig.MaxHealth = 150
 -- Soaks damage before health does and never regenerates during a match.
 TankConfig.MaxArmor = 50
+-- Every this many full rounds (each living tank has had a turn) every tank's armor refreshes to its max.
+TankConfig.ArmorRefreshRounds = 3
+-- A tank on the smaller side of uneven teams (1v3 against bots, say) starts with this much more armor, and a higher
+-- max, per tank it is short; each enemy it destroys gives it KillArmor back.
+TankConfig.HeroArmorPerExtra = 25
+TankConfig.KillArmor = 25
 -- Every tank's size, drawn and hit alike: the body, hit radius, barrel and turret pivot below all grow with it.
 TankConfig.Scale = 1.75
 TankConfig.HitRadius = 4 * TankConfig.Scale

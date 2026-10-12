@@ -97,6 +97,8 @@ local ArenaContext = {
 	aimLock = nil :: { angle: number, power: number }?,
 	-- Set by the first-match lesson while the tank is parked on its spot: drive input is ignored.
 	moveLock = false,
+	-- This match fights with every weapon at level 1 (RoundConfig.WeaponLevelCapBelowLevel).
+	baseWeapons = false,
 	waitingForShot = false,
 	shotActive = false,
 	-- The turn's one shot has been fired; its shell landing does not hand the turn back before the next one starts.
@@ -161,6 +163,7 @@ end
 
 function ArenaContext.Clear()
 	ArenaContext.janitor:Cleanup()
+	ArenaContext.baseWeapons = false
 	ArenaContext.folder = nil
 	ArenaContext.markers = nil
 	ArenaContext.stageCamera = nil

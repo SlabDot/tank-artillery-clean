@@ -26,6 +26,10 @@ RoundConfig.Modes = {
 RoundConfig.ModeOrder = { "FFA", "Duel", "Beginner", "Teams", "Teams3", "Teams4", "Teams5" } :: { ModeId }
 RoundConfig.DefaultMode = "FFA" :: ModeId
 
+-- Weapon upgrades are switched off for everyone in a Beginner match, or in any match with a player below this account
+-- level, so new players never face upgraded damage.
+RoundConfig.WeaponLevelCapBelowLevel = 10
+
 RoundConfig.Phases = {
 	Countdown = 7,
 	Ending = 5,

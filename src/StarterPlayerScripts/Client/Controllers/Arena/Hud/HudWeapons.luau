@@ -9,6 +9,7 @@ local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapo
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local ArenaArsenal = require("../View/ArenaArsenal")
+local ArenaContext = require("../View/ArenaContext")
 local HudFx = require("./HudFx")
 local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
@@ -106,6 +107,9 @@ local function restingColor(id: string): Color3
 end
 
 local function levelOf(id: string): number
+	if ArenaContext.baseWeapons then
+		return 1
+	end
 	local levels = Loader.WeaponLevelsController
 	return if levels then levels:GetLevel(id) else 1
 end

@@ -20,6 +20,7 @@ local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local TurnState = Packet("TurnState")
+local Notify = Packet("Notify")
 local FireShot = Packet("FireShot")
 local ShotFiredPacket = Packet("ShotFired")
 local BlastResolved = Packet("BlastResolved")
@@ -28,6 +29,7 @@ local ShotResult = Packet("ShotResult")
 local TICK_SECONDS = 0.25
 local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_ROUND = 2
+local ARMOR_REFRESHED_TEXT = "ARMOR REFRESHED!"
 
 type ShotInfo = { userId: number, weaponId: string, damageMul: number, blasts: number }
 -- ArenaService.Tank; a bot's tank has no player.
@@ -52,6 +54,12 @@ type Turns = {
 	resolving: boolean,
 	-- Bumped whenever a shot's replay must stop (the match ended).
 	token: number,
+	-- Uneven teams take turns side by side (A, B, A, B), each side cycling through its own living tanks, so the
+	-- smaller side repeats its tanks; nil for FFA and even teams, which go round `order`.
+	sides: { { tanks: { Tank }, cursor: number } }?,
+	lastSide: number,
+	-- The smaller side of uneven teams, whose kills earn armor back.
+	heroTeam: number?,
 }
 
 local TurnService = {}
@@ -89,7 +97,31 @@ local function isAlive(tank: Tank?): boolean
 	return player.Parent ~= nil and Loader.RoundService:IsInRound(player)
 end
 
+local function nextOnSide(side: { tanks: { Tank }, cursor: number }): Tank?
+	local count = #side.tanks
+	for offset = 1, count do
+		local index = (side.cursor + offset - 1) % count + 1
+		if isAlive(side.tanks[index]) then
+			side.cursor = index
+			return side.tanks[index]
+		end
+	end
+	return nil
+end
+
 local function nextTank(turns: Turns): Tank?
+	local sides = turns.sides
+	if sides then
+		for offset = 1, #sides do
+			local index = (turns.lastSide + offset - 1) % #sides + 1
+			local tank = nextOnSide(sides[index])
+			if tank then
+				turns.lastSide = index
+				return tank
+			end
+		end
+		return nil
+	end
 	local count = #turns.order
 	for offset = 1, count do
 		local index = (turns.lastIndex + offset - 1) % count + 1
@@ -168,6 +200,24 @@ local function endByHealth(turns: Turns)
 	end
 end
 
+-- Every ArmorRefreshRounds full rounds every tank's armor is back to full, and everyone is told. A stage's
+-- `armorRegen` makes it come that many times as often.
+local function refreshArmor(turns: Turns)
+	local stage: any = Loader.RoundService:Stage(turns.matchId)
+	local often = if stage and type(stage.armorRegen) == "number" and stage.armorRegen > 0 then stage.armorRegen else 1
+	local every = math.max(1, math.round(TankConfig.ArmorRefreshRounds / often))
+	if turns.round <= 1 or (turns.round - 1) % every ~= 0 then
+		return
+	end
+	for _, tank in tanksOf(turns) do
+		if tank.alive and tank.armor < tank.maxArmor then
+			tank.armor = tank.maxArmor
+			Loader.ArenaService:SendTank(tank)
+		end
+	end
+	fire(turns, Notify, { text = ARMOR_REFRESHED_TEXT, kind = "success" })
+end
+
 local function beginTurn(turns: Turns)
 	if turnsOf[turns.matchId] ~= turns then
 		return
@@ -186,8 +236,11 @@ local function beginTurn(turns: Turns)
 		turns.round += 1
 		table.clear(turns.roundTanks)
 		Loader.FieldService:BeginRound(turns.matchId, turns.round)
+		refreshArmor(turns)
 	end
 	turns.roundTanks[tank] = true
+
+	local stage = Loader.RoundService:Stage(turns.matchId)
 
 	local taken = turns.turnsTaken[tank] or 0
 	turns.turnsTaken[tank] = taken + 1
@@ -197,7 +250,6 @@ local function beginTurn(turns: Turns)
 
 	turns.turnNumber += 1
 	turns.current = tank
-	local stage = Loader.RoundService:Stage(turns.matchId)
 	local windScale = if stage and stage.wind then stage.wind else 1
 	turns.wind = math.round(math.random(-ArenaConfig.WindMax, ArenaConfig.WindMax) * windScale)
 	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
@@ -352,6 +404,12 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 		local tank = hit.tank :: any
 		table.insert(rows, { userId = tank.userId, damage = hit.damage, health = tank.health })
 		local teammate = teams and tank.team == shooter.team
+		-- Momentum: the outnumbered side wins armor back for every enemy it destroys.
+		local heroKill = hit.killed and not teammate and tank ~= shooter and shooter.alive
+			and turns.heroTeam ~= nil and shooter.team == turns.heroTeam
+		if heroKill then
+			shooter.armor = math.min(shooter.maxArmor, shooter.armor + TankConfig.KillArmor)
+		end
 		if blast.frost and tank ~= shooter and not teammate then
 			tank.frostMul = blast.frost
 		end
@@ -570,7 +628,41 @@ local function startTurns(matchId: number)
 		wind = 0,
 		resolving = false,
 		token = 0,
+		sides = nil,
+		lastSide = 0,
+		heroTeam = nil,
 	}
+	local teams: { [number]: { Tank } } = {}
+	local teamIds: { number } = {}
+	for _, tank in order do
+		if tank.team ~= 0 then
+			if not teams[tank.team] then
+				teams[tank.team] = {}
+				table.insert(teamIds, tank.team)
+			end
+			table.insert(teams[tank.team], tank)
+		end
+	end
+	if #teamIds >= 2 then
+		table.sort(teamIds)
+		local smallest, uneven = teamIds[1], false
+		for _, team in teamIds do
+			if #teams[team] ~= #teams[teamIds[1]] then
+				uneven = true
+			end
+			if #teams[team] < #teams[smallest] then
+				smallest = team
+			end
+		end
+		if uneven then
+			local sides = {}
+			for _, team in teamIds do
+				table.insert(sides, { tanks = teams[team], cursor = 0 })
+			end
+			turns.sides = sides
+			turns.heroTeam = smallest
+		end
+	end
 	turnsOf[matchId] = turns
 	for _, tank in order do
 		if tank.player then

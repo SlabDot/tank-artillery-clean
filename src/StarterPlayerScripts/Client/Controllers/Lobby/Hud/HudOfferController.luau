@@ -245,7 +245,7 @@ end
 
 local function featured(): Offer?
 	local list = if Players.LocalPlayer:GetAttribute(POLICY_ATTRIBUTE) == true then crateOffers() else itemOffers()
-	if Players.LocalPlayer:GetAttribute(CLUB_ATTRIBUTE) ~= true then
+	if SubscriptionConfig.IsLive() and Players.LocalPlayer:GetAttribute(CLUB_ATTRIBUTE) ~= true then
 		table.insert(list, clubOffer())
 	end
 	if #list == 0 then

@@ -142,7 +142,7 @@ function ShopDaily.Bind(state: State)
 			if status and status.canClaim and status.day == index then
 				ClaimDailyReward:Fire({})
 				RewardFly.Claimed(card)
-				if Players.LocalPlayer:GetAttribute("ClubMember") ~= true then
+				if SubscriptionConfig.IsLive() and Players.LocalPlayer:GetAttribute("ClubMember") ~= true then
 					RewardFly.ClubNudge(card, `+{SubscriptionConfig.DailyMedals} WITH TANK CLUB`)
 				end
 			end

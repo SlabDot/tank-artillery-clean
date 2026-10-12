@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
@@ -253,7 +254,9 @@ function DraftService:Reroll(player: Player): boolean
 		rerollHand(player, tank, hand, false)
 		return true
 	end
-	if not Loader.InventoryService:TakeMedals(player, rerollPrice(tank), "DraftReroll") then
+	-- A paid reroll deals a random hand: a paid random item, barred where those are.
+	local allowed = RandomItemPolicy.IsAllowed(player)
+	if not allowed or not Loader.InventoryService:TakeMedals(player, rerollPrice(tank), "DraftReroll") then
 		send(tank, hand)
 		return false
 	end
@@ -267,13 +270,16 @@ function DraftService:CanBuy(player: Player, action: string): boolean
 	if not tank or not hand then
 		return false
 	end
-	return if action == "reroll" then untouched(tank, hand) else allOpen(tank, hand)
+	if action == "reroll" then
+		return untouched(tank, hand) and RandomItemPolicy.IsAllowed(player)
+	end
+	return allOpen(tank, hand)
 end
 
 -- Delivers a Robux reroll; false when it no longer can (a card was fired, the hand moved on).
 function DraftService:PaidReroll(player: Player): boolean
 	local tank, hand = handOf(player)
-	if not tank or not hand or not untouched(tank, hand) then
+	if not tank or not hand or not untouched(tank, hand) or not RandomItemPolicy.IsAllowed(player) then
 		return false
 	end
 	reopen(tank, hand)

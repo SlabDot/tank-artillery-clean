@@ -74,7 +74,7 @@ FieldConfig.Objects = {
 		weight = 18,
 		color = rgb(90, 220, 255),
 		collectible = false,
-		radius = 6,
+		radius = 9,
 	},
 	WarpGates = {
 		name = "Warp Gates",
@@ -82,7 +82,7 @@ FieldConfig.Objects = {
 		weight = 14,
 		color = rgb(255, 150, 40),
 		collectible = false,
-		radius = 4,
+		radius = 6,
 		minGap = 70,
 	},
 	PowerBubble2 = {
@@ -91,7 +91,7 @@ FieldConfig.Objects = {
 		weight = 20,
 		color = rgb(255, 80, 80),
 		collectible = true,
-		radius = 4,
+		radius = 6,
 		damageMul = 2,
 	},
 	PowerBubble3 = {
@@ -100,7 +100,7 @@ FieldConfig.Objects = {
 		weight = 3,
 		color = rgb(255, 40, 160),
 		collectible = true,
-		radius = 2,
+		radius = 3,
 		damageMul = 3,
 	},
 	WindTunnel = {
@@ -119,7 +119,7 @@ FieldConfig.Objects = {
 		weight = 10,
 		color = rgb(255, 200, 60),
 		collectible = true,
-		radius = 4,
+		radius = 6,
 		radiusMul = 1.25,
 	},
 	FrostBubble = {
@@ -128,19 +128,26 @@ FieldConfig.Objects = {
 		weight = 8,
 		color = rgb(150, 220, 255),
 		collectible = true,
-		radius = 4,
+		radius = 6,
 		moveMul = 0.75,
 	},
 	RepairOrb = {
 		name = "Repair Orb",
 		earliest = 2,
-		weight = 0,
+		weight = 7,
 		color = rgb(90, 230, 120),
 		collectible = true,
-		radius = 4,
+		radius = 6,
 		healFraction = 0.1,
 	},
 } :: { [Kind]: Spec }
+
+-- Objects are drawn bigger than their authored effect's size, so they read from the battle camera (ShellShock-style).
+FieldConfig.DrawScale = 1.2
+-- Pickups that fall in from the sky when they appear, from this high, over this long.
+FieldConfig.DropIn = { RepairOrb = true } :: { [Kind]: boolean }
+FieldConfig.DropHeight = 45
+FieldConfig.DropSeconds = 0.7
 
 FieldConfig.Placement = {
 	-- Kept off the map edges, and this high above the ground below them.

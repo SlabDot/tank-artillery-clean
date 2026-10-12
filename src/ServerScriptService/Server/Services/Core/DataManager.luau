@@ -26,6 +26,7 @@ end
 local DataManager = {}
 
 local profiles: { [Player]: any } = {}
+local shuttingDown = false
 
 local function createSignal()
 	local handlers = {}
@@ -288,7 +289,11 @@ local function onPlayerAdded(player: Player)
 	profile:Reconcile()
 	profile:ListenToRelease(function()
 		profiles[player] = nil
-		player:Kick("Your data was loaded on another server.")
+		-- ProfileService also fires this for our own release on leave and shutdown; only a release forced by
+		-- another server means the player has to go.
+		if not shuttingDown and player.Parent then
+			player:Kick("Your data was loaded on another server.")
+		end
 	end)
 
 	if not player:IsDescendantOf(Players) then
@@ -354,6 +359,7 @@ function DataManager:Start()
 	end
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	game:BindToClose(function()
+		shuttingDown = true
 		for _, player in ipairs(Players:GetPlayers()) do
 			onPlayerRemoving(player)
 		end

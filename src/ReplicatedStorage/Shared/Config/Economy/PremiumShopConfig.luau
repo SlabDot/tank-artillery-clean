@@ -18,17 +18,19 @@ PremiumShopConfig.GamePasses = {
 		Display = { Name = "V.I.P", Blurb = "2x medals + VIP tag" } },
 }
 
+export type Product = { Id: number, Robux: number, OldRobux: number?, Grant: { [string]: any } }
+
 PremiumShopConfig.Products = {
-	-- Robux is the price shown while the product has no Id; OldRobux is the struck-through
-	-- "was" price. Neither is ever charged. Items are inventory items, opened by AutoOpenController.
+	-- Robux is the price shown while the product has no Id; it is never charged. OldRobux, a struck-through "was"
+	-- price, may only be set when the product was really sold at that price (no invented discounts). Items are
+	-- inventory items, opened by AutoOpenController.
 	-- Weapon unlocks a WeaponConfig weapon early; a player who already has it gets WeaponDuplicateMedals instead.
 	StarterPack = {
 		Id = P.StarterPack,
 		Robux = 49,
-		OldRobux = 299,
 		Grant = { Medals = 300, Items = { SkinTicket = 1 }, Weapon = "BubbleTrouble", WeaponDuplicateMedals = 150 },
 	},
-}
+} :: { [string]: Product }
 
 -- Dev-product-backed boost tiers, by BoostConfig tier key. BoostService resolves the grant.
 PremiumShopConfig.ItemProducts = {

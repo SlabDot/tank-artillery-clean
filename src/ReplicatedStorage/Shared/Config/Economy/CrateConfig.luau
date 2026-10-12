@@ -53,18 +53,18 @@ local WAR_DROPS: { Drop } = {
 	{ kind = "Weapon", id = "WarthogRun", name = "Warthog Run", weight = 25, duplicateMedals = 400 },
 	{ kind = "Weapon", id = "BunkerBuster", name = "Bunker Buster", weight = 10, duplicateMedals = 750 },
 	{ kind = "Weapon", id = "Doomsday", name = "Doomsday", weight = 5, duplicateMedals = 1500 },
-	{ kind = "Weapon", id = "Skybreaker", name = "Skybreaker", weight = 2, duplicateMedals = 3000 },
+	{ kind = "Weapon", id = "Skybreaker", name = "Skybreaker", weight = 0.5, duplicateMedals = 3000 },
 }
 
--- A free weapon's chance per roll comes from its rarity; the 30 weapons sum to 100.
+-- A free weapon's chance per roll comes from its rarity; the shown odds are each weight over the total.
 -- A weapon the player already has levels it up instead.
 local FREE_WEAPON_ODDS: { [string]: { weight: number, duplicateXp: number } } = {
 	Common = { weight = 15, duplicateXp = 250 },
 	Uncommon = { weight = 6, duplicateXp = 500 },
-	Rare = { weight = 2, duplicateXp = 1000 },
-	Epic = { weight = 0.9, duplicateXp = 1500 },
-	Legendary = { weight = 0.4, duplicateXp = 2500 },
-	Mythic = { weight = 0.1, duplicateXp = 4000 },
+	Rare = { weight = 0.5, duplicateXp = 1000 },
+	Epic = { weight = 0.25, duplicateXp = 1500 },
+	Legendary = { weight = 0.1, duplicateXp = 2500 },
+	Mythic = { weight = 0.03, duplicateXp = 4000 },
 }
 
 local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
@@ -118,14 +118,14 @@ local FREE_EXPLOSION_DROPS: { Drop } = {
 	{ kind = "Explosion", id = "SlimeSplash", name = "Slime Splash", weight = 15, duplicateMedals = 80 },
 	{ kind = "Explosion", id = "FrostyFizzle", name = "Frosty Fizzle", weight = 7, duplicateMedals = 120 },
 	{ kind = "Explosion", id = "PetalPop", name = "Petal Pop", weight = 3, duplicateMedals = 200 },
-	{ kind = "Explosion", id = "PartyPoof", name = "Party Poof", weight = 2, duplicateMedals = 400 },
+	{ kind = "Explosion", id = "PartyPoof", name = "Party Poof", weight = 0.5, duplicateMedals = 400 },
 }
 
 local EXPLOSION_DROPS: { Drop } = {
 	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 58, duplicateMedals = 150 },
 	{ kind = "Explosion", id = "DragonHiccup", name = "Dragon Hiccup", weight = 30, duplicateMedals = 250 },
 	{ kind = "Explosion", id = "JackpotJamboree", name = "Jackpot Jamboree", weight = 10, duplicateMedals = 500 },
-	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 2, duplicateMedals = 2000 },
+	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 0.5, duplicateMedals = 2000 },
 }
 
 local FREE_SKIN_DROPS: { Drop } = {
@@ -146,7 +146,7 @@ local SKIN_DROPS: { Drop } = {
 	{ kind = "Skin", id = "Balloon", name = "Balloon", weight = 25, duplicateMedals = 250 },
 	{ kind = "Skin", id = "Pixel", name = "Pixel", weight = 10, duplicateMedals = 500 },
 	{ kind = "Skin", id = "Arcade", name = "Arcade", weight = 5, duplicateMedals = 900 },
-	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 2, duplicateMedals = 2000 },
+	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 0.5, duplicateMedals = 2000 },
 }
 
 -- Weapon XP lands on a random weapon the player already has, so the crate never skips an unlock level.
@@ -202,7 +202,7 @@ CrateConfig.Crates = {
 	War = {
 		id = "War",
 		name = "War Crate",
-		order = 6,
+		order = 2,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "WarCrate1", robux = 499 },
@@ -214,7 +214,7 @@ CrateConfig.Crates = {
 	Weapon = {
 		id = "Weapon",
 		name = "Weapons Crate",
-		order = 5,
+		order = 1,
 		enabled = true,
 		packs = WEAPON_PACKS,
 		drops = FREE_WEAPON_DROPS,
@@ -222,7 +222,7 @@ CrateConfig.Crates = {
 	FreeExplosion = {
 		id = "FreeExplosion",
 		name = "Blast Crate",
-		order = 3,
+		order = 5,
 		enabled = true,
 		packs = COSMETIC_PACKS,
 		drops = FREE_EXPLOSION_DROPS,
@@ -230,7 +230,7 @@ CrateConfig.Crates = {
 	Explosion = {
 		id = "Explosion",
 		name = "Premium Blast Crate",
-		order = 4,
+		order = 6,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "ExplosionCrate1", robux = 99 },
@@ -242,7 +242,7 @@ CrateConfig.Crates = {
 	FreeSkin = {
 		id = "FreeSkin",
 		name = "Skin Crate",
-		order = 1,
+		order = 3,
 		enabled = true,
 		packs = COSMETIC_PACKS,
 		drops = FREE_SKIN_DROPS,
@@ -250,7 +250,7 @@ CrateConfig.Crates = {
 	Skin = {
 		id = "Skin",
 		name = "Premium Skin Crate",
-		order = 2,
+		order = 4,
 		enabled = true,
 		packs = {
 			{ count = 1, product = "SkinCrate1", robux = 99 },

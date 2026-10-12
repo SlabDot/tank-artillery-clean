@@ -107,10 +107,7 @@ DevProducts.Names = {
 	[3717865834] = "ExplosionRoyalCatastrophe",
 	[3718061545] = "DraftReroll",
 	[3718061550] = "DraftAllWeapons",
+	[3718109952] = "DailySkip",
 } :: { [number]: string }
-
-function DevProducts.IsOurs(id: number?): boolean
-	return id ~= nil and id > 0 and DevProducts.Names[id] ~= nil
-end
 
 return DevProducts

@@ -1,10 +1,10 @@
 --!strict
+local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
-local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaContext = require("../View/ArenaContext")
 
@@ -15,8 +15,6 @@ local DEPTH = 2
 local SHELL_TRANSPARENCY = 0.55
 local AURA_TRANSPARENCY = 0.88
 local TUNNEL_TRANSPARENCY = 0.82
-local LABEL_SIZE = UDim2.fromOffset(110, 40)
-local LABEL_OFFSET = 3
 local RETRY_SECONDS = 0.5
 local RETRIES = 20
 -- Authored map effects (ReplicatedStorage.Assets.FieldFx, one Part per kind; the second Warp Gate is
@@ -26,25 +24,13 @@ local FX_FOLDER = "FieldFx"
 local EXIT_SUFFIX = "Exit"
 local RADIUS_ATTRIBUTE = "FxRadius"
 local MIN_SCALE = 0.6
-local MAX_SCALE = 1.5
+local MAX_SCALE = 2.5
 -- One-shot attachments: played as the object appears and as it goes (collected or expired).
 local START_ATTACHMENT = "startup"
 local END_ATTACHMENT = "ENd"
 
-local BADGES: { [string]: string } = {
-	GravityOrb = "🌀",
-	ReboundBarrier = "🛡",
-	WarpGates = "🌀",
-	PowerBubble2 = "x2",
-	PowerBubble3 = "x3",
-	BlastBubble = "+25%",
-	FrostBubble = "❄",
-	RepairOrb = "+HP",
-}
-local ARROWS: { [string]: string } = { ["0,1"] = "⬆", ["1,0"] = "➡", ["-1,0"] = "⬅" }
 
-type Tag = { label: TextLabel, prefix: string }
-type View = { kind: string, folder: Folder, tags: { Tag }, effects: { BasePart } }
+type View = { kind: string, folder: Folder, effects: { BasePart } }
 
 local FieldController = {}
 
@@ -61,37 +47,6 @@ local function ball(parent: Instance, x: number, y: number, radius: number, colo
 	part.Transparency = transparency
 	part.Position = ArenaContext.WorldPosition(x, y)
 	return part
-end
-
-local function roundsText(roundsLeft: number): string
-	return if roundsLeft <= 1 then "1 round" else `{roundsLeft} rounds`
-end
-
-local function tagText(tag: Tag, rounds: string): string
-	return if tag.prefix == "" then rounds else `{tag.prefix} {rounds}`
-end
-
-local function label(view: View, adornee: BasePart, prefix: string, offset: number, rounds: string)
-	local gui = UiTheme.New("BillboardGui", {
-		Name = "Tag",
-		Size = LABEL_SIZE,
-		StudsOffset = Vector3.new(0, offset, 0),
-		AlwaysOnTop = true,
-		LightInfluence = 0,
-		Adornee = adornee,
-	}) :: BillboardGui
-	local text = UiTheme.New("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		TextScaled = true,
-		Font = UiTheme.TitleFont,
-		TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeTransparency = 0.3,
-	}, gui) :: TextLabel
-	gui.Parent = adornee
-	local tag = { label = text, prefix = prefix }
-	text.Text = tagText(tag, rounds)
-	table.insert(view.tags, tag)
 end
 
 local function template(name: string): BasePart?
@@ -153,7 +108,7 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 	end
 	local authored = source:GetAttribute(RADIUS_ATTRIBUTE)
 	local scale = if type(authored) == "number" and authored > 0
-		then math.clamp(radius / authored, MIN_SCALE, MAX_SCALE)
+		then math.clamp(radius / authored * FieldConfig.DrawScale, MIN_SCALE, MAX_SCALE)
 		else 1
 	local effect = source:Clone()
 	local parts: { Instance } = effect:GetDescendants()
@@ -179,13 +134,12 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 end
 
 -- The authored effect for this kind, or false when it has none and is drawn as before.
-local function drawAuthored(view: View, object: { [string]: any }, spec: FieldConfig.Spec, rounds: string): boolean
+local function drawAuthored(view: View, object: { [string]: any }, spec: FieldConfig.Spec): boolean
 	local radius = spec.radius or 1
 	local main = placeEffect(view, object.kind, object.x, object.y, radius)
 	if not main then
 		return false
 	end
-	label(view, main, "", radius + LABEL_OFFSET, rounds)
 	if object.kind == "WarpGates" and type(object.x2) == "number" and type(object.y2) == "number" then
 		local exitName = if template(object.kind .. EXIT_SUFFIX) then object.kind .. EXIT_SUFFIX else object.kind
 		placeEffect(view, exitName, object.x2, object.y2, radius)
@@ -193,7 +147,7 @@ local function drawAuthored(view: View, object: { [string]: any }, spec: FieldCo
 	return true
 end
 
-local function drawPlain(view: View, object: { [string]: any }, spec: FieldConfig.Spec, rounds: string)
+local function drawPlain(view: View, object: { [string]: any }, spec: FieldConfig.Spec)
 	local folder = view.folder
 	if object.kind == "WindTunnel" then
 		local size = Vector3.new((spec.halfWidth or 0) * 2, (spec.halfHeight or 0) * 2, DEPTH)
@@ -201,21 +155,27 @@ local function drawPlain(view: View, object: { [string]: any }, spec: FieldConfi
 		box.Material = Enum.Material.ForceField
 		box.Transparency = TUNNEL_TRANSPARENCY
 		box.Position = ArenaContext.WorldPosition(object.x, object.y)
-		label(view, box, ARROWS[`{object.dirX or 0},{object.dirY or 0}`] or "⬆", 0, rounds)
 		return
 	end
 	local radius = spec.radius or 1
 	if object.kind == "GravityOrb" then
 		ball(folder, object.x, object.y, radius, spec.color, AURA_TRANSPARENCY)
-		local core = ball(folder, object.x, object.y, (spec.core or 1) * 1.5, Color3.new(0.05, 0, 0.1), 0)
-		label(view, core, BADGES.GravityOrb, LABEL_OFFSET, rounds)
+		ball(folder, object.x, object.y, (spec.core or 1) * 1.5, Color3.new(0.05, 0, 0.1), 0)
 		return
 	end
-	local main = ball(folder, object.x, object.y, radius, spec.color, SHELL_TRANSPARENCY)
-	label(view, main, BADGES[object.kind] or "", radius + LABEL_OFFSET, rounds)
+	ball(folder, object.x, object.y, radius, spec.color, SHELL_TRANSPARENCY)
 	if object.kind == "WarpGates" and type(object.x2) == "number" and type(object.y2) == "number" then
-		local exit = ball(folder, object.x2, object.y2, radius, spec.color, SHELL_TRANSPARENCY)
-		label(view, exit, BADGES.WarpGates, radius + LABEL_OFFSET, rounds)
+		ball(folder, object.x2, object.y2, radius, spec.color, SHELL_TRANSPARENCY)
+	end
+end
+
+-- Pickups like the Repair Orb fall in from the sky and bounce to rest, so a new one is noticed.
+local function dropIn(view: View)
+	local fall = TweenInfo.new(FieldConfig.DropSeconds, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out)
+	for _, effect in view.effects do
+		local rest = effect.CFrame
+		effect.CFrame = rest + Vector3.new(0, FieldConfig.DropHeight, 0)
+		TweenService:Create(effect, fall, { CFrame = rest }):Play()
 	end
 end
 
@@ -227,21 +187,16 @@ local function create(parent: Folder, object: { [string]: any }): View?
 	local view: View = {
 		kind = object.kind,
 		folder = ArenaContext.MakeFolder(object.kind, parent),
-		tags = {},
 		effects = {},
 	}
-	local rounds = roundsText(tonumber(object.roundsLeft) or 1)
-	if not drawAuthored(view, object, spec, rounds) then
-		drawPlain(view, object, spec, rounds)
+	if drawAuthored(view, object, spec) then
+		if FieldConfig.DropIn[object.kind] then
+			dropIn(view)
+		end
+	else
+		drawPlain(view, object, spec)
 	end
 	return view
-end
-
-local function refresh(view: View, object: { [string]: any })
-	local rounds = roundsText(tonumber(object.roundsLeft) or 1)
-	for _, tag in view.tags do
-		tag.label.Text = tagText(tag, rounds)
-	end
 end
 
 -- Collected or expired: an authored effect stops looping, plays its end burst and is removed once it has faded.
@@ -249,12 +204,6 @@ local function vanish(view: View)
 	if #view.effects == 0 then
 		view.folder:Destroy()
 		return
-	end
-	for _, tag in view.tags do
-		local gui = tag.label.Parent
-		if gui then
-			gui:Destroy()
-		end
 	end
 	local linger = 0
 	for _, effect in view.effects do
@@ -300,9 +249,7 @@ local function render(attempt: number)
 		end
 		seen[object.id] = true
 		local view = views[object.id]
-		if view and view.kind == object.kind then
-			refresh(view, object)
-		else
+		if not (view and view.kind == object.kind) then
 			if view then
 				vanish(view)
 				views[object.id] = nil

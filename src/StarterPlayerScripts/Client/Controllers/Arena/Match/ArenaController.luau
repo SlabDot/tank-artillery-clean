@@ -349,6 +349,7 @@ function ArenaController:Start()
 		if type(data) ~= "table" then
 			return
 		end
+		context.baseWeapons = data.baseWeapons == true
 		-- Entering a match swaps the lobby for the arena behind the transition doors; a resync rebuilds in place.
 		local entering = not context.inArena and type(data.tanks) == "table" and includesMe(data.tanks)
 		if not entering then

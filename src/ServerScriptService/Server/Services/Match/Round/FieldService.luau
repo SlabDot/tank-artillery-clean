@@ -119,20 +119,31 @@ local function damageBubbles(field: MatchField): number
 	return count
 end
 
+-- A stage can make Repair Orbs more common (its `repairOrbs` multiplier).
+local function weightOf(field: MatchField, kind: FieldConfig.Kind): number
+	local weight = FieldConfig.Objects[kind].weight
+	local stage: any = Loader.RoundService:Stage(field.matchId)
+	if kind == "RepairOrb" and stage and type(stage.repairOrbs) == "number" then
+		weight *= stage.repairOrbs
+	end
+	return weight
+end
+
 local function pickKind(field: MatchField): FieldConfig.Kind?
 	local eligible: { FieldConfig.Kind } = {}
 	local total = 0
 	for _, kind in FieldConfig.Order do
 		local spec = FieldConfig.Objects[kind]
 		local blocked = spec.damageMul ~= nil and damageBubbles(field) >= FieldConfig.MaxDamageBubbles
-		if field.round >= spec.earliest and spec.weight > 0 and not blocked then
+		local weight = weightOf(field, kind)
+		if field.round >= spec.earliest and weight > 0 and not blocked then
 			table.insert(eligible, kind)
-			total += spec.weight
+			total += weight
 		end
 	end
 	local roll = rng:NextNumber() * total
 	for _, kind in eligible do
-		roll -= FieldConfig.Objects[kind].weight
+		roll -= weightOf(field, kind)
 		if roll <= 0 then
 			return kind
 		end

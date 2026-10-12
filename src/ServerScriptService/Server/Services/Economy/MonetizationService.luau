@@ -203,7 +203,7 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 		notify(player, `That offer isn't available: +{medals} Medals instead`, "info")
 		return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
 	end
-	local grant = product.Grant or {}
+	local grant: { [string]: any } = product.Grant or {}
 	local amount = tonumber(grant.Medals)
 	if amount and amount > 0 then
 		local CurrencyService = self.CurrencyService or Loader.CurrencyService

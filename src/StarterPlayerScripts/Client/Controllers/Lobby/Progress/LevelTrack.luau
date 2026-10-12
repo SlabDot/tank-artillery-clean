@@ -419,7 +419,7 @@ local function bindSlot(slot: GuiObject): Slot
 		asked[level] = os.clock()
 		onClaim(level)
 		RewardFly.Claimed(slot)
-		if not isClubMember() then
+		if SubscriptionConfig.IsLive() and not isClubMember() then
 			RewardFly.ClubNudge(slot, missedClubBonus(level))
 		end
 	end
@@ -613,7 +613,7 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	local crate = SubscriptionConfig.RoadCrate(level)
 	local member = isClubMember()
 	if slot.club then
-		slot.club.Visible = crate ~= nil and not (member and done)
+		slot.club.Visible = SubscriptionConfig.IsLive() and crate ~= nil and not (member and done)
 	end
 	if slot.clubText and crate then
 		slot.clubText.Text = clubBadgeText(crate)
@@ -849,7 +849,7 @@ local function paintVipButton(current: number)
 		vipCount.Text = if waiting > 0 then `{waiting} REWARDS WAITING` else "A REWARD EVERY LEVEL"
 	end
 	if clubJoin then
-		clubJoin.Visible = not isClubMember()
+		clubJoin.Visible = SubscriptionConfig.IsLive() and not isClubMember()
 	end
 end
 

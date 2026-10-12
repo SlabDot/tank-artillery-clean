@@ -209,6 +209,18 @@ function SceneryAnimals.Blast(x: number, y: number, radius: number)
 	end
 end
 
+-- A tank driving into an animal tosses it the way the tank is going (`dx`, the tank's movement this frame).
+function SceneryAnimals.Bump(x: number, halfWidth: number, dx: number)
+	for _, animal in animals do
+		if not animal.flying and math.abs(animal.x - x) < animal.halfLength + halfWidth then
+			fling(animal, dx, ANIMALS.BumpStrength)
+			FxSound.Play(ANIMALS.Voices[animal.kind] or ANIMALS.DefaultVoice, animal.position, {
+				PlaybackSpeed = rng:NextNumber(1.05, 1.35),
+			})
+		end
+	end
+end
+
 -- Ground a blast raised or lowered without flinging anything (a mound, a far crater edge) re-seats the animals on it.
 function SceneryAnimals.Settle()
 	for _, animal in animals do

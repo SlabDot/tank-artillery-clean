@@ -8,12 +8,14 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
 local FxMover = require("../Fx/FxMover")
 local FxQuality = require("../Fx/FxQuality")
 local SceneryAnimals = require("../Fx/SceneryAnimals")
+local ArenaContext = require("../View/ArenaContext")
 local SceneryBackdrop = require("../Fx/SceneryBackdrop")
 local SceneryBounds = require("../Fx/SceneryBounds")
 local SceneryClouds = require("../Fx/SceneryClouds")
@@ -64,8 +66,23 @@ local function animate(dt: number)
 	FxMover.Flush()
 end
 
+-- Where each tank was drawn last frame, so a moving one knocks animals aside.
+local tankX: { [number]: number } = {}
+
+local function bumpAnimals()
+	for _, tank in ArenaContext.tankOrder do
+		local x = tank.displayX
+		local last = tankX[tank.userId]
+		tankX[tank.userId] = x
+		if last and tank.alive and math.abs(x - last) > 0 then
+			SceneryAnimals.Bump(x, TankConfig.BodySize.X / 2, x - last)
+		end
+	end
+end
+
 local function onHeartbeat(dt: number)
 	ScenerySky.FollowCamera()
+	bumpAnimals()
 	if SceneryAnimals.Step(dt) then
 		FxMover.Flush()
 	end
@@ -97,6 +114,7 @@ local function clear()
 	SceneryCritters.Clear()
 	SceneryDecor.Clear()
 	SceneryAnimals.Clear()
+	table.clear(tankX)
 	SceneryBackdrop.Clear()
 	SceneryUnderground.Clear()
 	table.clear(heights)

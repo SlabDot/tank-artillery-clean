@@ -15,19 +15,27 @@ export type BotSpec = {
 	explosionId: string?,
 	weapons: { string }?,
 }
+-- The daily board picks one of each every day.
+export type DailyKind = "Duel" | "Twist" | "Outnumbered"
 export type Stage = {
 	id: string,
 	name: string,
 	blurb: string,
 	-- A SceneryConfig theme name.
 	map: string,
-	-- "Duel" for one bot; "Teams" seats every bot on the other side (up to three).
+	-- "Duel" for one bot; "Teams" seats every bot on the other side and every ally on yours (four tanks at most).
 	mode: "Duel" | "Teams",
 	bots: { BotSpec },
+	allies: { BotSpec }?,
 	-- Multipliers on the usual wind and on your fuel, and the share of your health you start on.
 	wind: number?,
 	fuel: number?,
 	startHealth: number?,
+	-- How much more often armor refreshes (TankConfig.ArmorRefreshRounds / this), and a multiplier on the Repair
+	-- Orb's spawn weight.
+	armorRegen: number?,
+	repairOrbs: number?,
+	kind: DailyKind?,
 	stars: { health: number, turns: number },
 	firstClear: number?,
 	boss: boolean?,
@@ -143,6 +151,7 @@ StageConfig.DailySkipRobux = 15
 StageConfig.Daily = {
 	{
 		id = "D-Sniper",
+		kind = "Duel",
 		name = "Sniper Duel",
 		blurb = "No wind at all, one sharp shooter",
 		map = "Moon Pop",
@@ -153,6 +162,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-GangUp",
+		kind = "Outnumbered",
 		name = "Gang Up",
 		blurb = "You against three",
 		map = "Dino Dig",
@@ -166,6 +176,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-LastStand",
+		kind = "Twist",
 		name = "Last Stand",
 		blurb = "You start on a third of your health",
 		map = "Frosty Fizz",
@@ -176,6 +187,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-Hurricane",
+		kind = "Twist",
 		name = "Hurricane",
 		blurb = "Triple wind: read it or miss",
 		map = "Tropical Tumble",
@@ -186,6 +198,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-Empty",
+		kind = "Twist",
 		name = "Running on Empty",
 		blurb = "A quarter tank of fuel",
 		map = "Candy Canyon",
@@ -196,6 +209,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-Boss",
+		kind = "Duel",
 		name = "Boss Brawl",
 		blurb = "A boss tank with extra health",
 		map = "Dino Dig",
@@ -216,6 +230,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-Twins",
+		kind = "Outnumbered",
 		name = "Twin Trouble",
 		blurb = "Two sharp bots side by side",
 		map = "Moon Pop",
@@ -225,6 +240,7 @@ StageConfig.Daily = {
 	},
 	{
 		id = "D-Frost",
+		kind = "Duel",
 		name = "Frost Duel",
 		blurb = "One cold, careful sharpshooter",
 		map = "Frosty Fizz",
@@ -232,7 +248,73 @@ StageConfig.Daily = {
 		bots = { { name = "Icicle", level = 12, skill = "Hard" } },
 		stars = { health = 0.5, turns = 8 },
 	},
+	{
+		id = "D-Hero",
+		kind = "Outnumbered",
+		name = "Hero Mode",
+		blurb = "Three rookies: your armor grows for each one",
+		map = "Tropical Tumble",
+		mode = "Teams",
+		bots = {
+			{ name = "Pebble", level = 5, skill = "Easy" },
+			{ name = "Pothole", level = 5, skill = "Easy" },
+			{ name = "Puddle", level = 5, skill = "Easy" },
+		},
+		repairOrbs = 2,
+		stars = { health = 0.4, turns = 12 },
+	},
+	{
+		id = "D-ArmorUp",
+		kind = "Twist",
+		name = "Armor Up",
+		blurb = "Armor refreshes every other round: hide and strike",
+		map = "Candy Canyon",
+		mode = "Duel",
+		bots = { { name = "Bulwark", level = 10, skill = "Normal" } },
+		armorRegen = 2,
+		stars = { health = 0.5, turns = 12 },
+	},
+	{
+		id = "D-RepairRush",
+		kind = "Twist",
+		name = "Repair Rush",
+		blurb = "Repair Orbs everywhere: grab them as you fight",
+		map = "Moon Pop",
+		mode = "Duel",
+		bots = { { name = "Wrench", level = 10, skill = "Normal" } },
+		repairOrbs = 4,
+		stars = { health = 0.6, turns = 10 },
+	},
+	{
+		id = "D-Bodyguard",
+		kind = "Outnumbered",
+		name = "Bodyguard",
+		blurb = "You and an ally against a boss and its minion",
+		map = "Dino Dig",
+		mode = "Teams",
+		allies = { { name = "Buddy", level = 8, skill = "Normal" } } :: { BotSpec },
+		bots = {
+			{ name = "Warlord", level = 13, skill = "Boss", health = 220, skinId = "Pirate", weapons = { "BunkerBuster" } },
+			{ name = "Grunt", level = 7, skill = "Easy" },
+		},
+		stars = { health = 0.4, turns = 12 },
+		boss = true,
+	},
+	{
+		id = "D-SuddenDeath",
+		kind = "Twist",
+		name = "Sudden Death",
+		blurb = "Everyone starts on a third of their health",
+		map = "Frosty Fizz",
+		mode = "Duel",
+		bots = { { name = "Glass", level = 10, skill = "Normal", health = 50 } },
+		startHealth = 0.34,
+		stars = { health = 0.5, turns = 5 },
+	},
 } :: { Stage }
+
+-- The order the day's three picks show in.
+StageConfig.DailyKinds = { "Duel", "Twist", "Outnumbered" } :: { DailyKind }
 
 local byId: { [string]: Stage } = {}
 for _, chapter in StageConfig.Chapters do
@@ -269,20 +351,31 @@ function StageConfig.Day(now: number): number
 	return now // 86400
 end
 
--- The daily stage ids for `day`: the same three for everyone, from a shuffle seeded by the day.
+-- The daily stage ids for `day`: the same for everyone, one of each DailyKinds from a draw seeded by the day, then
+-- any more from the rest of the pool.
 function StageConfig.DailyPicks(day: number): { string }
-	local pool = {}
-	for _, stage in StageConfig.Daily do
-		table.insert(pool, stage.id)
-	end
 	local random = Random.new(day * 7919 + 17)
-	for index = #pool, 2, -1 do
-		local swap = random:NextInteger(1, index)
-		pool[index], pool[swap] = pool[swap], pool[index]
+	local picks, taken = {}, {}
+	for _, kind in StageConfig.DailyKinds do
+		local options = {}
+		for _, stage in StageConfig.Daily do
+			if stage.kind == kind then
+				table.insert(options, stage.id)
+			end
+		end
+		if #options > 0 and #picks < StageConfig.DailyCount then
+			local id = options[random:NextInteger(1, #options)]
+			table.insert(picks, id)
+			taken[id] = true
+		end
 	end
-	local picks = {}
-	for index = 1, math.min(StageConfig.DailyCount, #pool) do
-		table.insert(picks, pool[index])
+	for _, stage in StageConfig.Daily do
+		if #picks >= StageConfig.DailyCount then
+			break
+		end
+		if not taken[stage.id] then
+			table.insert(picks, stage.id)
+		end
 	end
 	return picks
 end

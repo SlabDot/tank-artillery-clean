@@ -58,6 +58,9 @@ local KIND_SOUNDS: { [string]: string } = {
 	purchase = "Success",
 }
 
+type Action = { label: string, run: () -> () }
+type Queued = { text: string, kind: string?, bottom: boolean?, action: string?, custom: Action? }
+
 local NotificationController = {}
 
 local janitor = Janitor.new()
@@ -72,7 +75,7 @@ local order = 0
 local shown: { [GuiObject]: { text: string, token: number } } = {}
 local lastBottomText = ""
 local lastBottomAt = 0
-local queue: { { text: string, kind: string?, bottom: boolean?, action: string? } } = {}
+local queue: { Queued } = {}
 local lastShownAt = 0
 local pumping = false
 -- While the player's own round is being played, everything else waits for it to end.
@@ -164,10 +167,10 @@ local function findShown(toasts: { GuiObject }, text: string): GuiObject?
 	return nil
 end
 
-local function present(text: string, kind: string?, bottom: boolean?, action: string?)
+local function present(text: string, kind: string?, bottom: boolean?, action: string?, custom: Action?)
 	bottom = bottom or inMatch
 	local container = if bottom then ui.bottom else ui.top
-	local spec = if action then ACTIONS[action] else nil
+	local spec: Action? = custom or (if action then ACTIONS[action] else nil)
 	local template = if spec then ui.templates[ACTION_TEMPLATE] or templateFor(kind) else templateFor(kind)
 	if not container or not template then
 		return
@@ -249,8 +252,8 @@ local function pump()
 				task.wait(wait)
 				continue
 			end
-			local nextToast = table.remove(queue, 1) :: { text: string, kind: string?, bottom: boolean?, action: string? }
-			present(nextToast.text, nextToast.kind, nextToast.bottom, nextToast.action)
+			local nextToast = table.remove(queue, 1) :: Queued
+			present(nextToast.text, nextToast.kind, nextToast.bottom, nextToast.action, nextToast.custom)
 		end
 		pumping = false
 	end)
@@ -269,6 +272,20 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 		end
 	end
 	table.insert(queue, { text = text, kind = kind, bottom = bottom, action = action })
+	while #queue > MAX_QUEUED do
+		table.remove(queue, 1)
+	end
+	pump()
+end
+
+-- A toast whose button runs `run`, for client-side nudges such as "★2 ready: CLAIM".
+function NotificationController:ShowAction(text: string, kind: string?, label: string, run: () -> ())
+	for _, waiting in queue do
+		if waiting.text == text then
+			return
+		end
+	end
+	table.insert(queue, { text = text, kind = kind, custom = { label = label, run = run } })
 	while #queue > MAX_QUEUED do
 		table.remove(queue, 1)
 	end

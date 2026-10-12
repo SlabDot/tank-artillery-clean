@@ -1026,6 +1026,8 @@ SceneryConfig.Scenery = {
 		MaxTilt = 0.35,
 		FlingReachScale = 1.4,
 		FlingReachPad = 4,
+		-- How hard a tank driving into an animal tosses it (0 to 1, as a blast's closeness).
+		BumpStrength = 0.35,
 		FlingSpeedMin = 25,
 		FlingSpeedMax = 55,
 		FlingLiftMin = 45,

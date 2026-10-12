@@ -20,6 +20,12 @@ ImagesConfig.Ui = {
 	Currency = url(99795059662384),
 	-- The client's built-in Robux glyph, so it always matches the purchase prompt.
 	Robux = "rbxasset://textures/ui/common/robux.png",
+	FuelFill = url(139169962782346),
+	FuelBack = url(135427632882732),
+	PerfectRing = url(115602092425275),
+	PerfectLock = url(122473781822809),
+	XpUp = url(90281836472257),
+	Streak = url(138510664454338),
 } :: { [string]: string }
 
 -- Crafting art keyed by what it DEPICTS, not by recipe: every wooden thing points at one id, so

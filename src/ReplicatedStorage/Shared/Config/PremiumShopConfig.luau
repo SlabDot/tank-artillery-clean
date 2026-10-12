@@ -15,7 +15,7 @@ local PremiumShopConfig = {}
 PremiumShopConfig.GamePasses = {
 	-- Skin is granted on purchase and again on each join while the pass is owned, so it can't be lost.
 	-- Robux is only the price shown on the card; keep it equal to the pass's dashboard price.
-	VIP = { Id = 0, DataKey = "VIP", CurrencyMultiplier = 2, Skin = "Pirate", Robux = 499,
+	VIP = { Id = 2027031022, DataKey = "VIP", CurrencyMultiplier = 2, Skin = "Pirate", Robux = 499,
 		Display = { Name = "V.I.P", Blurb = "2x medals + VIP tag" } },
 }
 

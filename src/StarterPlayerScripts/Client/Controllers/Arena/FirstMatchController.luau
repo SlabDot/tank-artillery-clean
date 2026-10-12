@@ -14,6 +14,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local GuideSkip = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideSkip"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
@@ -32,11 +33,13 @@ local RING_NAME = "aim_target"
 local HUD_GUI = "MatchHud"
 local GRID_GUI = "MatchWeaponGrid"
 local BATTLE_HUD = { "HUD_1", "Container_Bottom", "Battle_HUD" }
-local FIRST_STEPS = { "Goal", "Aim", "Fire" }
+local FIRST_STEPS = { "Goal", "Move", "Aim", "Fire" }
 local REMATCH_STEPS = { "Rematch", "Pick", "Aim", "Fire" }
 local ROUND_ATTRIBUTE = "FirstMatchRound"
+-- Reported to end the whole tutorial (FirstMatchService).
+local SKIP_STEP = "Skip"
 -- Taught controls get a STEP n/total line and a PERFECT! beat once done.
-local COUNTED: { [string]: boolean } = { Pick = true, Aim = true, Fire = true }
+local COUNTED: { [string]: boolean } = { Move = true, Pick = true, Aim = true, Fire = true }
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
 local REPORTED: { [string]: string } = { Pick = "Weapon", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
@@ -48,7 +51,10 @@ local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_butto
 local ARROW_STEPS: { [string]: boolean } = { Aim = true, YourTurn = true }
 local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
-local DIMMED: { [string]: boolean } = { Pick = true, Fire = true }
+local DIMMED: { [string]: boolean } = { Move = true, Pick = true, Fire = true }
+-- The drive step is done once the tank has rolled this far (studs), or it has no fuel left to try.
+local MOVE_STUDS = 3
+local DRIVE_LEFT, DRIVE_RIGHT = "drive_left", "drive_right"
 -- Seconds between checks of whether the player's aim would hit, each of which flies a whole shot.
 local ON_TARGET_SECONDS = 0.1
 local RING_OFF = Color3.fromRGB(255, 255, 255)
@@ -80,6 +86,9 @@ local FirstMatchController = {}
 local parts: Parts? = nil
 local pointer: GuidePointer.Pointer? = nil
 local hand: GuideHand.Hand? = nil
+local skip: GuideSkip.Skip? = nil
+-- Set once the player skips: no more hints this match, and the server ends the lobby guide too.
+local skipped = false
 local battleHud: Instance? = nil
 local lesson = Janitor.new()
 local matchId: number? = nil
@@ -98,6 +107,7 @@ local shownKeys = ""
 -- HUD buttons by path, found once: show() runs every frame and a recursive search each time adds up.
 local buttons: { [string]: GuiObject } = {}
 local aimFrom: { angle: number, power: number }? = nil
+local moveFrom: number? = nil
 local header: GuiObject? = nil
 -- The battle HUD keeps to the device's safe area, so its root marks where the hint may go on a notched phone.
 local safeArea: GuiObject? = nil
@@ -224,8 +234,25 @@ local function arrowTarget(): GuiObject?
 	return nil
 end
 
+-- The drive arrow that rolls the tank toward the opponent; a gamepad drives on its stick instead.
+local function driveTarget(): GuiObject?
+	if InputMode.IsGamepad() then
+		return nil
+	end
+	local mine, enemy = ArenaContext.MyTank(), nil
+	for _, tank in ArenaContext.tankOrder do
+		if tank ~= mine and tank.alive then
+			enemy = tank
+		end
+	end
+	local right = mine == nil or enemy == nil or enemy.x >= mine.x
+	return hudButton(if right then DRIVE_RIGHT else DRIVE_LEFT)
+end
+
 local function targetOf(name: string?): GuiObject?
-	if name == "Pick" then
+	if name == "Move" then
+		return driveTarget()
+	elseif name == "Pick" then
 		return pickTarget()
 	elseif name == "Fire" then
 		return hudButton(FIRE_BUTTON)
@@ -251,6 +278,9 @@ local function show(name: string?)
 		GuidePointer.Show(pointer, if hint then target else nil, name ~= nil and DIMMED[name] == true)
 	end
 	gesture(if hint then name else nil, target)
+	if skip then
+		GuideSkip.Show(skip, hint ~= nil)
+	end
 	if not hint or not name then
 		view.root.Visible = false
 		return
@@ -309,6 +339,7 @@ local function goTo(index: number)
 	step = index
 	stepStarted = os.clock()
 	aimFrom = nil
+	moveFrom = nil
 end
 
 local function stop()
@@ -370,7 +401,18 @@ local function lessonStep(name: string)
 		show(nil)
 		return
 	end
-	if name == "Pick" then
+	if name == "Move" then
+		show(name)
+		local mine = ArenaContext.MyTank()
+		if not mine then
+			return
+		end
+		local from = moveFrom or mine.x
+		moveFrom = from
+		if math.abs(mine.x - from) >= MOVE_STUDS or mine.fuel <= 0 then
+			advance()
+		end
+	elseif name == "Pick" then
 		show(name)
 		local held = ArenaContext.weaponId == FirstMatchConfig.CrateWeapon
 		if held or not HudWeapons.HasAmmo(FirstMatchConfig.CrateWeapon) then
@@ -400,6 +442,10 @@ local function coach()
 end
 
 local function update()
+	if skipped then
+		stop()
+		return
+	end
 	local name = steps[step]
 	local mine = ArenaContext.MyTank()
 	if not ArenaContext.inArena or not mine or not mine.alive or (not coaching and not name) then
@@ -586,6 +632,13 @@ local function bind()
 	}
 	pointer = if gui:IsA("ScreenGui") then GuidePointer.Bind(gui) else nil
 	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
+	skip = if gui:IsA("ScreenGui")
+		then GuideSkip.Bind(gui, function()
+			skipped = true
+			TutorialStep:Fire({ step = SKIP_STEP })
+			stop()
+		end)
+		else nil
 	task.spawn(function()
 		local hud = ClientReady.WaitForGui(HUD_GUI)
 		local hudRoot = hud:WaitForChild(BATTLE_HUD[1], 10)

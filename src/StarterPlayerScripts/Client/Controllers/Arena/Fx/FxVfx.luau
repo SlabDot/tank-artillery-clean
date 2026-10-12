@@ -11,6 +11,8 @@ local ASSETS = "Assets"
 local IMPACTS = "ImpactFx"
 local EXPLOSIONS = "ExplosionFx"
 local SHELLS = "ShellFx"
+-- Effects a weapon's kit plays itself, at a moment of its own (an eruption, a held laser, a burning flare).
+local WEAPON_FX = "WeaponFx"
 -- The authored effects were built for a blast of this radius in studs; a template's FxRadius overrides it.
 local AUTHORED_RADIUS = 40
 local RADIUS_ATTRIBUTE = "FxRadius"
@@ -361,6 +363,53 @@ function FxVfx.Explosion(explosionId: string, position: Vector3, radius: number,
 	local degrees = if type(tilt) == "number" then tilt else ExplosionConfig.CameraTilt
 	playLater(template, position, radius, delay, CFrame.Angles(math.rad(degrees), 0, 0))
 	return true
+end
+
+-- Plays a WeaponFx effect once, like an impact.
+function FxVfx.Effect(name: string, position: Vector3, radius: number, delay: number)
+	local template = source(WEAPON_FX, name)
+	if template and template:IsA("Model") and radius > 0 then
+		playLater(template, position, radius, delay)
+	end
+end
+
+-- Starts a WeaponFx effect that stays on until released: emitters with a rate keep running, the rest burst once,
+-- beams show. The caller places and moves its parts; nil when effects are off or it is missing.
+function FxVfx.Hold(name: string, at: CFrame): Model?
+	local template = source(WEAPON_FX, name)
+	local container = parent
+	if not template or not template:IsA("Model") or not container then
+		return nil
+	end
+	local effect = template:Clone()
+	effect:PivotTo(at)
+	effect.Parent = container
+	for _, item in effect:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			item.Enabled = item.Rate > 0
+			local count = number(item, "EmitCount")
+			if count > 0 then
+				item:Emit(FxArena.Count(count))
+			end
+		elseif item:IsA("Beam") then
+			item.Enabled = true
+		end
+	end
+	return effect
+end
+
+-- Stops a held effect and removes it once its last particles have faded.
+function FxVfx.Release(effect: Model)
+	local lasts = 0
+	for _, item in effect:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			item.Enabled = false
+			lasts = math.max(lasts, item.Lifetime.Max)
+		elseif item:IsA("Beam") then
+			item.Enabled = false
+		end
+	end
+	task.delay(math.min(lasts, MAX_SECONDS), effect.Destroy, effect)
 end
 
 -- The weapon's flight trails and sparkles, sized so the authored projectile matches `studs`.

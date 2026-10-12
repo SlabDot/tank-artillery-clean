@@ -55,6 +55,7 @@ local MIRROR_KEYS: { [string]: boolean } = {
 	Keys = true,
 	Xp = true,
 	ClaimedLevelRewards = true,
+	ClaimedVipRewards = true,
 }
 
 local function classForValue(value: any): string?

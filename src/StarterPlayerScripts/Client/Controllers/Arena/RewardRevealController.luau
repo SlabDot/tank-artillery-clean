@@ -12,12 +12,15 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local ShopText = require(script.Parent.Parent:WaitForChild("Shop"):WaitForChild("ShopText"))
+local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
@@ -151,12 +154,13 @@ local ROLL = {
 	-- Five strips tick at once; one shared gap keeps the ratchet from turning into a buzz.
 	TICK_GAP = 0.04,
 	LOADING_WAIT = 30,
+	-- A crate's reel needs at least this many different items to read as a real roll.
+	MIN_VARIETY = 6,
 }
 
-local COIN_COUNT = 6
-local COIN_SPREAD = 70
-local COIN_TARGET = Vector2.new(0.5, 0.04)
-local COIN_SECONDS = 0.55
+-- A collected medal card sends this many Medals' worth of coins (about six) into the HUD counter, over this long.
+local CLAIM_COIN_MEDALS = 90
+local CLAIM_COIN_SECONDS = 1.1
 local CONFETTI_COLORS = {
 	Color3.fromRGB(255, 90, 120),
 	Color3.fromRGB(255, 200, 40),
@@ -965,28 +969,6 @@ local function close()
 	UiFocus.Unfocus(PREVIEW_FOCUS_KEY)
 end
 
-local function flyCoins(from: Vector2)
-	local view = parts :: Parts
-	local screen = view.fx.AbsoluteSize
-	local to = view.fx.AbsolutePosition + Vector2.new(screen.X * COIN_TARGET.X, screen.Y * COIN_TARGET.Y)
-	for index = 1, COIN_COUNT do
-		local coin = view.coin:Clone()
-		coin.Position = toFx(from)
-		coin.Visible = true
-		coin.Parent = view.fx
-		flow:Add(coin, "Destroy")
-		local scatter = Vector2.new(math.random(-COIN_SPREAD, COIN_SPREAD), math.random(-COIN_SPREAD, COIN_SPREAD) / 2)
-		tween(coin, 0.25, { Position = toFx(from + scatter) }, Enum.EasingStyle.Quad)
-		after(0.25 + index * 0.05, function()
-			tween(coin, COIN_SECONDS, { Position = toFx(to), Size = UDim2.fromOffset(26, 26) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			after(COIN_SECONDS, function()
-				coin.Visible = false
-				play("MoneyLand", 1 + index * 0.05, 0.3)
-			end)
-		end)
-	end
-end
-
 claim = function()
 	local view = parts :: Parts
 	if claiming or not view.collect.Visible or os.clock() < collectAt then
@@ -1008,8 +990,9 @@ claim = function()
 	local longest = 0.3
 	for index, entry in shownCards do
 		if entry.kind == "Medals" then
-			flyCoins(centerOf(entry.face))
-			longest = 0.25 + COIN_COUNT * 0.05 + COIN_SECONDS
+			-- Into the lobby HUD's medal counter, which slides back in as the reveal lets go of focus.
+			RewardFly.Medals(centerOf(entry.face) + GuiService:GetGuiInset(), CLAIM_COIN_MEDALS)
+			longest = CLAIM_COIN_SECONDS
 		end
 		textAlpha(entry.face, 1, TEXT_FADE_SECONDS)
 		after(TEXT_FADE_SECONDS + index * 0.05, function()
@@ -1354,12 +1337,23 @@ function Rolls.finishRolls(spins: { RollRow }, rewards: { any })
 	end)
 end
 
--- Any reward on a reel tile: its picture on its tier's colour (its kind's colour when common).
+-- An item's own rarity colour: a weapon's rarity, a skin's or explosion's tier; nil for anything else.
+function Rolls.itemColor(reward: any): Color3?
+	local kind, id = tostring(reward.kind), tostring(reward.id)
+	if kind == "Weapon" and WeaponConfig.Weapons[id] then
+		return Rolls.rarityColor(id)
+	end
+	local item: any = if kind == "Skin" then SkinConfig.Get(id) elseif kind == "Explosion" then ExplosionConfig.Get(id) else nil
+	return if item then SkinConfig.TierColors[item.tier] else nil
+end
+
+-- Any reward on a reel tile: its picture on its own rarity colour, else its tier's (its kind's when common).
 function Rolls.paintReward(sourceId: string): (GuiObject, any) -> ()
 	return function(tile: GuiObject, reward: any)
 		if tile:IsA("ImageLabel") then
 			local tier = tierOf(sourceId, reward)
-			tile.ImageColor3 = if tier > 1 then tierColor(tier) else colorFor(tostring(reward.kind))
+			tile.ImageColor3 = Rolls.itemColor(reward)
+				or if tier > 1 then tierColor(tier) else colorFor(tostring(reward.kind))
 		end
 		local icon = tile:FindFirstChild("icon")
 		if icon and icon:IsA("ImageLabel") then
@@ -1368,8 +1362,28 @@ function Rolls.paintReward(sourceId: string): (GuiObject, any) -> ()
 	end
 end
 
+-- Every pictured item of a kind, as reel fillers.
+function Rolls.allOfKind(kind: string): { any }
+	local list: { any } = {}
+	if kind == "Weapon" then
+		for _, id in WeaponConfig.Order do
+			table.insert(list, { kind = kind, id = id })
+		end
+	elseif kind == "Skin" then
+		for _, skin in SkinConfig.Skins do
+			table.insert(list, { kind = kind, id = skin.id })
+		end
+	elseif kind == "Explosion" then
+		for _, explosion in ExplosionConfig.Explosions do
+			table.insert(list, { kind = kind, id = explosion.id })
+		end
+	end
+	return list
+end
+
 -- What a crate's reels show between the prizes: everything it can drop that has a picture (none for an opener with
--- no drop table, which then isn't rolled).
+-- no drop table, which then isn't rolled). A guide crate holds just its one scripted prize, so a pool that small is
+-- padded with every item of its kinds: a reel of the same thing over and over gives the script away.
 function Rolls.crateFillers(sourceId: string): { any }
 	local crate = CrateConfig.Crates[sourceId] or CrateConfig.Items[sourceId]
 	local drops = if crate then (crate :: any).drops else nil
@@ -1378,6 +1392,19 @@ function Rolls.crateFillers(sourceId: string): { any }
 		local filler = { kind = drop.kind, id = drop.id, amount = drop.amount }
 		if iconFor(filler) ~= "" then
 			table.insert(pool, filler)
+		end
+	end
+	if #pool > 0 and #pool < ROLL.MIN_VARIETY then
+		local kinds: { [string]: boolean } = {}
+		for _, filler in pool do
+			kinds[filler.kind] = true
+		end
+		for kind in kinds do
+			for _, filler in Rolls.allOfKind(kind) do
+				if iconFor(filler) ~= "" then
+					table.insert(pool, filler)
+				end
+			end
 		end
 	end
 	return pool

@@ -9,7 +9,6 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
 
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
 
@@ -63,6 +62,10 @@ local ITEMS = {
 	{ kind = "cmd", text = "🎁  Crates ON (allowed)",     cmd = "/lootbox on",   color = GREEN },
 	{ kind = "cmd", text = "🚫  Crates OFF (restricted)", cmd = "/lootbox off",  color = RED },
 	{ kind = "cmd", text = "🌐  Crates AUTO (policy)",    cmd = "/lootbox auto", color = BLUE },
+
+	{ kind = "header", text = "WIN STREAK" },
+	{ kind = "cmd", text = "🔥  Lose A 7 Streak",      cmd = "/streaklost 7",       color = ORANGE },
+	{ kind = "cmd", text = "♻  Lose + Reset Prices",   cmd = "/streaklost 7 reset", color = ORANGE },
 
 	{ kind = "header", text = "DAILY REWARDS" },
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
@@ -133,10 +136,6 @@ local function build(playerGui: Instance)
 	end
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(dock)
 	dock()
-	-- A full-screen panel uses the top bar's band; RightShift still opens the admin panel there.
-	LobbyPanels.Changed:Connect(function(name: string?)
-		toggle.Visible = not LobbyPanels.IsFullScreen(name)
-	end)
 
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.new(1, -16, 0, 28)

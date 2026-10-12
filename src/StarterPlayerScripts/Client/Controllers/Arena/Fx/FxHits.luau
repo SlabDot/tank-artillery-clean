@@ -46,6 +46,13 @@ function FxHits.Read(hits: any, x: number, y: number): ({ HitRow }, { [number]: 
 	return rows, hitIds, direct
 end
 
+-- The perfect-shot moment on a tank, for previewing it (the admin /perfect command).
+function FxHits.PreviewPerfect(spot: FxArena.TankSpot)
+	FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT, LABEL_Z), "Direct", true)
+	FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
+	FxLabels.Perfect(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z + 1))
+end
+
 function FxHits.CloseCalls(x: number, y: number, radius: number, hitIds: { [number]: boolean }): { FxArena.TankSpot }
 	local list = {}
 	for userId, spot in FxArena.tankSpots do
@@ -118,6 +125,9 @@ function FxHits.Feedback(
 		FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT + lift, LABEL_Z), kind, big)
 		if big then
 			FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
+		end
+		if direct then
+			FxLabels.Perfect(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z + 1))
 		end
 		if kind == "Kill" then
 			FxCamera.Flash()

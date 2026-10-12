@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local LevelConfig = require(ReplicatedStorage.Shared.Config.LevelConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -13,10 +14,13 @@ local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local LevelTrack = require(script.Parent:WaitForChild("LevelTrack"))
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local ClaimLevelReward = Packet("ClaimLevelReward")
 local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
+local ClaimVipReward = Packet("ClaimVipReward")
+local ClaimAllVipRewards = Packet("ClaimAllVipRewards")
 
 local PANEL_NAME = "LevelRewards"
 local GUI_NAME = "LobbyLevelRewards"
@@ -40,6 +44,8 @@ local BADGE_POP = 1.25
 local NEW_BADGE_POP = 1.6
 local CLAIM_SPACING = 0.3
 local CLAIM_SOUND_GAP = 0.25
+-- Owning VIP or the loot-box policy changing repaints the VIP row.
+local REPAINT_ATTRIBUTES = { "VipPerksActive", "PaidRandomAllowed", "ClubMember" }
 
 type RoadNode = { root: GuiObject, icon: ImageLabel?, level: TextLabel? }
 
@@ -110,9 +116,14 @@ local function currentLevel(): number
 	return (PlayerLevel.FromXp(xp()))
 end
 
--- Something reached is still waiting to be claimed.
+local function pendingCount(): number
+	local current = currentLevel()
+	return #LevelTrack.Pending(current) + #LevelTrack.VipPending(current)
+end
+
+-- Something reached is still waiting to be claimed, on either row.
 function LevelRewardsController:HasClaimable(): boolean
-	return #LevelTrack.Pending(currentLevel()) > 0
+	return pendingCount() > 0
 end
 
 -- The HUD plate's "!" and the panel's CLAIM ALL follow what is waiting; CLAIM ALL takes the hint line's spot.
@@ -181,9 +192,18 @@ local function bind(): boolean
 		all.Visible = false
 		connectButton(all, function()
 			Sfx.Play("UI_Pop")
-			sendClaim(function()
-				ClaimAllLevelRewards:Fire({})
-			end)
+			RewardFly.Claimed(all)
+			local current = currentLevel()
+			if #LevelTrack.Pending(current) > 0 then
+				sendClaim(function()
+					ClaimAllLevelRewards:Fire({})
+				end)
+			end
+			if #LevelTrack.VipPending(current) > 0 then
+				sendClaim(function()
+					ClaimAllVipRewards:Fire({})
+				end)
+			end
 		end)
 	end
 	return true
@@ -371,30 +391,20 @@ function LevelRewardsController:Start()
 	bindOpeners()
 	bindHud()
 	ClientReady.BindPlayerData(function(data: Folder)
-		task.spawn(function()
-			local folder = data:WaitForChild("ClaimedLevelRewards", 10)
-			if not folder then
-				return
+		local function changed()
+			local pending = pendingCount()
+			-- CLAIM ALL lands as one mark per level in the same moment: one sound for the lot.
+			if self:IsOpen() and pending < shownPending and os.clock() - claimSoundAt > CLAIM_SOUND_GAP then
+				claimSoundAt = os.clock()
+				Sfx.Play("Claim")
 			end
-			LevelTrack.SetClaims(folder, function(level: number)
-				Sfx.Play("UI_Pop")
-				sendClaim(function()
-					ClaimLevelReward:Fire({ level = level })
-				end)
-			end)
-			local function changed()
-				local pending = #LevelTrack.Pending(currentLevel())
-				-- CLAIM ALL lands as one mark per level in the same moment: one sound for the lot.
-				if self:IsOpen() and pending < shownPending and os.clock() - claimSoundAt > CLAIM_SOUND_GAP then
-					claimSoundAt = os.clock()
-					Sfx.Play("Claim")
-				end
-				shownPending = pending
-				paintClaims()
-				if self:IsOpen() then
-					LevelTrack.Refresh(xp())
-				end
+			shownPending = pending
+			paintClaims()
+			if self:IsOpen() then
+				LevelTrack.Refresh(xp())
 			end
+		end
+		local function watch(folder: Instance)
 			janitor:Add(folder.ChildAdded:Connect(function(mark)
 				if mark:IsA("BoolValue") then
 					janitor:Add(mark.Changed:Connect(changed), "Disconnect")
@@ -406,6 +416,41 @@ function LevelRewardsController:Start()
 					janitor:Add(mark.Changed:Connect(changed), "Disconnect")
 				end
 			end
+		end
+		task.spawn(function()
+			local folder = data:WaitForChild("ClaimedVipRewards", 10)
+			if not folder then
+				return
+			end
+			LevelTrack.SetVipClaims(folder, function(level: number)
+				Sfx.Play("UI_Pop")
+				sendClaim(function()
+					ClaimVipReward:Fire({ level = level })
+				end)
+			end, function()
+				local vip = Loader.VipPanelController
+				if vip then
+					vip:Show()
+				end
+			end)
+			watch(folder)
+			for _, name in REPAINT_ATTRIBUTES do
+				janitor:Add(Players.LocalPlayer:GetAttributeChangedSignal(name):Connect(changed), "Disconnect")
+			end
+			changed()
+		end)
+		task.spawn(function()
+			local folder = data:WaitForChild("ClaimedLevelRewards", 10)
+			if not folder then
+				return
+			end
+			LevelTrack.SetClaims(folder, function(level: number)
+				Sfx.Play("UI_Pop")
+				sendClaim(function()
+					ClaimLevelReward:Fire({ level = level })
+				end)
+			end)
+			watch(folder)
 			changed()
 		end)
 		local found = data:WaitForChild("Xp", 10)
@@ -416,7 +461,7 @@ function LevelRewardsController:Start()
 		paintHud()
 		janitor:Add(found.Changed:Connect(function()
 			paintHud(true)
-			shownPending = #LevelTrack.Pending(currentLevel())
+			shownPending = pendingCount()
 			paintClaims()
 			if self:IsOpen() then
 				LevelTrack.Paint(found.Value, false)

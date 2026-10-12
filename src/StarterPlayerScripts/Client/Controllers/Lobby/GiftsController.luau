@@ -9,6 +9,7 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
@@ -332,6 +333,7 @@ local function bindGift(background: Instance, index: number): Gift?
 		local data = status
 		if data and tonumber(data.index) == index and (data.canClaim == true or secondsLeft() <= 0) then
 			ClaimPlaytimeReward:Fire({})
+			RewardFly.Claimed(card)
 		end
 	end
 	for _, target in { button, hit } do

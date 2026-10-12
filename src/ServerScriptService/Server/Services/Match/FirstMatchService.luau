@@ -57,6 +57,8 @@ local guideAt: { [Player]: number } = {}
 local lastRematch: { [Player]: number } = {}
 -- Set while a reported guide step is being carried out, which can yield before the step moves on.
 local finishing: { [Player]: boolean } = {}
+-- The step a client reports to skip the rest of the tutorial.
+local SKIP_STEP = "Skip"
 -- Guide changes held until their match closes, so no guide step (or its crate reveal) starts on the result screen.
 local afterMatch: { [number]: { () -> () } } = {}
 
@@ -141,6 +143,13 @@ local function refreshGuide(player: Player)
 	end
 	local index = if forced() then guideAt[player] or 1 else guideIndexFor(player)
 	setGuideIndex(player, nextApplicable(player, index))
+end
+
+-- Ends the tutorial for good: progress moves past the guide's last step, so no server shows it again.
+local function skipGuide(player: Player)
+	funnel(player, GUIDE_STEPS[FirstMatchConfig.LobbyFlow[#FirstMatchConfig.LobbyFlow]])
+	guideAt[player] = #FirstMatchConfig.LobbyFlow + 1
+	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
 end
 
 local function advanceGuide(player: Player)
@@ -385,6 +394,10 @@ function FirstMatchService:Start()
 	TutorialStep.OnServerEvent:Connect(function(player: Player, data: any)
 		local name = if type(data) == "table" then data.step else nil
 		if type(name) ~= "string" then
+			return
+		end
+		if name == SKIP_STEP then
+			skipGuide(player)
 			return
 		end
 		local hint = HINT_STEPS[name]

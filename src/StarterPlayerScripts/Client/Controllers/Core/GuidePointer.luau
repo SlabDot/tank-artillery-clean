@@ -52,6 +52,31 @@ function GuidePointer.ClampX(x: number, width: number, screen: ScreenGui, safe: 
 	return math.clamp(x, left + width / 2, math.max(left + width / 2, right - width / 2))
 end
 
+-- Whether `object` can really be seen: it and every frame above it visible, its ScreenGui enabled, and it on
+-- screen. A button inside a closed panel, or one slid off screen with its HUD, must never be pointed at.
+function GuidePointer.Shown(object: GuiObject): boolean
+	if object.AbsoluteSize.X <= 0 or object.AbsoluteSize.Y <= 0 then
+		return false
+	end
+	local node: Instance? = object
+	while node do
+		if node:IsA("GuiObject") then
+			if not node.Visible then
+				return false
+			end
+		elseif node:IsA("LayerCollector") then
+			if not node.Enabled then
+				return false
+			end
+			local view = node.AbsoluteSize
+			local at, size = object.AbsolutePosition, object.AbsoluteSize
+			return at.X + size.X > 0 and at.Y + size.Y > -60 and at.X < view.X and at.Y < view.Y
+		end
+		node = node.Parent
+	end
+	return false
+end
+
 local function setDim(pointer: Pointer, on: boolean)
 	if pointer.dimmed == on then
 		return
@@ -96,7 +121,7 @@ local function step(pointer: Pointer)
 	local size: Vector2
 	if typeof(target) == "Instance" then
 		local object = target :: GuiObject
-		if not object.Parent or not object.Visible or object.AbsoluteSize.X <= 0 then
+		if not object.Parent or not GuidePointer.Shown(object) then
 			hide(pointer)
 			return
 		end

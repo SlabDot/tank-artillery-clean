@@ -14,6 +14,8 @@ GameConfig.Payouts = {
 	} :: { { turns: number, medals: number } },
 	-- Medals on top for the winner, or for every player on the winning team.
 	WinBonus = 4,
+	-- Roblox Premium members' match Medals are multiplied by this, on top of every other boost.
+	PremiumMultiplier = 1.1,
 	-- A player who left or was dropped keeps only this fraction of what they earned.
 	LeftMultiplier = 0.25,
 }

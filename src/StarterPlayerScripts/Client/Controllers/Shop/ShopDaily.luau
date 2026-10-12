@@ -1,10 +1,13 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.SubscriptionConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ShopKit = require(script.Parent:WaitForChild("ShopKit"))
 
@@ -139,6 +142,10 @@ function ShopDaily.Bind(state: State)
 			local status = state.daily
 			if status and status.canClaim and status.day == index then
 				ClaimDailyReward:Fire({})
+				RewardFly.Claimed(card)
+				if Players.LocalPlayer:GetAttribute("ClubMember") ~= true then
+					RewardFly.ClubNudge(card, `+{SubscriptionConfig.DailyMedals} WITH TANK CLUB`)
+				end
 			end
 		end)
 	end

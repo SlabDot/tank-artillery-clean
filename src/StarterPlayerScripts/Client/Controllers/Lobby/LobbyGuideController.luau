@@ -18,6 +18,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local GuideSkip = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideSkip"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
@@ -34,6 +35,8 @@ local ROOT_NAME = "Hint"
 local HUD_GUI = "LobbyHud"
 local HUD_ROOT = "HUD_3"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+-- Reported to end the whole tutorial (FirstMatchService).
+local SKIP_STEP = "Skip"
 local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
@@ -75,6 +78,7 @@ local player = Players.LocalPlayer
 local parts: Parts? = nil
 local pointer: GuidePointer.Pointer? = nil
 local hand: GuideHand.Hand? = nil
+local skip: GuideSkip.Skip? = nil
 local guide = Janitor.new()
 -- What one step listens to, dropped when the step ends or the guide is cut off mid-step.
 local stepJanitor = Janitor.new()
@@ -178,6 +182,9 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	end
 	if hint and gamepad and target and typeof(target) == "Instance" then
 		Loader.GamepadController:Offer(target :: GuiObject)
+	end
+	if skip then
+		GuideSkip.Show(skip, hint ~= nil)
 	end
 	if not hint then
 		view.root.Visible = false
@@ -537,6 +544,12 @@ local function bind(): boolean
 	}
 	pointer = if gui:IsA("ScreenGui") then GuidePointer.Bind(gui) else nil
 	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
+	skip = if gui:IsA("ScreenGui")
+		then GuideSkip.Bind(gui, function()
+			TutorialStep:Fire({ step = SKIP_STEP })
+			finish()
+		end)
+		else nil
 	RunService.RenderStepped:Connect(place)
 	return true
 end

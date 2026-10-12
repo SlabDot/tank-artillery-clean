@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
@@ -17,6 +18,8 @@ local PromptProduct = Packet("PromptProduct")
 local PromptGamepass = Packet("PromptGamepass")
 
 local BUNDLE_SLOTS = 6
+-- When the limited Starter Pack offer ends (0 once it is over or bought), set by MonetizationService.
+local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
 
 type State = ShopKit.State
 -- icon is an image id, or an `Icon_<key>` attribute name on the card's `rewards` row.
@@ -121,8 +124,14 @@ function ShopOffers.PaintGamepasses(state: State)
 	if cards[1] then
 		local owned = ownsPass(vip.DataKey)
 		local selling = vip.Id > 0 and not owned
+		-- The VIP panel shows everything the pass gives before the prompt, when it is there.
 		local buy = function()
-			PromptGamepass:Fire({ key = "VIP" })
+			local panel = Loader.VipPanelController
+			if panel and panel.Show then
+				panel:Show()
+			else
+				PromptGamepass:Fire({ key = "VIP" })
+			end
 		end
 		local price = if owned then "OWNED" else Format.Comma(vip.Robux)
 		local rewards: { OfferReward } = {
@@ -134,7 +143,19 @@ function ShopOffers.PaintGamepasses(state: State)
 		CardKit.SkinIcon(child(cards[1], "offer_art"), vip.Skin)
 	end
 	local starter = PremiumShopConfig.Products.StarterPack
-	if cards[2] and starter then
+	local player = Players.LocalPlayer
+	local function starterOpen(): boolean
+		local endsAt = player:GetAttribute(STARTER_ATTRIBUTE)
+		return type(endsAt) == "number" and endsAt > os.time()
+	end
+	if cards[2] then
+		local card = cards[2]
+		card.Visible = starter ~= nil and starterOpen()
+		state.cards:Add(player:GetAttributeChangedSignal(STARTER_ATTRIBUTE):Connect(function()
+			card.Visible = starter ~= nil and starterOpen()
+		end), "Disconnect")
+	end
+	if cards[2] and starter and cards[2].Visible then
 		local rewards: { OfferReward } = { { icon = "Medals", label = "Medals!", count = Format.Comma(starter.Grant.Medals) } }
 		for key, count in starter.Grant.Items do
 			local itemId = tostring(key)

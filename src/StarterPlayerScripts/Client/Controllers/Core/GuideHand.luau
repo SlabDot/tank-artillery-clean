@@ -53,7 +53,7 @@ local function resolve(point: Point, screen: ScreenGui): Vector2?
 		return (point :: () -> Vector2?)()
 	end
 	local object = point :: GuiObject
-	if not object.Parent or not object.Visible or object.AbsoluteSize.X <= 0 then
+	if not object.Parent or not GuidePointer.Shown(object) then
 		return nil
 	end
 	return GuidePointer.ToScreen(object, screen) + object.AbsoluteSize / 2

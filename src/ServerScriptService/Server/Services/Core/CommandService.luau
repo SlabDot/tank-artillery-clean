@@ -22,6 +22,7 @@ local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
 -- Player.Chatted does not fire server-side. A client controller relays "/" chat.
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
+local AdminPreviewPacket = Packet("AdminPreview", Packet.Any)
 
 local ADMINS = GameConfig.Admins or {}
 
@@ -52,7 +53,7 @@ end
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
-	.. "/lootbox on|off|auto [name]"
+	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -436,6 +437,20 @@ handlers["lootbox"] = function(player, args)
 	RandomItemPolicy.SetOverride(target, forced)
 	local allowed = RandomItemPolicy.IsAllowed(target)
 	reply(player, `{target.Name}: loot boxes {mode} ({if allowed then "crates shown" else "crate-free shop"})`, "success")
+end
+
+-- Opens the Streak Save popup as if an `n` streak (default 7) was just lost; "reset" also clears today's price steps.
+handlers["streaklost"] = function(player, args)
+	local lost = math.floor(tonumber(args[1]) or 7)
+	local reset = string.lower(args[2] or args[1] or "") == "reset"
+	Loader.WinStreakService:SimulateLoss(player, lost, reset)
+	reply(player, `Streak Save offered for a {lost} streak{if reset then " (prices reset)" else ""}`, "success")
+end
+
+-- Plays the perfect-shot crosshair in the admin's own match, to see how it looks.
+handlers["perfect"] = function(player)
+	AdminPreviewPacket:FireClient(player, { kind = "perfect" })
+	reply(player, "Perfect shot preview", "success")
 end
 
 handlers["reset"] = doReset

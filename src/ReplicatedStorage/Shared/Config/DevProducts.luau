@@ -13,6 +13,10 @@ DevProducts.Pending = {
 	WeaponUpgrade3 = 3717822841,
 	WeaponUpgrade4 = 3717822846,
 	StreakSave = 3717822853,
+	StreakSave29 = 3718060748,
+	StreakSave49 = 3718060732,
+	StreakSave79 = 3718060733,
+	StreakSave149 = 3718060735,
 	CurrencyBoost2x = 3717822857,
 	CurrencyBoost4x = 3717822860,
 	CurrencyBoost6x = 3717822861,
@@ -49,6 +53,8 @@ DevProducts.Pending = {
 	ExplosionDragonHiccup = 3717865828,
 	ExplosionJackpotJamboree = 3717865830,
 	ExplosionRoyalCatastrophe = 3717865834,
+	DraftReroll = 3718061545,
+	DraftAllWeapons = 3718061550,
 } :: { [string]: number }
 
 -- Dashboard name by id, so a GetDeveloperProductsAsync dump can be diffed against source.
@@ -58,6 +64,10 @@ DevProducts.Names = {
 	[3717822841] = "WeaponUpgrade3",
 	[3717822846] = "WeaponUpgrade4",
 	[3717822853] = "StreakSave",
+	[3718060748] = "Streak Save I",
+	[3718060732] = "Streak Save II",
+	[3718060733] = "Streak Save III",
+	[3718060735] = "Streak Save V",
 	[3717822857] = "CurrencyBoost2x",
 	[3717822860] = "CurrencyBoost4x",
 	[3717822861] = "CurrencyBoost6x",
@@ -94,6 +104,8 @@ DevProducts.Names = {
 	[3717865828] = "ExplosionDragonHiccup",
 	[3717865830] = "ExplosionJackpotJamboree",
 	[3717865834] = "ExplosionRoyalCatastrophe",
+	[3718061545] = "DraftReroll",
+	[3718061550] = "DraftAllWeapons",
 } :: { [number]: string }
 
 function DevProducts.IsOurs(id: number?): boolean

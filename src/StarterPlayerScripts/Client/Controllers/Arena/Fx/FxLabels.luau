@@ -19,6 +19,18 @@ local SETTLE_SECONDS = 0.15
 local LINGER_SECONDS = 0.4
 local QUAD = Enum.EasingStyle.Quad
 local OUT = Enum.EasingDirection.Out
+-- The perfect-shot crosshair (Assets/PerfectShot): the ring closes in from big and turned, the lock snaps on with a
+-- flash bursting off it, holds, then fades.
+local PERFECT_TEMPLATE = "PerfectShot"
+local PERFECT_FROM = 2.4
+local PERFECT_TURN = 60
+local PERFECT_CLOSE = 0.22
+local PERFECT_SNAP = 1.18
+local PERFECT_SNAP_SECONDS = 0.14
+local PERFECT_FLASH = 1.9
+local PERFECT_FLASH_SECONDS = 0.35
+local PERFECT_HOLD = 0.55
+local PERFECT_FADE = 0.3
 
 export type Ring = {
 	from: number,
@@ -182,6 +194,57 @@ local function starRays(billboard: BillboardGui)
 		local fade = { BackgroundTransparency = 1 }
 		FxArena.Tween(ray, STAR_BURST.Seconds, fade, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
 	end
+end
+
+function FxLabels.Perfect(position: Vector3)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local template = assets and assets:FindFirstChild(PERFECT_TEMPLATE)
+	if not template or not template:IsA("BillboardGui") then
+		return
+	end
+	local lifetime = PERFECT_CLOSE + PERFECT_SNAP_SECONDS + PERFECT_HOLD + PERFECT_FADE
+	local anchor = anchorAt(position, lifetime + 0.1)
+	if not anchor then
+		return
+	end
+	local billboard = template:Clone()
+	local fit = ScreenFit.Scale()
+	billboard.Size = UDim2.fromOffset(template.Size.X.Offset * fit, template.Size.Y.Offset * fit)
+	billboard.Adornee = anchor
+	local ring = billboard:FindFirstChild("ring") :: ImageLabel?
+	local lock = billboard:FindFirstChild("lock") :: ImageLabel?
+	local flash = billboard:FindFirstChild("flash") :: ImageLabel?
+	if not ring or not lock or not flash then
+		billboard:Destroy()
+		return
+	end
+	local ringScale = ring:FindFirstChildOfClass("UIScale") :: UIScale
+	local lockScale = lock:FindFirstChildOfClass("UIScale") :: UIScale
+	local flashScale = flash:FindFirstChildOfClass("UIScale") :: UIScale
+	ringScale.Scale = PERFECT_FROM
+	ring.Rotation = PERFECT_TURN
+	ring.ImageTransparency = 1
+	billboard.Parent = anchor
+	FxArena.Tween(ringScale, PERFECT_CLOSE, { Scale = 1 }, Enum.EasingStyle.Quart)
+	FxArena.Tween(ring, PERFECT_CLOSE, { Rotation = 0, ImageTransparency = 0 }, Enum.EasingStyle.Quart)
+	task.delay(PERFECT_CLOSE, function()
+		if not billboard.Parent then
+			return
+		end
+		ring.ImageTransparency = 1
+		lock.ImageTransparency = 0
+		lockScale.Scale = PERFECT_SNAP
+		FxArena.Tween(lockScale, PERFECT_SNAP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		flash.ImageTransparency = 0
+		flashScale.Scale = 1
+		FxArena.Tween(flashScale, PERFECT_FLASH_SECONDS, { Scale = PERFECT_FLASH }, QUAD)
+		FxArena.Tween(flash, PERFECT_FLASH_SECONDS, { ImageTransparency = 1 }, QUAD)
+		local fadeAt = PERFECT_SNAP_SECONDS + PERFECT_HOLD
+		FxArena.Tween(lock, PERFECT_FADE, { ImageTransparency = 1 }, QUAD, Enum.EasingDirection.In, fadeAt)
+		task.delay(fadeAt + PERFECT_FADE, function()
+			billboard:Destroy()
+		end)
+	end)
 end
 
 function FxLabels.StarBurst(position: Vector3)

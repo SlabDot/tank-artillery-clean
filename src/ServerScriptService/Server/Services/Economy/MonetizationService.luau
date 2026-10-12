@@ -239,8 +239,11 @@ function MonetizationService:_grantPassRewards(player: Player)
 	end
 end
 
+-- The "item" products are the permanent boost tiers; BoostService applies one (only the next tier, else a refund).
 function MonetizationService:_grantItem(player: Player, itemId: string): boolean
-	return false
+	local pid = (PremiumConfig.ItemProducts or {})[itemId]
+	local BoostService = self.BoostService or Loader.BoostService
+	return pid ~= nil and pid > 0 and BoostService ~= nil and BoostService:GrantByProductId(player, pid)
 end
 
 local function findSkinByProduct(productKey: string): (string?, SkinProduct?)

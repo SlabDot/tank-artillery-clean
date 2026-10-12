@@ -144,7 +144,7 @@ StageConfig.DailyPrizes = {
 	{ kind = "Item", id = "CardboardCrate" },
 	{ kind = "Medals", amount = 30 },
 	{ kind = "Item", id = "WeaponCrate" },
-	{ kind = "Item", id = "WeaponCrate" },
+	{ kind = "Item", id = "PurplePack" },
 } :: { Prize }
 StageConfig.DailyPrizeNoRandomMedals = 30
 StageConfig.DailySkipRobux = 15

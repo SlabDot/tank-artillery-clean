@@ -4,7 +4,17 @@
 -- `health` of your tank's health and within `turns` of your own turns. Campaign pays `firstClear` once per stage.
 
 export type Skill = "Easy" | "Normal" | "Hard" | "Boss"
-export type BotSpec = { name: string, level: number, skill: Skill, health: number?, skinId: string? }
+-- A bot's look, skin and explosion are rolled like a queue bot's; `skinId`, `explosionId` and `weapons` (added to
+-- what its level unlocks) pin them instead, for a boss's signature tank and arsenal.
+export type BotSpec = {
+	name: string,
+	level: number,
+	skill: Skill,
+	health: number?,
+	skinId: string?,
+	explosionId: string?,
+	weapons: { string }?,
+}
 export type Stage = {
 	id: string,
 	name: string,
@@ -31,10 +41,10 @@ StageConfig.CampaignOpen = false
 
 -- How a bot of each skill plays (BotService's tuning; Normal is BotConfig's own hand).
 StageConfig.Skills = {
-	Easy = { ThinkSeconds = 2.2, AngleJitter = 7, PowerJitter = 9, SpecialChance = 0.1 },
-	Normal = { ThinkSeconds = 1.8, AngleJitter = 4, PowerJitter = 5, SpecialChance = 0.25 },
-	Hard = { ThinkSeconds = 1.4, AngleJitter = 2, PowerJitter = 3, SpecialChance = 0.4 },
-	Boss = { ThinkSeconds = 1.6, AngleJitter = 2.5, PowerJitter = 3.5, SpecialChance = 0.6 },
+	Easy = { ThinkSeconds = 2.2, AngleJitter = 7, PowerJitter = 9, SpecialChance = 0.3 },
+	Normal = { ThinkSeconds = 1.8, AngleJitter = 4, PowerJitter = 5, SpecialChance = 0.45 },
+	Hard = { ThinkSeconds = 1.4, AngleJitter = 2, PowerJitter = 3, SpecialChance = 0.55 },
+	Boss = { ThinkSeconds = 1.6, AngleJitter = 2.5, PowerJitter = 3.5, SpecialChance = 0.7 },
 }
 
 StageConfig.Chapters = {
@@ -92,7 +102,17 @@ StageConfig.Chapters = {
 				blurb = "BOSS: a tank with triple health",
 				map = "Sunny Meadow",
 				mode = "Duel",
-				bots = { { name = "Big Bertha", level = 12, skill = "Boss", health = 300 } },
+				bots = {
+					{
+						name = "Big Bertha",
+						level = 12,
+						skill = "Boss",
+						health = 300,
+						skinId = "Arcade",
+						explosionId = "GalaxyGulp",
+						weapons = { "BunkerBuster", "SteelStampede" },
+					},
+				},
 				stars = { health = 0.3, turns = 14 },
 				firstClear = 100,
 				boss = true,
@@ -116,7 +136,7 @@ StageConfig.DailyPrizes = {
 	{ kind = "Item", id = "CardboardCrate" },
 	{ kind = "Medals", amount = 30 },
 	{ kind = "Item", id = "WeaponCrate" },
-	{ kind = "Item", id = "ExplosionCrate" },
+	{ kind = "Item", id = "WeaponCrate" },
 } :: { Prize }
 StageConfig.DailyPrizeNoRandomMedals = 30
 StageConfig.DailySkipRobux = 15
@@ -127,7 +147,7 @@ StageConfig.Daily = {
 		blurb = "No wind at all, one sharp shooter",
 		map = "Moon Pop",
 		mode = "Duel",
-		bots = { { name = "Deadeye", level = 10, skill = "Hard" } },
+		bots = { { name = "Deadeye", level = 10, skill = "Hard", weapons = { "UnicornDart" } } },
 		wind = 0,
 		stars = { health = 0.5, turns = 8 },
 	},
@@ -160,7 +180,7 @@ StageConfig.Daily = {
 		blurb = "Triple wind: read it or miss",
 		map = "Tropical Tumble",
 		mode = "Duel",
-		bots = { { name = "Cyclone", level = 8, skill = "Normal" } },
+		bots = { { name = "Cyclone", level = 8, skill = "Normal", weapons = { "WarthogRun" } } },
 		wind = 3,
 		stars = { health = 0.5, turns = 10 },
 	},
@@ -180,7 +200,17 @@ StageConfig.Daily = {
 		blurb = "A boss tank with extra health",
 		map = "Dino Dig",
 		mode = "Duel",
-		bots = { { name = "T-Wrecks", level = 14, skill = "Boss", health = 260 } },
+		bots = {
+			{
+				name = "T-Wrecks",
+				level = 14,
+				skill = "Boss",
+				health = 260,
+				skinId = "Dragon",
+				explosionId = "DragonHiccup",
+				weapons = { "Doomsday", "DirtShark" },
+			},
+		},
 		stars = { health = 0.3, turns = 14 },
 		boss = true,
 	},

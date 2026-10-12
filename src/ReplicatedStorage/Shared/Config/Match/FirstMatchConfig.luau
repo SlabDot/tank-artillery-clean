@@ -125,7 +125,7 @@ FirstMatchConfig.LobbyHints = {
 	Upgrade = { title = "UPGRADE IT!", keys = "Click UPGRADE", touch = "Tap UPGRADE", pad = "Press A on UPGRADE" },
 	Complete = { title = "TRAINING DONE!", keys = "Here's your prize" },
 	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
-	Buy = { title = "GET A SKIN!", keys = "Click 50", touch = "Tap 50", pad = "Press A on 50" },
+	Buy = { title = "GET A SKIN!", keys = "Click 150", touch = "Tap 150", pad = "Press A on 150" },
 	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
 	Invite = { title = "PLAY WITH FRIENDS!", keys = "Click INVITE", touch = "Tap INVITE", pad = "Press A on INVITE" },
 	InviteParty = { title = "INVITE A FRIEND", keys = "Close it to carry on", pad = "Press B to carry on" },

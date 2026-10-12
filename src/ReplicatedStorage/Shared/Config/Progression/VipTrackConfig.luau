@@ -1,19 +1,21 @@
 --!strict
 -- The VIP track: a gold reward on every level of the level road, claimable by VIP owners (the gamepass) up to the
 -- level they have reached, Pass Royale style. Every level pays Medals; every ItemEvery-th level an item from
--- CrateConfig.Items instead, cycling through ItemCycle; Milestones override single levels, and can be a skin or a
--- weapon (paid as DuplicateMedals when already owned). VIP is bought with Robux, so the items (all random) count as
--- paid random items: an account that may not buy those gets NoRandomMedals instead.
+-- CrateConfig.Items instead, cycling through ItemCycle; Milestones override single levels, and can be a skin, a
+-- weapon or an explosion (paid as DuplicateMedals when already owned). VIP is bought with Robux, so the items (all
+-- random) count as paid random items: an account that may not buy those gets NoRandomMedals instead.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
 local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 
 export type Reward = {
-	-- "Medals", "Item" (CrateConfig.Items id in `id`), "Skin" (SkinConfig id) or "Weapon" (WeaponConfig id).
+	-- "Medals", "Item" (CrateConfig.Items id in `id`), "Skin" (SkinConfig id), "Weapon" (WeaponConfig id) or
+	-- "Explosion" (ExplosionConfig id).
 	kind: string,
 	id: string?,
 	amount: number,
@@ -28,27 +30,35 @@ VipTrackConfig.Medals = { Base = 10, PerStep = 5, StepLevels = 5 }
 VipTrackConfig.ItemEvery = 5
 VipTrackConfig.ItemCycle = { "PickCard", "WheelSpin", "CoinGacha", "SkinTicket" }
 
--- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux) and two War weapons; Garden and Bumper
--- left the free row for these spots.
+-- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux), effects and two War weapons. Garden and
+-- Bumper left the free row for these spots, and so did Burger, the Skin Tickets, Petal Pop, Party Poof and two of the
+-- Robux effects (Galaxy Gulp, Jackpot Jamboree); the free row keeps its weapons, fuel and Weapon Crates.
 VipTrackConfig.Milestones = {
 	[8] = { kind = "Skin", id = "Wooden", amount = 1 },
 	[18] = { kind = "Skin", id = "Pencil", amount = 1 },
+	[22] = { kind = "Explosion", id = "PetalPop", amount = 1 },
 	[25] = { kind = "Medals", amount = 500 },
 	[26] = { kind = "Skin", id = "Garden", amount = 1 },
+	[33] = { kind = "Item", id = "SkinTicket", amount = 1 },
 	[38] = { kind = "Skin", id = "Snow", amount = 1 },
 	[45] = { kind = "Skin", id = "Balloon", amount = 1 },
+	[46] = { kind = "Explosion", id = "PartyPoof", amount = 1 },
 	[50] = { kind = "Item", id = "SkinTicket", amount = 3 },
+	[52] = { kind = "Skin", id = "Burger", amount = 1 },
+	[58] = { kind = "Explosion", id = "GalaxyGulp", amount = 1 },
 	[60] = { kind = "Weapon", id = "WarthogRun", amount = 1 },
 	[70] = { kind = "Skin", id = "Roadwork", amount = 1 },
 	[75] = { kind = "Medals", amount = 1500 },
+	[77] = { kind = "Item", id = "SkinTicket", amount = 1 },
 	[85] = { kind = "Weapon", id = "SteelStampede", amount = 1 },
+	[88] = { kind = "Explosion", id = "JackpotJamboree", amount = 1 },
 	[90] = { kind = "Skin", id = "Bumper", amount = 1 },
 	[95] = { kind = "Skin", id = "Pixel", amount = 1 },
 	[100] = { kind = "Medals", amount = 5000 },
 } :: { [number]: { kind: string, id: string?, amount: number } }
 
 -- Medals paid instead of a skin or weapon reward the player already owns.
-VipTrackConfig.DuplicateMedals = { Skin = 150, PaidSkin = 600, Weapon = 600 }
+VipTrackConfig.DuplicateMedals = { Skin = 150, PaidSkin = 600, Weapon = 600, Explosion = 150, PaidExplosion = 600 }
 
 -- Medals paid instead of each random item, for accounts that may not buy paid random items.
 VipTrackConfig.NoRandomMedals = {
@@ -74,6 +84,9 @@ local function describe(kind: string, id: string?, amount: number): Reward
 	elseif kind == "Weapon" and id then
 		local weapon = WeaponConfig.Weapons[id]
 		return { kind = kind, id = id, amount = 1, text = if weapon then weapon.name else id }
+	elseif kind == "Explosion" and id then
+		local explosion = ExplosionConfig.Get(id)
+		return { kind = kind, id = id, amount = 1, text = `{if explosion then explosion.name else id} effect` }
 	end
 	return { kind = "Medals", amount = amount, text = `{amount} Medals` }
 end
@@ -97,7 +110,7 @@ function VipTrackConfig.RewardAt(level: number, randomAllowed: boolean): Reward?
 	return describe(kind, id, amount)
 end
 
--- The reward as InventoryService grants (Medals and items; VipTrackService grants skins and weapons itself).
+-- The reward as InventoryService grants (Medals and items; VipTrackService grants skins, weapons and effects itself).
 function VipTrackConfig.Grants(reward: Reward): { RewardsConfig.Grant }
 	local grant: RewardsConfig.Grant = if reward.kind == "Item"
 		then { kind = "Item", id = reward.id, amount = reward.amount }

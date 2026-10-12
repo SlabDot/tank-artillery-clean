@@ -10,6 +10,7 @@ local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
 local TankModel = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
 
+local IN_MATCH_ATTRIBUTE = "InMatch"
 local SKIN_ATTRIBUTE = "SkinId"
 local VIEW_NAME = "PlayerTankView"
 local AIM_ANGLE = 35
@@ -191,6 +192,10 @@ end
 -- The marker is the tank's footprint: its bottom face is the ground and its length is the track length.
 -- The tank lives in Workspace, not the Lobby folder, so streaming the lobby out never deletes it.
 local function animate()
+	-- The lobby is out of sight behind the battlefield during a match.
+	if Players.LocalPlayer:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
+		return
+	end
 	local spot = marker
 	if spot and not spot.Parent then
 		spot = Maps.LobbyPlayerTank()

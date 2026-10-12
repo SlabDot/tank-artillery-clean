@@ -17,8 +17,13 @@ local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
 
 local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
+local DupeMeters = Packet("DupeMeters")
+local ClaimDupeMeter = Packet("ClaimDupeMeter")
+local Notify = Packet("Notify")
 
 local OPEN_GAP = 0.3
+-- There is no request packet, so the join-time push is repeated in case it lands before the client listens.
+local RESEND_DELAYS = { 3, 10 }
 local GRANTABLE: { [string]: boolean } =
 	{ Skin = true, Explosion = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
 
@@ -62,7 +67,32 @@ local function grantWeaponXp(player: Player, amount: number, rewards: { Reward }
 	return true
 end
 
-local function applyDrop(player: Player, drop: CrateConfig.Drop, rewards: { Reward }, source: string): boolean
+local function meterOf(player: Player, crateId: string): number
+	local value = Loader.DataManager:GetValue(player, `CrateDupeMeter.{crateId}`)
+	return if type(value) == "number" and value == value then math.max(0, math.floor(value)) else 0
+end
+
+local function fillMeter(player: Player, crateId: string?)
+	local goal = crateId and CrateConfig.DupeMeter[crateId]
+	if not crateId or not goal or meterOf(player, crateId) >= goal then
+		return
+	end
+	local DataManager = Loader.DataManager
+	if type(DataManager:GetValue(player, "CrateDupeMeter")) ~= "table" then
+		if DataManager:SetValue(player, "CrateDupeMeter", {}) == nil then
+			return
+		end
+	end
+	DataManager:SetValue(player, `CrateDupeMeter.{crateId}`, meterOf(player, crateId) + 1)
+end
+
+local function applyDrop(
+	player: Player,
+	drop: CrateConfig.Drop,
+	rewards: { Reward },
+	source: string,
+	meterCrate: string?
+): boolean
 	local Inventory = Loader.InventoryService
 	if drop.kind == "WeaponXp" then
 		return grantWeaponXp(player, drop.amount or 0, rewards)
@@ -82,6 +112,7 @@ local function applyDrop(player: Player, drop: CrateConfig.Drop, rewards: { Rewa
 			return true
 		end
 		local medals = drop.duplicateMedals or 0
+		fillMeter(player, meterCrate)
 		if medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
 			addReward(rewards, "Medals", drop.id, medals, true)
 		end
@@ -108,14 +139,20 @@ local function contentsDefined(drops: { CrateConfig.Drop }?): boolean
 	return true
 end
 
-local function rollDrops(player: Player, drops: { CrateConfig.Drop }, count: number, source: string): { Reward }
+local function rollDrops(
+	player: Player,
+	drops: { CrateConfig.Drop },
+	count: number,
+	source: string,
+	meterCrate: string?
+): { Reward }
 	local rewards: { Reward } = {}
 	local rolls: { Reward } = {}
 	for _ = 1, count do
 		local drop = CrateRoller.Pick(drops, dropWeight)
 		if drop then
 			local one: { Reward } = {}
-			applyDrop(player, drop, one, source)
+			applyDrop(player, drop, one, source, meterCrate)
 			for _, reward in one do
 				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
 				table.insert(rolls, table.clone(reward))
@@ -193,10 +230,14 @@ end
 -- Opens purchased crates at once. Never yields: MonetizationService calls it inside a receipt.
 function CrateService:OpenPaid(player: Player, crateId: string, count: number): { Reward }?
 	local crate = CrateConfig.Crates[crateId]
-	if not crate or not contentsDefined(crate.drops) or not PlayerProfile.IsLoaded(player) then
+	if not crate or not crate.enabled or not contentsDefined(crate.drops) or not PlayerProfile.IsLoaded(player) then
 		return nil
 	end
-	local rewards = rollDrops(player, crate.drops, count, `Crate:{crateId}`)
+	-- Checked again at grant time: a client can prompt a crate's product id without the shop's checks.
+	if not RandomItemPolicy.IsAllowed(player) then
+		return nil
+	end
+	local rewards = rollDrops(player, crate.drops, count, `Crate:{crateId}`, crateId)
 	log:Info("%s opened %d %s crate(s)", player.Name, count, crateId)
 	return rewards
 end
@@ -214,10 +255,57 @@ function CrateService:OpenWithMedals(player: Player, crateId: string, count: num
 	if not Loader.InventoryService:TakeMedals(player, pack.medals :: number, `CrateOpen:{crateId}`) then
 		return false, "NeedMedals"
 	end
-	local rewards = rollDrops(player, crate.drops, count, `MedalCrate:{crateId}`)
+	local rewards = rollDrops(player, crate.drops, count, `MedalCrate:{crateId}`, crateId)
 	log:Info("%s opened %d %s crate(s) for medals", player.Name, count, crateId)
 	self:SendResult(player, crateId, rewards, { count = count })
 	return true, nil
+end
+
+function CrateService:SendMeters(player: Player)
+	if not PlayerProfile.IsLoaded(player) then
+		return
+	end
+	local meters = {}
+	for crateId in CrateConfig.DupeMeter do
+		meters[crateId] = meterOf(player, crateId)
+	end
+	DupeMeters:FireClient(player, { meters = meters })
+end
+
+-- Spends a full meter on `itemId`, an item from that crate the player does not have yet.
+function CrateService:ClaimMeter(player: Player, crateId: string, itemId: string): string?
+	local crate = CrateConfig.Crates[crateId]
+	local goal = CrateConfig.DupeMeter[crateId]
+	if not crate or not goal or not PlayerProfile.IsLoaded(player) then
+		return "Unknown crate"
+	end
+	if meterOf(player, crateId) < goal then
+		return "The meter isn't full yet"
+	end
+	local pick: CrateConfig.Drop? = nil
+	for _, drop in crate.drops do
+		if drop.id == itemId then
+			pick = drop
+		end
+	end
+	if not pick or (pick.kind ~= "Skin" and pick.kind ~= "Explosion") then
+		return "Pick something from this crate"
+	end
+	if Loader.InventoryService:Owns(player, pick.kind, pick.id) then
+		return "You already have that"
+	end
+	-- The meter is emptied first so a failed grant can't be claimed twice.
+	if Loader.DataManager:SetValue(player, `CrateDupeMeter.{crateId}`, 0) == nil then
+		return "Try again"
+	end
+	if not Loader.InventoryService:GrantCosmetic(player, pick.kind, pick.id) then
+		Loader.DataManager:SetValue(player, `CrateDupeMeter.{crateId}`, goal)
+		return "Try again"
+	end
+	local rewards: { Reward } = { { kind = pick.kind, id = pick.id, amount = 1 } }
+	CrateResult:FireClient(player, { ok = true, crateId = crateId, rewards = rewards, rolls = rewards, meter = true })
+	GameEvents.CollectionChanged:Fire(player)
+	return nil
 end
 
 function CrateService:SendResult(player: Player, crateId: string, rewards: { Reward }, extra: { [string]: any }?)
@@ -227,6 +315,10 @@ function CrateService:SendResult(player: Player, crateId: string, rewards: { Rew
 		payload[key] = value
 	end
 	CrateResult:FireClient(player, payload)
+	if CrateConfig.DupeMeter[crateId] then
+		self:SendMeters(player)
+	end
+	GameEvents.CollectionChanged:Fire(player)
 	if crateId ~= CrateConfig.Starter.id then
 		GameEvents.CrateOpened:Fire(player, crateId)
 	end
@@ -295,6 +387,14 @@ function CrateService:Init() end
 
 function CrateService:Start()
 	PlayerProfile.OnLoaded(function(player: Player)
+		self:SendMeters(player)
+		for _, delay in RESEND_DELAYS do
+			task.delay(delay, function()
+				if player.Parent then
+					self:SendMeters(player)
+				end
+			end)
+		end
 		if not Loader.FirstMatchService:OwnsStarterRolls(player) then
 			self:ShowStarterRolls(player)
 		end
@@ -319,6 +419,21 @@ function CrateService:Start()
 		end
 		if not ok then
 			CrateResult:FireClient(player, { ok = false, crateId = data.crateId, rewards = {}, reason = reason })
+		end
+	end)
+	ClaimDupeMeter.OnServerEvent:Connect(function(player: Player, data: any)
+		if type(data) ~= "table" or type(data.crateId) ~= "string" or type(data.id) ~= "string" then
+			return
+		end
+		local now = os.clock()
+		if now - (lastOpen[player] or 0) < OPEN_GAP then
+			return
+		end
+		lastOpen[player] = now
+		local reason = self:ClaimMeter(player, data.crateId, data.id)
+		self:SendMeters(player)
+		if reason then
+			Notify:FireClient(player, { text = reason, kind = "error" })
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

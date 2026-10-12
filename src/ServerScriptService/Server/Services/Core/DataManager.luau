@@ -311,7 +311,7 @@ local function onPlayerAdded(player: Player)
 
 	-- Skipped under FakePurchases: re-querying Marketplace would re-grant the tester's real passes
 	-- right after an admin /reset, so the reset would look like it never cleared them.
-	local syncPasses = (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) ~= true
+	local syncPasses = not (RunService:IsStudio() and GameConfig.Monetization and GameConfig.Monetization.FakePurchases)
 	if syncPasses and PremiumConfig and PremiumConfig.GamePasses then
 		for passName, info in pairs(PremiumConfig.GamePasses) do
 			if info.Id and info.Id ~= 0 then

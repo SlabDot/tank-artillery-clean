@@ -6,6 +6,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
 local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
@@ -18,6 +19,7 @@ local ClaimLevelReward = Packet("ClaimLevelReward")
 local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
 
 local CLAIMED_KEY = "ClaimedLevelRewards"
+local CLAIM_ALL_GAP = 0.5
 
 export type Payout = {
 	-- Medals, the only currency.
@@ -267,7 +269,8 @@ function RewardService:Start()
 		-- No toast: the reveal and the coins flying to the counter already show the claim.
 		claimLevel(player, level)
 	end)
-	ClaimAllLevelRewards.OnServerEvent:Connect(function(player: Player)
+	-- Each claim-all walks every reached level, so a flood of them is cut off; one press claims everything anyway.
+	PacketGuard.connect(ClaimAllLevelRewards, "ClaimAllLevelRewards", CLAIM_ALL_GAP, function(player: Player)
 		claimAll(player)
 	end)
 

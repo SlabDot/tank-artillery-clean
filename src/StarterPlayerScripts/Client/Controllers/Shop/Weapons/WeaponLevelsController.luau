@@ -7,6 +7,7 @@ local Signal = require(ReplicatedStorage.Packages.Signal)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local Wallet = require(ReplicatedStorage.Shared.Util.Data.Wallet)
 
 local WeaponLevels = Packet("WeaponLevels")
 
@@ -15,7 +16,28 @@ WeaponLevelsController.Changed = Signal.new()
 
 local levels: { [string]: number } = {}
 local xp: { [string]: number } = {}
+local stars: { [string]: number } = {}
 local received = false
+
+-- Total XP a max-level weapon needs for its next star, or nil when it isn't max level or has every star.
+local function starGoal(id: string): number?
+	if (levels[id] or 1) < WeaponUpgradeConfig.MaxLevel then
+		return nil
+	end
+	local star = WeaponUpgradeConfig.Stars[(stars[id] or 0) + 1]
+	return if star then star.xp else nil
+end
+
+-- A weapon can level up, or ascend to its next star with the Medals for it.
+local function ready(id: string): boolean
+	local needed = WeaponLevel.XpForNext(levels[id] or 1)
+	if needed then
+		return (xp[id] or 0) >= needed
+	end
+	local goal = starGoal(id)
+	local star = WeaponUpgradeConfig.Stars[(stars[id] or 0) + 1]
+	return goal ~= nil and star ~= nil and (xp[id] or 0) >= goal and Wallet.Get() >= star.medals
+end
 
 function WeaponLevelsController:GetLevel(weaponId: string): number
 	return levels[weaponId] or 1
@@ -23,6 +45,14 @@ end
 
 function WeaponLevelsController:GetXp(weaponId: string): number
 	return xp[weaponId] or 0
+end
+
+function WeaponLevelsController:GetStars(weaponId: string): number
+	return stars[weaponId] or 0
+end
+
+function WeaponLevelsController:StarGoal(weaponId: string): number?
+	return starGoal(weaponId)
 end
 
 function WeaponLevelsController:GetAll(): { [string]: number }
@@ -33,25 +63,22 @@ end
 -- Weapons whose XP has filled to their next upgrade (the count on the WEAPONS badge).
 function WeaponLevelsController:ReadyCount(): number
 	local count = 0
-	for id, earned in xp do
-		local needed = WeaponLevel.XpForNext(levels[id] or 1)
-		if needed and earned >= needed then
+	for id in xp do
+		if ready(id) then
 			count += 1
 		end
 	end
 	return count
 end
 
--- Whether weapon `id` has filled to its next upgrade.
+-- Whether weapon `id` has filled to its next upgrade or star.
 function WeaponLevelsController:IsReady(id: string): boolean
-	local needed = WeaponLevel.XpForNext(levels[id] or 1)
-	return needed ~= nil and (xp[id] or 0) >= needed
+	return ready(id)
 end
 
 function WeaponLevelsController:AnyReady(): boolean
-	for id, earned in xp do
-		local needed = WeaponLevel.XpForNext(levels[id] or 1)
-		if needed and earned >= needed then
+	for id in xp do
+		if ready(id) then
 			return true
 		end
 	end
@@ -77,6 +104,14 @@ local function apply(data: any)
 		for id, value in data.xp do
 			if type(id) == "string" and WeaponConfig.Weapons[id] and type(value) == "number" and value == value then
 				xp[id] = math.max(0, math.floor(value))
+			end
+		end
+	end
+	table.clear(stars)
+	if type(data.stars) == "table" then
+		for id, value in data.stars do
+			if type(id) == "string" and WeaponConfig.Weapons[id] and type(value) == "number" and value == value then
+				stars[id] = math.clamp(math.floor(value), 0, #WeaponUpgradeConfig.Stars)
 			end
 		end
 	end

@@ -242,6 +242,28 @@ function GlobalQueueService:LaunchLocal(mode: RoundConfig.ModeId, seats: { any }
 end
 
 -- Training Camp and Practice Duels get a match server of their own, like any match.
+-- One server reservation in flight per player: each launch spends the experience-wide MemoryStore and ReserveServer
+-- budget, so a flood of start requests must not turn into a flood of reservations. Cleared once the teleport is under
+-- way (the player leaves) or has failed.
+local launching: { [Player]: boolean } = {}
+
+local function launch(player: Player, roster: QueueStore.Roster, reserveFailed: string, teleportFailed: string): boolean
+	if launching[player] then
+		return false
+	end
+	launching[player] = true
+	task.spawn(function()
+		local accessCode, serverId = Teleporter.Reserve()
+		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
+			notify(player, reserveFailed)
+		elseif not Teleporter.ToMatch({ player }, accessCode) then
+			notify(player, teleportFailed)
+		end
+		launching[player] = nil
+	end)
+	return true
+end
+
 function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 	local roster: QueueStore.Roster
 	if kind == "Bot" then
@@ -261,17 +283,8 @@ function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 	else
 		return false
 	end
-	task.spawn(function()
-		local accessCode, serverId = Teleporter.Reserve()
-		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
-			notify(player, "Couldn't start practice right now - please try again")
-			return
-		end
-		if not Teleporter.ToMatch({ player }, accessCode) then
-			notify(player, "Couldn't reach your practice round - please try again")
-		end
-	end)
-	return true
+	return launch(player, roster, "Couldn't start practice right now - please try again",
+		"Couldn't reach your practice round - please try again")
 end
 
 -- A Campaign or Daily Challenge stage gets a match server of its own too; the roster names the stage.
@@ -281,17 +294,8 @@ function GlobalQueueService:StartStage(player: Player, stage: StageConfig.Stage)
 		table.insert(seats, if seat.bot then { team = seat.team, bot = seat.bot } else { userId = player.UserId, team = seat.team })
 	end
 	local roster: QueueStore.Roster = { mode = stage.mode, kind = "Stage", stage = stage.id, seats = seats }
-	task.spawn(function()
-		local accessCode, serverId = Teleporter.Reserve()
-		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
-			notify(player, "Couldn't start the stage right now - please try again")
-			return
-		end
-		if not Teleporter.ToMatch({ player }, accessCode) then
-			notify(player, "Couldn't reach your stage - please try again")
-		end
-	end)
-	return true
+	return launch(player, roster, "Couldn't start the stage right now - please try again",
+		"Couldn't reach your stage - please try again")
 end
 
 function GlobalQueueService:Init() end
@@ -301,6 +305,7 @@ function GlobalQueueService:Start()
 		return
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		launching[player] = nil
 		self:Withdraw(player)
 	end)
 

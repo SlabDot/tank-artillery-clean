@@ -1,12 +1,13 @@
 --!strict
--- Who a queue-fill bot appears to be: a username in the styles real players use, a display name, a level and an
--- outfit. The server makes them; clients turn a look into a HumanoidDescription to show the avatar.
+-- Who a bot appears to be: a username in the styles real players use, a display name, a level, an outfit, the skin
+-- and explosion it shows and the crate weapons it carries. The server makes them; clients turn a look into a HumanoidDescription to show the avatar.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BotIdentityConfig = require(ReplicatedStorage.Shared.Config.Match.BotIdentityConfig)
 local ClassesConfig = require(ReplicatedStorage.Shared.Config.Progression.ClassesConfig)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 
 local CONFIG = BotIdentityConfig
 
@@ -21,6 +22,8 @@ export type Identity = {
 	skinId: string,
 	explosionId: string,
 	classId: string,
+	-- Weapons beyond those its level unlocks (crate weapons), added to its arsenal.
+	weapons: { string }?,
 }
 
 local BotIdentity = {}
@@ -73,14 +76,70 @@ local function look(random: Random): Look
 end
 
 -- A random pick among the items a player at `level` owns without buying anything.
+local RARE_TIERS: { [string]: boolean } = { Rare = true, Epic = true, Legendary = true, Mythic = true }
+
+-- How likely a bot of `level` shows an item of `tier`.
+local function weightOf(tier: string?, level: number): number
+	local weight = (CONFIG.TierWeights :: any)[tier or "Common"] or 1
+	if tier and RARE_TIERS[tier] then
+		weight *= math.clamp(level / CONFIG.RareFullLevel, CONFIG.RareMinShare, 1)
+	end
+	return weight
+end
+
+local function weighted(random: Random, choices: { { id: string, weight: number } }, fallback: string): string
+	local total = 0
+	for _, choice in choices do
+		total += choice.weight
+	end
+	if total <= 0 then
+		return fallback
+	end
+	local roll = random:NextNumber() * total
+	for _, choice in choices do
+		roll -= choice.weight
+		if roll <= 0 then
+			return choice.id
+		end
+	end
+	return choices[#choices].id
+end
+
+-- A skin or explosion as a player of `level` might have one: free ones they have reached, or any won from a crate.
 local function owned(random: Random, items: { any }, level: number, fallback: string): string
 	local choices = {}
 	for _, item in items do
-		if item.free and (item.unlockLevel == nil or item.unlockLevel <= level) then
-			table.insert(choices, item.id)
+		local reached = item.free and (item.unlockLevel == nil or item.unlockLevel <= level)
+		if reached or not item.free then
+			table.insert(choices, { id = item.id, weight = weightOf(item.tier, level) })
 		end
 	end
-	return if #choices > 0 then pick(random, choices) else fallback
+	return weighted(random, choices, fallback)
+end
+
+-- Crate weapons a player of `level` might carry: crate-only ones, or free ones they have not reached yet.
+local function crateWeapons(random: Random, level: number): { string }
+	local choices = {}
+	for _, id in WeaponConfig.Order do
+		local weapon = WeaponConfig.Weapons[id]
+		if weapon and weapon.ammo ~= nil and (weapon.paid or weapon.unlockLevel > level) then
+			table.insert(choices, { id = id, weight = weightOf(weapon.rarity, level) })
+		end
+	end
+	local list = {}
+	for _ = 1, CONFIG.CrateWeaponsMax do
+		if random:NextNumber() < CONFIG.CrateWeaponChance and #choices > 0 then
+			local id = weighted(random, choices, "")
+			for index, choice in choices do
+				if choice.id == id then
+					table.remove(choices, index)
+					break
+				end
+			end
+			table.insert(list, id)
+		end
+	end
+	return list
 end
 
 -- `count` bots with unique names and ids from `firstUserId` downward (negative, so never a real account), at levels
@@ -106,6 +165,7 @@ function BotIdentity.Make(count: number, level: number, firstUserId: number): { 
 			skinId = owned(random, SkinConfig.Skins, botLevel, SkinConfig.Default),
 			explosionId = owned(random, ExplosionConfig.Explosions, botLevel, ExplosionConfig.Default),
 			classId = pick(random, ClassesConfig.Classes).id,
+			weapons = crateWeapons(random, botLevel),
 		})
 	end
 	return made

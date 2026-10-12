@@ -12,6 +12,8 @@ local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 -- Tried in order, as degrees above the ground toward the opponent: a comfortable lob first.
 local LEANS = { 50, 45, 55, 40, 60, 35, 65, 30, 70 }
 local POWER_STEP = 2
+-- A search flies hundreds of shots, so it waits until the tank has stopped: while it rolls the last answer stands.
+local SETTLE_STUDS = 0.25
 
 export type Aim = { angle: number, power: number }
 
@@ -82,6 +84,10 @@ function AimCoach.Solve(weaponId: string): Aim?
 	end
 	local key = `{math.floor(mine.x * 2)}|{math.floor(enemy.x * 2)}|{turn.wind}|{weaponId}|{ArenaContext.shotId}`
 	if key == cachedKey then
+		return cachedAim
+	end
+	local rolling = ArenaContext.held.move ~= 0 or math.abs(mine.displayX - mine.x) > SETTLE_STUDS
+	if rolling and cachedKey ~= nil then
 		return cachedAim
 	end
 	cachedKey, cachedAim = key, nil

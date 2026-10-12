@@ -39,6 +39,10 @@ export type GameEvents = {
 	CrateOpened: Event<(Player, string)>,
 	-- A weapon reached a new level, with XP or Robux: player, weapon id, level.
 	WeaponUpgraded: Event<(Player, string, number)>,
+	-- A max-level weapon gained a star: player, weapon id, stars.
+	WeaponAscended: Event<(Player, string, number)>,
+	-- Anything that counts toward the collection level changed (an item won, a star, a mastery tier): player.
+	CollectionChanged: Event<(Player)>,
 	-- A quest's reward was claimed: player, quest id.
 	QuestClaimed: Event<(Player, string)>,
 	-- The daily reward was ready when the player joined.
@@ -48,8 +52,9 @@ export type GameEvents = {
 	-- The victim of TankDamaged and TankDestroyed may be a bot's stand-in (RoundService.BotProxy: UserId, Name,
 	-- DisplayName); the attacker is only ever a Player.
 	TankDamaged: Event<(Player, Player?, number)>,
-	-- Attacker, weapon id, damage: only hits on an enemy tank (a player or a queue-fill bot), never self or teammate.
-	WeaponDamage: Event<(Player, string, number)>,
+	-- Attacker, weapon id, damage, whether the hit destroyed the tank: only hits on an enemy tank (a player or a
+	-- queue-fill bot), never self or teammate.
+	WeaponDamage: Event<(Player, string, number, boolean)>,
 	TankDestroyed: Event<(Player, Player?)>,
 	CurrencyEarned: Event<(Player, number, string)>,
 	ClassEquipped: Event<(Player, ClassId)>,
@@ -85,6 +90,8 @@ local GameEvents: GameEvents = {
 	PlayAgainPressed = event(),
 	CrateOpened = event(),
 	WeaponUpgraded = event(),
+	WeaponAscended = event(),
+	CollectionChanged = event(),
 	QuestClaimed = event(),
 	DailyRewardOffered = event(),
 	DailyRewardClaimed = event(),

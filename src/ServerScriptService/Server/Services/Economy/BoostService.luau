@@ -53,7 +53,13 @@ function BoostService:GrantByProductId(player: Player, productId: number): boole
 	if typeof(productId) ~= "number" then return false end
 	local boostName, tierIndex = BoostConfig.FindByProductId(productId)
 	if not boostName or not tierIndex then return false end
-	return self:ApplyTier(player, boostName, tierIndex)
+	-- Only the next tier is sold; a client can prompt any tier's product itself, so anything else is refunded.
+	if tierIndex == self:GetTier(player, boostName) + 1 and self:ApplyTier(player, boostName, tierIndex) then
+		return true
+	end
+	local tier = BoostConfig.Tiers(boostName)[tierIndex]
+	local medals = if tier then tier.Price else 0
+	return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
 end
 
 function BoostService:Init()

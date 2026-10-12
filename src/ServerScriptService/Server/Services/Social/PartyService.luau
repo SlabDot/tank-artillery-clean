@@ -693,6 +693,15 @@ local function joinFromInvite(player: Player)
 	if not inviter or not PlayerProfile.IsLoaded(inviter) then
 		return
 	end
+	-- Launch data is the joiner's to forge; Roblox only lets a player invite friends, so a stranger naming someone in
+	-- the server is never let into their party.
+	local friends = false
+	pcall(function()
+		friends = player:IsFriendsWith(inviter.UserId)
+	end)
+	if not friends then
+		return
+	end
 	local why = whyNotInvite(inviter, player)
 	if why then
 		log:Info("%s joined from %s's invite but can't join the party: %s", player.Name, inviter.Name, why)

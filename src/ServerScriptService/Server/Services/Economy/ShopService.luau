@@ -28,10 +28,15 @@ local log = Log.new("ShopService")
 local entries: { [string]: ShopConfig.Entry } = {}
 local lastAction: { [Player]: number } = {}
 local snapshotQueued: { [Player]: boolean } = {}
+-- Slots some shop entry equips into; unequipping names one, and anything else is a forged path.
+local EQUIP_SLOTS: { [string]: boolean } = {}
 
 for _, category in ShopConfig.Categories do
 	for _, entry in category.entries do
 		entries[entry.id] = entry
+		if type(entry.slot) == "string" then
+			EQUIP_SLOTS[entry.slot] = true
+		end
 	end
 end
 
@@ -131,6 +136,9 @@ function ShopService:Equip(player: Player, slot: string, cosmeticId: string): (b
 		return false, "NotLoaded"
 	end
 	if cosmeticId == "" then
+		if not EQUIP_SLOTS[slot] then
+			return false, "WrongSlot"
+		end
 		Loader.DataManager:SetValue(player, `EquippedCosmetics.{slot}`, nil)
 		self:SendSnapshot(player)
 		return true, nil

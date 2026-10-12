@@ -367,7 +367,7 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 		if victim then
 			GameEvents.TankDamaged:Fire(victim, attacker, hit.damage)
 			if attacker and not friendly then
-				GameEvents.WeaponDamage:Fire(attacker, shot.weaponId, hit.damage)
+				GameEvents.WeaponDamage:Fire(attacker, shot.weaponId, hit.damage, hit.killed == true)
 			end
 			if hit.killed then
 				GameEvents.TankDestroyed:Fire(victim, if friendly then nil else attacker)
@@ -704,6 +704,7 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 		userId = tank.userId,
 		weaponId = weapon.id,
 		weaponLevel = tank.weaponLevels[weapon.id] or 1,
+		weaponStars = tank.weaponStars[weapon.id] or 0,
 		angle = tank.angle,
 		power = tank.power,
 		samples = leadSamples,

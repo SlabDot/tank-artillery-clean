@@ -35,6 +35,7 @@ local DEFAULT_ORIGIN = Vector3.new(0, 300, 0)
 local MOVE_BROADCAST_GAP = 0.1
 local SLOPE_LOOKAHEAD = 2
 local EDGE_MARGIN = 6
+local MAX_WEAPON_STARS = 3
 
 -- Who sits in a tank: a player or a bot, on `team` (0 outside team modes).
 export type Seat = { player: Player?, bot: BotIdentity.Identity?, team: number }
@@ -70,6 +71,7 @@ export type Tank = {
 	damageMul: number,
 	blastMul: number,
 	weaponLevels: { [string]: number },
+	weaponStars: { [string]: number },
 	alive: boolean,
 	ammo: { [string]: number },
 	unlocked: { [string]: boolean },
@@ -223,6 +225,20 @@ local function savedWeaponLevels(player: Player): { [string]: number }
 	return levels
 end
 
+-- Stars a weapon has earned (weapon progression), read for the shot's trail only.
+local function savedWeaponStars(player: Player): { [string]: number }
+	local saved = Loader.DataManager:GetValue(player, "WeaponStars")
+	local stars = {}
+	if type(saved) == "table" then
+		for id, count in saved do
+			if type(id) == "string" and WeaponConfig.Weapons[id] and type(count) == "number" then
+				stars[id] = math.clamp(math.floor(count), 0, MAX_WEAPON_STARS)
+			end
+		end
+	end
+	return stars
+end
+
 local function baseFuel(level: number): number
 	local fuel = TankConfig.Fuel
 	for _, bonus in TankConfig.FuelBonuses do
@@ -255,6 +271,15 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	local explosionId = if player then player:GetAttribute("ExplosionId") elseif bot then bot.explosionId else nil
 	local maxFuel = baseFuel(level) * perk("FuelMul") * (if player and stage and stage.fuel then stage.fuel else 1)
 	local arsenal: { string } = if player then Arsenal.ForPlayer(player) else Arsenal.Unlocked(level)
+	-- A bot's crate weapons (its identity's or a stage's signature ones) join what its level unlocks.
+	local extra = if bot then (bot :: any).weapons else nil
+	if type(extra) == "table" then
+		for _, id in extra do
+			if WeaponConfig.Weapons[id] and not table.find(arsenal, id) then
+				table.insert(arsenal, id)
+			end
+		end
+	end
 	local unlocked: { [string]: boolean } = {}
 	for _, id in arsenal do
 		if WeaponConfig.Weapons[id].ammo == nil then
@@ -289,6 +314,7 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		damageMul = perk("DamageMul"),
 		blastMul = perk("BlastRadiusMul"),
 		weaponLevels = if player then savedWeaponLevels(player) else {},
+		weaponStars = if player then savedWeaponStars(player) else {},
 		alive = true,
 		ammo = {},
 		unlocked = unlocked,

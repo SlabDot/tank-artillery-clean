@@ -6,6 +6,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
+local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
 local BlastOps = require(ServerScriptService.Modules.Weapons.BlastOps)
 local PlanCore = require(ServerScriptService.Modules.Weapons.PlanCore)
 local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
@@ -425,6 +426,11 @@ local function warm()
 end
 
 function WeaponPreviewService:Start()
+	-- The weapon range lives in the lobby; a match server warming every preview would spend seconds of server time
+	-- just as its players arrive.
+	if ServerRole.IsMatchServer() then
+		return
+	end
 	PacketGuard.connect(RequestWeaponPreview, "RequestWeaponPreview", RANGE.RequestGap, onRequest)
 	task.delay(RANGE.WarmDelay, warm)
 end

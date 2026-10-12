@@ -1,10 +1,12 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local BotConfig = require(ReplicatedStorage.Shared.Config.Match.BotConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
+local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
 local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
@@ -16,6 +18,7 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 
 local SELF_HIT_PENALTY = 1000
+local PLAN_BUDGET_SECONDS = 0.003
 local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_ROUND = 2
 -- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
@@ -39,7 +42,10 @@ type Tank = any
 local BotService = {}
 
 local log = Log.new("BotService")
-local plansSinceYield = 0
+local frameNumber = 0
+local budgetFrame = -1
+local plansThisFrame = 0
+local budgetStart = 0
 
 type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
 
@@ -82,16 +88,27 @@ end
 
 local function pickWeapon(tank: Tank): WeaponConfig.Weapon?
 	local default = WeaponConfig.Weapons[WeaponConfig.Default]
-	local specials = {}
-	local unlimited = {}
+	local specials: { WeaponConfig.Weapon } = {}
+	local unlimited: { WeaponConfig.Weapon } = {}
 	for _, id in WeaponConfig.Order do
 		local weapon = WeaponConfig.Weapons[id]
 		if usable(tank, weapon) then
 			table.insert(if weapon.ammo == nil then unlimited else specials, weapon :: WeaponConfig.Weapon)
 		end
 	end
+	-- Never the same special twice running while it has another, so a bot's turns look varied.
+	if #specials > 1 and tank.lastSpecial then
+		for index, weapon in specials do
+			if weapon.id == tank.lastSpecial then
+				table.remove(specials, index)
+				break
+			end
+		end
+	end
 	if #specials > 0 and math.random() < tuning(tank).SpecialChance then
-		return specials[math.random(#specials)]
+		local weapon = specials[math.random(#specials)]
+		tank.lastSpecial = weapon.id
+		return weapon
 	end
 	if usable(tank, default) then
 		return default
@@ -99,12 +116,22 @@ local function pickWeapon(tank: Tank): WeaponConfig.Weapon?
 	return unlimited[1] or specials[1]
 end
 
-local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number): number
-	plansSinceYield += 1
-	if plansSinceYield >= BotConfig.PlansPerFrame then
-		plansSinceYield = 0
-		task.wait()
+-- Every bot thinking on this server shares one budget per frame (a plan count and a time cap), so several bot-filled
+-- matches side by side never stall the frame that moves tanks and flushes packets for everyone.
+local function throttle()
+	local frame = frameNumber
+	if frame ~= budgetFrame then
+		budgetFrame, plansThisFrame, budgetStart = frame, 0, os.clock()
 	end
+	plansThisFrame += 1
+	if plansThisFrame > BotConfig.PlansPerFrame or os.clock() - budgetStart > PLAN_BUDGET_SECONDS then
+		task.wait()
+		throttle()
+	end
+end
+
+local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number): number
+	throttle()
 
 	local plan = ShotPlan.Build(Loader.TurnService:PlanInput(tank, weapon, angle, power))
 	local aimY = target.y + TankConfig.BodySize.Y / 2
@@ -185,13 +212,18 @@ end
 function BotService:StageBots(stage: StageConfig.Stage): { { [string]: any } }
 	local list = {}
 	for _, spec in stage.bots do
-		local bot = table.clone(TRAINING_BOT)
+		-- Dressed like a queue bot of its level (avatar, skin, explosion, crate weapons), under the stage's own name.
+		local bot: { [string]: any } = BotIdentity.Make(1, spec.level, TRAINING_BOT.userId)[1] :: any
 		bot.name = spec.name
 		bot.displayName = spec.name
 		bot.level = spec.level
 		bot.skill = spec.skill
 		bot.health = spec.health
 		bot.skinId = spec.skinId or bot.skinId
+		bot.explosionId = spec.explosionId or bot.explosionId
+		if spec.weapons then
+			bot.weapons = table.clone(spec.weapons)
+		end
 		table.insert(list, bot)
 	end
 	return list
@@ -298,6 +330,10 @@ end
 
 function BotService:Init() end
 
-function BotService:Start() end
+function BotService:Start()
+	RunService.Heartbeat:Connect(function()
+		frameNumber += 1
+	end)
+end
 
 return BotService

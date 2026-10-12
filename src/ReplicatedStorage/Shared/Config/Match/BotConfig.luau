@@ -27,7 +27,7 @@ BotConfig.PowerSteps = 12
 BotConfig.PlansPerFrame = 12
 
 -- Chance per turn to spend a limited-ammo weapon instead of the default one.
-BotConfig.SpecialChance = 0.3
+BotConfig.SpecialChance = 0.45
 
 -- Error added after the best shot is found, so the bot is beatable.
 BotConfig.AngleJitter = 4

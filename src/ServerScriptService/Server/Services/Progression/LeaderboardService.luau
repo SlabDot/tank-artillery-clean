@@ -15,7 +15,8 @@ local LeaderboardSnapshot = Packet("LeaderboardSnapshot")
 local RequestLeaderboard = Packet("RequestLeaderboard")
 
 local SAVE_INTERVAL = 60
-local RENDER_INTERVAL = 30
+-- Ordered-store reads are budgeted at 5 + 2 x players a minute; four boards every 90 s stays well inside it.
+local RENDER_INTERVAL = 90
 local MAX_DISPLAYED = 25
 local BOARDS_FOLDER = "Leaderboards"
 -- The lobby leaderboard panel's tabs and the board behind each (the win streak tab is WinStreakService's).
@@ -42,8 +43,14 @@ local boardCache: { [string]: { list: Instance, templates: { [number]: Instance 
 -- Skips the destroy+clone of every row when standings are unchanged; each rebuilt row
 -- re-replicates to every client.
 local lastRenderSig: { [string]: string } = {}
+-- The ordered-store page per board, read at most every RENDER_INTERVAL and shared by the world board and the panel.
+local storePages: { [string]: { at: number, rows: { { UserId: number, Value: number } } } } = {}
+-- The value last written per "board:userId", so an unchanged stat is not written again.
+local lastSaved: { [string]: number } = {}
 -- Panel standings per board, rebuilt at most every RefreshSeconds: each rebuild is an ordered-store read.
 local snapshots: { [string]: { at: number, rows: { { [string]: any } } } } = {}
+-- Boards being fetched now: requests on a cold cache wait for the one fetch instead of each starting their own.
+local fetching: { [string]: { thread } } = {}
 
 local function dataReady(player: Player): boolean
 	return player ~= nil and player.Parent ~= nil and player:GetAttribute("DataLoaded") == true
@@ -81,9 +88,13 @@ function LeaderboardService:_savePlayerStat(player: Player, boardName: string)
 	local cfg = BOARDS[boardName]
 	local value = DataManager:GetValue(player, cfg.ProfilePath)
 	if type(value) ~= "number" or value <= 0 then return end
+	local key = `{boardName}:{player.UserId}`
+	if lastSaved[key] == math.floor(value) then return end
 	local store = self:_getStore(boardName)
 	if not store then return end
-	pcall(function() store:SetAsync(player.UserId, math.floor(value)) end)
+	local ok = pcall(function() store:SetAsync(player.UserId, math.floor(value)) end)
+	-- The leaving save is the last one, so its entry goes with the player.
+	lastSaved[key] = if ok and player.Parent then math.floor(value) else nil
 end
 
 function LeaderboardService:_saveAll()
@@ -114,26 +125,39 @@ function LeaderboardService:_liveStandings(boardName: string)
 	return out
 end
 
-function LeaderboardService:GetTop(boardName: string, n: number?)
-	local cfg = BOARDS[boardName]
-	if not cfg then return {} end
-	local count = math.clamp(n or MAX_DISPLAYED, 1, math.max(MAX_DISPLAYED, PANEL_TOP))
-
-	local results = {}
+function LeaderboardService:_storePage(boardName: string): { { UserId: number, Value: number } }
+	local cached = storePages[boardName]
+	if cached and os.clock() - cached.at < RENDER_INTERVAL then
+		return cached.rows
+	end
+	local rows = {}
 	local store = self:_getStore(boardName)
 	if store then
-		local ok, pages = pcall(function() return store:GetSortedAsync(false, count) end)
+		local ok, pages = pcall(function() return store:GetSortedAsync(false, math.max(MAX_DISPLAYED, PANEL_TOP)) end)
 		if ok and pages then
 			local okPage, page = pcall(function() return pages:GetCurrentPage() end)
 			if okPage and page then
 				for _, entry in ipairs(page) do
 					local userId = tonumber(entry.key)
 					if userId and userId > 0 and type(entry.value) == "number" and entry.value > 0 then
-						table.insert(results, { UserId = userId, Value = entry.value })
+						table.insert(rows, { UserId = userId, Value = entry.value })
 					end
 				end
 			end
 		end
+	end
+	storePages[boardName] = { at = os.clock(), rows = rows }
+	return rows
+end
+
+function LeaderboardService:GetTop(boardName: string, n: number?)
+	local cfg = BOARDS[boardName]
+	if not cfg then return {} end
+	local count = math.clamp(n or MAX_DISPLAYED, 1, math.max(MAX_DISPLAYED, PANEL_TOP))
+
+	local results = {}
+	for _, row in self:_storePage(boardName) do
+		table.insert(results, table.clone(row))
 	end
 
 	local index = {}
@@ -301,12 +325,31 @@ function LeaderboardService:_snapshot(boardName: string): { { [string]: any } }
 	if cached and os.clock() - cached.at < GameConfig.Leaderboards.RefreshSeconds then
 		return cached.rows
 	end
-	local rows = {}
-	for rank, entry in ipairs(self:GetTop(boardName, PANEL_TOP)) do
-		local name = getUserName(entry.UserId)
-		table.insert(rows, { rank = rank, userId = entry.UserId, name = name, value = entry.Value })
+	local waiting = fetching[boardName]
+	if waiting then
+		table.insert(waiting, coroutine.running())
+		coroutine.yield()
+		local fresh = snapshots[boardName]
+		return if fresh then fresh.rows else {}
 	end
-	snapshots[boardName] = { at = os.clock(), rows = rows }
+	fetching[boardName] = {}
+	local rows = {}
+	local ok, err = pcall(function()
+		for rank, entry in ipairs(self:GetTop(boardName, PANEL_TOP)) do
+			local name = getUserName(entry.UserId)
+			table.insert(rows, { rank = rank, userId = entry.UserId, name = name, value = entry.Value })
+		end
+	end)
+	if ok then
+		snapshots[boardName] = { at = os.clock(), rows = rows }
+	else
+		warn(`[LeaderboardService] {boardName} fetch failed: {err}`)
+	end
+	local waiters = fetching[boardName]
+	fetching[boardName] = nil
+	for _, thread in waiters do
+		task.spawn(thread)
+	end
 	return rows
 end
 

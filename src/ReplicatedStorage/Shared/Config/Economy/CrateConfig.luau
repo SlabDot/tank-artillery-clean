@@ -114,40 +114,40 @@ for _, weapon in FREE_WEAPONS do
 end
 
 local FREE_EXPLOSION_DROPS: { Drop } = {
-	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 10 },
-	{ kind = "Explosion", id = "BubbleBurst", name = "Bubble Burst", weight = 28, duplicateMedals = 10 },
-	{ kind = "Explosion", id = "SlimeSplash", name = "Slime Splash", weight = 15, duplicateMedals = 15 },
-	{ kind = "Explosion", id = "FrostyFizzle", name = "Frosty Fizzle", weight = 7, duplicateMedals = 25 },
-	{ kind = "Explosion", id = "PetalPop", name = "Petal Pop", weight = 3, duplicateMedals = 50 },
-	{ kind = "Explosion", id = "PartyPoof", name = "Party Poof", weight = 2, duplicateMedals = 100 },
+	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 60 },
+	{ kind = "Explosion", id = "BubbleBurst", name = "Bubble Burst", weight = 28, duplicateMedals = 60 },
+	{ kind = "Explosion", id = "SlimeSplash", name = "Slime Splash", weight = 15, duplicateMedals = 80 },
+	{ kind = "Explosion", id = "FrostyFizzle", name = "Frosty Fizzle", weight = 7, duplicateMedals = 120 },
+	{ kind = "Explosion", id = "PetalPop", name = "Petal Pop", weight = 3, duplicateMedals = 200 },
+	{ kind = "Explosion", id = "PartyPoof", name = "Party Poof", weight = 2, duplicateMedals = 400 },
 }
 
 local EXPLOSION_DROPS: { Drop } = {
-	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 58, duplicateMedals = 50 },
-	{ kind = "Explosion", id = "DragonHiccup", name = "Dragon Hiccup", weight = 30, duplicateMedals = 75 },
-	{ kind = "Explosion", id = "JackpotJamboree", name = "Jackpot Jamboree", weight = 10, duplicateMedals = 150 },
-	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 2, duplicateMedals = 750 },
+	{ kind = "Explosion", id = "GalaxyGulp", name = "Galaxy Gulp", weight = 58, duplicateMedals = 150 },
+	{ kind = "Explosion", id = "DragonHiccup", name = "Dragon Hiccup", weight = 30, duplicateMedals = 250 },
+	{ kind = "Explosion", id = "JackpotJamboree", name = "Jackpot Jamboree", weight = 10, duplicateMedals = 500 },
+	{ kind = "Explosion", id = "RoyalCatastrophe", name = "Royal Catastrophe", weight = 2, duplicateMedals = 2000 },
 }
 
 local FREE_SKIN_DROPS: { Drop } = {
-	{ kind = "Skin", id = "Cardboard", name = "Cardboard", weight = 30, duplicateMedals = 10 },
-	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 22, duplicateMedals = 10 },
-	{ kind = "Skin", id = "Wooden", name = "Wooden", weight = 16, duplicateMedals = 10 },
-	{ kind = "Skin", id = "Brick", name = "Brick", weight = 11, duplicateMedals = 15 },
-	{ kind = "Skin", id = "Pencil", name = "Pencil", weight = 8, duplicateMedals = 15 },
-	{ kind = "Skin", id = "Garden", name = "Garden", weight = 5, duplicateMedals = 25 },
-	{ kind = "Skin", id = "Snow", name = "Snow", weight = 3.5, duplicateMedals = 25 },
-	{ kind = "Skin", id = "Burger", name = "Burger", weight = 2.5, duplicateMedals = 50 },
-	{ kind = "Skin", id = "Roadwork", name = "Roadwork", weight = 1.5, duplicateMedals = 50 },
-	{ kind = "Skin", id = "Bumper", name = "Bumper", weight = 1, duplicateMedals = 100 },
+	{ kind = "Skin", id = "Cardboard", name = "Cardboard", weight = 30, duplicateMedals = 60 },
+	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 22, duplicateMedals = 60 },
+	{ kind = "Skin", id = "Wooden", name = "Wooden", weight = 16, duplicateMedals = 60 },
+	{ kind = "Skin", id = "Brick", name = "Brick", weight = 11, duplicateMedals = 80 },
+	{ kind = "Skin", id = "Pencil", name = "Pencil", weight = 8, duplicateMedals = 80 },
+	{ kind = "Skin", id = "Garden", name = "Garden", weight = 5, duplicateMedals = 120 },
+	{ kind = "Skin", id = "Snow", name = "Snow", weight = 3.5, duplicateMedals = 120 },
+	{ kind = "Skin", id = "Burger", name = "Burger", weight = 2.5, duplicateMedals = 200 },
+	{ kind = "Skin", id = "Roadwork", name = "Roadwork", weight = 1.5, duplicateMedals = 200 },
+	{ kind = "Skin", id = "Bumper", name = "Bumper", weight = 1, duplicateMedals = 400 },
 }
 
 local SKIN_DROPS: { Drop } = {
-	{ kind = "Skin", id = "Pirate", name = "Pirate", weight = 58, duplicateMedals = 50 },
-	{ kind = "Skin", id = "Balloon", name = "Balloon", weight = 25, duplicateMedals = 75 },
-	{ kind = "Skin", id = "Pixel", name = "Pixel", weight = 10, duplicateMedals = 150 },
-	{ kind = "Skin", id = "Arcade", name = "Arcade", weight = 5, duplicateMedals = 300 },
-	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 2, duplicateMedals = 750 },
+	{ kind = "Skin", id = "Pirate", name = "Pirate", weight = 58, duplicateMedals = 150 },
+	{ kind = "Skin", id = "Balloon", name = "Balloon", weight = 25, duplicateMedals = 250 },
+	{ kind = "Skin", id = "Pixel", name = "Pixel", weight = 10, duplicateMedals = 500 },
+	{ kind = "Skin", id = "Arcade", name = "Arcade", weight = 5, duplicateMedals = 900 },
+	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 2, duplicateMedals = 2000 },
 }
 
 -- Weapon XP lands on a random weapon the player already has, so the crate never skips an unlock level.
@@ -188,9 +188,15 @@ local WHEEL_DROPS: { Drop } = {
 	{ kind = "Medals", id = "Medals125", name = "125 Medals", weight = 3, amount = 125 },
 }
 
-local MEDAL_PACKS: { Pack } = {
-	{ count = 1, medals = 50 },
-	{ count = 10, medals = 450 },
+-- Cosmetic crates (skins, blasts) cost more and turn up less; the Weapons Crate is cheap and common, since a weapon
+-- the player already has still pays weapon XP.
+local COSMETIC_PACKS: { Pack } = {
+	{ count = 1, medals = 150 },
+	{ count = 10, medals = 1350 },
+}
+local WEAPON_PACKS: { Pack } = {
+	{ count = 1, medals = 30 },
+	{ count = 10, medals = 270 },
 }
 
 CrateConfig.Crates = {
@@ -211,7 +217,7 @@ CrateConfig.Crates = {
 		name = "Weapons Crate",
 		order = 5,
 		enabled = true,
-		packs = MEDAL_PACKS,
+		packs = WEAPON_PACKS,
 		drops = FREE_WEAPON_DROPS,
 	},
 	FreeExplosion = {
@@ -219,7 +225,7 @@ CrateConfig.Crates = {
 		name = "Blast Crate",
 		order = 3,
 		enabled = true,
-		packs = MEDAL_PACKS,
+		packs = COSMETIC_PACKS,
 		drops = FREE_EXPLOSION_DROPS,
 	},
 	Explosion = {
@@ -239,7 +245,7 @@ CrateConfig.Crates = {
 		name = "Skin Crate",
 		order = 1,
 		enabled = true,
-		packs = MEDAL_PACKS,
+		packs = COSMETIC_PACKS,
 		drops = FREE_SKIN_DROPS,
 	},
 	Skin = {
@@ -269,7 +275,8 @@ local VICTORY_DROPS: { Drop } = {
 -- The Training Chest, paid for finishing the lobby guide: exactly one Skin Crate's worth, which it then has them
 -- spend.
 local MEDAL_BAG_DROPS: { Drop } = {
-	{ kind = "Medals", id = "Medals50", name = "50 Medals", weight = 1, amount = 50 },
+	-- Exactly one Skin Crate's price (COSMETIC_PACKS), which the lobby guide has the player spend on their first.
+	{ kind = "Medals", id = "Medals150", name = "150 Medals", weight = 1, amount = 150 },
 }
 
 -- Unopened reward items, keyed by the id stored in profile Items.
@@ -297,6 +304,10 @@ CrateConfig.Starter = {
 	revealTiers = { KittyLitter = "Rare", DonutDash = "Epic" } :: { [string]: string },
 	delaySeconds = 4,
 }
+
+-- Each duplicate from one of these crates fills its meter by one; a full meter lets the player pick any item from
+-- that crate they do not have yet. Duplicates still pay their duplicateMedals. Shown with the odds before buying.
+CrateConfig.DupeMeter = { FreeSkin = 5, FreeExplosion = 5, Skin = 5, Explosion = 5 } :: { [string]: number }
 
 -- A skin ticket rolls the Skin Crate odds over the paid skins the player does not own yet.
 CrateConfig.SkinTicketCrate = "Skin"

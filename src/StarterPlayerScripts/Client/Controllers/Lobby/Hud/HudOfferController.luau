@@ -286,8 +286,14 @@ local function paint(offer: Offer)
 		view.icon.Visible = offer.pack ~= true or not view.contents
 	end
 	if view.was then
-		view.was.Visible = offer.was ~= nil
 		view.was.Text = offer.was or ""
+		-- The struck-through tag only belongs to an offer with a "was" price; the label alone would leave an empty pill.
+		local tag = view.was.Parent
+		if tag and tag:IsA("GuiObject") and tag ~= view.button then
+			tag.Visible = offer.was ~= nil
+		else
+			view.was.Visible = offer.was ~= nil
+		end
 	end
 	local club = offer.kind == CLUB_KIND
 	if view.priceIcon then

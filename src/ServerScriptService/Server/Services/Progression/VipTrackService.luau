@@ -31,7 +31,8 @@ local function reached(player: Player): number
 	return (PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0))
 end
 
--- A skin or weapon already owned pays its DuplicateMedals instead; everything else goes through InventoryService.
+-- A skin, weapon or effect already owned pays its DuplicateMedals instead; everything else goes through
+-- InventoryService.
 local function grant(player: Player, reward: VipTrackConfig.Reward, source: string): boolean
 	local inventory = Loader.InventoryService
 	local id = reward.id
@@ -43,6 +44,12 @@ local function grant(player: Player, reward: VipTrackConfig.Reward, source: stri
 	elseif reward.kind == "Weapon" and id then
 		return inventory:GrantWeapon(player, id)
 			or inventory:AddMedals(player, VipTrackConfig.DuplicateMedals.Weapon, `{source}:Duplicate`)
+	elseif reward.kind == "Explosion" and id then
+		local duplicate = if PremiumShopConfig.ExplosionProducts[id]
+			then VipTrackConfig.DuplicateMedals.PaidExplosion
+			else VipTrackConfig.DuplicateMedals.Explosion
+		return inventory:GrantCosmetic(player, "Explosion", id)
+			or inventory:AddMedals(player, duplicate, `{source}:Duplicate`)
 	end
 	return inventory:Grant(player, VipTrackConfig.Grants(reward), source) ~= nil
 end

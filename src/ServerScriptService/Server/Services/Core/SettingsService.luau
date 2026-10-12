@@ -1,15 +1,20 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
 
 local ToggleSettingPacket = Packet("ToggleSetting", Packet.Any)
 local SetSettingValuePacket = Packet("SetSettingValue", Packet.Any)
+
+local TOGGLE_BURST = 10
+local TOGGLE_REFILL = 4
 
 local SettingsService = {}
 
@@ -96,6 +101,10 @@ end
 
 function SettingsService:Start()
 	ToggleSettingPacket.OnServerEvent:Connect(function(player, payload)
+		-- Every accepted toggle is a profile write and a mirror change that replicates to every client.
+		if not PacketGuard.burst(player, "ToggleSetting", TOGGLE_BURST, TOGGLE_REFILL) then
+			return
+		end
 		-- Accept both { setting=, value= } (our schema) and a bare string key.
 		local key, value
 		if type(payload) == "table" then

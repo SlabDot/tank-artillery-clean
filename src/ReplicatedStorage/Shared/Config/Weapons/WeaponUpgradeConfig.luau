@@ -1,5 +1,7 @@
 --!strict
 export type Level = { xp: number, product: string?, robux: number? }
+-- trail: the colours of the extra streak every shell of a weapon with this many stars leaves.
+export type Star = { xp: number, medals: number, trail: { Color3 } }
 
 -- The designer's per-level numbers. A shot scales the weapon's tuned WeaponConfig values by level n over level 1,
 -- so the blast and spread columns set growth, not studs. spreadKey names the tune value that spread widens.
@@ -15,9 +17,31 @@ WeaponUpgradeConfig.MaxLevel = 4
 WeaponUpgradeConfig.Levels = {
 	{ xp = 0 },
 	{ xp = 500, product = "WeaponUpgrade2", robux = 399 },
-	{ xp = 2000, product = "WeaponUpgrade3", robux = 899 },
-	{ xp = 5000, product = "WeaponUpgrade4", robux = 1499 },
+	{ xp = 6000, product = "WeaponUpgrade3", robux = 899 },
+	{ xp = 18000, product = "WeaponUpgrade4", robux = 1499 },
 } :: { Level }
+
+-- Ascending a max-level weapon: star n needs the weapon's total XP to reach xp, then costs medals. Stars add no power,
+-- only looks (shell trail, card frame), so they can run long without hurting matchmaking.
+WeaponUpgradeConfig.Stars = {
+	{ xp = 30000, medals = 500, trail = { Color3.fromRGB(255, 226, 120), Color3.fromRGB(255, 170, 40) } },
+	{
+		xp = 50000,
+		medals = 1500,
+		trail = {
+			Color3.fromRGB(255, 80, 80),
+			Color3.fromRGB(255, 220, 60),
+			Color3.fromRGB(80, 230, 120),
+			Color3.fromRGB(70, 160, 255),
+			Color3.fromRGB(190, 110, 255),
+		},
+	},
+	{
+		xp = 80000,
+		medals = 4000,
+		trail = { Color3.fromRGB(255, 240, 160), Color3.fromRGB(255, 120, 30), Color3.fromRGB(200, 30, 60) },
+	},
+} :: { Star }
 
 -- Doomsday, WarthogRun, SteelStampede, BunkerBuster and Skybreaker are the War Crate weapons.
 WeaponUpgradeConfig.Stats = {

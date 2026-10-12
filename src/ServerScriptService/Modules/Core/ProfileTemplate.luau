@@ -73,6 +73,14 @@ return {
 	WeaponLevels = {},
 	-- { [weaponId] = XP }: 1 per point of damage the weapon dealt to an enemy player. Gates upgrades.
 	WeaponXp = {},
+	-- { [weaponId] = 1..3 } ascension stars on max-level weapons (WeaponUpgradeConfig.Stars); missing = 0.
+	WeaponStars = {},
+	-- { [weaponId] = { Tier = tiers claimed, Damage = n, Kills = n } } (MasteryConfig); shots come from WeaponUses.
+	WeaponMastery = {},
+	-- { [crateId] = duplicates toward a free pick } (CrateConfig.DupeMeter).
+	CrateDupeMeter = {},
+	-- Highest collection level whose reward was claimed (CollectionConfig).
+	CollectionClaimed = 1,
 	-- { [weaponId] = true } for War Crate weapons (WeaponConfig `paid`); level-unlocked weapons need no entry.
 	OwnedWeapons = {},
 	-- True once the first-join starter crate rolls have been shown.

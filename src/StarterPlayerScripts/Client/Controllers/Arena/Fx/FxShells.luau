@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
 local FxArena = require(script.Parent:WaitForChild("FxArena"))
 local FxGhosts = require(script.Parent:WaitForChild("FxGhosts"))
 local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
@@ -96,6 +97,39 @@ local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	local tint = color or style.color
 	trail.Color = ColorSequence.new(tint:Lerp(WHITE, 0.4), tint:Lerp(style.smoke, 0.7))
 	trail.Transparency = FxArena.Fade(0.05, 1)
+	trail.WidthScale = FxArena.Fade(1, 0)
+	trail.Parent = tracer
+end
+
+-- An ascended weapon's shells leave a wider streak in its star's colours, over whatever trail the weapon has.
+local function addStarTrail(tracer: Part, width: number, stars: number)
+	local star = WeaponUpgradeConfig.Stars[math.min(stars, #WeaponUpgradeConfig.Stars)]
+	if not star or #star.trail == 0 then
+		return
+	end
+	local top = Instance.new("Attachment")
+	top.Position = Vector3.new(0, width * 0.7, 0)
+	top.Parent = tracer
+	local bottom = Instance.new("Attachment")
+	bottom.Position = Vector3.new(0, -width * 0.7, 0)
+	bottom.Parent = tracer
+	local keys = {}
+	for index, color in star.trail do
+		table.insert(keys, ColorSequenceKeypoint.new(if #star.trail == 1 then 0 else (index - 1) / (#star.trail - 1), color))
+	end
+	if #keys == 1 then
+		table.insert(keys, ColorSequenceKeypoint.new(1, star.trail[1]))
+	end
+	local trail = Instance.new("Trail")
+	trail.Name = "StarTrail"
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Lifetime = SHELL.TrailLifetime * 1.5
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.MinLength = 0.1
+	trail.Color = ColorSequence.new(keys)
+	trail.Transparency = FxArena.Fade(0.15, 1)
 	trail.WidthScale = FxArena.Fade(1, 0)
 	trail.Parent = tracer
 end
@@ -340,7 +374,8 @@ function FxShells.Launch(
 	weaponId: any,
 	variant: number?,
 	muzzle: Vector3?,
-	level: number?
+	level: number?,
+	stars: number?
 )
 	local container = parent
 	if not container then
@@ -371,6 +406,9 @@ function FxShells.Launch(
 	local kit = if trail and not hidden then FxVfx.ShellKit(weaponId, width * MODEL_SIZE, start, container) else nil
 	if trail and not kit and not hidden then
 		addTrail(tracer, style, custom.trailColor)
+	end
+	if stars and stars > 0 and not hidden then
+		addStarTrail(tracer, width, stars)
 	end
 	local body, nose = nil, nil
 	if not hidden then

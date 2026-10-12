@@ -61,9 +61,6 @@ local EXPLOSION_WEAPON = WeaponConfig.Default
 -- The range window is half the screen's height, so an emote pops at this share of its match size, kept in frame.
 local EMOTE_SCALE = 0.55
 local EMOTE_HEADROOM = 4
--- What the range draws from: a mesh or effect that has not downloaded yet draws nothing, so a first preview could
--- play with no shell to see.
-local PRELOAD_FOLDERS = { "TankModels", "WeaponModels", "ShellFx", "ImpactFx", "ExplosionFx" }
 local SOUND_FOLDER = "SoundEffects"
 
 type Timeline = { [string]: any }
@@ -190,19 +187,13 @@ local function weaponAssets(weaponId: string): { Instance }
 	return list
 end
 
-local function preloadEverything()
-	local list: { Instance } = {}
-	for _, name in PRELOAD_FOLDERS do
-		local folder = assetFolder(name)
-		if folder then
-			table.insert(list, folder)
-		end
-	end
+-- Only the sounds are warmed up front, so the first shot is never silent; the models and effects (about a thousand
+-- assets) load per weapon as the range plays it (preloadWithin), rather than every one of them on every client.
+local function preloadSounds()
 	local sounds = SoundService:FindFirstChild(SOUND_FOLDER)
 	if sounds then
-		table.insert(list, sounds)
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { sounds })
 	end
-	pcall(ContentProvider.PreloadAsync, ContentProvider, list)
 end
 
 local function easeInOut(t: number): number
@@ -1299,7 +1290,7 @@ function WeaponRangeController:Start()
 			leave(false)
 		end
 	end), "Disconnect")
-	task.delay(RANGE.PreloadDelay, preloadEverything)
+	task.delay(RANGE.PreloadDelay, preloadSounds)
 end
 
 return WeaponRangeController

@@ -13,11 +13,12 @@ local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
 
 local PING_SECONDS = 2
+local PING_CHANGE_MS = 15
 local BROADCAST_GAP = 0.25
 -- A bot's ping sits somewhere in this range and wanders a little, as a real connection's does.
 local BOT_PING_MIN = 35
 local BOT_PING_MAX = 140
-local BOT_PING_WANDER = 12
+local BOT_PING_WANDER = 20
 
 type Row = {
 	userId: number,
@@ -138,18 +139,27 @@ local function onHit(victimId: number, attackerId: number?, amount: number, kill
 	broadcast(board)
 end
 
+-- The whole board goes to every player in the match, so it is only re-sent when a ping has really moved.
 local function refreshPing(board: Board)
+	local moved = false
 	for _, userId in board.order do
 		local row = board.rows[userId]
 		local player = Players:GetPlayerByUserId(userId)
+		local ping = row.ping
 		if player then
-			row.ping = math.floor(player:GetNetworkPing() * 1000 + 0.5)
+			ping = math.floor(player:GetNetworkPing() * 1000 + 0.5)
 		elseif userId < 0 then
 			local drift = math.random(-BOT_PING_WANDER, BOT_PING_WANDER)
-			row.ping = math.clamp(row.ping + drift, BOT_PING_MIN, BOT_PING_MAX)
+			ping = math.clamp(row.ping + drift, BOT_PING_MIN, BOT_PING_MAX)
+		end
+		if math.abs(ping - row.ping) >= PING_CHANGE_MS then
+			row.ping = ping
+			moved = true
 		end
 	end
-	broadcast(board)
+	if moved then
+		broadcast(board)
+	end
 end
 
 function MatchStatsService:Init() end

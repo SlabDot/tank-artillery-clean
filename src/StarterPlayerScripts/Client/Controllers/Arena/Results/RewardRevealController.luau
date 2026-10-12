@@ -284,6 +284,13 @@ end
 local function iconFor(reward: { [string]: any }): string
 	local kind, id = tostring(reward.kind), tostring(reward.id)
 	local art = ""
+	-- A duplicate shows the skin or blast it was, not a pile of Medals: the player sees what they rolled.
+	if kind == "Medals" and reward.duplicate == true then
+		art = if SkinConfig.Exists(id) then ImagesConfig.Skin(id) else ImagesConfig.Explosion(id)
+		if art ~= "" then
+			return art
+		end
+	end
 	if kind == "Weapon" or kind == "WeaponXp" then
 		art = ImagesConfig.Weapon(id)
 	elseif kind == "Skin" then
@@ -317,7 +324,10 @@ local function rewardLines(reward: { [string]: any }): (string, string)
 	local kind, id = tostring(reward.kind), tostring(reward.id)
 	local weapon = WeaponConfig.Weapons[id]
 	if kind == "Medals" then
-		return "", if reward.duplicate == true then "MEDALS (DUPLICATE)" else "MEDALS"
+		if reward.duplicate == true then
+			return "", `DUPLICATE {string.upper(ShopText.DropName(id))} = MEDALS`
+		end
+		return "", "MEDALS"
 	elseif kind == "Keys" then
 		return "", "KEYS"
 	elseif kind == "WeaponXp" then

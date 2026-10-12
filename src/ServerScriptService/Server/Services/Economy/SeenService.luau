@@ -39,10 +39,20 @@ local function owns(player: Player, kind: string, id: string): boolean
 	return Loader.InventoryService:Owns(player, kind, id)
 end
 
-local function catalogue(kind: string): { [string]: any }
-	return if kind == "Weapon" then WeaponConfig.Weapons :: any
-		elseif kind == "Skin" then SkinConfig.Skins :: any
-		else ExplosionConfig.Explosions :: any
+-- Every id of `kind`, as a set: weapons are keyed by id, skins and explosions are lists.
+local function catalogue(kind: string): { [string]: boolean }
+	local ids: { [string]: boolean } = {}
+	if kind == "Weapon" then
+		for id in WeaponConfig.Weapons do
+			ids[id] = true
+		end
+		return ids
+	end
+	local list: { any } = if kind == "Skin" then SkinConfig.Skins :: any else ExplosionConfig.Explosions :: any
+	for _, entry in list do
+		ids[entry.id] = true
+	end
+	return ids
 end
 
 local KINDS = { "Weapon", "Skin", "Explosion" }

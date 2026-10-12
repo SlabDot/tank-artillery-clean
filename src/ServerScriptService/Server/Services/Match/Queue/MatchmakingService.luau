@@ -29,6 +29,11 @@ local Notify = Packet("Notify")
 
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local TICK_SECONDS = 0.5
+-- Flood limits on the action packets (PacketGuard.burst): calls in a burst, and refills a second.
+local QUEUE_BURST = 6
+local QUEUE_REFILL = 1
+local PRACTICE_BURST = 2
+local PRACTICE_REFILL = 0.2
 local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
 -- Queue-fill bots take user ids from here down; BotConfig.UserId (-1) stays the practice duel's.
@@ -267,12 +272,22 @@ local function standingInZone(player: Player, zones: { BasePart }): boolean
 end
 
 -- Players in a match have no queue UI up; each gets a fresh snapshot the moment it ends (watchMatchExit).
+local broadcastQueued = false
+
+-- Coalesced into one send per frame: several queue changes in a row re-send every lobby player's state only once.
 local function broadcast()
-	for _, player in Players:GetPlayers() do
-		if player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
-			QueueState:FireClient(player, snapshotFor(player))
-		end
+	if broadcastQueued then
+		return
 	end
+	broadcastQueued = true
+	task.defer(function()
+		broadcastQueued = false
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
+				QueueState:FireClient(player, snapshotFor(player))
+			end
+		end
+	end)
 end
 
 local function watchMatchExit(player: Player)
@@ -686,7 +701,12 @@ function MatchmakingService:Start()
 		QueueState:FireClient(player, snapshotFor(player))
 	end)
 
+	-- Each accepted join or leave writes the cross-server queue and re-sends every lobby player the queue state, so a
+	-- flood is cut off; a real player never comes close (QUEUE_BURST quick clicks, then QUEUE_REFILL a second).
 	JoinQueue.OnServerEvent:Connect(function(player: Player, data: any)
+		if not PacketGuard.burst(player, "Queue", QUEUE_BURST, QUEUE_REFILL) then
+			return
+		end
 		if type(data) == "table" and data.again == true then
 			self:PlayAgain(player)
 			return
@@ -701,6 +721,9 @@ function MatchmakingService:Start()
 	end)
 
 	StartPractice.OnServerEvent:Connect(function(player: Player, data: any)
+		if not PacketGuard.burst(player, "StartPractice", PRACTICE_BURST, PRACTICE_REFILL) then
+			return
+		end
 		if not self:StartPractice(player, if type(data) == "table" then data.kind else nil) then
 			local reason = self:WhyNotPractice(player)
 			if reason then
@@ -710,6 +733,9 @@ function MatchmakingService:Start()
 	end)
 
 	LeaveQueue.OnServerEvent:Connect(function(player)
+		if not PacketGuard.burst(player, "Queue", QUEUE_BURST, QUEUE_REFILL) then
+			return
+		end
 		if self:Remove(player, "Cancelled") then
 			optedOut[player] = true
 		end

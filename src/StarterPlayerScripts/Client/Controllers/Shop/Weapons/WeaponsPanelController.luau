@@ -9,6 +9,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
+local MasteryConfig = require(ReplicatedStorage.Shared.Config.Progression.MasteryConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
@@ -60,6 +61,7 @@ local CARD_HOVER_STROKE = 0.55
 local CARD_PRESS = 0.95
 local BLACK = Color3.new(0, 0, 0)
 local WHITE = Color3.new(1, 1, 1)
+local STAR_UNLIT = Color3.fromRGB(70, 74, 90)
 local CARD_DISTANCE = 2.3
 local SHOWCASE_DISTANCE = 2.6
 local CARD_YAW = math.rad(-20)
@@ -176,6 +178,7 @@ type Details = {
 	glyph: TextLabel?,
 	statsFrame: GuiObject?,
 	stats: { StatUi },
+	stars: GuiObject?,
 }
 
 type Press = {
@@ -205,6 +208,8 @@ local stripJanitor = Janitor.new()
 local spinJanitor = Janitor.new()
 local root: GuiObject? = nil
 local countLabel: TextLabel? = nil
+local masteryButton: GuiButton? = nil
+local collectionButton: GuiButton? = nil
 local strip: WeaponView.Strip? = nil
 local details: Details? = nil
 -- While the range plays it shows through `range_window`, the rest of the screen covered by `range_view`'s backdrop.
@@ -453,6 +458,36 @@ local function paintTrack(ui: Upgrade, level: number, ready: boolean)
 	end
 end
 
+-- A row of authored star_1..star_3 images: earned stars lit, the rest dark.
+local function paintStars(row: GuiObject?, stars: number, visible: boolean)
+	if not row then
+		return
+	end
+	row.Visible = visible
+	for index = 1, #WeaponUpgradeConfig.Stars do
+		local star = row:FindFirstChild(`star_{index}`)
+		if star and star:IsA("ImageLabel") then
+			star.ImageColor3 = if index <= stars then WHITE else STAR_UNLIT
+		end
+	end
+end
+
+local function paintProgressButtons(entry: Entry?)
+	local mastery = masteryButton
+	local weaponId = if entry and currentTab == "Weapons" and entry.info.level then entry.id else nil
+	if mastery then
+		mastery.Visible = weaponId ~= nil
+		local progress = if weaponId then Loader.MasteryController:Get(weaponId) else nil
+		setText(textOf(mastery, "button_text"), `MASTERY {if progress then progress.tier else 0}/{#MasteryConfig.Tiers}`)
+		Badge.Set(guiOf(mastery, "badge"), if weaponId then Loader.MasteryController:Claimable(weaponId) else 0)
+	end
+	local collection = collectionButton
+	if collection then
+		setText(textOf(collection, "button_text"), `COLLECTION LV {Loader.CollectionController:Level()}`)
+		Badge.Set(guiOf(collection, "badge"), Loader.CollectionController:Claimable())
+	end
+end
+
 -- An unlocked weapon shows its level chip, track and XP row with the Robux SKIP, and the upgrade button in the XP
 -- row's place once it has the XP; anything else hides them.
 local function paintUpgrade(entry: Entry)
@@ -468,18 +503,27 @@ local function paintUpgrade(entry: Entry)
 		return
 	end
 	local id = entry.id
-	local needed = WeaponLevel.XpForNext(level)
+	local levels = Loader.WeaponLevelsController
+	-- Past the max level the same row works toward the next star.
+	local stars = levels:GetStars(id)
+	local star = WeaponUpgradeConfig.Stars[stars + 1]
+	local levelGoal = WeaponLevel.XpForNext(level)
+	local needed = levelGoal or levels:StarGoal(id)
+	local ascending = levelGoal == nil and needed ~= nil
 	local xp = xpOf(id)
 	local ready = needed ~= nil and xp >= needed
-	paintTrack(ui, level, ready)
+	paintTrack(ui, level, levelGoal ~= nil and ready)
 	show(ui.maxText, needed == nil)
+	if ui.maxText and ui.maxText:IsA("TextLabel") then
+		ui.maxText.Text = if stars > 0 then "FULLY ASCENDED" else "MAX LEVEL"
+	end
 	show(ui.xpRow, needed ~= nil and not ready)
 	if needed then
 		setText(ui.xpText, `{Format.Comma(xp)}/{Format.Comma(needed)}`)
 		fill(ui.xpMask, xp / needed)
 	end
 	local step = WeaponUpgradeConfig.Levels[level + 1]
-	show(ui.skip, not ready and step ~= nil and step.robux ~= nil)
+	show(ui.skip, not ready and not ascending and step ~= nil and step.robux ~= nil)
 	if step and step.robux then
 		setText(ui.skipText, `SKIP {Format.Comma(step.robux)}`)
 	end
@@ -487,7 +531,10 @@ local function paintUpgrade(entry: Entry)
 	if press then
 		press.button.Visible = ready
 		paintPress(press, not pending)
-		setPressText(press, if pending then "UPGRADING..." else `UPGRADE TO LV {level + 1}`)
+		local label = if ascending and star
+			then `ASCEND TO ★{stars + 1} · {Format.Comma(star.medals)}`
+			else `UPGRADE TO LV {level + 1}`
+		setPressText(press, if pending then "UPGRADING..." else label)
 	end
 end
 
@@ -611,6 +658,9 @@ local function paintDetails(entry: Entry?)
 	show(ui.lockIcon, entry.dimmed)
 	show(ui.ownedIcon, not entry.dimmed)
 	paintStats(ui, info.stats, info.nextStats)
+	local maxed = currentTab == "Weapons" and info.level == WeaponUpgradeConfig.MaxLevel
+	paintStars(ui.stars, Loader.WeaponLevelsController:GetStars(entry.id), maxed)
+	paintProgressButtons(entry)
 	paintUpgrade(entry)
 	paintShowcase(ui, entry)
 	syncRange(entry)
@@ -751,6 +801,8 @@ local function paintCard(card: GuiObject, entry: Entry)
 	Badge.Set(badgeOf(card), if needsLook(currentTab, entry.id) then 1 else 0)
 	setText(textOf(card, "weapon_name"), string.upper(entry.name))
 	setText(textOf(card, "weapon_lvl"), entry.status)
+	local stars = if currentTab == "Weapons" then Loader.WeaponLevelsController:GetStars(entry.id) else 0
+	paintStars(guiOf(card, "stars"), stars, stars > 0)
 	paintFrame(card, entry)
 	local view = child(card, "weapon_view")
 	local hasModel = false
@@ -859,7 +911,8 @@ local function notify(text: string, kind: string)
 end
 
 local function requestUpgrade(id: string)
-	local needed = WeaponLevel.XpForNext(levelOf(id))
+	local levelGoal = WeaponLevel.XpForNext(levelOf(id))
+	local needed = levelGoal or Loader.WeaponLevelsController:StarGoal(id)
 	if pending or not needed or xpOf(id) < needed then
 		return
 	end
@@ -872,7 +925,7 @@ local function requestUpgrade(id: string)
 			render()
 		end
 	end)
-	UpgradeWeapon:Fire({ weaponId = id })
+	UpgradeWeapon:Fire({ weaponId = id, ascend = levelGoal == nil })
 	render()
 end
 
@@ -1163,7 +1216,7 @@ local function bindUpgrade(card: GuiObject): Upgrade
 	}
 end
 
-local function playBurst(level: number)
+local function playBurst(text: string)
 	local ui = burst
 	if not ui then
 		return
@@ -1171,7 +1224,7 @@ local function playBurst(level: number)
 	ui.token += 1
 	local token = ui.token
 	for _, label in ui.level do
-		label.Text = `LVL {level}`
+		label.Text = text
 	end
 	ui.root.Visible = true
 	ui.pop.Scale = 0.3
@@ -1199,7 +1252,7 @@ local function playBurst(level: number)
 	end)
 end
 
-local function celebrate(weaponId: string, level: number)
+local function celebrate(weaponId: string, level: number, stars: number?)
 	local ui = upgrade
 	if not ui or currentTab ~= "Weapons" or selected.Weapons ~= weaponId then
 		return
@@ -1217,7 +1270,7 @@ local function celebrate(weaponId: string, level: number)
 	if card then
 		UiMotion.Pop(card, CARD_POP)
 	end
-	playBurst(level)
+	playBurst(if stars then string.rep("★", stars) else `LVL {level}`)
 end
 
 local function onUpgradeResult(data: any)
@@ -1235,10 +1288,11 @@ local function onUpgradeResult(data: any)
 	if not weapon then
 		return
 	end
+	local stars = tonumber(data.stars)
 	local level = tonumber(data.level) or levelOf(weapon.id)
-	notify(`{weapon.name} upgraded to LVL {level}`, "success")
+	notify(if stars then `{weapon.name} ascended to ★{stars}!` else `{weapon.name} upgraded to LVL {level}`, "success")
 	if root and root.Visible then
-		celebrate(weapon.id, level)
+		celebrate(weapon.id, level, stars)
 	end
 end
 
@@ -1291,6 +1345,7 @@ local function bindDetails(card: GuiObject): Details
 		glyph = textOf(card, "preview_glyph"),
 		statsFrame = statsFrame,
 		stats = stats,
+		stars = guiOf(card, "stars"),
 	}
 end
 
@@ -1440,6 +1495,23 @@ local function bind(): boolean
 		fitMasks(rangeView)
 	end
 	countLabel = textOf(frame, "summary_text")
+	local mastery = child(frame, "mastery_button")
+	masteryButton = if mastery and mastery:IsA("GuiButton") then mastery else nil
+	if masteryButton then
+		janitor:Add(masteryButton.Activated:Connect(function()
+			local id = selected.Weapons
+			if currentTab == "Weapons" and id then
+				Loader.MasteryController:Open(id)
+			end
+		end), "Disconnect")
+	end
+	local collection = child(frame, "collection_button")
+	collectionButton = if collection and collection:IsA("GuiButton") then collection else nil
+	if collectionButton then
+		janitor:Add(collectionButton.Activated:Connect(function()
+			Loader.CollectionController:Open()
+		end), "Disconnect")
+	end
 	details = bindDetails(card)
 	upgrade = bindUpgrade(card)
 	bindAction(child(frame, "action_button"))
@@ -1527,6 +1599,12 @@ function WeaponsPanelController:Start()
 		end
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
+	janitor:Add(Loader.MasteryController.Changed:Connect(function()
+		paintProgressButtons(entryById(selected[currentTab]))
+	end) :: any, "Disconnect")
+	janitor:Add(Loader.CollectionController.Changed:Connect(function()
+		paintProgressButtons(entryById(selected[currentTab]))
+	end) :: any, "Disconnect")
 	-- Deferred: opening a card marks it seen, which fires this from inside the selection.
 	janitor:Add(Loader.SeenController.Changed:Connect(function()
 		task.defer(function()

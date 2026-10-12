@@ -153,5 +153,11 @@ Packet("ChallengeRespond", Packet.Any) -- client -> server { fromId, accept } (a
 Packet("SeenState", Packet.Any) -- server -> client { new = { Weapon = { id }, Skin = { id }, Explosion = { id } } }
 Packet("MarkSeen", Packet.Any) -- client -> server { kind, id } (the item's card was viewed)
 Packet("RequestSeen", Packet.Any) -- client -> server {}
+Packet("DupeMeters", Packet.Any) -- server -> client { meters = { [crateId] = n } }
+Packet("ClaimDupeMeter", Packet.Any) -- client -> server { crateId, id } (pick an unowned item from a full meter)
+Packet("MasteryState", Packet.Any) -- server -> client { weapons = { [weaponId] = { tier, Uses, Damage, Kills } } }
+Packet("ClaimMastery", Packet.Any) -- client -> server { weaponId }
+Packet("CollectionState", Packet.Any) -- server -> client { points, level, claimed }
+Packet("ClaimCollection", Packet.Any) -- client -> server {}
 
 return {}

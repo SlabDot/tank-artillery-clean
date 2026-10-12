@@ -4,7 +4,6 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 
 local EffectRegistry = require(ReplicatedStorage.Shared.EffectRegistry)
 local ClientSettings = require(ReplicatedStorage.Shared.Util.Data.ClientSettings)
@@ -217,24 +216,6 @@ function EffectController:Play(effectId: string, cfOrPosition: any?, params: Par
 	end
 end
 
-local function bindButton(inst: Instance)
-	if inst:IsA("GuiButton") then
-		inst.Activated:Connect(function()
-			playSound("UIClick", nil)
-		end)
-	end
-end
-
-function EffectController:_bindUiSounds()
-	local player = Players.LocalPlayer
-	local playerGui = player:WaitForChild("PlayerGui", 30) :: Instance?
-	if not playerGui then return end
-	for _, d in ipairs(playerGui:GetDescendants()) do
-		bindButton(d)
-	end
-	playerGui.DescendantAdded:Connect(bindButton)
-end
-
 function EffectController:Init()
 	RunService.RenderStepped:Connect(function(dt)
 		if trauma <= 0 then return end
@@ -256,8 +237,6 @@ function EffectController:Init()
 end
 
 function EffectController:Start()
-	self:_bindUiSounds()
-
 	local PlayEffectPacket = Packet("PlayEffect")
 	PlayEffectPacket.OnClientEvent:Connect(function(data)
 		if type(data) ~= "table" then return end

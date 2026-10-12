@@ -53,8 +53,12 @@ local lastAccepted: { [Player]: { [string]: number } } = {}
 
 -- Keyed by the Player instance, so an entry left behind after a leave pins the whole
 -- Player object for the life of the server. Clear on the way out.
+-- [player][key] = the token bucket guarding an action packet (PacketGuard.burst).
+local buckets: { [Player]: { [string]: { tokens: number, at: number } } } = {}
+
 Players.PlayerRemoving:Connect(function(player)
 	lastAccepted[player] = nil
+	buckets[player] = nil
 end)
 
 --[[
@@ -79,6 +83,35 @@ function PacketGuard.allow(player: Player?, key: string, minGap: number): boolea
 		return false
 	end
 	forPlayer[key] = now
+	return true
+end
+
+--[[
+	For ACTION packets (join, claim, toggle): a token bucket that lets a real player click as fast as they like in
+	short bursts (`capacity` calls) and refills at `perSecond`, but stops a modified client firing thousands of packets
+	a frame (the Packet library caps bytes, not packets) from making the server do that work. A legitimate player never
+	empties it; the handler must still validate state itself.
+]]
+function PacketGuard.burst(player: Player?, key: string, capacity: number, perSecond: number): boolean
+	if not player or not player.Parent then return false end
+	local p = player :: Player
+	local now = os.clock()
+	local forPlayer = buckets[p]
+	if not forPlayer then
+		forPlayer = {}
+		buckets[p] = forPlayer
+	end
+	local bucket = forPlayer[key]
+	if not bucket then
+		bucket = { tokens = capacity, at = now }
+		forPlayer[key] = bucket
+	end
+	bucket.tokens = math.min(capacity, bucket.tokens + (now - bucket.at) * perSecond)
+	bucket.at = now
+	if bucket.tokens < 1 then
+		return false
+	end
+	bucket.tokens -= 1
 	return true
 end
 

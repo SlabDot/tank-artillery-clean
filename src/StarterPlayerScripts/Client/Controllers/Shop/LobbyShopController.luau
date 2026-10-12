@@ -695,6 +695,7 @@ function LobbyShopController:Start()
 		LobbyShopController:ShowMedals()
 	end), "Disconnect")
 	janitor:Add(BuyWithMedalsResult.OnClientEvent:Connect(onMedalBuy), "Disconnect")
+	janitor:Add(Loader.DupePickController.Changed:Connect(render) :: any, "Disconnect")
 	ShopText.OnPricesChanged(render)
 	ClientReady.BindPlayerData(bindMedals)
 

@@ -122,9 +122,10 @@ local function bindHudHandlers()
 end
 
 local function clearArena()
+	-- Before Clear: TankViews.Reset walks the tank list that Clear empties, to drop each tank's FX hooks (and its model).
+	TankViews.Reset()
 	context.Clear()
 	GroundView.Reset()
-	TankViews.Reset()
 	AimGuide.Reset()
 	ArenaCamera.Reset()
 	refreshHud()

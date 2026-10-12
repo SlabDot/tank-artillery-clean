@@ -34,6 +34,7 @@ local CLAIM_COLOR = Color3.fromRGB(29, 255, 93)
 local DISABLED_COLOR = Color3.fromRGB(90, 96, 112)
 local CLAIM_TEXT = "CLAIM"
 local CLAIMED_TEXT = "CLAIMED"
+local QUEUED_TEXT = "READY"
 local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
 local READY_MANY_TEXT = "%d GIFTS READY!"
@@ -44,7 +45,8 @@ local MEDAL_KEY = "Medal"
 local MEDALS_KEY = "Medals"
 local BOOST_KIND = "CoinBoost"
 
-type GiftState = "Claimed" | "Ready" | "Counting" | "Locked"
+-- "Queued" is reached but waiting for the gifts before it: each is opened with its own press, in order.
+type GiftState = "Claimed" | "Ready" | "Queued" | "Counting" | "Locked"
 
 type Gift = {
 	root: GuiObject,
@@ -98,7 +100,7 @@ local function currentIndex(): number
 	return if status then tonumber(status.index) or 1 else 1
 end
 
--- Gifts reached and not yet claimed: all of them can be claimed at once.
+-- Gifts reached and not yet claimed, opened one press at a time from the first.
 local function readyCount(): number
 	if not status or status.completed == true then
 		return 0
@@ -189,6 +191,7 @@ end
 
 local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftState)
 	local claimed, locked, ready = state == "Claimed", state == "Locked", state == "Ready"
+	local queued = state == "Queued"
 	gift.root.Visible = true
 	local tint = giftTint(gift, state)
 	if gift.root:IsA("ImageLabel") then
@@ -221,7 +224,7 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 		end
 	end
 	if gift.glow then
-		gift.glow.Visible = ready
+		gift.glow.Visible = ready or queued
 	end
 	if gift.done then
 		gift.done.Visible = claimed
@@ -234,13 +237,13 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	end
 	local button = gift.button
 	if button then
-		button.Visible = ready or claimed
+		button.Visible = ready or queued or claimed
 		button.Interactable = ready
 		button.Selectable = ready
 		if button:IsA("ImageButton") then
 			button.ImageColor3 = if ready then CLAIM_COLOR else DISABLED_COLOR
 		end
-		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT else CLAIMED_TEXT, true)
+		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT elseif queued then QUEUED_TEXT else CLAIMED_TEXT, true)
 		breathe(gift, ready)
 	end
 end
@@ -260,7 +263,8 @@ local function paint()
 		end
 		local state: GiftState = if completed or index < current
 			then "Claimed"
-			elseif index < counting then "Ready"
+			elseif index == current and index < counting then "Ready"
+			elseif index < counting then "Queued"
 			elseif index == counting then "Counting"
 			else "Locked"
 		paintGift(gift, reward, state)
@@ -369,14 +373,9 @@ local function bindGift(background: Instance, index: number): Gift?
 		breaths = {},
 	}
 	local function claim()
-		-- Any reached gift claims them all; each claimed card flies its reward.
-		if index >= currentIndex() and reached(index) then
-			for claimedIndex = currentIndex(), currentIndex() + readyCount() - 1 do
-				local claimedGift = gifts[claimedIndex]
-				if claimedGift then
-					RewardFly.Claimed(claimedGift.root)
-				end
-			end
+		-- Only the next gift in line opens; the ones after it wait their turn.
+		if index == currentIndex() and reached(index) then
+			RewardFly.Claimed(gift.root)
 			ClaimPlaytimeReward:Fire({})
 		end
 	end

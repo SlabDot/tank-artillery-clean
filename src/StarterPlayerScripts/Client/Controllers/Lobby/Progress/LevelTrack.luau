@@ -293,6 +293,8 @@ local function vipArt(reward: VipTrackConfig.Reward): string
 		return ImagesConfig.Skin(id)
 	elseif reward.kind == "Weapon" and id then
 		return ImagesConfig.Weapon(id)
+	elseif reward.kind == "Explosion" and id then
+		return ImagesConfig.Explosion(id)
 	end
 	return iconAttribute(if reward.kind == "Item" and id then id else "Medals")
 end

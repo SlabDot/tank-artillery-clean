@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
@@ -19,12 +20,16 @@ local WinStreakConfig = require(ReplicatedStorage.Shared.Config.Progression.WinS
 local ReceiptLedger = require(ServerScriptService.Modules.Economy.ReceiptLedger)
 local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
 local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
 local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
 
 type SkinProduct = PremiumConfig.SkinProduct
 type MedalBundle = PremiumConfig.MedalBundle
 
-local FAKE_PURCHASES = (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) == true
+-- Studio only: a live server with the flag left on would hand out everything for free.
+local FAKE_PURCHASES = RunService:IsStudio()
+	and (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) == true
+local PROMPT_GAP = 0.5
 -- The match-start roll's Robux buys: which DraftService action each delivers, and the Medals it pays back if the
 -- hand has moved on by the time the receipt arrives.
 local DRAFT_PRODUCTS: { [string]: { action: string, refund: number } } = {
@@ -105,6 +110,8 @@ function MonetizationService:_refresh(player: Player)
 		end
 		if owned[passKey] then self:_persistPass(player, pass.DataKey) end
 	end
+	-- The lookups yield: a player who left meanwhile was already cleaned up and must not be re-added.
+	if not player.Parent then return end
 	self._owns[player.UserId] = owned
 	self:_grantPassRewards(player)
 end
@@ -190,6 +197,14 @@ end
 function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	local product = PremiumConfig.Products[key]
 	if not product then return false end
+	-- A client can prompt any product id itself, so a receipt re-checks the offer: the pack sells once, and only
+	-- where its Skin Ticket (a paid random item) is allowed.
+	local starter = starterData(player)
+	if key == STARTER_KEY and (not starter or starter.Purchased == true or not RandomItemPolicy.IsAllowed(player)) then
+		local medals = tonumber(product.Robux) or 0
+		notify(player, `That offer isn't available: +{medals} Medals instead`, "info")
+		return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
+	end
 	local grant = product.Grant or {}
 	local amount = tonumber(grant.Medals)
 	if amount and amount > 0 then
@@ -279,7 +294,11 @@ function MonetizationService:_grantWeaponUpgrade(player: Player, level: number):
 	local DataManager = self.DataManager or Loader.DataManager
 	local weaponId = tostring(DataManager:GetValue(player, "PendingWeaponUpgrade") or "")
 	local Upgrades = Loader.WeaponUpgradeService
-	local granted = weaponId ~= "" and Upgrades ~= nil and Upgrades:GrantPaidLevel(player, weaponId) ~= nil
+	-- The product must be the one for the weapon's next level: a client can prompt a cheaper level's product itself.
+	local granted = weaponId ~= ""
+		and Upgrades ~= nil
+		and Upgrades:NextLevel(player, weaponId) == level
+		and Upgrades:GrantPaidLevel(player, weaponId) ~= nil
 	DataManager:SetValue(player, "PendingWeaponUpgrade", "")
 	if granted then
 		notify(player, "Weapon upgraded!", "success")
@@ -328,7 +347,8 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 	end
 	local saveStep = streakSaveStep(productKey)
 	if saveStep then
-		if Loader.WinStreakService:RestoreLost(player) then
+		local isTodaysStep = Loader.WinStreakService:SaveStep(player).Product == productKey
+		if isTodaysStep and Loader.WinStreakService:RestoreLost(player) then
 			notify(player, "Streak saved!", "success")
 			return true
 		end
@@ -661,12 +681,20 @@ function MonetizationService:Start()
 		return self:_processReceipt(receiptInfo)
 	end
 	PromptProductPacket.OnServerEvent:Connect(function(player, data)
+		if not PacketGuard.allow(player, "PromptProduct", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptProduct(player, data) end)
 		if not ok then warn("[MonetizationService] PromptProduct error: " .. tostring(err)) end
 	end)
 	PromptGamepassPacket.OnServerEvent:Connect(function(player, data)
+		if not PacketGuard.allow(player, "PromptGamepass", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptGamepass(player, data) end)
 		if not ok then warn("[MonetizationService] PromptGamepass error: " .. tostring(err)) end
+	end)
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, _productId, isPurchased)
+		local player = Players:GetPlayerByUserId(userId)
+		if not isPurchased and player and PlayerProfile.IsLoaded(player) then
+			Loader.DataManager:SetValue(player, "PendingWeaponUpgrade", "")
+		end
 	end)
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, _gamePassId, wasPurchased)
 		if wasPurchased then task.spawn(function() self:_refresh(player) end) end

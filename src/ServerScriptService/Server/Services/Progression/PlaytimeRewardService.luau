@@ -84,25 +84,16 @@ function PlaytimeRewardService:ClaimReward(player: Player): boolean
 	if not joinedAt[player] or not PlayerProfile.IsLoaded(player) then
 		return false
 	end
-	-- Every gift the session has reached is claimed together, not one press per gift.
-	local first = currentIndex(player)
-	local index = first
-	local played = elapsed(player)
+	-- One gift per press, in order: the player opens each one.
+	local index = currentIndex(player)
 	local gift = RewardsConfig.Playtime[index]
-	while gift and played >= giftSeconds(gift) do
-		Loader.InventoryService:Grant(player, gift.grants, "Playtime")
-		index += 1
-		gift = RewardsConfig.Playtime[index]
-	end
-	if index == first then
+	if not gift or elapsed(player) < giftSeconds(gift) then
 		self:SendUpdate(player)
 		return false
 	end
-	Loader.DataManager:SetValue(player, INDEX_PATH, index)
-	local count = index - first
-	local text = if count == 1 then `Gift claimed: {RewardsConfig.Playtime[first].text}!` else `{count} gifts claimed!`
-	Notify:FireClient(player, { text = text, kind = "success" })
-	log:Info("%s claimed gifts %d to %d", player.Name, first, index - 1)
+	Loader.InventoryService:Grant(player, gift.grants, "Playtime")
+	Loader.DataManager:SetValue(player, INDEX_PATH, index + 1)
+	log:Info("%s claimed gift %d", player.Name, index)
 	self:SendUpdate(player)
 	self:_armReadyNotice(player)
 	return true

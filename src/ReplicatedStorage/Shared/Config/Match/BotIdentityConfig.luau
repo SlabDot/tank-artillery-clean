@@ -62,6 +62,16 @@ BotIdentityConfig.Shirts = {
 	144076358, 607785314, 398633584, 144076436, 398634295, 3670737444, 382538059, 398635081, 382537702, 382537085,
 	382538295, 4047884939, 4047886060,
 }
+-- Bots wear and carry what real players of their level would: any skin or explosion, crate ones too, picked by these
+-- rarity weights. Rare and rarer items only reach full weight from RareFullLevel, so a level 3 bot seldom shows a
+-- legendary while a level 40 bot often does.
+BotIdentityConfig.TierWeights = { Common = 4, Uncommon = 3, Rare = 2, Epic = 1, Legendary = 0.4, Mythic = 0.2 }
+BotIdentityConfig.RareFullLevel = 30
+BotIdentityConfig.RareMinShare = 0.15
+-- Each bot gets up to CrateWeaponsMax extra weapons (crate-only ones, or free ones above its level, as players win
+-- them), each with CrateWeaponChance, weighted by the same rarity weights.
+BotIdentityConfig.CrateWeaponChance = 0.5
+BotIdentityConfig.CrateWeaponsMax = 2
 BotIdentityConfig.Pants = { 144076760, 398634487, 398633812, 398635338, 382537806, 382538503, 382537569, 382537950 }
 
 return BotIdentityConfig

@@ -1,6 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
@@ -167,6 +168,31 @@ local function paintDrops(state: State, row: Instance, crate: CrateConfig.Crate)
 	end
 end
 
+-- Every duplicate from this crate fills its meter; a full one offers a free pick of anything still missing.
+local function paintMeter(state: State, row: Instance, crate: CrateConfig.Crate)
+	local meter = child(row, "dupe_meter")
+	if not meter or not meter:IsA("GuiObject") then
+		return
+	end
+	local picks = Loader.DupePickController
+	local count, goal = picks:Meter(crate.id)
+	meter.Visible = goal ~= nil
+	if not goal then
+		return
+	end
+	local bar = child(meter, "meter_bar")
+	setText(child(bar, "meter_text"), `DUPES {math.min(count, goal)}/{goal}`)
+	local fill = child(bar, "BarMoving")
+	if fill and fill:IsA("GuiObject") then
+		fill.Size = UDim2.fromScale(math.min(count / goal, 1), 1)
+	end
+	local pick = child(meter, "pick_button")
+	ShopKit.Show(pick, count >= goal)
+	ShopKit.Connect(state, pick, function()
+		picks:Open(crate.id)
+	end)
+end
+
 local function priceIcon(button: Instance): ImageLabel?
 	local icon = child(button, "coin_icon") or button:FindFirstChildWhichIsA("ImageLabel")
 	return if icon and icon:IsA("ImageLabel") then icon else nil
@@ -184,6 +210,7 @@ local function paintCrate(state: State, row: GuiObject)
 		setText(child(row, label), string.upper(crate.name))
 	end
 	paintDrops(state, row, crate)
+	paintMeter(state, row, crate)
 	local packs = crate.packs
 	local frame = child(row, "Button_frame")
 	local buttons = enough(state, frame, "pack_button", #packs)

@@ -165,8 +165,20 @@ local function broadcast()
 	RoomState:Fire(snapshot())
 end
 
+local function pruneExpired(offers: { [any]: number })
+	local now = os.clock()
+	for key, expires in offers do
+		if expires < now then
+			offers[key] = nil
+		end
+	end
+end
+
 local function close(room: Room)
 	rooms[room.id] = nil
+	for _, offers in roomInvites do
+		offers[room.id] = nil
+	end
 	for _, member in room.members do
 		if roomOf[member] == room then
 			roomOf[member] = nil
@@ -318,6 +330,7 @@ local function invite(player: Player, userId: any)
 	end
 	local offers = roomInvites[target] or {}
 	roomInvites[target] = offers
+	pruneExpired(offers)
 	offers[room.id] = os.clock() + CHALLENGE_SECONDS
 	ChallengeOffer:FireClient(target, {
 		fromId = player.UserId,
@@ -442,6 +455,7 @@ local function challenge(player: Player, userId: any)
 	end
 	local offers = challenges[target] or {}
 	challenges[target] = offers
+	pruneExpired(offers)
 	offers[player] = now + CHALLENGE_SECONDS
 	ChallengeOffer:FireClient(target, {
 		fromId = player.UserId,

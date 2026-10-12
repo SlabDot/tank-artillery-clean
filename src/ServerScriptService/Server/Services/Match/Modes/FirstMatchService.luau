@@ -423,8 +423,11 @@ function FirstMatchService:Start()
 		if type(name) ~= "string" then
 			return
 		end
+		-- A skip only counts while there is a tutorial to skip: each one also sends an analytics event.
 		if name == SKIP_STEP then
-			skipGuide(player)
+			if player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil or inFirstMatch(player) then
+				skipGuide(player)
+			end
 			return
 		end
 		local hint = HINT_STEPS[name]

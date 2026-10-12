@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 
@@ -15,6 +16,7 @@ local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
 
 local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
@@ -49,7 +51,8 @@ end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
-	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear"
+	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
+	.. "/lootbox on|off|auto [name]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -411,6 +414,28 @@ handlers["party"] = function(player, args)
 	if not Party then reply(player, "PartyService unavailable", "error") return end
 	local action = string.lower(args[1] or "")
 	reply(player, Party:Simulate(player, action, tonumber(args[2])), "success")
+end
+
+-- Forces whether a player sees crates (on) or the crate-free shop (off); auto goes back to PolicyService.
+local LOOTBOX_MODES: { [string]: boolean } = { on = true, off = false }
+
+handlers["lootbox"] = function(player, args)
+	local mode = string.lower(args[1] or "")
+	if mode ~= "auto" and LOOTBOX_MODES[mode] == nil then
+		local current = RandomItemPolicy.GetOverride(player)
+		local shown = if current == nil then "auto" elseif current then "on" else "off"
+		reply(player, `Usage: /lootbox on|off|auto [name] (yours: {shown})`, "error")
+		return
+	end
+	local target = if args[2] then resolvePlayer(args[2]) else player
+	if not target then
+		reply(player, `No player '{args[2]}'`, "error")
+		return
+	end
+	local forced: boolean? = if mode == "auto" then nil else LOOTBOX_MODES[mode]
+	RandomItemPolicy.SetOverride(target, forced)
+	local allowed = RandomItemPolicy.IsAllowed(target)
+	reply(player, `{target.Name}: loot boxes {mode} ({if allowed then "crates shown" else "crate-free shop"})`, "success")
 end
 
 handlers["reset"] = doReset

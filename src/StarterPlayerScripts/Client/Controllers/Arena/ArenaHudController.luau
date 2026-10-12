@@ -3,10 +3,12 @@ local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
 local HudFolder = script.Parent:WaitForChild("Hud")
 local HudConfirm = require(HudFolder:WaitForChild("HudConfirm"))
@@ -20,6 +22,7 @@ local HudTop = require(HudFolder:WaitForChild("HudTop"))
 local HudTypes = require(HudFolder:WaitForChild("HudTypes"))
 local HudWeapons = require(HudFolder:WaitForChild("HudWeapons"))
 local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
+local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
 
 local MATCH_GUI = "MatchHud"
@@ -45,6 +48,16 @@ local MATCH_ROOT = "HUD_1"
 local TOP_FRAMES = { "Container_Up", "Button_Container" }
 local TOP_FIT = "TopFit"
 local TOP_GAP = 4
+-- The match header shrinks only as far as it must to fit Roblox's free strip of the top bar and stay at the very top.
+-- Below CARDS_MIN_SCALE the player cards would be too small to read, so only the timer stays up there (the tank tags
+-- still show health); only when even the timer at TIMER_MIN_SCALE would not fit does the header drop below the bar.
+local CARDS_MIN_SCALE = 0.72
+local TIMER_MIN_SCALE = 0.6
+local TIMER_PATH = "time_label"
+-- Pixels kept between the header and Roblox's buttons on either side.
+local TOPBAR_MARGIN = 6
+local HEADER_PATH = "Container_Up/match_header"
+local HEADER_SCALE = "TouchFit"
 
 export type TankRow = HudTypes.TankRow
 export type View = HudTypes.View
@@ -54,6 +67,8 @@ local ArenaHudController = {}
 
 local janitor = Janitor.new()
 local entrance: { { frame: GuiObject, from: UDim2, delay: number } } = {}
+-- Refits the top of the HUD; set once the HUD is bound.
+local refitTop: (() -> ())? = nil
 
 local function paintPresence(view: View)
 	local playing = view.participant and view.alive
@@ -95,6 +110,10 @@ function ArenaHudController:SetVisible(visible: boolean)
 	if visible then
 		for _, part in entrance do
 			HudFx.SlideIn(part.frame, part.from, part.delay)
+		end
+		-- Sizes read zero while hidden, so the top is fitted again once it shows.
+		if refitTop then
+			refitTop()
 		end
 		return
 	end
@@ -171,6 +190,14 @@ end
 local function clearOfTopbar(frame: GuiObject, inset: Rect): boolean
 	for _, child in frame:GetChildren() do
 		if child:IsA("GuiObject") and child.Visible then
+			-- A laid-out row (the match header) counts by what it shows, not its full width: with its cards hidden
+			-- only the timer is there.
+			if child:FindFirstChildOfClass("UIListLayout") then
+				if not clearOfTopbar(child, inset) then
+					return false
+				end
+				continue
+			end
 			local left, right = child.AbsolutePosition.X, child.AbsolutePosition.X + child.AbsoluteSize.X
 			if left < inset.Min.X or right > inset.Max.X then
 				return false
@@ -180,8 +207,45 @@ local function clearOfTopbar(frame: GuiObject, inset: Rect): boolean
 	return true
 end
 
+local function fitHeader(root: Instance, inset: Rect)
+	local header = HudWidgets.Find(root, HEADER_PATH) :: GuiObject?
+	if not header then
+		return
+	end
+	local scale = header:FindFirstChild(HEADER_SCALE) :: UIScale?
+	if not scale then
+		scale = UiTheme.New("UIScale", { Name = HEADER_SCALE }, header)
+	end
+	local fit = scale :: UIScale
+	-- The unscaled width comes from the layout, not AbsoluteSize, which lags a frame behind a new scale; reading it
+	-- back made repeated fits shrink the header further each time.
+	local parent = header.Parent :: GuiObject
+	local aspect = header:FindFirstChildOfClass("UIAspectRatioConstraint")
+	local width = header.Size.X.Scale * parent.AbsoluteSize.X + header.Size.X.Offset
+	if aspect then
+		width = math.min(width, (header.Size.Y.Scale * parent.AbsoluteSize.Y + header.Size.Y.Offset) * aspect.AspectRatio)
+	end
+	local centre = parent.AbsolutePosition.X + parent.AbsoluteSize.X * header.Position.X.Scale + header.Position.X.Offset
+	local room = math.min(centre - inset.Min.X, inset.Max.X - centre) - TOPBAR_MARGIN
+	local wanted = if inset.Height > 0 and width > 0 then room * 2 / width else 1
+	local timer = header:FindFirstChild(TIMER_PATH)
+	local timerShare = if timer and timer:IsA("GuiObject") and header.AbsoluteSize.X > 0
+		then timer.AbsoluteSize.X / header.AbsoluteSize.X
+		else 0
+	local cards = wanted >= CARDS_MIN_SCALE or timerShare <= 0
+	HudPlayers.SetCardsHidden(not cards)
+	if cards then
+		fit.Scale = math.min(wanted, 1)
+	else
+		fit.Scale = math.clamp(room * 2 / (width * timerShare), TIMER_MIN_SCALE, 1)
+	end
+end
+
 local function fitTop(root: Instance)
 	local inset = GuiService.TopbarInset
+	fitHeader(root, inset)
+	-- A new header scale only shows in AbsoluteSize after the next frame's layout.
+	RunService.RenderStepped:Wait()
 	for _, name in TOP_FRAMES do
 		local frame = root:FindFirstChild(name)
 		local padding = frame and frame:FindFirstChild(TOP_FIT)
@@ -194,9 +258,11 @@ end
 
 local function watchTop(root: Instance)
 	local function refit()
-		fitTop(root)
+		task.spawn(fitTop, root)
 	end
+	refitTop = refit
 	janitor:Add(GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(refit), "Disconnect")
+	janitor:Add(InputMode.Changed:Connect(refit), "Disconnect")
 	local function watchCamera()
 		local camera = Workspace.CurrentCamera
 		if camera then

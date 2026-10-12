@@ -6,7 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
 
-local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
+local THUMBNAIL = "rbxthumb://type=%s&id=%d&w=150&h=150"
+-- A slot can ask for another thumbnail type in its `Thumbnail` attribute: the Versus cards take AvatarBust, whose
+-- headroom keeps tall hair whole where a headshot cuts it flat.
+local THUMBNAIL_ATTRIBUTE = "Thumbnail"
+local DEFAULT_THUMBNAIL = "AvatarHeadShot"
 local VIEW_NAME = "AvatarView"
 local SHOWN_ATTRIBUTE = "ShownLook"
 -- Framed like Roblox's headshots: straight on, a little above the eyes, head and shoulders in view.
@@ -112,7 +116,9 @@ function AvatarPortrait.Fill(image: ImageLabel, userId: number, look: any?)
 	local view = image:FindFirstChild(VIEW_NAME)
 	local portrait = if view and view:IsA("ViewportFrame") then view else nil
 	if type(look) ~= "table" or not portrait then
-		image.Image = if userId > 0 then string.format(HEADSHOT, userId) else ""
+		local kind = image:GetAttribute(THUMBNAIL_ATTRIBUTE)
+		local thumbnail = if type(kind) == "string" then kind else DEFAULT_THUMBNAIL
+		image.Image = if userId > 0 then string.format(THUMBNAIL, thumbnail, userId) else ""
 		if portrait then
 			portrait.Visible = false
 			portrait:SetAttribute(SHOWN_ATTRIBUTE, nil)

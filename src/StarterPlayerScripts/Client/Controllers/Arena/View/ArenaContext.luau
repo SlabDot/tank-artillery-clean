@@ -94,8 +94,12 @@ local ArenaContext = {
 	power = TankConfig.PowerStart,
 	weaponId = WeaponConfig.Default,
 	held = { angle = 0, power = 0, move = 0 },
+	-- An aim the held arrows stop on when they reach it (the first match's coaching), so a held arrow cannot run past.
+	aimLock = nil :: { angle: number, power: number }?,
 	waitingForShot = false,
 	shotActive = false,
+	-- The turn's one shot has been fired; its shell landing does not hand the turn back before the next one starts.
+	turnSpent = false,
 	viewWidth = BASE_VIEW_WIDTH,
 	zoomGoal = BASE_VIEW_WIDTH,
 	shotId = 0,
@@ -116,7 +120,7 @@ end
 
 function ArenaContext.IsMyTurn(): boolean
 	local turn = ArenaContext.turn
-	return turn ~= nil and turn.userId == player.UserId and not ArenaContext.shotActive
+	return turn ~= nil and turn.userId == player.UserId and not ArenaContext.shotActive and not ArenaContext.turnSpent
 end
 
 -- Driving is also allowed for everyone during the pre-game; aiming and firing are not.
@@ -168,6 +172,7 @@ function ArenaContext.Clear()
 	ArenaContext.inArena = false
 	ArenaContext.shotActive = false
 	ArenaContext.waitingForShot = false
+	ArenaContext.turnSpent = false
 	ArenaContext.shotId += 1
 	ArenaContext.shellFocus, ArenaContext.blastFocus = nil, nil
 	local held = ArenaContext.held

@@ -133,5 +133,7 @@ Packet("TutorialStep", Packet.Any) -- client -> server { step = "Drive" | "Aim" 
 Packet("FunnelStep", Packet.Any) -- client -> server { funnel, step } (a panel opened or a reward claimed; only FunnelConfig's client steps count)
 Packet("ClaimLevelReward", Packet.Any) -- client -> server { level } (claim one reached level's reward from the Level Rewards panel)
 Packet("ClaimAllLevelRewards", Packet.Any) -- client -> server {} (claim every reached, unclaimed level reward)
+Packet("BuyWithMedals", Packet.Any) -- client -> server { kind = "Weapon"|"Explosion"|"Skin", id } (buy a crate drop outright; crate-free accounts only)
+Packet("BuyWithMedalsResult", Packet.Any) -- server -> client { ok, kind, id, reason? }
 
 return {}

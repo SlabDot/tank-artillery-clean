@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -39,7 +40,13 @@ local COUNTED: { [string]: boolean } = { Pick = true, Aim = true, Fire = true }
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
 local REPORTED: { [string]: string } = { Pick = "Weapon", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
-local WEAPON_BUTTON = "weapon_button"
+-- On a touch screen aiming is taught on the dials' arrows: tap until the readout matches the ring. Angle goes up on
+-- the angle dial's left arrow, power up on the power dial's right one (HudDock).
+local ANGLE_UP, ANGLE_DOWN = "angle_panel/left_button", "angle_panel/right_button"
+local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_button"
+-- Touch steps that point at a dial arrow rather than drag.
+local ARROW_STEPS: { [string]: boolean } = { Aim = true, YourTurn = true }
+local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
 local DIMMED: { [string]: boolean } = { Pick = true, Fire = true }
 -- Seconds between checks of whether the player's aim would hit, each of which flies a whole shot.
@@ -51,6 +58,11 @@ local RING_THROB = 0.08
 local RING_SPEED = 5
 -- Lets the weapon roll take the screen first, so the hints wait for it rather than slipping in ahead.
 local SETTLE_SECONDS = 0.6
+-- The hint sits beside what it points at (a ringed button, the aim ring) and otherwise just under the match header;
+-- the gap is in hint heights.
+local HEADER_PATH = { "HUD_1", "Container_Up", "match_header" }
+local HINT_GAP = 0.15
+local HEADER_CHECK_SECONDS = 0.5
 
 type Parts = {
 	root: GuiObject,
@@ -81,16 +93,33 @@ local result: string? = nil
 local healthAtShot: number? = nil
 local shown: string? = nil
 local shownTarget: GuiObject? = nil
+local shownMode = InputMode.Get()
+local shownKeys = ""
 -- HUD buttons by path, found once: show() runs every frame and a recursive search each time adds up.
 local buttons: { [string]: GuiObject } = {}
 local aimFrom: { angle: number, power: number }? = nil
+local header: GuiObject? = nil
+-- The battle HUD keeps to the device's safe area, so its root marks where the hint may go on a notched phone.
+local safeArea: GuiObject? = nil
+local headerBottom = 0
+local headerCheckedAt = 0
 local onTarget = false
 local checkedAt = 0
 
+local function solution()
+	return if ArenaContext.CanAim() then AimCoach.Solve(ArenaContext.weaponId) else nil
+end
+
+-- `{power}` and `{angle}` in a hint read the aim that hits.
 local function hintText(hint: FirstMatchConfig.Hint): string
 	local mode = InputMode.Get()
-	local text = if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil
-	return text or hint.keys or ""
+	local text = (if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil) or hint.keys or ""
+	local aim = solution()
+	if not aim then
+		-- No aim hits this turn (a hill in the way), so there are no numbers to give: the title says enough.
+		return if string.find(text, "{", 1, true) then "" else text
+	end
+	return (string.gsub(string.gsub(text, "{power}", tostring(aim.power)), "{angle}", tostring(aim.angle)))
 end
 
 local function hudButton(path: string): GuiObject?
@@ -109,7 +138,7 @@ local function hudButton(path: string): GuiObject?
 	return nil
 end
 
--- The won weapon's tile while the weapon grid is open, else the button that opens it.
+-- The won weapon's tile while the weapon grid is open, else the inventory button that opens it.
 local function pickTarget(): GuiObject?
 	if HudWeapons.IsOpen() then
 		local grid = ArenaContext.player.PlayerGui:FindFirstChild(GRID_GUI)
@@ -118,11 +147,7 @@ local function pickTarget(): GuiObject?
 			return tile
 		end
 	end
-	return hudButton(WEAPON_BUTTON)
-end
-
-local function solution()
-	return if ArenaContext.CanAim() then AimCoach.Solve(ArenaContext.weaponId) else nil
+	return hudButton(INVENTORY_BUTTON)
 end
 
 local function ringPoint(): Vector2?
@@ -156,6 +181,12 @@ local function gesture(name: string?, target: GuiObject?)
 	end
 	if InputMode.IsGamepad() or name == nil then
 		GuideHand.Stop(view)
+	elseif ARROW_STEPS[name] and InputMode.IsTouch() then
+		if target then
+			GuideHand.Tap(view, target)
+		else
+			GuideHand.Stop(view)
+		end
 	elseif name == "Aim" then
 		GuideHand.Drag(view, dragStart, ringPoint)
 	elseif target then
@@ -176,15 +207,46 @@ local function setText(label: TextLabel, text: string, visible: boolean)
 	end
 end
 
+-- The dial arrow that moves the player's aim toward the one that hits, angle first; nil once it matches.
+local function arrowTarget(): GuiObject?
+	local aim = solution()
+	if not aim then
+		return nil
+	end
+	local angle = aim.angle - math.floor(ArenaContext.angle + 0.5)
+	if angle ~= 0 then
+		return hudButton(if angle > 0 then ANGLE_UP else ANGLE_DOWN)
+	end
+	local power = aim.power - math.floor(ArenaContext.power + 0.5)
+	if power ~= 0 then
+		return hudButton(if power > 0 then POWER_UP else POWER_DOWN)
+	end
+	return nil
+end
+
+local function targetOf(name: string?): GuiObject?
+	if name == "Pick" then
+		return pickTarget()
+	elseif name == "Fire" then
+		return hudButton(FIRE_BUTTON)
+	elseif name and ARROW_STEPS[name] and InputMode.IsTouch() then
+		-- Once the readout matches, the coaching moves on to FIRE.
+		return arrowTarget() or (if name == "YourTurn" and solution() then hudButton(FIRE_BUTTON) else nil)
+	end
+	return nil
+end
+
 local function show(name: string?)
 	local view = parts
-	local target = if name == "Pick" then pickTarget() elseif name == "Fire" then hudButton(FIRE_BUTTON) else nil
-	if not view or (name == shown and target == shownTarget) then
+	local target = targetOf(name)
+	local mode = InputMode.Get()
+	local hint = if name then FirstMatchConfig.Hints[name] else nil
+	local keys = if hint then hintText(hint) else ""
+	if not view or (name == shown and target == shownTarget and mode == shownMode and keys == shownKeys) then
 		return
 	end
 	local fresh = shown ~= name
-	shown, shownTarget = name, target
-	local hint = if name then FirstMatchConfig.Hints[name] else nil
+	shown, shownTarget, shownMode, shownKeys = name, target, mode, keys
 	if pointer then
 		GuidePointer.Show(pointer, if hint then target else nil, name ~= nil and DIMMED[name] == true)
 	end
@@ -194,7 +256,6 @@ local function show(name: string?)
 		return
 	end
 	setText(view.title, hint.title, true)
-	local keys = hintText(hint)
 	setText(view.keys, keys, keys ~= "")
 	local number, total = stepNumber(name)
 	if view.step then
@@ -252,6 +313,7 @@ end
 
 local function stop()
 	lesson:Cleanup()
+	ArenaContext.aimLock = nil
 	step, coaching = 0, false
 	niceUntil, resultUntil, result, healthAtShot = 0, 0, nil, nil
 	AimCoach.Reset()
@@ -347,12 +409,16 @@ local function update()
 	watchShot(ArenaContext.waitingForShot or ArenaContext.shotActive)
 	checkOnTarget()
 	local aiming = ArenaContext.CanAim() and (coaching or name == "Aim" or name == "Fire")
+	-- On a touch screen the arrows teach aiming: their readout and the hint carry the numbers, so the drag ring
+	-- stays away, and a held arrow stops on the aim that hits.
+	local touch = InputMode.IsTouch()
+	ArenaContext.aimLock = if aiming and touch then solution() else nil
 	if UiFocus.IsFocused() then
 		show(nil)
 		paintRing(false)
 		return
 	end
-	paintRing(aiming)
+	paintRing(aiming and not touch)
 	local now = os.clock()
 	if now < resultUntil and result then
 		show(result)
@@ -363,6 +429,85 @@ local function update()
 		coach()
 	elseif name then
 		lessonStep(name)
+	end
+end
+
+-- The lowest visible edge of the match header (its name labels hang below the cards), in the tutorial screen's
+-- pixels; rechecked now and then, as the header changes only when players do.
+local function underHeader(screen: ScreenGui): number
+	local now = os.clock()
+	if now - headerCheckedAt < HEADER_CHECK_SECONDS then
+		return headerBottom
+	end
+	headerCheckedAt = now
+	local root = header
+	if not root or not root.Visible then
+		headerBottom = 0
+		return 0
+	end
+	local bottom = GuidePointer.ToScreen(root, screen).Y + root.AbsoluteSize.Y
+	for _, item in root:GetDescendants() do
+		if item:IsA("GuiObject") and item.Visible and item.AbsoluteSize.Y > 0 then
+			bottom = math.max(bottom, GuidePointer.ToScreen(item, screen).Y + item.AbsoluteSize.Y)
+		end
+	end
+	headerBottom = bottom
+	return bottom
+end
+
+-- The area the hint should sit beside: the ringed button, else the aim ring while it shows.
+local function besideArea(): Rect?
+	local hole = pointer and pointer.hole
+	if hole then
+		return hole
+	end
+	local view = parts
+	local ring = view and view.ring
+	if not view or not ring or not ring.Visible or not pointer then
+		return nil
+	end
+	local origin = GuidePointer.ToScreen(ring, pointer.screen)
+	local size = ring.AbsoluteSize
+	local area = Rect.new(origin.X, origin.Y, origin.X + size.X, origin.Y + size.Y)
+	-- The power · angle label hangs below the ring; the hint keeps clear of it too.
+	local label = view.ringText
+	if label and label.Visible then
+		local at = GuidePointer.ToScreen(label, pointer.screen)
+		local bottom = at + label.AbsoluteSize
+		area = Rect.new(math.min(area.Min.X, at.X), math.min(area.Min.Y, at.Y), math.max(area.Max.X, bottom.X), math.max(area.Max.Y, bottom.Y))
+	end
+	return area
+end
+
+local function place()
+	local view = parts
+	if not view or not view.root.Visible or not pointer then
+		return
+	end
+	local root = view.root
+	local screen = pointer.screen.AbsoluteSize
+	local size = root.AbsoluteSize
+	local gap = size.Y * HINT_GAP
+	local top = underHeader(pointer.screen) + gap
+	local area = besideArea()
+	if not area then
+		root.AnchorPoint = Vector2.new(0.5, 0)
+		root.Position = UDim2.fromOffset(screen.X / 2, top)
+		return
+	end
+	local x = GuidePointer.ClampX((area.Min.X + area.Max.X) / 2, size.X, pointer.screen, safeArea)
+	local hud = Loader.ArenaHudController
+	local bottom = screen.Y - (if hud then hud:GetBottomInset() else 0) - gap
+	if area.Min.Y - gap - size.Y >= top then
+		root.AnchorPoint = Vector2.new(0.5, 1)
+		root.Position = UDim2.fromOffset(x, area.Min.Y - gap)
+	elseif area.Max.Y + gap + size.Y <= bottom then
+		root.AnchorPoint = Vector2.new(0.5, 0)
+		root.Position = UDim2.fromOffset(x, area.Max.Y + gap)
+	else
+		-- No room above or below it without covering the header or the controls: back under the header.
+		root.AnchorPoint = Vector2.new(0.5, 0)
+		root.Position = UDim2.fromOffset(screen.X / 2, top)
 	end
 end
 
@@ -442,12 +587,21 @@ local function bind()
 	pointer = if gui:IsA("ScreenGui") then GuidePointer.Bind(gui) else nil
 	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
 	task.spawn(function()
-		local node: Instance? = ClientReady.WaitForGui(HUD_GUI)
+		local hud = ClientReady.WaitForGui(HUD_GUI)
+		local hudRoot = hud:WaitForChild(BATTLE_HUD[1], 10)
+		safeArea = if hudRoot and hudRoot:IsA("GuiObject") then hudRoot else nil
+		local node: Instance? = hud
 		for _, part in BATTLE_HUD do
 			node = node and node:WaitForChild(part, 10)
 		end
 		battleHud = node
+		local top: Instance? = hud
+		for _, part in HEADER_PATH do
+			top = top and top:WaitForChild(part, 10)
+		end
+		header = if top and top:IsA("GuiObject") then top else nil
 	end)
+	RunService.RenderStepped:Connect(place)
 end
 
 function FirstMatchController:Init() end

@@ -6,6 +6,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local ScreenFit = require(ReplicatedStorage.Shared.Util.ScreenFit)
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
 
 local RoundState = Packet("RoundState")
@@ -59,9 +60,10 @@ end
 local function pop(target: Pop, seconds: number)
 	target.token += 1
 	local token = target.token
-	target.scale.Scale = COMBO.PopScale
+	local fit = ScreenFit.Scale()
+	target.scale.Scale = COMBO.PopScale * fit
 	target.frame.Visible = true
-	tween(target.scale, COMBO.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+	tween(target.scale, COMBO.PopSeconds, { Scale = fit }, Enum.EasingStyle.Back)
 	task.delay(seconds, function()
 		if target.token == token then
 			hide(target, false)

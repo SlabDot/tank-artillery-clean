@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
+local ScreenFit = require(ReplicatedStorage.Shared.Util.ScreenFit)
 local FxArena = require(script.Parent.FxArena)
 
 export type Look = {
@@ -56,7 +57,7 @@ end
 
 local function glyph(folder: Folder, position: Vector3, target: Vector3, explosion: ExplosionConfig.Explosion)
 	local seconds = ExplosionConfig.GlyphSeconds
-	local textSize = ExplosionConfig.GlyphTextSize
+	local textSize = math.floor(ExplosionConfig.GlyphTextSize * ScreenFit.Scale())
 	local anchor = Instance.new("Part")
 	anchor.Anchored = true
 	anchor.CanCollide = false

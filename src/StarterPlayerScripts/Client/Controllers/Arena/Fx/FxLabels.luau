@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local ScreenFit = require(ReplicatedStorage.Shared.Util.ScreenFit)
 local FxArena = require(script.Parent.FxArena)
 local FxBits = require(script.Parent.FxBits)
 local FxPartPool = require(script.Parent.FxPartPool)
@@ -60,7 +61,7 @@ local function comicLabel(position: Vector3, comic: Comic)
 	if not anchor then
 		return
 	end
-	local textSize = comic.textSize
+	local textSize = math.floor(comic.textSize * ScreenFit.Scale())
 	local size = UDim2.fromOffset(math.max(160, #comic.text * textSize * 0.8), textSize * 1.8)
 	local billboard = billboardOn(anchor, size, true)
 

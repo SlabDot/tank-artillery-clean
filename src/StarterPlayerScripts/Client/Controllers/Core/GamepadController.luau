@@ -312,7 +312,10 @@ function GamepadController:Start()
 	local highlight = StarterGui:FindFirstChild(HIGHLIGHT_GUI)
 	local template = highlight and highlight:FindFirstChild(HIGHLIGHT_NAME)
 	if template and template:IsA("GuiObject") then
-		player:WaitForChild("PlayerGui").SelectionImageObject = template:Clone()
+		-- The authored template stays hidden, or it rings the whole screen; only the selection's copy shows.
+		local ring = template:Clone()
+		ring.Visible = true
+		player:WaitForChild("PlayerGui").SelectionImageObject = ring
 	end
 	ContextActionService:BindActionAtPriority(BACK_ACTION, onBack, false, BACK_PRIORITY, Enum.KeyCode.ButtonB)
 	InputMode.Changed:Connect(function(mode: InputMode.Mode)

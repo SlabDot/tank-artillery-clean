@@ -6,6 +6,12 @@ local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local WeaponView = require(script.Parent:WaitForChild("WeaponView"))
 
 local DIM = 0.45
+-- Two buy buttons on one card share its button row, each this share of the authored button's width.
+local PAIR_WIDTH = 0.48
+local PAIR_GAP = 0.02
+local HOME_POSITION = "HomePosition"
+local HOME_SIZE = "HomeSize"
+local HOME_ASPECT = "HomeAspect"
 local WEAPON_DISTANCE = 1.4
 local WEAPON_YAW = math.rad(-30)
 
@@ -23,6 +29,8 @@ export type State = {
 	janitor: Janitor.Janitor,
 	items: { [string]: GuiObject },
 	buyMedalPack: (crate: CrateConfig.Crate, pack: CrateConfig.Pack) -> (),
+	-- Buys a crate drop outright for Medals (accounts that can't open crates).
+	buyWithMedals: (kind: string, id: string, price: number) -> (),
 }
 
 local ShopKit = {}
@@ -77,6 +85,61 @@ end
 function ShopKit.ConnectCard(state: State, card: Instance, button: Instance?, onClick: () -> ())
 	ShopKit.Connect(state, button, onClick)
 	ShopKit.Connect(state, ShopKit.Child(card, "hit_button"), onClick)
+end
+
+-- The authored sample cards in a section, plus copies of the first so there are `count` of them.
+function ShopKit.Fill(section: Instance?, name: string, count: number): { GuiObject }
+	local cards = ShopKit.Named(section, name)
+	local template = cards[1]
+	while section and template and #cards < count do
+		local copy = template:Clone()
+		copy.Parent = section
+		table.insert(cards, copy)
+	end
+	return cards
+end
+
+local function home(button: GuiObject): (UDim2, UDim2)
+	local position, size = button:GetAttribute(HOME_POSITION), button:GetAttribute(HOME_SIZE)
+	if typeof(position) ~= "UDim2" or typeof(size) ~= "UDim2" then
+		position, size = button.Position, button.Size
+		button:SetAttribute(HOME_POSITION, position)
+		button:SetAttribute(HOME_SIZE, size)
+	end
+	return position :: UDim2, size :: UDim2
+end
+
+-- A button keeps its shape through a UIAspectRatioConstraint, which a half-width button narrows to keep its height.
+local function aspect(button: GuiObject, share: number)
+	local constraint = button:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if not constraint then
+		return
+	end
+	local authored = constraint:GetAttribute(HOME_ASPECT)
+	if type(authored) ~= "number" then
+		authored = constraint.AspectRatio
+		constraint:SetAttribute(HOME_ASPECT, authored)
+	end
+	constraint.AspectRatio = (authored :: number) * share
+end
+
+-- Splits the authored button row between `left` and `right` when both show, else gives each its authored place.
+function ShopKit.Pair(left: Instance?, right: Instance?, both: boolean)
+	for side, button in { left, right } do
+		if not button or not button:IsA("GuiObject") then
+			continue
+		end
+		local position, size = home(button)
+		aspect(button, if both then PAIR_WIDTH else 1)
+		if not both then
+			button.Position, button.Size = position, size
+			continue
+		end
+		local width = size.X.Scale * PAIR_WIDTH
+		local shift = (width / 2 + size.X.Scale * PAIR_GAP / 2) * (if side == 1 then -1 else 1)
+		button.Size = UDim2.new(width, size.X.Offset, size.Y.Scale, size.Y.Offset)
+		button.Position = UDim2.new(position.X.Scale + shift, position.X.Offset, position.Y.Scale, position.Y.Offset)
+	end
 end
 
 -- Same-named siblings in their on-screen order: LayoutOrder first, then the order they were authored in.

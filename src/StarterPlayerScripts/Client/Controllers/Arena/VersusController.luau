@@ -30,12 +30,14 @@ local RoundState = Packet("RoundState")
 
 local GUI_NAME = "MatchVersus"
 local FOCUS_KEY = "Versus"
-local ROOT_NAME = "Tank_vs_Tank"
+-- Two authored layouts, one picked at random each match: a diagonal clash (sides left and right) and fighter bars
+-- (bands top and bottom). Both share the same part names.
+local LAYOUTS = { "Tank_vs_Tank", "Fighter_Bars" }
+local BARS_LAYOUT = "Fighter_Bars"
 -- Free-for-all opens with the Deathmatch splash instead of the side-against-side Versus art.
 local DEATHMATCH_GUI = "MatchDeathmatch"
 local DEATHMATCH_ROOT = "Deathmatch"
 local DEATHMATCH_MODE = "FFA"
-local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
 
 -- The intro's beats, in seconds from the doors opening: the sides sweep in, the tanks drive on, the name cards
 -- pop, each side fires a volley (one shot sound per tank, on its muzzle flash), then the logo slams down.
@@ -61,7 +63,8 @@ local SHAKE_PIXELS = 12
 local SHAKE_SECONDS = 0.3
 local BREATHE_SCALE = 1.04
 local BREATHE_SECONDS = 0.9
-local RAYS_SPEED = 10
+-- One turn every 40 seconds, as on the loading screen.
+local RAYS_SPEED = 9
 local EXIT_SECONDS = 0.35
 -- Laid out behind the shut doors, the beats wait this share of the doors' opening so they play in the clear.
 local DOORS_LEAD = 0.4
@@ -80,6 +83,10 @@ local TANK_MIN_SCALE = 0.42
 local TANK_MAX_SCALE = 0.75
 local TANK_BACK_ROW = -0.06
 local TANK_FRONT_ROW = 0.04
+-- The side's leader (the player, on their own side) stands this much bigger than the rest of a crowd.
+local LEADER_SCALE = 1.15
+-- On the fighter bars a crowd stands in a row across this share of the band, leader nearest its cards.
+local BAR_SPREAD = 0.26
 -- The tanks are the arena's own rig: each drives on, raises its cannon to aim across, and on firing the barrel
 -- recoils along its axis while the body kicks back, as in a match; the flash, smoke and shell leave the barrel tip.
 local DRIVE_STUDS = 4
@@ -111,8 +118,16 @@ local SMOKE_TRANSPARENCY = 0.35
 local SHELL_SPEED = 60
 local SHELL_GRAVITY = 30
 local SHELL_SECONDS = 0.6
-local CARD_MAX = 0.3
-local CARD_GAP = 0.025
+local CARD_MAX = 0.62
+-- Past this many a side the cards wrap into two columns, so a crowd keeps readable cards.
+local CARD_COLUMN_AT = 3
+-- In a crowd the player's own card takes this many shares of the list to everyone else's one.
+local MY_CARD_WEIGHT = 1.35
+-- On the logo's slam a white ring bursts out and gold sparks fly off.
+local SHOCK_GROW = 2.8
+local SHOCK_SECONDS = 0.5
+local SPARK_OUT = 1.6
+local SPARK_SECONDS = 0.45
 
 type Entry = { userId: number, name: string, team: number, level: number?, look: any? }
 type Side = {
@@ -128,19 +143,26 @@ type Side = {
 	viewHome: UDim2,
 	viewSize: UDim2,
 	list: GuiObject,
+	gap: number,
 	card: GuiObject,
 }
 type Versus = {
 	root: GuiObject,
 	rootHome: UDim2,
+	bars: boolean,
 	shade: GuiObject?,
 	shadeRest: number,
 	flash: GuiObject?,
 	logo: GuiObject,
 	logoScale: UIScale,
 	mode: TextLabel?,
-	modePlate: GuiObject?,
-	modeScale: UIScale?,
+	map: TextLabel?,
+	captions: { UIScale },
+	shockwave: GuiObject?,
+	shockSize: UDim2,
+	shockStroke: UIStroke?,
+	sparks: GuiObject?,
+	sparkHomes: { [GuiObject]: UDim2 },
 	sides: { Side },
 }
 type Shot = {
@@ -158,6 +180,7 @@ local VersusController = {}
 
 local janitor = Janitor.new()
 local showJanitor = Janitor.new()
+local layouts: { Versus } = {}
 local versus: Versus? = nil
 local deathmatch: DeathmatchBanner.Banner? = nil
 local shownMatch: number? = nil
@@ -188,6 +211,18 @@ local function later(seconds: number, token: number, callback: () -> ())
 			callback()
 		end
 	end)
+end
+
+-- Writes a headline label and its `<name>_shadow` copy together.
+local function setText(target: TextLabel?, text: string)
+	if not target then
+		return
+	end
+	target.Text = text
+	local shadow = target.Parent and target.Parent:FindFirstChild(`{target.Name}_shadow`)
+	if shadow and shadow:IsA("TextLabel") then
+		shadow.Text = text
+	end
 end
 
 local function levelOf(userId: number): number?
@@ -282,39 +317,43 @@ local function poseTank(shot: Shot, now: number)
 	TankModel.Pose(model, Vector3.new(-shot.facing * back, 0, 0), 0, 0, aimAngle(shot.facing, raised), false)
 end
 
-local function slot(side: Side, index: number, count: number): (UDim2, UDim2, number)
+local function slot(side: Side, index: number, count: number, bars: boolean): (UDim2, UDim2, number)
 	local home, size = side.viewHome, side.viewSize
 	if count == 1 then
 		return home, size, side.view.ZIndex
 	end
-	local spread = math.min(TANK_MAX_SPREAD, TANK_SPREAD * (count - 1))
 	local t = (index - 1) / (count - 1)
-	local along = if side.facing > 0 then t else 1 - t
-	local x = 0.5 - TANK_OUTWARD * side.facing + (along - 0.5) * spread * 2
+	local x
+	if bars then
+		x = home.X.Scale - (t - 0.5) * BAR_SPREAD * side.from
+	else
+		local spread = math.min(TANK_MAX_SPREAD, TANK_SPREAD * (count - 1))
+		local along = if side.facing > 0 then t else 1 - t
+		x = 0.5 - TANK_OUTWARD * side.facing + (along - 0.5) * spread * 2
+	end
 	local back = index % 2 == 0
 	local y = home.Y.Scale + (if back then TANK_BACK_ROW else TANK_FRONT_ROW)
 	local scale = math.clamp(TANK_CROWD / count ^ 0.55, TANK_MIN_SCALE, TANK_MAX_SCALE)
-	local zIndex = side.view.ZIndex + (if back then 0 else 1)
+	if index == 1 then
+		scale *= LEADER_SCALE
+	end
+	local zIndex = side.view.ZIndex + (if back then 0 else 2) + (if index == 1 then 1 else 0)
 	return UDim2.fromScale(x, y), UDim2.fromScale(size.X.Scale * scale, size.Y.Scale * scale), zIndex
 end
 
+local function label(parent: Instance?, name: string): TextLabel?
+	local found = parent and parent:FindFirstChild(name, true)
+	return if found and found:IsA("TextLabel") then found else nil
+end
+
 local function fillCard(card: GuiObject, entry: Entry)
-	local name = card:FindFirstChild("name_text", true)
-	if name and name:IsA("TextLabel") then
-		name.Text = entry.name
-		if entry.userId == Players.LocalPlayer.UserId then
-			name.TextColor3 = MY_NAME_COLOR
-		end
-	end
+	setText(label(card, "name_text"), entry.name)
 	local value = levelOf(entry.userId) or entry.level
-	local badge = card:FindFirstChild("level_badge", true)
-	if badge and badge:IsA("GuiObject") then
-		badge.Visible = value ~= nil
+	local plate = card:FindFirstChild("level_label", true)
+	if plate and plate:IsA("GuiObject") then
+		plate.Visible = value ~= nil
 	end
-	local level = card:FindFirstChild("level_text", true)
-	if level and level:IsA("TextLabel") then
-		level.Text = tostring(value or 0)
-	end
+	setText(label(card, "level_text"), if value then `LEVEL {value}` else "")
 	local avatar = card:FindFirstChild("avatar", true)
 	if avatar and avatar:IsA("ImageLabel") then
 		AvatarPortrait.Fill(avatar, entry.userId, entry.look)
@@ -383,19 +422,52 @@ local function shake(view: Versus, token: number)
 	showJanitor:Add(connection, "Disconnect")
 end
 
+local function burst(view: Versus, token: number)
+	local ring = view.shockwave
+	if ring then
+		local size = view.shockSize
+		ring.Size = size
+		ring.Visible = true
+		tween(ring, SHOCK_SECONDS, { Size = UDim2.fromScale(size.X.Scale * SHOCK_GROW, size.Y.Scale * SHOCK_GROW) })
+		if view.shockStroke then
+			view.shockStroke.Transparency = 0
+			tween(view.shockStroke, SHOCK_SECONDS, { Transparency = 1 })
+		end
+	end
+	local sparks = view.sparks
+	if sparks then
+		sparks.Visible = true
+		for spark, home in view.sparkHomes do
+			spark.Position = home
+			spark.BackgroundTransparency = 0
+			local out = UDim2.fromScale(0.5 + (home.X.Scale - 0.5) * SPARK_OUT, 0.5 + (home.Y.Scale - 0.5) * SPARK_OUT)
+			tween(spark, SPARK_SECONDS, { Position = out, BackgroundTransparency = 1 }, Enum.EasingStyle.Quart)
+		end
+	end
+	later(math.max(SHOCK_SECONDS, SPARK_SECONDS), token, function()
+		if ring then
+			ring.Visible = false
+		end
+		if sparks then
+			sparks.Visible = false
+		end
+	end)
+end
+
 local function slam(view: Versus, token: number)
 	view.logoScale.Scale = SLAM_FROM
 	tween(view.logoScale, SLAM_SECONDS, { Scale = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	later(SLAM_SECONDS, token, function()
 		Sfx.Play("Explosion")
 		shake(view, token)
+		burst(view, token)
 		local flash = view.flash
 		if flash then
 			flash.BackgroundTransparency = FLASH_FROM
 			tween(flash, FLASH_SECONDS, { BackgroundTransparency = 1 })
 		end
-		if view.modeScale then
-			tween(view.modeScale, CARD_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+		for _, caption in view.captions do
+			tween(caption, CARD_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
 		end
 		local info = TweenInfo.new(BREATHE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 		local breathe = TweenService:Create(view.logoScale, info, { Scale = BREATHE_SCALE })
@@ -404,20 +476,28 @@ local function slam(view: Versus, token: number)
 	end)
 end
 
-local function fillSide(side: Side, list: { Entry }, ally: boolean): Shown
-	if side.header then
-		side.header.Text = if ally
-			then (if #list > 1 then "YOUR TEAM" else "YOU")
-			else (if #list > 1 then "ENEMY TEAM" else "ENEMY")
-	end
+local function fillSide(side: Side, list: { Entry }, ally: boolean, bars: boolean): Shown
+	local team = #list > 1
+	setText(side.header, if ally then (if team then "YOUR TEAM" else "YOU") else (if team then "ENEMY TEAM" else "ENEMY"))
 	local shots: { Shot } = {}
 	local pops: { UIScale } = {}
-	local cardHeight = math.min(CARD_MAX, (1 - (#list - 1) * CARD_GAP) / math.max(1, #list))
+	local myId = Players.LocalPlayer.UserId
+	local function weightOf(entry: Entry): number
+		return if entry.userId == myId and #list > 1 then MY_CARD_WEIGHT else 1
+	end
+	-- Cards stack in rows, two columns in a crowd; the player's own card leads on a taller row of its own.
+	local columns = if #list >= CARD_COLUMN_AT then 2 else 1
+	local leads = #list > 1 and list[1].userId == myId
+	local rows = if leads then 1 + math.ceil((#list - 1) / columns) else math.ceil(math.max(1, #list) / columns)
+	local rowShare = (1 - (rows - 1) * side.gap) / (rows - 1 + (if leads then MY_CARD_WEIGHT else 1))
 	for index, entry in list do
-		local home, size, zIndex = slot(side, index, #list)
+		local width = if leads and index == 1 then 1 else 1 / columns - side.gap
+		local cardSize = UDim2.fromScale(width, math.min(CARD_MAX, rowShare * weightOf(entry)))
+		local home, size, zIndex = slot(side, index, #list, bars)
 		local view = showJanitor:Add(side.view:Clone()) :: ViewportFrame
 		view.Size, view.ZIndex = size, zIndex
-		view.Position = home + UDim2.fromScale(side.from * TANK_FROM, 0)
+		-- Each tank drives on forwards, from behind where it faces.
+		view.Position = home + UDim2.fromScale(-side.facing * TANK_FROM, 0)
 		view.Parent = side.root
 		local model = stageTank(view, TankPaint.SkinIdOf(entry.userId), side.facing)
 		local shot: Shot = { view = view, home = home, facing = side.facing, model = model }
@@ -425,11 +505,22 @@ local function fillSide(side: Side, list: { Entry }, ally: boolean): Shown
 		table.insert(shots, shot)
 
 		local card = showJanitor:Add(side.card:Clone()) :: GuiObject
-		card.LayoutOrder = index
-		card.Size = UDim2.fromScale(1, cardHeight)
+		card.LayoutOrder = index * 2
+		card.Size = cardSize
 		fillCard(card, entry)
 		table.insert(pops, UiTheme.New("UIScale", { Scale = 0 }, card))
 		card.Parent = side.list
+		-- Cards are capped by their aspect, so a row never fills by itself; a full-width break ends each row (the
+		-- player's own card is a row of its own) so the columns stay put.
+		local place = if leads then index - 1 else index
+		if (leads and index == 1) or place % columns == 0 then
+			showJanitor:Add(UiTheme.New("Frame", {
+				Name = "RowBreak",
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 0),
+				LayoutOrder = index * 2 + 1,
+			}, side.list))
+		end
 	end
 	return { side = side, shots = shots, pops = pops }
 end
@@ -462,23 +553,33 @@ local function begin()
 end
 
 -- Lays the splash out with its halves in place and its tanks, name plates and logo still hidden.
+local function mapName(): string
+	return if ArenaContext.inArena then string.upper(SceneryConfig.MapForSeed(ArenaContext.seed).name) else ""
+end
+
 local function stage(data: { [string]: any })
-	local view = versus
-	if not view then
+	if #layouts == 0 then
 		return
+	end
+	local view = layouts[math.random(#layouts)]
+	versus = view
+	for _, other in layouts do
+		other.root.Visible = false
 	end
 	begin()
 	showJanitor:Cleanup()
 	playToken += 1
 	stagedMatch = data.matchId
 	local allies, enemies = split(entries(data))
-	shown = { fillSide(view.sides[1], allies, true), fillSide(view.sides[2], enemies, false) }
+	shown = { fillSide(view.sides[1], allies, true, view.bars), fillSide(view.sides[2], enemies, false, view.bars) }
 	local mode = RoundConfig.Modes[data.mode]
+	local modeName = if mode then string.upper(mode.name) else ""
+	local map = mapName()
 	if view.mode then
-		view.mode.Text = if mode then string.upper(mode.name) else ""
-	end
-	if view.modePlate then
-		view.modePlate.Visible = mode ~= nil
+		setText(view.mode, modeName)
+		setText(view.map, map)
+	else
+		setText(view.map, if map ~= "" and modeName ~= "" then `{map}  ·  {modeName}` else map .. modeName)
 	end
 
 	view.root.Position = view.rootHome
@@ -491,8 +592,14 @@ local function stage(data: { [string]: any })
 		side.root.Position = side.home
 	end
 	view.logoScale.Scale = 0
-	if view.modeScale then
-		view.modeScale.Scale = 0
+	for _, caption in view.captions do
+		caption.Scale = 0
+	end
+	if view.shockwave then
+		view.shockwave.Visible = false
+	end
+	if view.sparks then
+		view.sparks.Visible = false
 	end
 	showJanitor:Add(RunService.RenderStepped:Connect(function(dt: number)
 		for _, side in view.sides do
@@ -551,8 +658,7 @@ local function hide()
 	stagedMatch = nil
 	table.clear(shown)
 	showJanitor:Cleanup()
-	local view = versus
-	if view then
+	for _, view in layouts do
 		view.root.Visible = false
 		view.root.Position = view.rootHome
 	end
@@ -590,8 +696,8 @@ local function leave()
 			tween(side.root, EXIT_SECONDS, { Position = side.home + UDim2.fromScale(side.from, 0) }, style, direction)
 		end
 		tween(view.logoScale, EXIT_SECONDS, { Scale = 0 }, Enum.EasingStyle.Back, direction)
-		if view.modeScale then
-			tween(view.modeScale, EXIT_SECONDS, { Scale = 0 }, Enum.EasingStyle.Back, direction)
+		for _, caption in view.captions do
+			tween(caption, EXIT_SECONDS, { Scale = 0 }, Enum.EasingStyle.Back, direction)
 		end
 		if view.shade then
 			tween(view.shade, EXIT_SECONDS, { BackgroundTransparency = 1 }, style, direction)
@@ -634,7 +740,7 @@ local function onRoundState(data: any)
 			end
 		end)
 	end
-	doors:WhenOpening(function()
+	local function play()
 		if countdownMatch ~= matchId then
 			return
 		end
@@ -646,6 +752,21 @@ local function onRoundState(data: any)
 			stage(data)
 			start(true)
 		end
+	end
+	doors:WhenOpening(function()
+		if countdownMatch ~= matchId or Players.LocalPlayer:GetAttribute("LoadingScreenDone") == true then
+			play()
+			return
+		end
+		-- Joining a match server, the arena's doors open behind the loading screen; the splash waits, laid out, for
+		-- the loading screen's own doors instead.
+		if not banner and stagedMatch ~= matchId then
+			stage(data)
+		end
+		task.spawn(function()
+			ClientReady.WaitForLoadingDone()
+			play()
+		end)
 	end)
 end
 
@@ -656,13 +777,14 @@ end
 
 -- Each side's authored tank_view and first player_card become templates; the samples left in them for editing
 -- are cleared.
-local function bindSide(root: GuiObject, sideName: string, bandName: string, from: number): Side?
+local function bindSide(root: GuiObject, sideName: string, bandName: string, from: number, bars: boolean): Side?
 	local sideRoot, band = find(root, sideName), find(root, bandName)
 	local view = sideRoot and sideRoot:FindFirstChild("tank_view")
 	local list = find(sideRoot, "players")
 	local card = find(list, "player_card")
+	local layout = list and list:FindFirstChildOfClass("UIListLayout")
 	if not sideRoot or not band or not view or not view:IsA("ViewportFrame") or not list or not card then
-		warn(`[VersusController] {GUI_NAME}/{ROOT_NAME}/{sideName} is missing a part`)
+		warn(`[VersusController] {GUI_NAME}/{root.Name}/{sideName} is missing a part`)
 		return nil
 	end
 	view.Parent = nil
@@ -672,55 +794,93 @@ local function bindSide(root: GuiObject, sideName: string, bandName: string, fro
 			child:Destroy()
 		end
 	end
-	local header = sideRoot:FindFirstChild("side_text")
 	return {
 		root = sideRoot,
 		home = sideRoot.Position,
 		band = band,
 		bandHome = band.Position,
 		from = from,
-		facing = -from,
-		header = if header and header:IsA("TextLabel") then header else nil,
-		rays = find(sideRoot, "rays"),
+		-- Side by side the tanks face each other; on the bars each stands across from the other and faces the middle.
+		facing = if bars then from else -from,
+		header = label(sideRoot, "side_text"),
+		rays = find(sideRoot, "rays") or find(band, "rays"),
 		view = view,
 		viewHome = view.Position,
 		viewSize = view.Size,
 		list = list,
+		gap = if layout then layout.Padding.Scale else 0,
 		card = card,
 	}
 end
 
-local function bind(): boolean
-	local gui = ClientReady.WaitForGui(GUI_NAME)
-	local root = find(gui, ROOT_NAME)
-	local logo = find(root, "tank_vs_tank_icon")
+-- A caption pops in with the logo; its shadow pops with it.
+local function captionScales(root: GuiObject, names: { string }): { UIScale }
+	local scales = {}
+	for _, name in names do
+		for _, item in { find(root, name), find(root, `{name}_shadow`) } do
+			table.insert(scales, UiTheme.New("UIScale", { Name = "Pop" }, item))
+		end
+	end
+	return scales
+end
+
+local function bindLayout(gui: Instance, name: string): Versus?
+	local root = find(gui, name)
+	local logo = find(root, "logo")
 	if not root or not logo then
-		warn(`[VersusController] {GUI_NAME}/{ROOT_NAME} or its tank_vs_tank_icon is missing`)
-		return false
+		warn(`[VersusController] {GUI_NAME}/{name} or its logo is missing`)
+		return nil
 	end
 	root.Visible = false
-	local left = bindSide(root, "left_side", "left_band", -1)
-	local right = bindSide(root, "right_side", "right_band", 1)
+	local bars = name == BARS_LAYOUT
+	local left = bindSide(root, "left_side", "left_band", -1, bars)
+	local right = bindSide(root, "right_side", "right_band", 1, bars)
 	if not left or not right then
-		return false
+		return nil
 	end
 	local shade = find(root, "shade")
-	local modePlate = find(root, "mode_plate")
-	local mode = modePlate and modePlate:FindFirstChild("mode_text")
-	local modeLabel = if mode and mode:IsA("TextLabel") then mode else nil
-	versus = {
+	local shockwave = find(root, "shockwave")
+	local sparks = find(root, "sparks")
+	local sparkHomes: { [GuiObject]: UDim2 } = {}
+	if sparks then
+		for _, spark in sparks:GetChildren() do
+			if spark:IsA("GuiObject") then
+				sparkHomes[spark] = spark.Position
+			end
+		end
+	end
+	return {
 		root = root,
 		rootHome = root.Position,
+		bars = bars,
 		shade = shade,
 		shadeRest = if shade then shade.BackgroundTransparency else 1,
 		flash = find(root, "flash"),
 		logo = logo,
 		logoScale = UiTheme.New("UIScale", { Name = "Pop" }, logo),
-		mode = modeLabel,
-		modePlate = modePlate,
-		modeScale = if modePlate then UiTheme.New("UIScale", { Name = "Pop" }, modePlate) else nil,
+		mode = label(root, "mode_text"),
+		map = label(root, "map_text"),
+		captions = captionScales(root, { "mode_text", "map_text" }),
+		shockwave = shockwave,
+		shockSize = if shockwave then shockwave.Size else UDim2.new(),
+		shockStroke = if shockwave then shockwave:FindFirstChildOfClass("UIStroke") else nil,
+		sparks = sparks,
+		sparkHomes = sparkHomes,
 		sides = { left, right },
 	}
+end
+
+local function bind(): boolean
+	local gui = ClientReady.WaitForGui(GUI_NAME)
+	for _, name in LAYOUTS do
+		local layout = bindLayout(gui, name)
+		if layout then
+			table.insert(layouts, layout)
+		end
+	end
+	if #layouts == 0 then
+		return false
+	end
 
 	local splashGui = ClientReady.WaitForGui(DEATHMATCH_GUI)
 	local splash = splashGui and splashGui:FindFirstChild(DEATHMATCH_ROOT)

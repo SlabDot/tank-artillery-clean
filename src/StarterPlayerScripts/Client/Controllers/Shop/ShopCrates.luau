@@ -30,6 +30,8 @@ local child, setText = ShopKit.Child, ShopKit.SetText
 
 local ShopCrates = {}
 
+ShopCrates.ROW_NAME = CRATE_ROW
+
 local dropSlots: { [Instance]: DropSlots } = {}
 
 local function dropTitle(drop: CrateConfig.Drop): string

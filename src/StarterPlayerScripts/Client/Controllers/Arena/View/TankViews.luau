@@ -24,11 +24,13 @@ local TAG_CLEARANCE = 4.2 * TankConfig.Scale
 -- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
-local TAG_MIN_SCALE = 0.6
-local TAG_MAX_SCALE = 1.1
+-- The tag's size against its authored one, before zoom and screen size bend it.
+local TAG_SIZE = 1.3
+local TAG_MIN_SCALE = 0.8
+local TAG_MAX_SCALE = 1.45
 local TAG_COMPACT_ZOOM = 1.7
 local TAG_REFERENCE_HEIGHT = 720
-local TAG_SCREEN_MIN = 0.75
+local TAG_SCREEN_MIN = 0.9
 local TANK_GLIDE = 12
 local MARKER_BOB = 0.6
 local EDGE_ARROW_INSET = 16
@@ -152,10 +154,12 @@ local function placeTank(tank: TankView)
 		tank.angle,
 		not tank.alive
 	)
+	-- The player's own tag steps aside while they aim, so it never hides the shot; the header still shows it.
+	local shown = tank.alive and not (isMe(tank) and ArenaContext.CanAim())
 	local billboard = tank.billboard
-	if billboard and tank.shownAlive ~= tank.alive then
-		tank.shownAlive = tank.alive
-		billboard.Enabled = tank.alive
+	if billboard and tank.shownAlive ~= shown then
+		tank.shownAlive = shown
+		billboard.Enabled = shown
 	end
 	paintTagBars(tank)
 	paintDamage(tank)
@@ -317,7 +321,7 @@ local function updateTags()
 	local baseWidth = ArenaContext.BaseViewWidth
 	local zoom = math.sqrt(baseWidth / viewWidth)
 	local screen = math.clamp(viewport.Y / TAG_REFERENCE_HEIGHT, TAG_SCREEN_MIN, 1)
-	local scale = math.clamp(zoom * screen, TAG_MIN_SCALE, TAG_MAX_SCALE)
+	local scale = math.clamp(TAG_SIZE * zoom * screen, TAG_MIN_SCALE, TAG_MAX_SCALE)
 	local compact = viewWidth > baseWidth * TAG_COMPACT_ZOOM
 	local studsPerPixel = viewWidth / math.max(1, viewport.X)
 	for _, tank in ArenaContext.tankOrder do

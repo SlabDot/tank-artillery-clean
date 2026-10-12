@@ -5,6 +5,7 @@
 -- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
 -- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
 -- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -33,6 +34,7 @@ local ROOT_NAME = "Hint"
 local HUD_GUI = "LobbyHud"
 local HUD_ROOT = "HUD_3"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
 local LEVELS_PANEL = "LevelRewards"
@@ -80,6 +82,8 @@ local running = false
 -- While the rematch step is up, PLAY starts the rematch instead of opening the mode picker.
 local takingPlay = false
 local playTaken = false
+-- The hint on screen, so it can be drawn again for a different input device.
+local shownArgs: { name: string?, target: GuidePointer.Target?, number: number? } = {}
 
 local function current(): string?
 	local step = player:GetAttribute(GUIDE_ATTRIBUTE)
@@ -108,9 +112,10 @@ local function place()
 	end
 	local root = view.root
 	-- Next to whatever is ringed, so on a small screen it never lands on the top bar or the medal counter.
-	local hole = pointer and pointer.hole
-	local screen = pointer and pointer.screen.AbsoluteSize
-	if not hole or not screen then
+	local guide = pointer
+	local hole = guide and guide.hole
+	local screen = guide and guide.screen.AbsoluteSize
+	if not guide or not hole or not screen then
 		if LobbyPanels.Current() == nil then
 			root.AnchorPoint, root.Position = view.homeAnchor, view.home
 		else
@@ -121,8 +126,17 @@ local function place()
 	end
 	local size = root.AbsoluteSize
 	local gap = size.Y * CALLOUT_GAP
-	local x = math.clamp((hole.Min.X + hole.Max.X) / 2, size.X / 2, math.max(size.X / 2, screen.X - size.X / 2))
-	if hole.Min.Y - gap - size.Y >= gap then
+	local hud = player:WaitForChild("PlayerGui"):FindFirstChild(HUD_GUI)
+	local safe = hud and hud:FindFirstChild(HUD_ROOT)
+	local x = GuidePointer.ClampX(
+		(hole.Min.X + hole.Max.X) / 2,
+		size.X,
+		guide.screen,
+		if safe and safe:IsA("GuiObject") then safe else nil
+	)
+	-- Above it only when that stays clear of Roblox's top-bar buttons.
+	local top = GuiService.TopbarInset.Max.Y + gap
+	if hole.Min.Y - gap - size.Y >= top then
 		root.AnchorPoint = Vector2.new(0.5, 1)
 		root.Position = UDim2.fromOffset(x, hole.Min.Y - gap)
 	else
@@ -149,6 +163,7 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 		return
 	end
 	local hint = if name then FirstMatchConfig.LobbyHints[name] else nil
+	shownArgs = { name = name, target = target, number = number }
 	if pointer then
 		GuidePointer.Show(pointer, if hint then target else nil, true)
 	end
@@ -170,7 +185,8 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	end
 	local changed = view.title.Text ~= hint.title or not view.root.Visible
 	setText(view.title, hint.title, true)
-	local keys = (if InputMode.IsGamepad() then hint.pad else nil) or hint.keys or ""
+	local mode = InputMode.Get()
+	local keys = (if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil) or hint.keys or ""
 	setText(view.keys, keys, keys ~= "")
 	if view.step then
 		local counted = number ~= nil and number <= COUNTED_STEPS
@@ -248,7 +264,11 @@ end
 -- The crate the level (or the rematch) paid: the hint, then the server opens it into the usual reveal.
 local function openCrate(step: string, number: number): boolean
 	show(step, nil, number)
-	task.wait(FirstMatchConfig.CrateHintSeconds)
+	-- A panel opened over it (the level road, say) takes the screen; the hint steps aside rather than sit on top.
+	local giveUp = os.clock() + FirstMatchConfig.CrateHintSeconds
+	while running and clear() and os.clock() < giveUp do
+		task.wait(POLL_SECONDS)
+	end
 	show(nil)
 	report(step)
 	awaitReveal()
@@ -343,6 +363,12 @@ end
 
 -- CRATES, then the Skin Crate's Medal button until they buy one (or close the shop), and its reveal.
 local function buyCrate(number: number): boolean
+	-- Where paid random items are barred the shop hides its crates; the server skips this step, but an admin can
+	-- flip the policy while it is up.
+	if player:GetAttribute(PAID_RANDOM_ATTRIBUTE) ~= true then
+		report("BuyCrate")
+		return true
+	end
 	if not pressButton("Shop", CRATES_BUTTON, SHOP_PANEL, number) then
 		return false
 	end
@@ -536,6 +562,11 @@ function LobbyGuideController:Start()
 		return
 	end
 	player:GetAttributeChangedSignal(GUIDE_ATTRIBUTE):Connect(onGuideChanged)
+	InputMode.Changed:Connect(function()
+		if shownArgs.name then
+			show(shownArgs.name, shownArgs.target, shownArgs.number)
+		end
+	end)
 	onGuideChanged()
 end
 

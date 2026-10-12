@@ -19,6 +19,13 @@ local CAMERA_FLOOR_GAP = 0.03
 local CAMERA_FLOOR_MAX = 0.35
 local CAMERA_WHEEL_ZOOM = 1.15
 local CAMERA_OPEN_ZOOM = 1
+-- The widest view stops this far inside each end of the map, so its end walls never show on a wide screen; it
+-- gives way to keep a living tank inside it (and TANK_ROOM studs around it) on screen.
+local CAMERA_EDGE_MARGIN = 0.05
+local TANK_ROOM = 12
+-- Following a tank, the view rises this share of its half-height above it: the shots and the sky they fly
+-- through get the screen, not the ground under the tanks.
+local CAMERA_SKY_BIAS = 0.35
 
 local ArenaCamera = {}
 
@@ -34,9 +41,27 @@ local function viewAspect(): number
 	return size.X / math.max(1, size.Y)
 end
 
+-- The stretch of map the camera may show: all of it but the edge margins, widened over any living tank in them.
+local function shownSpan(): (number, number)
+	local arenaWidth = Terrain.Width()
+	local left, right = arenaWidth * CAMERA_EDGE_MARGIN, arenaWidth * (1 - CAMERA_EDGE_MARGIN)
+	for _, tank in ArenaContext.tanks do
+		if tank.alive then
+			left = math.min(left, tank.displayX - TANK_ROOM)
+			right = math.max(right, tank.displayX + TANK_ROOM)
+		end
+	end
+	return math.max(0, left), math.min(arenaWidth, right)
+end
+
+local function shownWidth(): number
+	local left, right = shownSpan()
+	return right - left
+end
+
 -- Never wider than the map, and on a tall screen never so tall that the view runs past the water below.
 local function maxViewWidth(aspect: number): number
-	return math.min(Terrain.Width(), CAMERA_MAX_HEIGHT * aspect)
+	return math.min(shownWidth(), CAMERA_MAX_HEIGHT * aspect)
 end
 
 local function clampViewWidth(width: number, aspect: number): number
@@ -81,10 +106,10 @@ end
 -- Keeps the view inside the map sideways and the floor just above the HUD dock, so nothing past the map
 -- edges or under the scenery's water is ever on screen.
 local function clampFocus(focus: Vector2, halfWidth: number, halfHeight: number, floorFraction: number): Vector2
-	local arenaWidth = Terrain.Width()
-	local x = if halfWidth * 2 >= arenaWidth
-		then arenaWidth / 2
-		else math.clamp(focus.X, halfWidth, arenaWidth - halfWidth)
+	local left, right = shownSpan()
+	local x = if halfWidth * 2 >= right - left
+		then (left + right) / 2
+		else math.clamp(focus.X, left + halfWidth, right - halfWidth)
 	local y = math.max(focus.Y, halfHeight * (1 - 2 * floorFraction))
 	return Vector2.new(x, y)
 end
@@ -127,7 +152,11 @@ function ArenaCamera.Update(dt: number)
 	local halfWidth = viewWidth / 2
 	local halfHeight = halfWidth / aspect
 	local floorFraction = floorScreenFraction()
-	local target = framedAt or focusTarget() or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
+	local followed = focusTarget()
+	if followed then
+		followed += Vector2.new(0, halfHeight * CAMERA_SKY_BIAS)
+	end
+	local target = framedAt or followed or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
 	target = clampFocus(target, halfWidth, halfHeight, floorFraction)
 
 	local focus = if cameraFocus then cameraFocus:Lerp(target, 1 - math.exp(-CAMERA_FOLLOW * dt)) else target

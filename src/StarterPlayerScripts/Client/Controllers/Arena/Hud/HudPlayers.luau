@@ -32,6 +32,8 @@ local teamMode = false
 local focusId: number? = nil
 local aliveLabels: { TextLabel } = {}
 local aliveShown = ""
+-- Set when the top bar has room only for the timer: the cards stay hidden (the tank tags still show health).
+local cardsHidden = false
 
 local function meterAt(root: Instance, bar: string): HudTypes.Meter?
 	return HudWidgets.Meter(HudWidgets.Find(root, `{bar}/Fill`), HudWidgets.Find(root, `{bar}/Fill/Value`))
@@ -213,6 +215,16 @@ function HudPlayers.Clear()
 	end
 end
 
+function HudPlayers.SetCardsHidden(hidden: boolean)
+	if cardsHidden == hidden then
+		return
+	end
+	cardsHidden = hidden
+	for _, slot in slotOf do
+		slot.root.Visible = not hidden
+	end
+end
+
 function HudPlayers.Sync(rows: { HudTypes.TankRow }, meUserId: number)
 	teamMode = false
 	for _, row in rows do
@@ -237,7 +249,7 @@ function HudPlayers.Sync(rows: { HudTypes.TankRow }, meUserId: number)
 			continue
 		end
 		slot.userId = row.userId
-		slot.root.Visible = true
+		slot.root.Visible = not cardsHidden
 		slot.portrait.Image = if teamMode then slot.portraitImage else HudStyle.NeutralPortrait
 		AvatarPortrait.Fill(slot.headshot, row.userId, (row :: any).look)
 		slotOf[row.userId] = slot

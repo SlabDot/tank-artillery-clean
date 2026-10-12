@@ -9,25 +9,33 @@ local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
-local AIM_DOTS = 16
-local AIM_DOT_SECONDS = 0.06
-local AIM_DOT_SIZE = 1.15
--- The first dot's transparency and how much the last one fades on top of it.
-local AIM_DOT_ALPHA = 0.05
-local AIM_DOT_FADE = 0.45
+local AIM_DOTS = 14
+local AIM_DOT_SECONDS = 0.07
+-- Dots are sized in screen pixels, so they read the same at every zoom: the first this big, shrinking to the last.
+local AIM_DOT_PIXELS = 15
+local AIM_DOT_END_PIXELS = 7
+-- The ink ring round each dot, in pixels a side.
+local AIM_DOT_OUTLINE = 3
+-- Those pixel sizes are for a screen this tall; others scale them, within these bounds, so a phone's arc stays fine.
+local AIM_DOT_SCREEN = 760
+local AIM_DOT_MIN_SCALE, AIM_DOT_MAX_SCALE = 0.5, 1.3
+-- How much the last dot fades.
+local AIM_DOT_FADE = 0.35
+local AIM_DOT_COLOR = Color3.fromRGB(255, 255, 255)
+local AIM_INK_COLOR = Color3.fromRGB(21, 23, 28)
 -- A drag this long (a share of the screen's height) sweeps power from nothing to full, so a phone's small
 -- screen still gives fine control.
 local AIM_REACH_SCREEN = 0.32
 local AIM_TEMPLATE_FOLDER = "Assets"
 local AIM_TEMPLATE = "AimRing"
-local AIM_LOW_COLOR = Color3.fromRGB(255, 226, 120)
-local AIM_HIGH_COLOR = Color3.fromRGB(240, 80, 60)
 -- Pixels between the bottom of the tank and the readout under it.
 local READOUT_GAP = 6
 
 local AimGuide = {}
 
-local dots: { Part } = {}
+type Dot = { core: Part, ink: Part }
+
+local dots: { Dot } = {}
 local dotShown: { boolean } = {}
 local readout: TextLabel? = nil
 
@@ -66,16 +74,23 @@ local function pivotOnScreen(): (Vector2?, number)
 	return onScreen(mine.displayX, mine.displayY + TankConfig.BodySize.Y), camera.ViewportSize.Y * AIM_REACH_SCREEN
 end
 
-local function hideDot(index: number, dot: Part)
+local function hideDot(index: number, dot: Dot)
 	if dotShown[index] then
 		dotShown[index] = false
-		dot.Transparency = 1
+		dot.core.Transparency = 1
+		dot.ink.Transparency = 1
 	end
 end
 
--- Shows only the first moments of flight and ignores wind, so reading the wind is still the player's job. The
--- dots warm from yellow to red with power.
+-- Shows only the first moments of flight and ignores wind, so reading the wind is still the player's job.
 local function updateDots()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local studsPerPixel = ArenaContext.viewWidth / math.max(1, camera.ViewportSize.X)
+	local screenScale = math.clamp(camera.ViewportSize.Y / AIM_DOT_SCREEN, AIM_DOT_MIN_SCALE, AIM_DOT_MAX_SCALE)
+	local look = camera.CFrame.LookVector
 	local mine = ArenaContext.MyTank()
 	local visible = ArenaContext.CanAim()
 	local angle, power = ArenaContext.angle, ArenaContext.power
@@ -83,7 +98,6 @@ local function updateDots()
 	local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
 	local radians = math.rad(angle)
 	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
-	local color = AIM_LOW_COLOR:Lerp(AIM_HIGH_COLOR, math.clamp(power / TankConfig.PowerMax, 0, 1))
 	local startX, startY = 0, 0
 	if mine then
 		startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
@@ -98,9 +112,19 @@ local function updateDots()
 			continue
 		end
 		dotShown[index] = true
-		dot.Position = ArenaContext.WorldPosition(x, y)
-		dot.Color = color
-		dot.Transparency = AIM_DOT_ALPHA + AIM_DOT_FADE * (index / AIM_DOTS)
+		local along = (index - 1) / math.max(1, AIM_DOTS - 1)
+		local pixels = (AIM_DOT_PIXELS + (AIM_DOT_END_PIXELS - AIM_DOT_PIXELS) * along) * screenScale
+		local size = pixels * studsPerPixel
+		local inkSize = (pixels + AIM_DOT_OUTLINE * 2 * screenScale) * studsPerPixel
+		local position = ArenaContext.WorldPosition(x, y)
+		local fade = AIM_DOT_FADE * along
+		dot.core.Size = Vector3.one * size
+		dot.core.Position = position
+		dot.core.Transparency = fade
+		-- Pushed back from the camera so the white dot sits in front and only the ink's rim shows round it.
+		dot.ink.Size = Vector3.one * inkSize
+		dot.ink.Position = position + look * inkSize
+		dot.ink.Transparency = fade
 	end
 end
 
@@ -134,13 +158,19 @@ end
 function AimGuide.Build(screen: ScreenGui, container: Instance)
 	readout = buildReadout(screen)
 	local folder = ArenaContext.MakeFolder("AimGuide", container)
+	local function ball(name: string, color: Color3, material: Enum.Material): Part
+		local part = ArenaContext.MakePart(Vector3.one, color, folder)
+		part.Name = name
+		part.Shape = Enum.PartType.Ball
+		part.Material = material
+		part.Transparency = 1
+		return part
+	end
 	for index = 1, AIM_DOTS do
-		local dot = ArenaContext.MakePart(Vector3.one * AIM_DOT_SIZE, Color3.new(1, 1, 1), folder)
-		dot.Name = `Dot_{index}`
-		dot.Shape = Enum.PartType.Ball
-		dot.Material = Enum.Material.Neon
-		dot.Transparency = 1
-		dots[index] = dot
+		dots[index] = {
+			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.Neon),
+			ink = ball(`DotInk_{index}`, AIM_INK_COLOR, Enum.Material.SmoothPlastic),
+		}
 		dotShown[index] = false
 	end
 end

@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -10,6 +11,7 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TextStyle = require(ReplicatedStorage.Shared.Util.TextStyle)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
@@ -72,6 +74,24 @@ local SLIDES: { [string]: UDim2 } = {
 }
 local SLIDE_STEP = 0.05
 local TAG_POP = 0.6
+-- A Robux buy shows the action button's authored Robux `button_icon` and moves its label right of it, to the X and
+-- width set as attributes on the button.
+local ICON_TEXT_X_ATTRIBUTE = "IconTextX"
+local ICON_TEXT_WIDTH_ATTRIBUTE = "IconTextWidth"
+-- The authored `level_up` burst over the live preview: it pops in with a flash, its rays turn, then it shrinks away.
+local BURST_NAME = "level_up"
+local MASK_NAMES = { "mask_top", "mask_bottom", "mask_left", "mask_right" }
+-- Set on range_view in Studio: the pixel size of the masks' backdrop picture.
+local ART_SIZE_ATTRIBUTE = "ArtSize"
+local BURST_POP_SECONDS = 0.4
+local BURST_HOLD_SECONDS = 1.4
+local BURST_OUT_SECONDS = 0.25
+local BURST_FLASH = 0.3
+local BURST_FLASH_SECONDS = 0.5
+local BURST_RAYS_DEGREES = 90
+local BURST_SOUND = "Reveal_Chime"
+local BURST_TITLE_STYLE = "Fire"
+local BURST_LEVEL_STYLE = "ComicGold"
 local STAT_NAMES = { "stat_damage", "stat_radius", "stat_ammo" }
 -- Upgrading happens right here on the Weapons tab: the stat rows show the next level's gain, the level track lights
 -- the levels reached, and the big button upgrades once the weapon has the XP (or the Robux SKIP buys the level).
@@ -108,8 +128,12 @@ local ACTION_TINTS: { [WeaponsPanelEntries.ActionKind]: Color3 } = {
 	Equip = Color3.fromRGB(29, 255, 93),
 	Shop = Color3.fromRGB(29, 255, 93),
 	Robux = Color3.fromRGB(255, 17, 1),
+	Medals = Color3.fromRGB(29, 255, 93),
 	Level = Color3.fromRGB(90, 96, 112),
 }
+-- The currency art a priced button shows, set as attributes on the action and crate buttons.
+local CURRENCY_ICONS: { [string]: string } = { Robux = "RobuxIcon", Medals = "MedalIcon" }
+local POLICY_ATTRIBUTE = "PaidRandomAllowed"
 
 type Entry = WeaponsPanelEntries.Entry
 
@@ -160,6 +184,15 @@ type Press = {
 	inactive: Color3,
 }
 
+type Burst = {
+	root: GuiObject,
+	pop: UIScale,
+	flash: GuiObject?,
+	rays: GuiObject?,
+	level: { TextLabel },
+	token: number,
+}
+
 type Tab = { id: string, button: GuiButton, color: Color3, scale: UIScale }
 
 local WeaponsPanelController = {}
@@ -175,6 +208,12 @@ local details: Details? = nil
 local rangeView: GuiObject? = nil
 local rangeWindow: GuiObject? = nil
 local actionUi: Press? = nil
+local actionIcon: GuiObject? = nil
+local crateArt: string? = nil
+local crateHome: UDim2? = nil
+local actionHome: UDim2? = nil
+local actionTextHome: { [TextLabel]: { position: UDim2, size: UDim2 } } = {}
+local burst: Burst? = nil
 local crateUi: Press? = nil
 local rangeShown = false
 local tabs: { Tab } = {}
@@ -248,7 +287,21 @@ local function setPressText(ui: Press, text: string)
 	setText(ui.shadow, text)
 end
 
--- The action label pulses while shown, so EQUIP reads as the thing to do.
+local function placeActionIcon(ui: Press, shown: boolean)
+	show(actionIcon, shown)
+	local x, width = ui.button:GetAttribute(ICON_TEXT_X_ATTRIBUTE), ui.button:GetAttribute(ICON_TEXT_WIDTH_ATTRIBUTE)
+	for label, home in actionTextHome do
+		if shown and type(x) == "number" and type(width) == "number" then
+			label.Position = UDim2.new(x, 0, home.position.Y.Scale, home.position.Y.Offset)
+			label.Size = UDim2.new(width, 0, home.size.Y.Scale, home.size.Y.Offset)
+		else
+			label.Position = home.position
+			label.Size = home.size
+		end
+	end
+end
+
+-- The action label pulses while it can be pressed, so EQUIP reads as the thing to do; a level lock only says when.
 local function paintAction(entry: Entry?)
 	local ui = actionUi
 	if not ui then
@@ -265,9 +318,16 @@ local function paintAction(entry: Entry?)
 		paintPress(ui, true)
 		setPressText(ui, action)
 	end
-	if action and not actionBreath and ui.pulse then
+	local currency = if action and info and info.actionKind then CURRENCY_ICONS[info.actionKind] else nil
+	local image = if currency then ui.button:GetAttribute(currency) else nil
+	if actionIcon and actionIcon:IsA("ImageLabel") and type(image) == "string" then
+		actionIcon.Image = image
+	end
+	placeActionIcon(ui, type(image) == "string")
+	local pulsing = action ~= nil and info ~= nil and info.actionKind ~= "Level"
+	if pulsing and not actionBreath and ui.pulse then
 		actionBreath = UiMotion.Breathe(ui.pulse)
-	elseif not action and actionBreath then
+	elseif not pulsing and actionBreath then
 		actionBreath:Cancel()
 		local scale = actionBreath.Instance :: UIScale
 		scale.Scale = 1
@@ -288,6 +348,13 @@ local function paintCrate(entry: Entry?)
 	if not offer then
 		return
 	end
+	-- With no big button beside it (a crate-only item), the crate button takes the big button's place.
+	local action = actionUi
+	local alone = action ~= nil and not action.button.Visible
+	local place = if alone then actionHome else crateHome
+	if place then
+		UiMotion.Rehome(ui.button, place)
+	end
 	local kind: WeaponsPanelEntries.ActionKind = if offer.robux then "Robux" else "Shop"
 	ui.color = ACTION_TINTS[kind]
 	paintPress(ui, true)
@@ -299,6 +366,16 @@ local function paintCrate(entry: Entry?)
 	local image = ui.button:GetAttribute(if offer.robux then "RobuxIcon" else "MedalIcon")
 	if icon and icon:IsA("ImageLabel") and type(image) == "string" then
 		icon.Image = image
+	end
+	-- A price with no crate behind it (the crate-free shop) shows its currency in the crate's place.
+	local currencyArt = offer.icon == "Currency"
+	show(guiOf(ui.button, "price_icon"), not currencyArt)
+	local art = child(ui.button, "crate_icon")
+	if art and art:IsA("ImageLabel") then
+		local shown = if currencyArt and type(image) == "string" then image else crateArt
+		if shown then
+			art.Image = shown
+		end
 	end
 end
 
@@ -1014,6 +1091,42 @@ local function bindUpgrade(card: GuiObject): Upgrade
 	}
 end
 
+local function playBurst(level: number)
+	local ui = burst
+	if not ui then
+		return
+	end
+	ui.token += 1
+	local token = ui.token
+	for _, label in ui.level do
+		label.Text = `LVL {level}`
+	end
+	ui.root.Visible = true
+	ui.pop.Scale = 0.3
+	UiTheme.Tween(ui.pop, BURST_POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+	if ui.flash and ui.flash:IsA("Frame") then
+		ui.flash.BackgroundTransparency = BURST_FLASH
+		UiTheme.Tween(ui.flash, BURST_FLASH_SECONDS, { BackgroundTransparency = 1 })
+	end
+	if ui.rays then
+		ui.rays.Rotation = 0
+		UiTheme.Tween(ui.rays, BURST_POP_SECONDS + BURST_HOLD_SECONDS, { Rotation = BURST_RAYS_DEGREES }, Enum.EasingStyle.Linear)
+	end
+	Sfx.Play(BURST_SOUND)
+	task.delay(BURST_POP_SECONDS + BURST_HOLD_SECONDS, function()
+		if ui.token ~= token then
+			return
+		end
+		local out = TweenInfo.new(BURST_OUT_SECONDS, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		TweenService:Create(ui.pop, out, { Scale = 0 }):Play()
+		task.delay(BURST_OUT_SECONDS, function()
+			if ui.token == token then
+				ui.root.Visible = false
+			end
+		end)
+	end)
+end
+
 local function celebrate(weaponId: string, level: number)
 	local ui = upgrade
 	if not ui or currentTab ~= "Weapons" or selected.Weapons ~= weaponId then
@@ -1032,6 +1145,7 @@ local function celebrate(weaponId: string, level: number)
 	if card then
 		UiMotion.Pop(card, CARD_POP)
 	end
+	playBurst(level)
 end
 
 local function onUpgradeResult(data: any)
@@ -1113,6 +1227,15 @@ local function bindAction(button: Instance?)
 		return
 	end
 	actionUi = bindPress(button)
+	actionHome = button.Position
+	actionIcon = guiOf(button, "button_icon")
+	table.clear(actionTextHome)
+	for _, name in { "button_text", "button_text_shadow" } do
+		local label = textOf(button, name)
+		if label then
+			actionTextHome[label] = { position = label.Position, size = label.Size }
+		end
+	end
 	janitor:Add(button.Activated:Connect(function()
 		local entry = entryById(selected[currentTab])
 		local action = if entry then entry.info.onAction else nil
@@ -1122,11 +1245,85 @@ local function bindAction(button: Instance?)
 	end), "Disconnect")
 end
 
+-- The masks around the live preview each show their own slice of one backdrop picture spread over all of them
+-- (cropped to cover, like a background), so its grid runs on unbroken across their seams.
+local function fitMasks(view: GuiObject)
+	local art = view:GetAttribute(ART_SIZE_ATTRIBUTE)
+	if typeof(art) ~= "Vector2" then
+		return
+	end
+	local masks: { ImageLabel } = {}
+	for _, name in MASK_NAMES do
+		local mask = view:FindFirstChild(name)
+		if mask and mask:IsA("ImageLabel") then
+			table.insert(masks, mask)
+		end
+	end
+	local function fit()
+		local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
+		for _, mask in masks do
+			low = low:Min(mask.AbsolutePosition)
+			high = high:Max(mask.AbsolutePosition + mask.AbsoluteSize)
+		end
+		local span = high - low
+		if span.X <= 0 or span.Y <= 0 then
+			return
+		end
+		local scale = math.max(span.X / art.X, span.Y / art.Y)
+		local origin = (art - span / scale) / 2
+		for _, mask in masks do
+			mask.ImageRectOffset = origin + (mask.AbsolutePosition - low) / scale
+			mask.ImageRectSize = mask.AbsoluteSize / scale
+		end
+	end
+	for _, mask in masks do
+		janitor:Add(mask:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit), "Disconnect")
+	end
+	janitor:Add(view:GetPropertyChangedSignal("Visible"):Connect(fit), "Disconnect")
+	fit()
+end
+
+local function bindBurst(frame: Instance)
+	local root = guiOf(frame, BURST_NAME)
+	if not root then
+		burst = nil
+		return
+	end
+	root.Visible = false
+	local pop = root:FindFirstChildOfClass("UIScale") or UiTheme.New("UIScale", { Name = "Pop" }, root)
+	local level = {}
+	for _, name in { "level_text", "level_shadow" } do
+		local label = textOf(root, name)
+		if label then
+			table.insert(level, label)
+		end
+	end
+	local title = textOf(root, "title")
+	if title then
+		TextStyle.Apply(title, BURST_TITLE_STYLE)
+	end
+	local levelText = textOf(root, "level_text")
+	if levelText then
+		TextStyle.Apply(levelText, BURST_LEVEL_STYLE)
+	end
+	burst = {
+		root = root,
+		pop = pop,
+		flash = guiOf(root, "flash"),
+		rays = guiOf(root, "rays"),
+		level = level,
+		token = 0,
+	}
+end
+
 local function bindCrate(button: Instance?)
 	if not button or not button:IsA("GuiButton") then
 		return
 	end
 	crateUi = bindPress(button)
+	crateHome = button.Position
+	local art = child(button, "crate_icon")
+	crateArt = if art and art:IsA("ImageLabel") then art.Image else nil
 	button.Visible = false
 	janitor:Add(button.Activated:Connect(function()
 		local entry = entryById(selected[currentTab])
@@ -1168,12 +1365,14 @@ local function bind(): boolean
 	rangeWindow = guiOf(frame, "range_window")
 	if rangeView then
 		rangeView.Visible = false
+		fitMasks(rangeView)
 	end
 	countLabel = textOf(frame, "summary_text")
 	details = bindDetails(card)
 	upgrade = bindUpgrade(card)
 	bindAction(child(frame, "action_button"))
 	bindCrate(child(frame, "crate_button"))
+	bindBurst(frame)
 	bindTabs(child(frame, "tabs"))
 	for _, connection in WeaponView.FitSlices(frame) do
 		janitor:Add(connection, "Disconnect")
@@ -1256,6 +1455,7 @@ function WeaponsPanelController:Start()
 	end), "Disconnect")
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
 	janitor:Add(UpgradeResult.OnClientEvent:Connect(onUpgradeResult), "Disconnect")
+	janitor:Add(Players.LocalPlayer:GetAttributeChangedSignal(POLICY_ATTRIBUTE):Connect(render), "Disconnect")
 	ShopText.OnPricesChanged(render)
 
 	LobbyPanels.Register(PANEL_NAME, {

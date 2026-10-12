@@ -52,6 +52,7 @@ local built = false
 local titledSeed: number? = nil
 local pendingTitle: SceneryConfig.Theme? = nil
 local active = false
+local matchMode: string? = nil
 
 local function animate(dt: number)
 	clock += dt
@@ -85,7 +86,7 @@ local function showTitle()
 		local theme = pendingTitle
 		if theme and built and active then
 			pendingTitle = nil
-			SceneryTitle.Show(theme, janitor)
+			SceneryTitle.Show(theme, janitor, matchMode)
 		end
 	end)
 end
@@ -241,6 +242,7 @@ function ArenaSceneryController:Start()
 		end
 		local wasActive = active
 		active = data.phase == "Active"
+		matchMode = if type(data.mode) == "string" then data.mode else nil
 		if active and not wasActive and pendingTitle then
 			showTitle()
 		end

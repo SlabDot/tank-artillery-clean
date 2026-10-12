@@ -34,6 +34,8 @@ local RequestDailyRewardData = Packet("RequestDailyRewardData")
 local OpenCrate = Packet("OpenCrate")
 local PromptProduct = Packet("PromptProduct")
 local CrateResult = Packet("CrateResult")
+local BuyWithMedals = Packet("BuyWithMedals")
+local BuyWithMedalsResult = Packet("BuyWithMedalsResult")
 
 local PANEL_NAME = "Shop"
 local GUI_NAME = "LobbyShop"
@@ -58,6 +60,14 @@ local FOLLOW_SLACK = 40
 -- A failed medal crate only sends the player to BUY MEDALS when it answers a purchase made this recently.
 local MEDAL_REPLY_SECONDS = 5
 local NO_MEDALS = { NeedMedals = true, CannotAfford = true }
+local NOT_ENOUGH_MEDALS = "Not enough Medals"
+-- Each list item carries the `_Page` of its section. An account that can open crates (PolicyService) sees the crates;
+-- one that can't sees the crate-free sections instead, where it buys the drops outright.
+local PAGE_ATTRIBUTE = "_Page"
+local CRATE_PAGE = "c"
+local CRATE_FREE_PAGES: { [string]: boolean } = { w = true, e = true, s = true }
+local CRATE_FREE_TABS: { [string]: boolean } = { tab_weapons = true, tab_explosions = true, tab_skins = true }
+local CRATE_FREE_HOME = "tab_weapons"
 -- The list holds every section; a tab scrolls to the first of its headers and lights while its sections are on top.
 local TAB_HEADERS: { [string]: { string } } = {
 	tab_crates = { "header_crates" },
@@ -65,7 +75,8 @@ local TAB_HEADERS: { [string]: { string } } = {
 	tab_explosions = { "header_explosions" },
 	tab_skins = { "header_skins" },
 	tab_daily = { "header_daily" },
-	tab_medals = { "header_medals", "header_gamepasses" },
+	tab_offers = { "header_gamepasses" },
+	tab_medals = { "header_medals" },
 }
 local SECTION_TABS: { [string]: string } = {
 	crates = CRATES_TAB,
@@ -73,6 +84,7 @@ local SECTION_TABS: { [string]: string } = {
 	explosions = "tab_explosions",
 	skins = "tab_skins",
 	daily = DAILY_TAB,
+	offers = "tab_offers",
 	medals = MEDALS_TAB,
 }
 local KIND_SECTIONS: { [string]: string } = {
@@ -103,6 +115,7 @@ local scrollToken = 0
 local stopIdle: (() -> ())? = nil
 local medalBalance: NumberValue? = nil
 local medalRequestAt = -math.huge
+local policyShown: boolean? = nil
 
 local function child(parent: Instance?, name: string): any
 	return parent and parent:FindFirstChild(name)
@@ -202,6 +215,9 @@ local function followScroll()
 	end
 	local best, bestY = currentPage, -math.huge
 	for tab, header in tabHeaders do
+		if not header.Visible then
+			continue
+		end
 		local y = canvasY(list, header)
 		if y <= list.CanvasPosition.Y + FOLLOW_SLACK and y > bestY then
 			best, bestY = tab, y
@@ -215,8 +231,49 @@ local function showPage(tab: string, animate: boolean)
 	showFocus({ tab = tab }, animate)
 end
 
+local function cratesAllowed(): boolean
+	return state ~= nil and state.premium.paidRandomAllowed == true
+end
+
+-- The home tab of whichever shop this account sees, when `tab` is one it doesn't.
+local function shownTab(tab: string): string
+	local button = tabButtons[tab]
+	if not button or button.Visible then
+		return tab
+	end
+	return if cratesAllowed() then CRATES_TAB else CRATE_FREE_HOME
+end
+
+local function applyPolicy()
+	local list = scroll
+	local allowed = cratesAllowed()
+	if not list or policyShown == allowed then
+		return
+	end
+	policyShown = allowed
+	for _, item in list:GetChildren() do
+		local page = tostring(item:GetAttribute(PAGE_ATTRIBUTE))
+		if not item:IsA("GuiObject") then
+			continue
+		elseif page == CRATE_PAGE and item.Name ~= ShopCrates.ROW_NAME then
+			item.Visible = allowed
+		elseif CRATE_FREE_PAGES[page] then
+			item.Visible = not allowed
+		end
+	end
+	for name, button in tabButtons do
+		if name == CRATES_TAB then
+			button.Visible = allowed
+		elseif CRATE_FREE_TABS[name] then
+			button.Visible = not allowed
+		end
+	end
+	currentPage = shownTab(currentPage)
+end
+
 local function render()
 	local shop = state
+	applyPolicy()
 	if not shop or not root or not root.Visible then
 		return
 	end
@@ -301,7 +358,7 @@ local function sectionFocus(section: string): Focus
 			highlight = if scroll then ShopOffers.Bundles(scroll) else nil,
 		}
 	end
-	return { tab = SECTION_TABS[section] or CRATES_TAB }
+	return { tab = shownTab(SECTION_TABS[section] or CRATES_TAB) }
 end
 
 local function itemFocus(kind: string, id: string): Focus
@@ -312,7 +369,7 @@ local function itemFocus(kind: string, id: string): Focus
 	end
 	local card = state and state.items[`{kind}:{id}`]
 	if card and card.Visible then
-		return { tab = SECTION_TABS[section], target = card, centre = true, highlight = { card } }
+		return { tab = shownTab(SECTION_TABS[section]), target = card, centre = true, highlight = { card } }
 	end
 	local row = if kind == "Crate" then ShopCrates.Row(list, id) else ShopCrates.RowDropping(list, kind, id)
 	if row then
@@ -336,7 +393,7 @@ function LobbyShopController:ShowDaily()
 	end)
 end
 
--- section: "crates" | "weapons" | "explosions" | "skins" | "daily" | "medals"
+-- section: "crates" | "weapons" | "explosions" | "skins" | "daily" | "offers" | "medals"
 function LobbyShopController:ShowSection(section: string)
 	show(function()
 		return sectionFocus(section)
@@ -378,6 +435,39 @@ local function buyMedalPack(crate: CrateConfig.Crate, pack: CrateConfig.Pack)
 	end
 	medalRequestAt = os.clock()
 	OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
+end
+
+-- Buys a crate drop outright for Medals, for an account that can't open crates; the shop's cards and the garage's
+-- BUY button both come here. The server checks the policy, price and ownership again.
+function LobbyShopController:BuyWithMedals(kind: string, id: string, price: number)
+	if medalBalance and medalBalance.Value < price then
+		notEnoughMedals()
+		return
+	end
+	medalRequestAt = os.clock()
+	BuyWithMedals:Fire({ kind = kind, id = id })
+end
+
+local function onMedalBuy(data: any)
+	if type(data) ~= "table" then
+		return
+	end
+	if data.ok == true then
+		Sfx.Play("UI_Pop")
+		RequestShop:Fire({})
+		RequestCosmetics:Fire({})
+		RequestArsenal:Fire({})
+		return
+	end
+	local reason = tostring(data.reason or "Couldn't buy that")
+	if reason == NOT_ENOUGH_MEDALS and os.clock() - medalRequestAt <= MEDAL_REPLY_SECONDS then
+		notEnoughMedals()
+		return
+	end
+	local notifications = Loader.NotificationController
+	if notifications then
+		notifications:Show(reason, "error")
+	end
 end
 
 -- Buys one `crateId` crate (its first pack) from anywhere, e.g. the garage's OPEN CRATE button.
@@ -500,6 +590,9 @@ local function bind(): boolean
 		janitor = janitor,
 		items = {},
 		buyMedalPack = buyMedalPack,
+		buyWithMedals = function(kind: string, id: string, price: number)
+			LobbyShopController:BuyWithMedals(kind, id, price)
+		end,
 	}
 	-- The canvas follows the list: the sections are sized by width, which automatic canvas sizing ignores.
 	local layout = list:FindFirstChildOfClass("UIListLayout")
@@ -601,6 +694,7 @@ function LobbyShopController:Start()
 		medalRequestAt = -math.huge
 		LobbyShopController:ShowMedals()
 	end), "Disconnect")
+	janitor:Add(BuyWithMedalsResult.OnClientEvent:Connect(onMedalBuy), "Disconnect")
 	ShopText.OnPricesChanged(render)
 	ClientReady.BindPlayerData(bindMedals)
 

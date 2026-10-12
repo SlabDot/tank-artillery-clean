@@ -46,11 +46,12 @@ local DOTS_PER_SECOND = 2
 -- The art hops up inside a hovered card and the card grows only a little, so it never reaches the next row.
 local ART_LIFT = 0.04
 local ART_LIFT_SECONDS = 0.18
-local HOVER_SCALE = 1.04
+local HOVER_SCALE = 1.06
 local PRESS_SCALE = 0.96
--- The authored gold `select_stroke` rings a hovered card faintly and the card being searched for solidly.
-local RING_HOVER = { Thickness = 3, Transparency = 0.45 }
+-- The authored gold `select_stroke` rings only the card being searched for: the card art has transparent padding,
+-- so a ring on hover floats off the card. A hover sweeps the card's authored `shine` glint across it instead.
 local RING_QUEUED = { Thickness = 5, Transparency = 0 }
+local SHINE_SECONDS = 0.55
 local RING_SECONDS = 0.12
 -- UiMotion.Buttons skips buttons carrying this; a card's hit area moves with its card.
 local MOTION_ATTRIBUTE = "UiMotion"
@@ -154,7 +155,7 @@ local function paintCards()
 			card.check.Visible = chosen
 		end
 		if card.stroke then
-			local ring = if chosen then RING_QUEUED elseif hovered == mode and open then RING_HOVER else nil
+			local ring = if chosen then RING_QUEUED else nil
 			if ring then
 				card.stroke.Thickness = ring.Thickness
 			end
@@ -373,6 +374,16 @@ local function play()
 	LobbyPanels.Close(PANEL_NAME)
 end
 
+local function sweep(card: Instance)
+	local shine = card:FindFirstChild("shine")
+	local gradient = shine and shine:FindFirstChildOfClass("UIGradient")
+	if not gradient then
+		return
+	end
+	gradient.Offset = Vector2.new(-1, 0)
+	UiTheme.Tween(gradient, SHINE_SECONDS, { Offset = Vector2.new(1, 0) })
+end
+
 local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate: GuiObject?)
 	if not card:IsA("ImageLabel") then
 		return
@@ -402,6 +413,7 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		local entry = cards[mode]
 		if entry and allowed[mode] ~= false then
 			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
+			sweep(card)
 		end
 		paintCards()
 	end

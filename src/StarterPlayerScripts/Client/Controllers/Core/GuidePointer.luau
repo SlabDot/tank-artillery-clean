@@ -33,10 +33,23 @@ export type Pointer = {
 
 local GuidePointer = {}
 
--- AbsolutePosition is measured from below the Roblox top bar on every ScreenGui, while a screen that ignores the
--- inset places its children from the very top; the screen's own AbsolutePosition is that difference.
-local function onScreen(object: GuiObject, screen: ScreenGui): Vector2
-	return object.AbsolutePosition - screen.AbsolutePosition
+-- `object`'s top-left in the guide screen's pixels. Measured against the screen's full-size `Overlay` frame rather
+-- than the ScreenGui itself: a ScreenGui's AbsolutePosition shifts with its ScreenInsets mode, a frame's never does.
+function GuidePointer.ToScreen(object: GuiObject, screen: ScreenGui): Vector2
+	local overlay = screen:FindFirstChild("Overlay")
+	local origin = if overlay and overlay:IsA("GuiObject") then overlay.AbsolutePosition else screen.AbsolutePosition
+	return object.AbsolutePosition - origin
+end
+
+-- The x a centred box `width` wide may take on the guide screen without running under a notch: inside `safe`, a
+-- frame on a screen that keeps to the device's safe area, or the whole screen without one.
+function GuidePointer.ClampX(x: number, width: number, screen: ScreenGui, safe: GuiObject?): number
+	local left, right = 0, screen.AbsoluteSize.X
+	if safe and safe.AbsoluteSize.X > 0 then
+		left = GuidePointer.ToScreen(safe, screen).X
+		right = left + safe.AbsoluteSize.X
+	end
+	return math.clamp(x, left + width / 2, math.max(left + width / 2, right - width / 2))
 end
 
 local function setDim(pointer: Pointer, on: boolean)
@@ -87,7 +100,7 @@ local function step(pointer: Pointer)
 			hide(pointer)
 			return
 		end
-		origin = onScreen(object, pointer.screen)
+		origin = GuidePointer.ToScreen(object, pointer.screen)
 		size = object.AbsoluteSize
 	else
 		local point = (target :: () -> Vector2?)()

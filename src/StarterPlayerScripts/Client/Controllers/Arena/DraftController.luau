@@ -113,6 +113,9 @@ type Faded = { object: Instance, key: string, base: number, group: GuiObject? }
 type View = {
 	root: GuiObject,
 	rootHome: UDim2,
+	-- The authored full-screen dim behind the panel, and how see-through it rests.
+	shade: GuiObject?,
+	shadeRest: number,
 	fade: NumberValue,
 	faded: { Faded },
 	pop: UIScale,
@@ -611,11 +614,17 @@ local function hide()
 	tween(v.pop, CLOSE_SECONDS, { Scale = v.popBase * CLOSE_TO }, style, direction)
 	tween(v.root, CLOSE_SECONDS, { Position = v.rootHome + CLOSE_DROP }, style, direction)
 	tween(v.fade, CLOSE_SECONDS, { Value = 0 }, style, direction)
+	if v.shade then
+		tween(v.shade, CLOSE_SECONDS, { BackgroundTransparency = 1 }, style, direction)
+	end
 	task.delay(CLOSE_SECONDS, function()
 		if motionToken ~= token then
 			return
 		end
 		v.root.Visible = false
+		if v.shade then
+			v.shade.Visible = false
+		end
 		pickedCard = nil
 		stopModels(v)
 		resetPose(v)
@@ -656,6 +665,11 @@ local function show(rerolled: boolean)
 	v.pop.Scale = v.popBase * OPEN_FROM
 	v.root.Position = v.rootHome + OPEN_RISE
 	v.root.Visible = true
+	if v.shade then
+		v.shade.BackgroundTransparency = 1
+		v.shade.Visible = true
+		tween(v.shade, FADE_IN_SECONDS, { BackgroundTransparency = v.shadeRest })
+	end
 	tween(v.fade, FADE_IN_SECONDS, { Value = 1 })
 	tween(v.pop, OPEN_SECONDS, { Scale = v.popBase }, Enum.EasingStyle.Quint)
 	tween(v.root, OPEN_SECONDS, { Position = v.rootHome }, Enum.EasingStyle.Quint)
@@ -927,9 +941,16 @@ local function bind(gui: Instance)
 			table.insert(groups, group)
 		end
 	end
+	local shade = gui:FindFirstChild("shade")
+	local shadeObject = if shade and shade:IsA("GuiObject") then shade else nil
+	if shadeObject then
+		shadeObject.Visible = false
+	end
 	view = {
 		root = root,
 		rootHome = root.Position,
+		shade = shadeObject,
+		shadeRest = if shadeObject then shadeObject.BackgroundTransparency else 1,
 		fade = fade,
 		faded = collectFaded(root, groups),
 		pop = pop,

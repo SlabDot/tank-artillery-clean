@@ -89,33 +89,89 @@ FirstMatchConfig.LobbyGuideMaxMatches = 4
 FirstMatchConfig.LobbyGuideDelay = 1.5
 
 FirstMatchConfig.LobbyHints = {
-	Crate = { title = "LEVEL UP REWARD!", keys = "You won a Level Up Crate. Tap it open!", pad = "You won a Level Up Crate. Press A to open it!" },
-	Tanks = { title = "NEW SKIN!", keys = "Tap TANKS to see your new skin", pad = "Press A on TANKS to see your new skin" },
-	Equip = { title = "EQUIP IT!", keys = "Tap EQUIP to put it on your tank", pad = "Press A on EQUIP to put it on your tank" },
-	Levels = { title = "LEVEL ROAD", keys = "Tap your level to see what you unlock next", pad = "Press A on your level to see what you unlock next" },
-	LevelRoad = { title = "WIN TO LEVEL UP!", keys = "Every match earns XP, and every level unlocks a reward" },
+	Crate = {
+		title = "LEVEL UP REWARD!",
+		keys = "You won a Level Up Crate. Click it open!",
+		touch = "You won a Level Up Crate. Tap it open!",
+		pad = "You won a Level Up Crate. Press A to open it!",
+	},
+	Tanks = {
+		title = "NEW SKIN!",
+		keys = "Click TANKS to see your new skin",
+		touch = "Tap TANKS to see your new skin",
+		pad = "Press A on TANKS to see your new skin",
+	},
+	Equip = {
+		title = "EQUIP IT!",
+		keys = "Click EQUIP to put it on your tank",
+		touch = "Tap EQUIP to put it on your tank",
+		pad = "Press A on EQUIP to put it on your tank",
+	},
+	Levels = {
+		title = "LEVEL ROAD",
+		keys = "Click your level to see what you unlock next",
+		touch = "Tap your level to see what you unlock next",
+		pad = "Press A on your level to see what you unlock next",
+	},
+	LevelRoad = {
+		title = "WIN TO LEVEL UP!",
+		keys = "Every level unlocks a reward. Close it to carry on",
+		pad = "Every level unlocks a reward. Press B to carry on",
+	},
 	Rematch = {
 		title = "TRY IT OUT!",
-		keys = "Beat the Rookie Bot with Popcorn Party. Tap PLAY!",
+		keys = "Beat the Rookie Bot with Popcorn Party. Click PLAY!",
+		touch = "Beat the Rookie Bot with Popcorn Party. Tap PLAY!",
 		pad = "Beat the Rookie Bot with Popcorn Party. Press A on PLAY!",
 	},
-	WeaponCrate = { title = "VICTORY!", keys = "You won a Victory Crate. Tap it open!", pad = "You won a Victory Crate. Press A to open it!" },
-	Weapons = { title = "NEW WEAPON!", keys = "Tap WEAPONS to see Popcorn Party", pad = "Press A on WEAPONS to see Popcorn Party" },
+	WeaponCrate = {
+		title = "VICTORY!",
+		keys = "You won a Victory Crate. Click it open!",
+		touch = "You won a Victory Crate. Tap it open!",
+		pad = "You won a Victory Crate. Press A to open it!",
+	},
+	Weapons = {
+		title = "NEW WEAPON!",
+		keys = "Click WEAPONS to see Popcorn Party",
+		touch = "Tap WEAPONS to see Popcorn Party",
+		pad = "Press A on WEAPONS to see Popcorn Party",
+	},
 	Upgrade = {
 		title = "UPGRADE IT!",
-		keys = "Its weapon XP is full. Tap UPGRADE to make it stronger",
+		keys = "Its weapon XP is full. Click UPGRADE to make it stronger",
+		touch = "Its weapon XP is full. Tap UPGRADE to make it stronger",
 		pad = "Its weapon XP is full. Press A on UPGRADE to make it stronger",
 	},
 	Complete = { title = "TRAINING COMPLETE!", keys = "You're ready for real battles. Here's your prize!" },
-	Shop = { title = "SPEND YOUR MEDALS", keys = "Tap CRATES to open the shop", pad = "Press A on CRATES to open the shop" },
-	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 50 to buy one with your medals", pad = "Press A on 50 to buy one with your medals" },
-	Play = { title = "READY TO BATTLE?", keys = "Tap PLAY to find a real match", pad = "Press A on PLAY to find a real match" },
+	Shop = {
+		title = "SPEND YOUR MEDALS",
+		keys = "Click CRATES to open the shop",
+		touch = "Tap CRATES to open the shop",
+		pad = "Press A on CRATES to open the shop",
+	},
+	Buy = {
+		title = "BUY A SKIN CRATE!",
+		keys = "Click 50 to buy one with your medals",
+		touch = "Tap 50 to buy one with your medals",
+		pad = "Press A on 50 to buy one with your medals",
+	},
+	Play = {
+		title = "READY TO BATTLE?",
+		keys = "Click PLAY to find a real match",
+		touch = "Tap PLAY to find a real match",
+		pad = "Press A on PLAY to find a real match",
+	},
 	Invite = {
 		title = "PLAY WITH FRIENDS!",
-		keys = "Tap INVITE to bring a friend into your party",
+		keys = "Click INVITE to bring a friend into your party",
+		touch = "Tap INVITE to bring a friend into your party",
 		pad = "Press A on INVITE to bring a friend into your party",
 	},
-	InviteParty = { title = "INVITE A FRIEND", keys = "Friends in your party queue together, and team up in 2v2" },
+	InviteParty = {
+		title = "INVITE A FRIEND",
+		keys = "Party friends queue and team up together. Close it to carry on",
+		pad = "Party friends queue and team up together. Press B to carry on",
+	},
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
 
@@ -125,15 +181,20 @@ FirstMatchConfig.Hints = {
 	Pick = { title = "PICK POPCORN PARTY", keys = "Click it, or press Q / E", touch = "Tap it", pad = "Press LB / RB to pick it" },
 	Aim = {
 		title = "AIM AT THE RING",
-		keys = "Drag to move your aim onto the ring",
-		touch = "Drag anywhere to move your aim onto the ring",
+		keys = "Click the ring to aim there, or use the arrow keys",
+		touch = "Tap the arrows until you read {power} · {angle}°",
 		pad = "Right stick until the ring turns green",
 	},
-	Fire = { title = "FIRE!", keys = "Press FIRE or Space", touch = "Tap FIRE", pad = "Press A" },
+	Fire = { title = "FIRE!", keys = "Click FIRE or press Space", touch = "Tap FIRE", pad = "Press A" },
 	Nice = { title = "PERFECT!", keys = "" },
 	Hit = { title = "HIT!", keys = "" },
 	Miss = { title = "SO CLOSE!", keys = "Wind changes every turn" },
-	YourTurn = { title = "YOUR TURN", keys = "Aim at the ring, then fire", pad = "Aim at the ring, then press A" },
+	YourTurn = {
+		title = "YOUR TURN",
+		keys = "Aim at the ring, then press Space",
+		touch = "Tap the arrows to {power} · {angle}°, then tap FIRE",
+		pad = "Aim at the ring, then press A",
+	},
 } :: { [string]: Hint }
 
 return FirstMatchConfig

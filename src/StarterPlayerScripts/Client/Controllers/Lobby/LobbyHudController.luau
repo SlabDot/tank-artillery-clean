@@ -44,6 +44,9 @@ local PLAY_FEEDBACK_SECONDS = 0.12
 -- The bottom row's buttons are wide and sit close to PLAY, so a full-size hover pushes into it.
 local WIDE_HOVER = 1.03
 local WIDE_BUTTONS = { "shop_button", "customize_button", "inventory_button" }
+-- An account that can't buy crates (PolicyService, mirrored to this attribute) gets no CRATES button.
+local POLICY_ATTRIBUTE = "PaidRandomAllowed"
+local CRATES_BUTTON = "crates_button"
 -- Where each HUD container slides to while a panel has focus, and slides in from on entrance.
 local HUD_PARTS: { [string]: UDim2 } = {
 	Container_Up = UDim2.fromScale(0, -0.5),
@@ -433,6 +436,14 @@ function LobbyHudController:Start()
 	end
 
 	bindMenu(frame)
+	local cratesButton = frame:FindFirstChild(CRATES_BUTTON, true)
+	if cratesButton and cratesButton:IsA("GuiObject") then
+		local function showCratesButton()
+			cratesButton.Visible = player:GetAttribute(POLICY_ATTRIBUTE) == true
+		end
+		janitor:Add(player:GetAttributeChangedSignal(POLICY_ATTRIBUTE):Connect(showCratesButton), "Disconnect")
+		showCratesButton()
+	end
 	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
 	-- Breathe before Buttons: a button that already has a UIScale is skipped there, so the two never share one.
 	if playButton and playButton:IsA("GuiButton") then

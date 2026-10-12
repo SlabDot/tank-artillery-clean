@@ -40,6 +40,9 @@ local ART_WAIT_SECONDS = 3
 -- Only what shows as the doors open is preloaded (about 47 images). The other ScreenGuis load when first opened,
 -- and the lobby itself loads behind the doors as the camera orbits it.
 local REVEAL_GUIS = { LobbyHud = true, LobbyParty = true }
+-- Full-screen match covers, shown only while staged: joining a match server, the doors open straight onto the
+-- Versus splash rather than flashing the bare arena before it.
+local COVER_GUIS = { MatchTransition = true, MatchVersus = true, MatchDeathmatch = true }
 -- The reveal waits this long at most for them.
 local ASSET_WAIT_SECONDS = 4
 local TIP_SECONDS = 4.5
@@ -193,6 +196,14 @@ for _, child in ipairs(playerGui:GetChildren()) do
 	hideIfOther(child)
 end
 local guiAddedConn = playerGui.ChildAdded:Connect(hideIfOther)
+
+local function revealCoverGuis()
+	for _, gui in ipairs(hiddenGuis) do
+		if gui.Parent and COVER_GUIS[gui.Name] then
+			gui.Enabled = true
+		end
+	end
+end
 
 local function revealHiddenGuis()
 	guiAddedConn:Disconnect()
@@ -536,6 +547,7 @@ local function reveal()
 			end
 		end
 	end
+	revealCoverGuis()
 	playSound("Transition_Open")
 	tween(blur, DOORS_OPEN_SECONDS, { Size = 0 })
 	if leftDoor then tween(leftDoor, DOORS_OPEN_SECONDS, { Position = LEFT_OPEN }) end

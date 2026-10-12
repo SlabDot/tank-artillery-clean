@@ -1,7 +1,9 @@
 --!strict
 -- The Weapons panel's cards for each tab, and what its big button does for each: EQUIP an owned item, BUY one sold
 -- for Robux, UNLOCK AT LV n (opens Level Rewards) for a level unlock, or GET (opens the shop on it) for a crate drop.
--- An item a crate can drop also offers that crate on a second button.
+-- An item a crate can drop also offers that crate on a second button. An account that can't buy crates
+-- (PolicyService) sees no crates: a crate drop is bought outright for Medals instead (see lockedPlan).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
@@ -16,6 +18,7 @@ local StickerConfig = require(ReplicatedStorage.Shared.Config.StickerConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
+local MedalPrice = require(ReplicatedStorage.Shared.Util.MedalPrice)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
@@ -29,12 +32,16 @@ local PromptProduct = Packet("PromptProduct")
 local LEVEL_REWARDS_PANEL = "LevelRewards"
 local SHOP_PANEL = "Shop"
 local WHITE = Color3.new(1, 1, 1)
+local POLICY_ATTRIBUTE = "PaidRandomAllowed"
+local CRATE_WORDS: { [string]: string } = { Weapon = "WAR", Explosion = "BLAST", Skin = "SKIN" }
 
--- Equip: owned, put it on. Robux: buy it here. Level: unlocks with level. Shop: dropped by a crate in the shop.
-export type ActionKind = "Equip" | "Robux" | "Level" | "Shop"
+-- Equip: owned, put it on. Robux: buy it here. Medals: buy it outright (no crates). Level: unlocks with level.
+-- Shop: dropped by a crate in the shop.
+export type ActionKind = "Equip" | "Robux" | "Medals" | "Level" | "Shop"
 
--- One crate that can drop the item, bought right from the panel. `price` is the bare number.
-export type CrateOffer = { name: string, price: string, robux: boolean, run: () -> () }
+-- The second button: a crate that can drop the item, or (with no crates) the item's other price. `price` is the bare
+-- number; `icon` says whether the button shows the crate or its currency.
+export type CrateOffer = { name: string, price: string, robux: boolean, icon: ("Crate" | "Currency")?, run: () -> () }
 
 export type Info = {
 	subtitle: string,
@@ -110,7 +117,19 @@ local function shopAction(kind: string, id: string): Action
 end
 
 local function robuxAction(price: number, buy: () -> ()): Action
-	return { label = `BUY {Format.Robux(price)}`, kind = "Robux", run = buy }
+	return { label = `BUY {Format.Comma(price)}`, kind = "Robux", run = buy }
+end
+
+-- Until the server has answered, crates stay hidden: showing one where it isn't allowed is the worse mistake.
+function WeaponsPanelEntries.CratesAllowed(): boolean
+	return Players.LocalPlayer:GetAttribute(POLICY_ATTRIBUTE) == true
+end
+
+local function buyWithMedals(kind: string, id: string, price: number)
+	local shop = Loader.LobbyShopController
+	if shop and shop.BuyWithMedals then
+		shop:BuyWithMedals(kind, id, price)
+	end
 end
 
 local function dropsIt(crate: CrateConfig.Crate, kind: string, id: string): boolean
@@ -124,6 +143,9 @@ end
 
 -- A Robux crate is offered over a Medal one when both drop the item; the Medal crate is the shop's free path.
 function WeaponsPanelEntries.CrateOffer(kind: string, id: string): CrateOffer?
+	if not WeaponsPanelEntries.CratesAllowed() then
+		return nil
+	end
 	local best: CrateConfig.Crate? = nil
 	for _, crate in CrateConfig.Crates do
 		local pack = crate.packs[1]
@@ -143,8 +165,12 @@ function WeaponsPanelEntries.CrateOffer(kind: string, id: string): CrateOffer?
 	local price = if pack.robux and pack.product
 		then ShopText.RobuxPrice(pack.product, pack.robux)
 		else pack.medals or 0
+	-- The button shows the crate's picture, so a long name drops the word; a one-word name keeps it.
+	local full = string.upper(crate.name)
+	local short = string.gsub(full, " CRATE$", "")
+	local name = if string.find(short, " ", 1, true) then short else full
 	return {
-		name = string.upper(crate.name),
+		name = name,
 		price = Format.Comma(price),
 		robux = pack.robux ~= nil,
 		run = function()
@@ -156,6 +182,61 @@ function WeaponsPanelEntries.CrateOffer(kind: string, id: string): CrateOffer?
 			end
 		end,
 	}
+end
+
+type Plan = { action: Action, offer: CrateOffer?, detail: string, tag: string }
+
+-- What a locked item's buttons and text say. With crates: its level, its Robux price or GET, and the crate on the
+-- second button. Without: a crate-only item's big button buys it for Medals (a Robux price moves to the second
+-- button), and a level unlock can be bought early for Medals on the second button.
+local function lockedPlan(kind: string, id: string, unlockLevel: number?, robuxPrice: number?, buyRobux: () -> ()): Plan
+	local word = CRATE_WORDS[kind] or ""
+	if WeaponsPanelEntries.CratesAllowed() then
+		local offer = WeaponsPanelEntries.CrateOffer(kind, id)
+		-- A crate-only item's crate button already gets it; a GET beside it would only repeat that.
+		local action = if unlockLevel then levelAction(unlockLevel)
+			elseif robuxPrice then robuxAction(robuxPrice, buyRobux)
+			elseif offer then {}
+			else shopAction(kind, id)
+		return {
+			action = action,
+			offer = offer,
+			detail = if unlockLevel then `REACH LEVEL {unlockLevel}`
+				elseif robuxPrice then `BUY OR WIN FROM {word} CRATES`
+				else `WIN IT FROM {word} CRATES`,
+			tag = if unlockLevel then `UNLOCK LV {unlockLevel}` else `{word} CRATE`,
+		}
+	end
+	local medals = MedalPrice.Of(kind, id)
+	local function medalRun()
+		if medals then
+			buyWithMedals(kind, id, medals)
+		end
+	end
+	if unlockLevel then
+		local offer: CrateOffer? = if medals
+			then { name = "BUY IT NOW", price = Format.Comma(medals), robux = false, icon = "Currency", run = medalRun }
+			else nil
+		return {
+			action = levelAction(unlockLevel),
+			offer = offer,
+			detail = if medals then `REACH LEVEL {unlockLevel} OR BUY IT NOW` else `REACH LEVEL {unlockLevel}`,
+			tag = `UNLOCK LV {unlockLevel}`,
+		}
+	elseif medals then
+		local offer: CrateOffer? = if robuxPrice
+			then { name = "BUY WITH ROBUX", price = Format.Comma(robuxPrice), robux = true, icon = "Currency", run = buyRobux }
+			else nil
+		return {
+			action = { label = `BUY {Format.Comma(medals)}`, kind = "Medals", run = medalRun },
+			offer = offer,
+			detail = if robuxPrice then "BUY WITH MEDALS OR ROBUX" else "BUY WITH MEDALS",
+			tag = Format.Comma(medals),
+		}
+	elseif robuxPrice then
+		return { action = robuxAction(robuxPrice, buyRobux), detail = "BUY WITH ROBUX", tag = Format.Robux(robuxPrice) }
+	end
+	return { action = {}, detail = "COMING SOON", tag = "LOCKED" }
 end
 
 local function equipAction(kind: string, id: string): Action
@@ -187,24 +268,23 @@ function WeaponsPanelEntries.Weapons(): ({ Entry }, string)
 		if unlocked then
 			unlockedCount += 1
 		end
-		local lockedTag = if weapon.paid then "WAR CRATE" else `UNLOCK LV {weapon.unlockLevel}`
 		local product = PremiumShopConfig.WeaponProducts[id]
-		local lockedDetail = if not weapon.paid then `REACH LEVEL {weapon.unlockLevel}`
-			elseif product then "BUY OR WIN FROM WAR CRATES"
-			else "WIN IT FROM WAR CRATES"
-		local action: Action = if unlocked
-			then {}
-			elseif weapon.paid and product then robuxAction(ShopText.RobuxPrice(product.Product, product.Robux), function()
+		local plan = lockedPlan(
+			"Weapon",
+			id,
+			if weapon.paid then nil else weapon.unlockLevel,
+			if product then ShopText.RobuxPrice(product.Product, product.Robux) else nil,
+			function()
 				PromptProduct:Fire({ kind = "weapon", id = id })
-			end)
-			elseif weapon.paid then shopAction("Weapon", id)
-			else levelAction(weapon.unlockLevel)
+			end
+		)
+		local action: Action = if unlocked then {} else plan.action
 		local needed = WeaponLevel.XpForNext(level)
 		local ready = needed ~= nil and xpOf(id) >= needed
 		table.insert(list, {
 			id = id,
 			name = weapon.name,
-			status = if not unlocked then lockedTag
+			status = if not unlocked then plan.tag
 				elseif ready then "READY!"
 				else `LV {level}/{WeaponUpgradeConfig.MaxLevel}`,
 			color = ArenaArsenal.RarityColor(id),
@@ -214,14 +294,14 @@ function WeaponsPanelEntries.Weapons(): ({ Entry }, string)
 			info = {
 				subtitle = string.upper(weapon.rarity),
 				blurb = weapon.blurb,
-				detail = if unlocked then `LEVEL {level} OF {WeaponUpgradeConfig.MaxLevel}` else lockedDetail,
+				detail = if unlocked then `LEVEL {level} OF {WeaponUpgradeConfig.MaxLevel}` else plan.detail,
 				stats = WeaponView.Stats(weapon, level),
 				nextStats = if unlocked and needed then WeaponView.Stats(weapon, level + 1) else nil,
 				level = if unlocked then level else nil,
 				action = action.label,
 				actionKind = action.kind,
 				onAction = action.run,
-				crate = if unlocked then nil else WeaponsPanelEntries.CrateOffer("Weapon", id),
+				crate = if unlocked then nil else plan.offer,
 			},
 		})
 	end
@@ -262,24 +342,21 @@ function WeaponsPanelEntries.Explosions(cosmetics: { [string]: any }): ({ Entry 
 		end
 		local glyph, glyphColor = CardKit.BlastGlyphs(id)
 		local icon = ImagesConfig.Explosion(id)
-		local unlockLevel = explosion.unlockLevel
 		local product = PremiumShopConfig.ExplosionProducts[id]
-		local lockedDetail = if unlockLevel then `REACH LEVEL {unlockLevel}`
-			elseif product then "BUY OR WIN FROM BLAST CRATES"
-			else "WIN IT FROM BLAST CRATES"
-		local lockedTag = if unlockLevel then `UNLOCK LV {unlockLevel}` else "BLAST CRATE"
-		local action: Action = if equipped
-			then {}
-			elseif owned then equipAction("Explosion", id)
-			elseif unlockLevel then levelAction(unlockLevel)
-			elseif product then robuxAction(ShopText.RobuxPrice(product.Product, product.Robux), function()
+		local plan = lockedPlan(
+			"Explosion",
+			id,
+			explosion.unlockLevel,
+			if product then ShopText.RobuxPrice(product.Product, product.Robux) else nil,
+			function()
 				PromptProduct:Fire({ kind = "explosion", id = id })
-			end)
-			else shopAction("Explosion", id)
+			end
+		)
+		local action: Action = if equipped then {} elseif owned then equipAction("Explosion", id) else plan.action
 		table.insert(list, {
 			id = id,
 			name = explosion.name,
-			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else lockedTag,
+			status = if equipped then "EQUIPPED" elseif owned then "OWNED" else plan.tag,
 			color = SkinConfig.TierColors[explosion.tier] or WHITE,
 			dimmed = not owned,
 			image = if icon ~= "" then icon else nil,
@@ -288,11 +365,11 @@ function WeaponsPanelEntries.Explosions(cosmetics: { [string]: any }): ({ Entry 
 			info = {
 				subtitle = string.upper(explosion.tier),
 				blurb = explosion.description,
-				detail = if equipped then "EQUIPPED" elseif owned then "OWNED" else lockedDetail,
+				detail = if equipped then "EQUIPPED" elseif owned then "OWNED" else plan.detail,
 				action = action.label,
 				actionKind = action.kind,
 				onAction = action.run,
-				crate = if owned then nil else WeaponsPanelEntries.CrateOffer("Explosion", id),
+				crate = if owned then nil else plan.offer,
 			},
 		})
 	end
@@ -300,20 +377,14 @@ function WeaponsPanelEntries.Explosions(cosmetics: { [string]: any }): ({ Entry 
 end
 
 -- Tanks differ only by skin. A paid skin the player lacks is bought for Robux right here.
-local function tankAction(id: string, unlockLevel: number?, price: number?): (Action, string, string)
-	if price then
-		local buy: Action = {
-			label = `BUY {Format.Robux(price)}`,
-			kind = "Robux",
-			run = function()
-				PromptProduct:Fire({ kind = "skin", id = id })
-			end,
-		}
-		return buy, "BUY OR WIN FROM SKIN CRATES", Format.Robux(price)
-	elseif unlockLevel then
-		return levelAction(unlockLevel), `REACH LEVEL {unlockLevel}`, `UNLOCK LV {unlockLevel}`
+local function tankPlan(id: string, unlockLevel: number?, price: number?): Plan
+	local plan = lockedPlan("Skin", id, if price then nil else unlockLevel, price, function()
+		PromptProduct:Fire({ kind = "skin", id = id })
+	end)
+	if price and WeaponsPanelEntries.CratesAllowed() then
+		plan.tag = Format.Robux(price)
 	end
-	return shopAction("Skin", id), "WIN IT FROM SKIN CRATES", "SKIN CRATE"
+	return plan
 end
 
 function WeaponsPanelEntries.Tanks(cosmetics: { [string]: any }): ({ Entry }, string)
@@ -331,6 +402,7 @@ function WeaponsPanelEntries.Tanks(cosmetics: { [string]: any }): ({ Entry }, st
 		local equipped = owned and cosmetics.equippedSkin == id
 		local tier = string.upper(skin.tier)
 		local action: Action, detail: string, status: string
+		local offer: CrateOffer? = nil
 		if equipped then
 			action, detail, status = {}, "EQUIPPED", tier
 		elseif owned then
@@ -341,7 +413,8 @@ function WeaponsPanelEntries.Tanks(cosmetics: { [string]: any }): ({ Entry }, st
 			local price = if product
 				then ShopText.RobuxPrice(product.Product, if tierInfo then tierInfo.Robux else 0)
 				else nil
-			action, detail, status = tankAction(id, skin.unlockLevel, price)
+			local plan = tankPlan(id, skin.unlockLevel, price)
+			action, detail, status, offer = plan.action, plan.detail, plan.tag, plan.offer
 		end
 		if owned then
 			ownedCount += 1
@@ -361,7 +434,7 @@ function WeaponsPanelEntries.Tanks(cosmetics: { [string]: any }): ({ Entry }, st
 				action = action.label,
 				actionKind = action.kind,
 				onAction = action.run,
-				crate = if owned then nil else WeaponsPanelEntries.CrateOffer("Skin", id),
+				crate = offer,
 			},
 		})
 	end

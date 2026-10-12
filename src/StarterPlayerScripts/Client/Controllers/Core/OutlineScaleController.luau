@@ -4,57 +4,41 @@ local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 
--- UIStroke thickness and 9-slice borders are in pixels while the scaled UI around them shrinks with the screen, so on
--- a phone the outlines look several times too thick. They are scaled by the screen height against the height the UI
--- was authored at, never up.
-local REFERENCE_HEIGHT = 800
-local MIN_SCALE = 0.45
-local MIN_THICKNESS = 1
+-- Authored outlines use UIStroke ScaledSize and scale-positioned shadows, so they shrink with the UI by themselves.
+-- 9-slice borders have no such mode: their corners stay the same pixel size while the card around them shrinks, so on
+-- a phone they look several times too thick. SliceScale follows the screen height against the authored height, never up.
+local REFERENCE_HEIGHT = 900
+local MIN_SCALE = 0.4
 local MIN_SLICE = 0.01
-local BASE = "OutlineBase"
-local SET = "OutlineSet"
+local BASE = "SliceBase"
+local SET = "SliceSet"
 local MATCH = 1e-3
 
 local OutlineScaleController = {}
 
 local scale = 1
 
-local function propertyOf(instance: Instance): string?
-	if instance:IsA("UIStroke") then
-		return "Thickness"
-	elseif (instance:IsA("ImageLabel") or instance:IsA("ImageButton")) and instance.ScaleType == Enum.ScaleType.Slice then
-		return "SliceScale"
-	end
-	return nil
+local function isSliced(instance: Instance): boolean
+	return (instance:IsA("ImageLabel") or instance:IsA("ImageButton")) and instance.ScaleType == Enum.ScaleType.Slice
 end
 
-local function scaled(property: string, base: number): number
-	local floor = if property == "Thickness" then MIN_THICKNESS else MIN_SLICE
-	if base <= floor then
-		return base
-	end
-	return math.max(floor, base * scale)
-end
-
--- Only values this controller set are rescaled: anything code has written since (hover rings, size-fitted slices)
--- is left to that code.
+-- Only values this controller set are rescaled: a slice that code has fitted since is left to that code. Clones carry
+-- the attributes, so a copied card keeps its authored base.
 local function fit(instance: Instance)
-	local property = propertyOf(instance)
-	if not property then
+	if not isSliced(instance) then
 		return
 	end
-	local target = instance :: any
-	local current = target[property] :: number
+	local image = instance :: ImageLabel
 	local base, set = instance:GetAttribute(BASE), instance:GetAttribute(SET)
 	if type(base) ~= "number" then
-		base = current
+		base = image.SliceScale
 		instance:SetAttribute(BASE, base)
-	elseif type(set) ~= "number" or math.abs(current - set) > MATCH then
+	elseif type(set) ~= "number" or math.abs(image.SliceScale - set) > MATCH then
 		return
 	end
-	local value = scaled(property, base :: number)
-	target[property] = value
-	instance:SetAttribute(SET, target[property])
+	local authored = base :: number
+	image.SliceScale = if authored <= MIN_SLICE then authored else math.max(MIN_SLICE, authored * scale)
+	instance:SetAttribute(SET, image.SliceScale)
 end
 
 local function measure(): number

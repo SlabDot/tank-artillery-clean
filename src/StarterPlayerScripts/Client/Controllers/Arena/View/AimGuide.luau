@@ -2,11 +2,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
 local AIM_DOTS = 14

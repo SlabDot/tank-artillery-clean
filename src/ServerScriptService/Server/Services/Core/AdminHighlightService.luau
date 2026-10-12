@@ -3,7 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
 
 local HIGHLIGHT_NAME = "AdminGlow"
 local FILL_COLOR = Color3.fromRGB(255, 215, 0)

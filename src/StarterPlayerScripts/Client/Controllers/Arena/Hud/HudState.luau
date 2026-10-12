@@ -1,8 +1,8 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local HudTypes = require(script.Parent.HudTypes)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
 
 local HudState = {
 	handlers = nil :: HudTypes.Handlers?,

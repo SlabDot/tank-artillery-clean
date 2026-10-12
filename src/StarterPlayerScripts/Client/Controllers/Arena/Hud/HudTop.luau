@@ -2,13 +2,13 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
-local HudFx = require(script.Parent.HudFx)
-local HudState = require(script.Parent.HudState)
-local HudStyle = require(script.Parent.HudStyle)
-local HudTypes = require(script.Parent.HudTypes)
-local HudWidgets = require(script.Parent.HudWidgets)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
+local HudFx = require(script.Parent:WaitForChild("HudFx"))
+local HudState = require(script.Parent:WaitForChild("HudState"))
+local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
+local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
+local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
 
 local NO_TIME = "--:--"
 local COUNTDOWN_TITLE = "GET READY"

@@ -1,5 +1,5 @@
 --!strict
-local FxKitTypes = require(script.Parent.FxKitTypes)
+local FxKitTypes = require(script.Parent:WaitForChild("FxKitTypes"))
 
 export type ShellInfo = FxKitTypes.ShellInfo
 export type Look = FxKitTypes.Look
@@ -10,7 +10,7 @@ export type Kit = FxKitTypes.Kit
 local FxWeaponKits = {}
 
 local kits: { [string]: Kit } = {}
-for _, module in script.Parent.Weapons:GetChildren() do
+for _, module in script.Parent:WaitForChild("Weapons"):GetChildren() do
 	if module:IsA("ModuleScript") then
 		kits[module.Name] = require(module) :: any
 	end

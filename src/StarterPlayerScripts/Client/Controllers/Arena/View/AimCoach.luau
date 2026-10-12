@@ -3,9 +3,9 @@
 -- included), and whether the player's own aim lands there yet. The first match shows it as a ring to drag to.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local AimGuide = require(script.Parent:WaitForChild("AimGuide"))
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 

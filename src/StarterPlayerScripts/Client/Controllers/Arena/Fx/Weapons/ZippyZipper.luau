@@ -1,9 +1,9 @@
 --!strict
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBlasts = require(script.Parent.Parent.FxBlasts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local GOLD = Color3.fromRGB(255, 206, 60)
 local GOLD_LIGHT = Color3.fromRGB(255, 240, 160)

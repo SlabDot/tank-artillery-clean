@@ -1,15 +1,15 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
-local FxArena = require(script.Parent.FxArena)
-local FxGhosts = require(script.Parent.FxGhosts)
-local FxQuality = require(script.Parent.FxQuality)
-local FxVfx = require(script.Parent.FxVfx)
-local FxWeaponKits = require(script.Parent.FxWeaponKits)
-local SceneryParts = require(script.Parent.SceneryParts)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxGhosts = require(script.Parent:WaitForChild("FxGhosts"))
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local FxVfx = require(script.Parent:WaitForChild("FxVfx"))
+local FxWeaponKits = require(script.Parent:WaitForChild("FxWeaponKits"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
 
 local FX = SceneryConfig.Fx
 local SHELL = FX.Shell

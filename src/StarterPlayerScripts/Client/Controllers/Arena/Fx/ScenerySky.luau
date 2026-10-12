@@ -2,13 +2,13 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxMover = require(script.Parent.FxMover)
-local FxQuality = require(script.Parent.FxQuality)
-local SceneryContext = require(script.Parent.SceneryContext)
-local SceneryParts = require(script.Parent.SceneryParts)
-local SceneryView = require(script.Parent.SceneryView)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxMover = require(script.Parent:WaitForChild("FxMover"))
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryView = require(script.Parent:WaitForChild("SceneryView"))
 
 local SKY = SceneryConfig.Scenery.Sky
 local SUN = SceneryConfig.Scenery.Sun

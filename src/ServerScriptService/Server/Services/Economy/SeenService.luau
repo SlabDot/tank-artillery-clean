@@ -1,0 +1,136 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
+local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
+local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+
+local SeenState = Packet("SeenState")
+local MarkSeen = Packet("MarkSeen")
+local RequestSeen = Packet("RequestSeen")
+
+local SEEN_KEY = "SeenItems"
+-- Set once a profile's collection so far has been marked seen, so only what comes after it shows as NEW.
+local READY_MARK = "_"
+local MARK_GAP = 0.05
+-- Saves that can add to what a player owns: weapons unlock with level, skins and explosions are granted.
+local WATCHED: { [string]: boolean } = { Xp = true, OwnedWeapons = true, OwnedSkins = true, OwnedExplosions = true }
+
+-- Items owned but never looked at (their card never opened) carry a NEW badge on their tab and card. What a player
+-- has seen is saved (SeenItems, "<Kind>:<id>" = true), so the badge outlives rejoins and match servers.
+local SeenService = {}
+
+local queued: { [Player]: boolean } = {}
+
+-- `kind` is "Weapon", "Skin" or "Explosion".
+local function owns(player: Player, kind: string, id: string): boolean
+	if kind == "Weapon" then
+		local weapon = WeaponConfig.Weapons[id]
+		return weapon ~= nil and Arsenal.Has(player, weapon)
+	end
+	return Loader.InventoryService:Owns(player, kind, id)
+end
+
+local function catalogue(kind: string): { [string]: any }
+	return if kind == "Weapon" then WeaponConfig.Weapons :: any
+		elseif kind == "Skin" then SkinConfig.Skins :: any
+		else ExplosionConfig.Explosions :: any
+end
+
+local KINDS = { "Weapon", "Skin", "Explosion" }
+
+local function seenOf(player: Player): { [string]: boolean }?
+	local seen = Loader.DataManager:GetValue(player, SEEN_KEY)
+	return if type(seen) == "table" then seen else nil
+end
+
+local function mark(player: Player, kind: string, id: string)
+	Loader.DataManager:SetValue(player, `{SEEN_KEY}.{kind}:{id}`, true)
+end
+
+-- A profile's first load marks everything it already has, or a returning player's whole collection reads NEW.
+local function markCollection(player: Player)
+	for _, kind in KINDS do
+		for id in catalogue(kind) do
+			if owns(player, kind, id) then
+				mark(player, kind, id)
+			end
+		end
+	end
+	Loader.DataManager:SetValue(player, `{SEEN_KEY}.{READY_MARK}`, true)
+end
+
+function SeenService:Send(player: Player)
+	local seen = seenOf(player)
+	if not player.Parent or not seen then
+		return
+	end
+	local new: { [string]: { string } } = {}
+	for _, kind in KINDS do
+		local ids = {}
+		for id in catalogue(kind) do
+			if not seen[`{kind}:{id}`] and owns(player, kind, id) then
+				table.insert(ids, id)
+			end
+		end
+		new[kind] = ids
+	end
+	SeenState:FireClient(player, { new = new })
+end
+
+local function queueSend(player: Player)
+	if queued[player] then
+		return
+	end
+	queued[player] = true
+	task.defer(function()
+		queued[player] = nil
+		SeenService:Send(player)
+	end)
+end
+
+function SeenService:Init() end
+
+function SeenService:Start()
+	PlayerProfile.OnLoaded(function(player)
+		local seen = seenOf(player)
+		if seen and not seen[READY_MARK] then
+			markCollection(player)
+		end
+		self:Send(player)
+	end)
+	PacketGuard.connect(RequestSeen, "RequestSeen", 1, function(player)
+		self:Send(player)
+	end)
+	-- A lost mark only means the badge stays until the card is opened again, so the guard alone is enough.
+	PacketGuard.connect(MarkSeen, "MarkSeen", MARK_GAP, function(player, data: any)
+		if type(data) ~= "table" or type(data.id) ~= "string" or type(data.kind) ~= "string" then
+			return
+		end
+		local kind = data.kind
+		if not table.find(KINDS, kind) or catalogue(kind)[data.id] == nil or not owns(player, kind, data.id) then
+			return
+		end
+		mark(player, kind, data.id)
+		queueSend(player)
+	end)
+	Loader.DataManager.Changed:Connect(function(player: Player, path: string)
+		local root = string.match(path, "^[^%.]+")
+		if root and WATCHED[root] and PlayerProfile.IsLoaded(player) then
+			queueSend(player)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		queued[player] = nil
+	end)
+end
+
+return SeenService

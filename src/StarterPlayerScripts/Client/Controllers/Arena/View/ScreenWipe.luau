@@ -2,7 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
 
 export type Wipe = {
 	root: GuiObject,

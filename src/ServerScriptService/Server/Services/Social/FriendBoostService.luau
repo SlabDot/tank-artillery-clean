@@ -4,7 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
-local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)

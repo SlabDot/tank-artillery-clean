@@ -1,9 +1,9 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxArena = require(script.Parent.FxArena)
-local SceneryParts = require(script.Parent.SceneryParts)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
 
 local GHOST = SceneryConfig.Fx.Ghost
 local STEP_SECONDS = 0.1

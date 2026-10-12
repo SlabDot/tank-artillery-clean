@@ -4,10 +4,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local TankModel = require(script.Parent:WaitForChild("TankModel"))
 
 -- The arena camera narrows the view to 20 degrees; the lobby goes back to the Roblox default.

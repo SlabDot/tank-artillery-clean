@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.SubscriptionConfig)
+local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.Economy.SubscriptionConfig)
 
 local PromptSubscription = Packet("PromptSubscription")
 

@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
+local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
 
 local CF1 = Enum.AnalyticsCustomFieldKeys.CustomField01.Name
 local CF2 = Enum.AnalyticsCustomFieldKeys.CustomField02.Name

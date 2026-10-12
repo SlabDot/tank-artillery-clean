@@ -1,15 +1,15 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local FxMover = require(script.Parent.FxMover)
-local FxQuality = require(script.Parent.FxQuality)
-local SceneryContext = require(script.Parent.SceneryContext)
-local SceneryParts = require(script.Parent.SceneryParts)
-local SceneryView = require(script.Parent.SceneryView)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local FxMover = require(script.Parent:WaitForChild("FxMover"))
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryView = require(script.Parent:WaitForChild("SceneryView"))
 
 local SCENERY = SceneryConfig.Scenery
 local PLANET = SCENERY.Planet

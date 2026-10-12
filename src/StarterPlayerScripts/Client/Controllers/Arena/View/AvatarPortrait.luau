@@ -4,7 +4,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local BotIdentity = require(ReplicatedStorage.Shared.Util.BotIdentity)
+local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
 
 local THUMBNAIL = "rbxthumb://type=%s&id=%d&w=150&h=150"
 -- A slot can ask for another thumbnail type in its `Thumbnail` attribute: the Versus cards take AvatarBust, whose

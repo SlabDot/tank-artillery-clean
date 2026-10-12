@@ -214,7 +214,7 @@ end
 
 local function playSound(name: string)
 	pcall(function()
-		require(ReplicatedStorage.Shared.Util.Sfx).Play(name)
+		require(ReplicatedStorage.Shared.Util.Ui.Sfx).Play(name)
 	end)
 end
 

@@ -2,9 +2,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local FxQuality = require(script.Parent.FxQuality)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
 
 export type Style = { color: Color3, size: number, trailWidth: number, smoke: Color3 }
 export type TankSpot = { x: number, y: number, alive: boolean }

@@ -1,8 +1,8 @@
 --!strict
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxSound = require(script.Parent.Parent.FxSound)
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local SPARKS = { Color3.fromRGB(255, 214, 80), Color3.fromRGB(255, 240, 150), Color3.fromRGB(255, 170, 40) }
 local STARS = { Color3.fromRGB(255, 222, 60), Color3.fromRGB(255, 236, 110) }

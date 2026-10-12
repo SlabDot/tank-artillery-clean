@@ -1,0 +1,508 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
+local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
+local RoundView = require(ReplicatedStorage.Shared.Util.Match.RoundView)
+local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
+local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
+local Badge = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("Badge"))
+local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+local HudMenuMotion = require(script.Parent:WaitForChild("HudMenuMotion"))
+
+local RoundState = Packet("RoundState")
+local ClaimQuest = Packet("ClaimQuest")
+local StartPractice = Packet("StartPractice")
+
+local GUI_NAME = "LobbyHud"
+local ROOT_NAME = "HUD_3"
+local TASK_ROWS = { "second_task", "third_task", "fourth_task" }
+-- The authored task bar has its frame baked in, so the unfilled part is dimmed rather than hidden.
+local TASK_BAR_MASK = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0),
+	NumberSequenceKeypoint.new(0.494, 0),
+	NumberSequenceKeypoint.new(0.498, 0.7),
+	NumberSequenceKeypoint.new(1, 0.7),
+})
+local MASK_EDGE = 0.496
+local LOCKED_TEXT = 0.5
+local COUNTER_ROLL_SECONDS = 0.6
+local BADGE_NAME = "badge"
+local BADGE_CHECK_SECONDS = 1
+local BADGE_QUIET_SECONDS = 10
+local PLAY_HOVER = 1.1
+local PLAY_PRESS = 0.92
+local PLAY_FEEDBACK_SECONDS = 0.12
+-- The bottom row's buttons are wide and sit close to PLAY, so a full-size hover pushes into it.
+local WIDE_HOVER = 1.03
+local WIDE_BUTTONS = { "shop_button", "customize_button", "inventory_button" }
+-- An account that can't buy crates (PolicyService, mirrored to this attribute) gets no CRATES button.
+local POLICY_ATTRIBUTE = "PaidRandomAllowed"
+local CRATES_BUTTON = "crates_button"
+-- Where each HUD container slides to while a panel has focus, and slides in from on entrance.
+local HUD_PARTS: { [string]: UDim2 } = {
+	Container_Up = UDim2.fromScale(0, -0.5),
+	Container_Bottom = UDim2.fromScale(0, 0.5),
+	Button_Container = UDim2.fromScale(0, 0.5),
+	Container_Left = UDim2.fromScale(-0.5, 0),
+	Container_Right = UDim2.fromScale(0.5, 0),
+	Container_Center = UDim2.fromScale(0, 0.5),
+}
+
+type TaskRow = {
+	root: GuiObject,
+	info: TextLabel?,
+	bar: UIGradient?,
+	check: GuiObject?,
+	go: GuiButton?,
+	quest: { [string]: any }?,
+	board: string?,
+}
+
+local LobbyHudController = {}
+
+local janitor = Janitor.new()
+local root: GuiObject? = nil
+local taskHeader: TextLabel? = nil
+local taskRows: { TaskRow } = {}
+
+local function child(parent: Instance?, name: string): any
+	return parent and parent:FindFirstChild(name)
+end
+
+local function lobby(): any
+	return Loader.LobbyController
+end
+
+local function openDesigned(name: string)
+	local controller = lobby()
+	if controller then
+		controller:OpenDesigned(name)
+	end
+end
+
+local function connect(button: Instance?, callback: () -> ())
+	if button and button:IsA("GuiButton") then
+		janitor:Add(button.Activated:Connect(callback), "Disconnect")
+	end
+end
+
+local function showCrates()
+	local shop = Loader.LobbyShopController
+	if shop then
+		shop:ShowCrates()
+	end
+end
+
+-- PLAY breathes while idle; hovering stops the breath and grows it, pressing squashes it.
+local function bindPlay(button: GuiButton)
+	button:SetAttribute("UiMotion", true)
+	button.AutoButtonColor = false
+	local breathing = UiMotion.Breathe(button)
+	local scale = button:FindFirstChildOfClass("UIScale") :: UIScale
+	local hovered, pressed = false, false
+	local function settle()
+		if not hovered and not pressed then
+			local back = TweenService:Create(scale, TweenInfo.new(PLAY_FEEDBACK_SECONDS), { Scale = 1 })
+			back.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed and not hovered then
+					breathing = UiMotion.Breathe(button)
+				end
+			end)
+			back:Play()
+			return
+		end
+		breathing:Cancel()
+		local target = if pressed then PLAY_PRESS else PLAY_HOVER
+		local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
+		TweenService:Create(scale, TweenInfo.new(PLAY_FEEDBACK_SECONDS, style), { Scale = target }):Play()
+	end
+	janitor:Add(button.MouseEnter:Connect(function()
+		hovered = true
+		Sfx.Play("UI_Hover")
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseLeave:Connect(function()
+		hovered, pressed = false, false
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Down:Connect(function()
+		pressed = true
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Up:Connect(function()
+		pressed = false
+		settle()
+	end), "Disconnect")
+end
+
+-- Buttons are found by name anywhere under the HUD, so the designer can move them between containers.
+local function bindMenu(hud: Instance)
+	local actions: { [string]: () -> () } = {
+		shop_button = function()
+			openDesigned("Shop")
+		end,
+		inventory_button = function()
+			openDesigned("Inventory")
+		end,
+		customize_button = function()
+			Loader.WeaponsPanelController:Show("Tanks")
+		end,
+		crates_button = function()
+			showCrates()
+		end,
+		weapons_button = function()
+			openDesigned("Weapons")
+		end,
+		leaderboards_button = function()
+			openDesigned("Leaderboards")
+		end,
+		career_button = function()
+			openDesigned("Stats")
+		end,
+		tasks_button = function()
+			openDesigned("Quests")
+		end,
+		rewards_button = function()
+			openDesigned("TimeRewards")
+		end,
+		training_button = function()
+			StartPractice:Fire({ kind = "Bot" })
+		end,
+	}
+	for name, action in actions do
+		connect(hud:FindFirstChild(name, true), action)
+	end
+end
+
+local function bindMedals(container: Instance?, data: Instance)
+	local counter = container and container:FindFirstChild("number_background", true)
+	local label = child(counter, "number_text")
+	local medals = data:WaitForChild("Medals", 10)
+	if label and medals and medals:IsA("NumberValue") then
+		local shown = janitor:Add(Instance.new("NumberValue"), "Destroy") :: NumberValue
+		janitor:Add(shown.Changed:Connect(function(value: number)
+			label.Text = Format.Comma(math.floor(value + 0.5))
+		end), "Disconnect")
+		shown.Value = medals.Value
+		label.Text = Format.Comma(medals.Value)
+		local last = medals.Value
+		janitor:Add(medals.Changed:Connect(function(value: number)
+			UiTheme.Tween(shown, COUNTER_ROLL_SECONDS, { Value = value })
+			if value > last and counter and counter:IsA("GuiObject") then
+				UiMotion.Pop(counter)
+				Sfx.Play("UI_Pop")
+			end
+			last = value
+		end), "Disconnect")
+	end
+	connect(child(counter and counter.Parent, "add_button"), function()
+		openDesigned("Shop")
+	end)
+end
+
+local function nextRewardLevel(level: number): number?
+	local best: number? = nil
+	for rewardLevel in RewardsConfig.LevelRewards do
+		if rewardLevel > level and (best == nil or rewardLevel < best) then
+			best = rewardLevel
+		end
+	end
+	return best
+end
+
+local function bindLevel(container: Instance?, data: Instance)
+	local label = child(child(container, "level_background"), "level_text")
+	local xp = data:WaitForChild("Xp", 10)
+	if not label or not xp or not xp:IsA("NumberValue") then
+		return
+	end
+	local function paint()
+		local level = PlayerLevel.FromXp(xp.Value)
+		local rewardAt = nextRewardLevel(level)
+		label.Text = if rewardAt then `Lvl {rewardAt} Reward` else `Level {level}`
+	end
+	janitor:Add(xp.Changed:Connect(paint), "Disconnect")
+	paint()
+end
+
+local function bindRow(row: Instance?): TaskRow?
+	if not row or not row:IsA("GuiObject") then
+		return nil
+	end
+	local barImage = child(row, "task_bar")
+	local bar: UIGradient? = nil
+	if barImage then
+		bar = barImage:FindFirstChildOfClass("UIGradient")
+		if not bar then
+			bar = UiTheme.New("UIGradient", { Transparency = TASK_BAR_MASK }, barImage)
+		end
+	end
+	local entry: TaskRow = {
+		root = row,
+		info = child(row, "task_info"),
+		bar = bar,
+		check = child(row, "check_icon"),
+		go = child(row, "go_button"),
+		quest = nil,
+		board = nil,
+	}
+	local hit: TextButton = UiTheme.New("TextButton", {
+		Name = "OpenTasks",
+		Text = "",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = row.ZIndex + 1,
+	}, row)
+	connect(hit, function()
+		openDesigned("Quests")
+	end)
+	if entry.go then
+		entry.go.ZIndex = row.ZIndex + 2
+		connect(entry.go, function()
+			local quest = entry.quest
+			if quest and quest.complete and not quest.claimed then
+				ClaimQuest:Fire({ board = entry.board, questId = quest.id })
+			end
+		end)
+	end
+	return entry
+end
+
+local function pickBoard(state: any): (string?, any)
+	local boards = if type(state) == "table" then state.boards else nil
+	if type(boards) ~= "table" then
+		return nil, nil
+	end
+	local beginner = boards.Beginner
+	if type(beginner) == "table" and type(beginner.quests) == "table" then
+		for _, quest in beginner.quests do
+			if not quest.claimed then
+				return "Beginner", beginner
+			end
+		end
+	end
+	return if type(boards.Daily) == "table" then "Daily" else nil, boards.Daily
+end
+
+local function paintTasks(state: any)
+	local boardName, board = pickBoard(state)
+	local quests = if board and type(board.quests) == "table" then board.quests else {}
+	local open, claimed = {}, 0
+	for _, quest in quests do
+		if quest.claimed then
+			claimed += 1
+		else
+			table.insert(open, quest)
+		end
+	end
+	if taskHeader then
+		taskHeader.Text = if boardName then `{string.upper(boardName)} TASK [{claimed}/{#quests}]` else "TASKS"
+	end
+	for index, row in taskRows do
+		local quest = open[index]
+		row.quest, row.board = quest, boardName
+		row.root.Visible = quest ~= nil
+		if not quest then
+			continue
+		end
+		local target = math.max(1, tonumber(quest.target) or 1)
+		local progress = math.clamp(tonumber(quest.progress) or 0, 0, target)
+		if row.info then
+			row.info.Text = string.upper(tostring(quest.text))
+			row.info.TextTransparency = if quest.locked then LOCKED_TEXT else 0
+		end
+		if row.bar then
+			row.bar.Offset = Vector2.new(progress / target - MASK_EDGE, 0)
+		end
+		if row.check then
+			row.check.Visible = quest.complete == true
+		end
+		if row.go then
+			row.go.Visible = quest.complete == true and not quest.claimed
+		end
+	end
+end
+
+local function bindTasks(container: Instance?)
+	local frame = child(container, "tasks_frame")
+	if not frame then
+		return
+	end
+	taskHeader = child(child(frame, "first_task"), "task_info")
+	for _, name in TASK_ROWS do
+		local row = bindRow(child(frame, name))
+		if row then
+			table.insert(taskRows, row)
+		end
+	end
+	local quests = Loader.QuestController
+	if quests then
+		janitor:Add(quests.Changed:Connect(paintTasks), "Disconnect")
+		paintTasks(quests:GetState())
+	end
+end
+
+local function findBadge(button: Instance?): GuiObject?
+	local badge = if button then button:FindFirstChild(BADGE_NAME, true) else nil
+	if not badge or not badge:IsA("GuiObject") then
+		return nil
+	end
+	badge.Visible = false
+	return badge
+end
+
+-- Shows on a button's authored `badge` how many things wait behind it (Core/Badge), and says so in a toast the moment
+-- something new is ready while the player is in the lobby (never for what was already waiting on join).
+local function bindBadges(hud: Instance)
+	local checks: { { badge: GuiObject, count: () -> number, toast: string, was: number? } } = {}
+	local function add(buttonName: string, toast: string, count: () -> number)
+		local badge = findBadge(hud:FindFirstChild(buttonName, true))
+		if badge then
+			table.insert(checks, { badge = badge, count = count, toast = toast })
+		end
+	end
+	add("rewards_button", "A free gift is ready! Open REWARDS", function()
+		local gifts = Loader.GiftsController
+		return if gifts then gifts:ReadyCount() else 0
+	end)
+	add("shop_button", "Your daily reward is ready in the SHOP!", function()
+		local shop = Loader.LobbyShopController
+		return if shop and shop:DailyReady() then 1 else 0
+	end)
+	add("tasks_button", "Quest complete! Claim it in QUESTS", function()
+		local quests = Loader.QuestController
+		return if quests and quests.ClaimableCount then quests:ClaimableCount() else 0
+	end)
+	add("weapons_button", "Something new in WEAPONS!", function()
+		local weapons, seen = Loader.WeaponLevelsController, Loader.SeenController
+		local ready = if weapons then weapons:ReadyCount() else 0
+		return ready + (if seen then seen:Count("Weapon") + seen:Count("Explosion") else 0)
+	end)
+	add("customize_button", "A new skin is waiting in TANKS!", function()
+		local seen = Loader.SeenController
+		return if seen then seen:Count("Skin") else 0
+	end)
+	if #checks == 0 then
+		return
+	end
+	-- What arrives with the player's data in the first moments was waiting all along: no toast for it.
+	local quietUntil = os.clock() + BADGE_QUIET_SECONDS
+	local running = true
+	janitor:Add(function()
+		running = false
+	end, true)
+	task.spawn(function()
+		while running do
+			local inLobby = Players.LocalPlayer:GetAttribute("InMatch") ~= true
+			for _, check in checks do
+				local count = check.count()
+				if Badge.Set(check.badge, count) then
+					Sfx.Play("UI_Pop")
+				end
+				local notifications = Loader.NotificationController
+				local grew = check.was ~= nil and count > check.was
+				if grew and inLobby and notifications and os.clock() >= quietUntil then
+					notifications:Show(check.toast, "info")
+				end
+				check.was = count
+			end
+			task.wait(BADGE_CHECK_SECONDS)
+		end
+	end)
+end
+
+function LobbyHudController:Init() end
+
+function LobbyHudController:Start()
+	local player = Players.LocalPlayer
+	local gui = ClientReady.WaitForGui(GUI_NAME)
+	local frame = child(gui, ROOT_NAME)
+	if not frame then
+		warn(`[LobbyHudController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		return
+	end
+	frame.Visible = true
+	root = frame
+	for name, away in HUD_PARTS do
+		local part = child(frame, name)
+		if part and part:IsA("GuiObject") then
+			UiFocus.RegisterHud(part, away)
+		end
+	end
+
+	bindMenu(frame)
+	local cratesButton = frame:FindFirstChild(CRATES_BUTTON, true)
+	if cratesButton and cratesButton:IsA("GuiObject") then
+		local function showCratesButton()
+			cratesButton.Visible = player:GetAttribute(POLICY_ATTRIBUTE) == true
+		end
+		janitor:Add(player:GetAttributeChangedSignal(POLICY_ATTRIBUTE):Connect(showCratesButton), "Disconnect")
+		showCratesButton()
+	end
+	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
+	-- Breathe before Buttons: a button that already has a UIScale is skipped there, so the two never share one.
+	if playButton and playButton:IsA("GuiButton") then
+		bindPlay(playButton)
+	end
+	for _, name in WIDE_BUTTONS do
+		local button = frame:FindFirstChild(name, true)
+		if button and button:GetAttribute("HoverScale") == nil then
+			button:SetAttribute("HoverScale", WIDE_HOVER)
+		end
+	end
+	UiMotion.Buttons(frame)
+	-- Bound after UiMotion.Buttons: the cascade's scale would otherwise make those buttons skip their hover.
+	local cascadeMenu, stopMenu = HudMenuMotion.Bind(frame)
+	janitor:Add(stopMenu, true)
+
+	-- The loading screen hides the HUD on join, so the entrance waits for it to hand off.
+	task.spawn(function()
+		if player:GetAttribute("LoadingScreenDone") ~= true then
+			player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
+		end
+		UiFocus.SlideIn()
+		cascadeMenu()
+	end)
+	bindBadges(frame)
+	connect(playButton, function()
+		local guide = Loader.LobbyGuideController
+		if guide and guide:TakePlay() then
+			return
+		end
+		local queue = Loader.QueueController
+		if queue then
+			queue:OpenModes()
+		end
+	end)
+	bindTasks(child(frame, "Container_Left"))
+
+	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or not root then
+			return
+		end
+		local inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, player.UserId)
+		local showing = not inMatch
+		if showing and not root.Visible then
+			UiFocus.SlideIn()
+			cascadeMenu()
+		end
+		root.Visible = showing
+	end), "Disconnect")
+
+	ClientReady.BindPlayerData(function(data: Folder)
+		bindMedals(child(frame, "Container_Up"), data)
+		bindLevel(child(frame, "Container_Right"), data)
+	end)
+end
+
+return LobbyHudController

@@ -4,10 +4,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
 
 local TITLE = SceneryConfig.Scenery.Title
 local GUI_NAME = "MatchMapTitle"

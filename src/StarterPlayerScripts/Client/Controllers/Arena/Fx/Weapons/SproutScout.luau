@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBits = require(script.Parent.Parent.FxBits)
-local FxBlasts = require(script.Parent.Parent.FxBlasts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBits = require(script.Parent.Parent:WaitForChild("FxBits"))
+local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local GREEN = SceneryConfig.Fx.Special.GrowColor
 local LEAF_COLORS = { GREEN, Color3.fromRGB(80, 170, 60), Color3.fromRGB(170, 230, 110) }

@@ -6,7 +6,7 @@ local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
+local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
 
 local ToggleSettingPacket = Packet("ToggleSetting", Packet.Any)
 local SetSettingValuePacket = Packet("SetSettingValue", Packet.Any)

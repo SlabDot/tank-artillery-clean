@@ -2,16 +2,16 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
-local HudConfirm = require(script.Parent.HudConfirm)
-local HudFx = require(script.Parent.HudFx)
-local HudState = require(script.Parent.HudState)
-local HudStyle = require(script.Parent.HudStyle)
-local HudTypes = require(script.Parent.HudTypes)
-local HudWeapons = require(script.Parent.HudWeapons)
-local HudWidgets = require(script.Parent.HudWidgets)
-local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
+local HudConfirm = require(script.Parent:WaitForChild("HudConfirm"))
+local HudFx = require(script.Parent:WaitForChild("HudFx"))
+local HudState = require(script.Parent:WaitForChild("HudState"))
+local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
+local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
+local HudWeapons = require(script.Parent:WaitForChild("HudWeapons"))
+local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
+local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("System"):WaitForChild("InputMode"))
 
 local FUEL_BAR = "fuel_bar"
 -- Width of the soft step at the fill's edge, as a share of the bar.

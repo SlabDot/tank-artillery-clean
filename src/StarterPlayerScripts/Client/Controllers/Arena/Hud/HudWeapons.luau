@@ -1,21 +1,28 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaArsenal"))
-local HudFx = require(script.Parent.HudFx)
-local HudState = require(script.Parent.HudState)
-local HudStyle = require(script.Parent.HudStyle)
-local HudTypes = require(script.Parent.HudTypes)
-local HudWidgets = require(script.Parent.HudWidgets)
+local HudFx = require(script.Parent:WaitForChild("HudFx"))
+local HudState = require(script.Parent:WaitForChild("HudState"))
+local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
+local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
+local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
 
 local SHINE_NAME = "shine"
+-- The stats card is authored as a share of the WEAPONS button, which leaves its text unreadable on a phone. It opens
+-- at this share of the screen's height instead, within these pixel bounds, and is kept this far inside the edges.
+local STATS_SCREEN_SHARE = 0.3
+local STATS_MIN_HEIGHT = 170
+local STATS_MAX_HEIGHT = 260
+local STATS_EDGE = 8
 
 local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
@@ -405,6 +412,33 @@ local function bindToggle(button: GuiButton)
 	end)
 end
 
+local statsHome: { size: UDim2, position: UDim2 }? = nil
+
+local function fitStats(stats: GuiObject)
+	local camera = Workspace.CurrentCamera
+	local button = stats.Parent
+	if not camera or not button or not button:IsA("GuiObject") then
+		return
+	end
+	local home = statsHome or { size = stats.Size, position = stats.Position }
+	statsHome = home
+	local screen = camera.ViewportSize
+	local height = math.clamp(screen.Y * STATS_SCREEN_SHARE, STATS_MIN_HEIGHT, STATS_MAX_HEIGHT)
+	local authored = button.AbsoluteSize.Y * home.size.Y.Scale + home.size.Y.Offset
+	if authored <= 0 then
+		return
+	end
+	local grow = height / authored
+	local size = home.size
+	stats.Size = UDim2.new(size.X.Scale * grow, size.X.Offset * grow, size.Y.Scale * grow, size.Y.Offset * grow)
+	stats.Position = home.position
+	-- A bigger card over a button near the screen's side would hang off it: slide it back in.
+	local left = stats.AbsolutePosition.X
+	local right = left + stats.AbsoluteSize.X
+	local shift = math.max(0, STATS_EDGE - left) - math.max(0, right - (screen.X - STATS_EDGE))
+	stats.Position = home.position + UDim2.fromOffset(shift, 0)
+end
+
 local function showStats(open: boolean)
 	local stats = ui.stats
 	if not stats or stats.Visible == open then
@@ -412,6 +446,7 @@ local function showStats(open: boolean)
 	end
 	stats.Visible = open
 	if open then
+		fitStats(stats)
 		HudFx.Pop(stats, Inventory.StatsPop)
 	end
 end

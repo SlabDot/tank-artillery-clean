@@ -150,5 +150,8 @@ Packet("RoomAction", Packet.Any) -- client -> server { action = "create"|"join"|
 Packet("Challenge", Packet.Any) -- client -> server { userId } (challenge a player in this lobby to a 1v1)
 Packet("ChallengeOffer", Packet.Any) -- server -> client { fromId, fromName, expiresAt } (someone challenged you)
 Packet("ChallengeRespond", Packet.Any) -- client -> server { fromId, accept } (answer a challenge)
+Packet("SeenState", Packet.Any) -- server -> client { new = { Weapon = { id }, Skin = { id }, Explosion = { id } } }
+Packet("MarkSeen", Packet.Any) -- client -> server { kind, id } (the item's card was viewed)
+Packet("RequestSeen", Packet.Any) -- client -> server {}
 
 return {}

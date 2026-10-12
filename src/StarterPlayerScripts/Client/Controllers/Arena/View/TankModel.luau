@@ -2,9 +2,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
 local SkinFlair = require(script.Parent:WaitForChild("SkinFlair"))
 
 local ASSETS = "Assets"

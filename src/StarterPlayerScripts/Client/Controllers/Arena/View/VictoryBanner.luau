@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
 
 export type Banner = {
 	rays: GuiObject?,

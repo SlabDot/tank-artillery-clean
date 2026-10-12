@@ -1,8 +1,8 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxQuality = require(script.Parent.FxQuality)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
 
 export type Context = {
 	origin: Vector3,

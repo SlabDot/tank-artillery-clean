@@ -1,0 +1,856 @@
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
+local Janitor = require(ReplicatedStorage.Packages.Janitor)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
+local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
+local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
+local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local TextStyle = require(ReplicatedStorage.Shared.Util.Ui.TextStyle)
+local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
+local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+
+local RequestRooms = Packet("RequestRooms")
+local RoomState = Packet("RoomState")
+local RoomAction = Packet("RoomAction")
+local Challenge = Packet("Challenge")
+local ChallengeOffer = Packet("ChallengeOffer")
+local ChallengeRespond = Packet("ChallengeRespond")
+local JoinQueue = Packet("JoinQueue")
+local PartyInvite = Packet("PartyInvite")
+local PartyState = Packet("PartyState")
+local QueueState = Packet("QueueState")
+
+local MODES_GUI = "QueueGameModes"
+local MODES_PANEL = "GameModes"
+local CHALLENGE_GUI = "LobbyChallenge"
+-- The ONLINE tab is the mode grid QueueController binds; these are its parts.
+local ONLINE_PARTS = { "Mode_FFA", "first_row", "second_row", "selected_text" }
+local CREATE_MODES = { "Duel", "Teams", "Teams3", "Teams4", "FFA" }
+local IN_MATCH_ATTRIBUTE = "InMatch"
+local QUEUE_MODE_ATTRIBUTE = "QueueMode"
+local QUEUE_SCOPE_ATTRIBUTE = "QueueScope"
+local ROOM_ATTRIBUTE = "RoomId"
+local GUIDE_ATTRIBUTE = "LobbyGuide"
+local WATCHED = { IN_MATCH_ATTRIBUTE, QUEUE_MODE_ATTRIBUTE, QUEUE_SCOPE_ATTRIBUTE, ROOM_ATTRIBUTE, GUIDE_ATTRIBUTE }
+local PICKED = Color3.fromRGB(29, 255, 93)
+local UNPICKED = Color3.fromRGB(110, 116, 132)
+local BOTS_ON = Color3.fromRGB(170, 95, 255)
+-- The tab bar is a slider: a green `pill` glides under the open tab, the closed ones fade back.
+local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily" }
+local TAB_IDS: { [string]: string } = { tab_here = "Here", tab_online = "Online", tab_campaign = "Campaign", tab_daily = "Daily" }
+local TAB_FADE = 0.35
+local PILL_SECONDS = 0.22
+local SEAT_FILLED = Color3.fromRGB(46, 50, 68)
+local SEAT_OPEN = Color3.fromRGB(32, 34, 46)
+local SEAT_RING = Color3.fromRGB(120, 126, 150)
+local SIDE_ONE = Color3.fromRGB(60, 150, 255)
+local SIDE_TWO = Color3.fromRGB(255, 80, 70)
+local TEXT_WIDTH = 0.25
+local TEXT_WIDE = 0.65
+local THUMB = Enum.ThumbnailType.HeadShot
+local THUMB_SIZE = Enum.ThumbnailSize.Size100x100
+
+type RoomView = {
+	id: number,
+	hostId: number,
+	hostName: string,
+	mode: string,
+	friends: boolean,
+	bots: boolean,
+	max: number,
+	members: { { userId: number, name: string, team: number? } },
+}
+
+-- The Play menu's tabs: PLAY HERE (this lobby's games, made by players, and everyone here, with one-tap 1v1
+-- challenges), ONLINE (QueueController's mode grid) and CAMPAIGN (CampaignController). The server decides every join,
+-- start and challenge.
+local PlayHereController = {}
+
+local janitor = Janitor.new()
+local listJanitor = Janitor.new()
+local background: Instance? = nil
+local herePage: GuiObject? = nil
+local roomList: Instance? = nil
+local roomTemplate: GuiObject? = nil
+local peopleList: Instance? = nil
+local personTemplate: GuiObject? = nil
+local createPanel: GuiObject? = nil
+local offerRoot: GuiObject? = nil
+local rooms: { RoomView } = {}
+local localSizes: { [string]: number } = {}
+local partyIds: { [number]: boolean } = {}
+local partyLeader = true
+local roomView: GuiObject? = nil
+local seatTemplate: GuiObject? = nil
+local offerRoom: number? = nil
+local thumbs: { [number]: string } = {}
+local watching: { [Player]: { RBXScriptConnection } } = {}
+local tab = "Here"
+local pick = { mode = "Teams", friends = false, bots = true }
+local offerFrom: number? = nil
+local offerUntil = 0
+
+local function find(parent: Instance?, name: string): any
+	return if parent then parent:FindFirstChild(name, true) else nil
+end
+
+local function setText(parent: Instance?, name: string, value: string, style: string?)
+	local label = find(parent, name)
+	if label and label:IsA("TextLabel") then
+		label.Text = value
+		if style then
+			TextStyle.Apply(label, style)
+		end
+	end
+end
+
+local function show(parent: Instance?, name: string, visible: boolean)
+	local item = find(parent, name)
+	if item and item:IsA("GuiObject") then
+		item.Visible = visible
+	end
+end
+
+local function modeName(mode: string): string
+	local config = (RoundConfig.Modes :: any)[mode]
+	return if config then string.upper(config.name) else string.upper(mode)
+end
+
+local function levelOf(player: Player): number
+	local data = player:FindFirstChild("PlayerData")
+	local xp = data and data:FindFirstChild("Xp")
+	return (PlayerLevel.FromXp(if xp and xp:IsA("NumberValue") then xp.Value else 0))
+end
+
+local function headshot(userId: number, image: ImageLabel?)
+	if not image then
+		return
+	end
+	local cached = thumbs[userId]
+	if cached then
+		image.Image = cached
+		return
+	end
+	task.spawn(function()
+		local ok, content = pcall(function()
+			return Players:GetUserThumbnailAsync(userId, THUMB, THUMB_SIZE)
+		end)
+		if ok and content then
+			thumbs[userId] = content
+			if image.Parent then
+				image.Image = content
+			end
+		end
+	end)
+end
+
+local function partySize(): number
+	local count = 0
+	for _ in partyIds do
+		count += 1
+	end
+	return count
+end
+
+-- Says straight away why a game can't be made, joined or left; the server checks again (and says why) for the rest.
+-- `leaderAction` is something only a party's leader may do, so a member gets a LEAVE PARTY button with the note.
+local function blocked(leaderAction: boolean?): boolean
+	local player = Players.LocalPlayer
+	local reason = if player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then "Finish the tutorial first"
+		elseif player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then "You're in a match - finish it first"
+		else nil
+	local action: string? = nil
+	if not reason and leaderAction and partySize() > 1 and not partyLeader then
+		reason, action = "Only your party leader can do that", "LeaveParty"
+	end
+	if not reason then
+		return false
+	end
+	Sfx.Play("ErrorSound")
+	local notes = Loader.NotificationController
+	if notes then
+		notes:Show(reason, "warn", nil, action)
+	end
+	return true
+end
+
+local function connect(button: Instance?, onClick: () -> (), scope: any?)
+	if button and button:IsA("GuiButton") then
+		UiMotion.Button(button)
+		local holder = scope or janitor
+		holder:Add(button.Activated:Connect(onClick), "Disconnect")
+	end
+end
+
+local function clearRows(holder: Instance?, name: string, keep: GuiObject?)
+	local children: { Instance } = if holder then holder:GetChildren() else {}
+	for _, child in children do
+		if child.Name == name and child ~= keep then
+			child:Destroy()
+		end
+	end
+end
+
+local function roomOfMine(): RoomView?
+	local id = Players.LocalPlayer:GetAttribute(ROOM_ATTRIBUTE)
+	for _, room in rooms do
+		if room.id == id then
+			return room
+		end
+	end
+	return nil
+end
+
+-- The open game's own lobby, in place of the games list: every seat with its player (or open), sides for team
+-- modes, and the host's BOTS and START.
+local function paintRoomView(room: RoomView)
+	local view, template = roomView, seatTemplate
+	if not view or not template then
+		return
+	end
+	local me = Players.LocalPlayer
+	local host = room.hostId == me.UserId
+	local teams = GameModes.IsTeams(room.mode :: any)
+	setText(view, "room_title", if host then `YOUR {modeName(room.mode)}` else `{string.upper(room.hostName)}'S {modeName(room.mode)}`)
+	setText(view, "chip_text", if room.friends then "FRIENDS ONLY" else "ANYONE CAN JOIN")
+	show(view, "side_left", teams)
+	show(view, "side_right", teams)
+	-- Seats run in rows of two: side 1 on the left and side 2 on the right in team modes.
+	-- `false` marks an open seat.
+	local order: { any } = {}
+	if teams then
+		local sides: { { { userId: number, name: string } } } = { {}, {} }
+		for _, member in room.members do
+			table.insert(sides[if member.team == 2 then 2 else 1], member)
+		end
+		for index = 1, math.ceil(room.max / 2) do
+			table.insert(order, sides[1][index] or false)
+			table.insert(order, sides[2][index] or false)
+		end
+	else
+		for index = 1, room.max do
+			table.insert(order, room.members[index] or false)
+		end
+	end
+	local holder = template.Parent :: Instance
+	clearRows(holder, "seat", template)
+	local rows = math.ceil(room.max / 2)
+	local grid = holder:FindFirstChildOfClass("UIGridLayout")
+	if grid then
+		local gap = if rows > 3 then 0.03 else 0.06
+		grid.CellPadding = UDim2.fromScale(0.04, gap)
+		grid.CellSize = UDim2.fromScale(0.48, (1 - gap * (rows - 1)) / rows)
+	end
+	for index, member in order do
+		local seat = if index == 1 then template else template:Clone()
+		seat.LayoutOrder = index
+		seat.Visible = true
+		local filled = member ~= false
+		local who = if filled then member else nil
+		local ring = seat:FindFirstChild("ring")
+		if ring and ring:IsA("UIStroke") then
+			ring.Color = if not teams then SEAT_RING elseif index % 2 == 1 then SIDE_ONE else SIDE_TWO
+		end
+		seat.BackgroundColor3 = if filled then SEAT_FILLED else SEAT_OPEN
+		show(seat, "avatar", filled)
+		show(seat, "name_text", filled)
+		show(seat, "empty_text", not filled)
+		show(seat, "host_icon", who ~= nil and who.userId == room.hostId)
+		if who then
+			setText(seat, "name_text", string.upper(who.name))
+			headshot(who.userId, find(seat, "avatar"))
+		end
+		seat.Parent = holder
+	end
+	show(view, "bots_button", host)
+	show(view, "start_button", host)
+	show(view, "waiting_text", not host)
+	local bots = find(view, "bots_button")
+	if bots and bots:IsA("ImageButton") then
+		bots.ImageColor3 = if room.bots then BOTS_ON else UNPICKED
+		setText(bots, "button_text", if room.bots then "BOTS: ON" else "BOTS: OFF")
+	end
+	setText(view, "hint_text", if #room.members < room.max then "INVITE PLAYERS FROM THE LIST →" else "ALL SEATS FULL!")
+end
+
+local function paintRooms()
+	local holder, template = roomList, roomTemplate
+	if not holder or not template then
+		return
+	end
+	local me = Players.LocalPlayer
+	local mine = roomOfMine()
+	show(herePage, "games", mine == nil)
+	if roomView then
+		roomView.Visible = mine ~= nil
+	end
+	if mine then
+		paintRoomView(mine)
+	end
+	clearRows(holder, "room_row", template)
+	show(find(herePage, "games"), "empty_text", #rooms == 0)
+	show(find(herePage, "games"), "create_button", mine == nil)
+	for index, room in rooms do
+		local row = template:Clone()
+		row.Name = "room_row"
+		row.Visible = true
+		local isMine = mine ~= nil and mine.id == room.id
+		local host = room.hostId == me.UserId
+		row.LayoutOrder = if isMine then 0 else index
+		row.BackgroundColor3 = if isMine then Color3.fromRGB(40, 92, 60) else Color3.fromRGB(46, 50, 68)
+		local ring = row:FindFirstChildOfClass("UIStroke")
+		if ring then
+			ring.Enabled = isMine
+		end
+		local owner = if host then "YOUR" else `{string.upper(room.hostName)}'S`
+		setText(row, "title_text", `{owner} {modeName(room.mode)}`)
+		setText(row, "info_text", `{#room.members} / {room.max} PLAYERS{if room.friends then "  FRIENDS ONLY" else ""}`)
+		show(row, "friends_icon", false)
+		headshot(room.hostId, find(row, "avatar"))
+		show(row, "join_button", not isMine and #room.members < room.max)
+		show(row, "start_button", isMine and host)
+		show(row, "bots_button", isMine and host)
+		show(row, "leave_button", isMine)
+		local bots = find(row, "bots_button")
+		if bots and bots:IsA("ImageButton") then
+			bots.ImageColor3 = if room.bots then BOTS_ON else UNPICKED
+			setText(bots, "button_text", if room.bots then "BOTS: ON" else "BOTS: OFF")
+		end
+		local leave = find(row, "leave_button")
+		if leave and leave:IsA("GuiObject") then
+			leave.Position = UDim2.fromScale(if host then 0.595 else 0.97, 0.5)
+		end
+		local roomId, botsOn = room.id, room.bots
+		connect(find(row, "join_button"), function()
+			if blocked(true) then
+				return
+			end
+			Sfx.Play("UI_Pop")
+			RoomAction:Fire({ action = "join", roomId = roomId })
+		end, listJanitor)
+		connect(find(row, "start_button"), function()
+			Sfx.Play("UI_Pop")
+			RoomAction:Fire({ action = "start" })
+		end, listJanitor)
+		connect(find(row, "bots_button"), function()
+			RoomAction:Fire({ action = "bots", bots = not botsOn })
+		end, listJanitor)
+		connect(find(row, "leave_button"), function()
+			RoomAction:Fire({ action = "leave" })
+		end, listJanitor)
+		row.Parent = holder
+	end
+end
+
+type Status = { text: string, style: string, join: string?, free: boolean }
+
+local function statusOf(player: Player): Status
+	local level = `LV {levelOf(player)} · `
+	if player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
+		return { text = level .. "IN MATCH", style = "Red", free = false }
+	end
+	local room = player:GetAttribute(ROOM_ATTRIBUTE)
+	if room ~= nil and room == Players.LocalPlayer:GetAttribute(ROOM_ATTRIBUTE) then
+		return { text = level .. "IN YOUR GAME", style = "Green", free = false }
+	end
+	if room ~= nil then
+		return { text = level .. "IN A GAME", style = "Green", free = false }
+	end
+	local mode = player:GetAttribute(QUEUE_MODE_ATTRIBUTE)
+	if type(mode) == "string" then
+		local here = player:GetAttribute(QUEUE_SCOPE_ATTRIBUTE) == "Local"
+		local config = (RoundConfig.Modes :: any)[mode]
+		local fill = if here and config and localSizes[mode] then ` {localSizes[mode]}/{config.maxPlayers}` else ""
+		return { text = `{level}QUEUED {modeName(mode)}{fill}`, style = "Green", join = if here then mode else nil, free = false }
+	end
+	if player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+		return { text = level .. "LEARNING", style = "White", free = false }
+	end
+	return { text = level .. "LOBBY", style = "White", free = true }
+end
+
+local function others(): { Player }
+	local list = {}
+	for _, player in Players:GetPlayers() do
+		if player ~= Players.LocalPlayer then
+			table.insert(list, player)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.DisplayName < b.DisplayName
+	end)
+	return list
+end
+
+local function paintPeople()
+	local holder, template = peopleList, personTemplate
+	if not holder or not template then
+		return
+	end
+	clearRows(holder, "player_row", template)
+	local people = others()
+	setText(herePage, "people_title", `PLAYERS HERE ({#people})`)
+	show(find(herePage, "people"), "empty_text", #people == 0)
+	for index, player in people do
+		local row = template:Clone()
+		row.Name = "player_row"
+		row.LayoutOrder = index
+		row.Visible = true
+		local status = statusOf(player)
+		setText(row, "name_text", string.upper(player.DisplayName))
+		setText(row, "status_text", status.text, status.style)
+		headshot(player.UserId, find(row, "avatar"))
+		-- With no buttons on the row, the name and status take its whole width.
+		local width = if status.free or status.join then TEXT_WIDTH else TEXT_WIDE
+		for _, name in { "name_text", "status_text" } do
+			local label = find(row, name)
+			if label and label:IsA("GuiObject") then
+				label.Size = UDim2.fromScale(width, label.Size.Y.Scale)
+			end
+		end
+		-- In a game of your own, INVITE asks them into it; otherwise it asks them into your party.
+		local inRoom = roomOfMine() ~= nil
+		show(row, "challenge_button", status.free and not inRoom)
+		show(row, "invite_button", status.free and (inRoom or not partyIds[player.UserId]))
+		show(row, "join_button", status.join ~= nil)
+		local userId, mode = player.UserId, status.join
+		connect(find(row, "challenge_button"), function()
+			if blocked(true) then
+				return
+			end
+			Sfx.Play("UI_Pop")
+			Challenge:Fire({ userId = userId })
+			show(row, "challenge_button", false)
+		end, listJanitor)
+		connect(find(row, "invite_button"), function()
+			Sfx.Play("UI_Pop")
+			if roomOfMine() then
+				if blocked(true) then
+					return
+				end
+				RoomAction:Fire({ action = "invite", userId = userId })
+			else
+				PartyInvite:Fire({ userId = userId })
+			end
+			show(row, "invite_button", false)
+		end, listJanitor)
+		connect(find(row, "join_button"), function()
+			if mode then
+				Sfx.Play("UI_Pop")
+				JoinQueue:Fire({ mode = mode, scope = "Local" })
+				LobbyPanels.Close(MODES_PANEL)
+			end
+		end, listJanitor)
+		row.Parent = holder
+	end
+end
+
+local function paintHere()
+	if tab ~= "Here" then
+		return
+	end
+	listJanitor:Cleanup()
+	paintRooms()
+	paintPeople()
+end
+
+local function paintTabs()
+	local root = background
+	if not root then
+		return
+	end
+	for _, name in ONLINE_PARTS do
+		show(root, name, tab == "Online")
+	end
+	if herePage then
+		herePage.Visible = tab == "Here"
+	end
+	show(root, "campaign_page", tab == "Campaign")
+	show(root, "daily_page", tab == "Daily")
+	local bar = root:FindFirstChild("tabs")
+	local pill = bar and bar:FindFirstChild("pill")
+	for index, name in ipairs(TAB_ORDER) do
+		local button = bar and bar:FindFirstChild(name)
+		if not button then
+			continue
+		end
+		local open = TAB_IDS[name] == tab
+		local fade = if open then 0 else TAB_FADE
+		local label, icon = button:FindFirstChild("button_text"), button:FindFirstChild("icon")
+		if label and label:IsA("TextLabel") then
+			label.TextTransparency = fade
+		end
+		if icon and icon:IsA("ImageLabel") then
+			icon.ImageTransparency = fade
+		end
+		if open and pill and pill:IsA("GuiObject") then
+			local goal = UDim2.fromScale((index - 0.5) / #TAB_ORDER, pill.Position.Y.Scale)
+			TweenService:Create(pill, TweenInfo.new(PILL_SECONDS, Enum.EasingStyle.Quint), { Position = goal }):Play()
+		end
+	end
+end
+
+local function setTab(next: string)
+	tab = next
+	paintTabs()
+	paintHere()
+	local campaign = Loader.CampaignController
+	if campaign and (next == "Campaign" or next == "Daily") then
+		campaign:Refresh()
+	end
+end
+
+-- Opens the Play menu on one of its tabs: "Here", "Online", "Campaign" or "Daily".
+local opening: string? = nil
+function PlayHereController:ShowTab(name: string)
+	if LobbyPanels.Current() == MODES_PANEL then
+		setTab(name)
+		return
+	end
+	opening = name
+	LobbyPanels.Open(MODES_PANEL)
+end
+
+local function paintCreate()
+	local panel = createPanel
+	if not panel then
+		return
+	end
+	for _, mode in CREATE_MODES do
+		local button = find(panel, `mode_{mode}`)
+		if button and button:IsA("ImageButton") then
+			button.ImageColor3 = if pick.mode == mode then PICKED else UNPICKED
+		end
+	end
+	local public, friends = find(panel, "who_public"), find(panel, "who_friends")
+	if public and public:IsA("ImageButton") then
+		public.ImageColor3 = if pick.friends then UNPICKED else PICKED
+	end
+	if friends and friends:IsA("ImageButton") then
+		friends.ImageColor3 = if pick.friends then PICKED else UNPICKED
+	end
+	local bots = find(panel, "bots_toggle")
+	if bots and bots:IsA("ImageButton") then
+		bots.ImageColor3 = if pick.bots then BOTS_ON else UNPICKED
+		setText(bots, "button_text", if pick.bots then "BOTS FILL EMPTY SEATS: ON" else "BOTS FILL EMPTY SEATS: OFF")
+	end
+end
+
+local function bindCreate(page: Instance)
+	local panel = find(page, "create_panel")
+	if not panel or not panel:IsA("GuiObject") then
+		return
+	end
+	createPanel = panel
+	panel.Visible = false
+	connect(find(page, "create_button"), function()
+		if blocked(true) then
+			return
+		end
+		Sfx.Play("UI_Pop")
+		paintCreate()
+		panel.Visible = true
+		local card = panel:FindFirstChild("card")
+		if card and card:IsA("GuiObject") then
+			UiMotion.Open(card)
+		end
+	end)
+	-- `create_panel` is a dark shade over the page with the `card` on it; a tap on the shade closes it.
+	panel.InputBegan:Connect(function(input: InputObject)
+		local tap = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+		local card = panel:FindFirstChild("card")
+		if not tap or not card or not card:IsA("GuiObject") then
+			return
+		end
+		local at = Vector2.new(input.Position.X, input.Position.Y)
+		local min, max = card.AbsolutePosition, card.AbsolutePosition + card.AbsoluteSize
+		if at.X < min.X or at.X > max.X or at.Y < min.Y or at.Y > max.Y then
+			panel.Visible = false
+		end
+	end)
+	connect(find(panel, "close_create"), function()
+		panel.Visible = false
+	end)
+	for _, mode in CREATE_MODES do
+		connect(find(panel, `mode_{mode}`), function()
+			pick.mode = mode
+			paintCreate()
+		end)
+	end
+	connect(find(panel, "who_public"), function()
+		pick.friends = false
+		paintCreate()
+	end)
+	connect(find(panel, "who_friends"), function()
+		pick.friends = true
+		paintCreate()
+	end)
+	connect(find(panel, "bots_toggle"), function()
+		pick.bots = not pick.bots
+		paintCreate()
+	end)
+	connect(find(panel, "create_go"), function()
+		Sfx.Play("UI_Pop")
+		RoomAction:Fire({ action = "create", mode = pick.mode, friends = pick.friends, bots = pick.bots })
+		panel.Visible = false
+	end)
+end
+
+local function hideOffer()
+	offerFrom = nil
+	offerRoom = nil
+	if offerRoot then
+		offerRoot.Visible = false
+	end
+end
+
+local function answer(accept: boolean)
+	local from, room = offerFrom, offerRoom
+	hideOffer()
+	if accept and room and blocked(true) then
+		return
+	end
+	if from then
+		Sfx.Play(if accept then "UI_Pop" else "UI_Close")
+		ChallengeRespond:Fire({ fromId = from, accept = accept, roomId = room })
+	end
+end
+
+local function onOffer(data: any)
+	local view = offerRoot
+	if type(data) ~= "table" or type(data.fromId) ~= "number" or not view then
+		return
+	end
+	if Players.LocalPlayer:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+		return
+	end
+	offerFrom = data.fromId
+	offerRoom = if type(data.roomId) == "number" then data.roomId else nil
+	local seconds = if type(data.seconds) == "number" then data.seconds else 20
+	offerUntil = os.clock() + seconds
+	local name = if type(data.fromName) == "string" then string.upper(data.fromName) else "SOMEONE"
+	-- One popup for both: a 1v1 challenge, or an invite into someone's game.
+	if offerRoom then
+		local mode = if type(data.mode) == "string" then modeName(data.mode) else "GAME"
+		setText(view, "title_text", `{name} INVITES YOU!`)
+		setText(view, "sub_text", `JOIN THEIR {mode} IN THIS SERVER`)
+		setText(find(view, "accept_button"), "button_text", "JOIN!")
+	else
+		setText(view, "title_text", `{name} CHALLENGES YOU!`)
+		setText(view, "sub_text", "A FRIENDLY 1V1, RIGHT NOW")
+		setText(find(view, "accept_button"), "button_text", "FIGHT!")
+	end
+	headshot(data.fromId, find(view, "avatar"))
+	view.Visible = true
+	UiMotion.Open(view)
+	Sfx.Play("Reveal_Chime")
+end
+
+local function bindOffer()
+	local gui = ClientReady.WaitForGui(CHALLENGE_GUI)
+	local view = gui and gui:FindFirstChild("Offer")
+	if not view or not view:IsA("GuiObject") then
+		return
+	end
+	offerRoot = view
+	view.Visible = false
+	connect(find(view, "accept_button"), function()
+		answer(true)
+	end)
+	connect(find(view, "decline_button"), function()
+		answer(false)
+	end)
+	local bar = find(view, "timer_bar")
+	janitor:Add(RunService.Heartbeat:Connect(function()
+		if not view.Visible or not offerFrom then
+			return
+		end
+		local left = offerUntil - os.clock()
+		if left <= 0 or Players.LocalPlayer:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
+			hideOffer()
+			return
+		end
+		if bar and bar:IsA("GuiObject") then
+			bar.Size = UDim2.new(0.94 * left / 20, 0, bar.Size.Y.Scale, 0)
+		end
+	end), "Disconnect")
+end
+
+local function repaint()
+	local menu = background and background.Parent
+	if menu and menu:IsA("GuiObject") and menu.Visible then
+		paintHere()
+	end
+end
+
+local function watch(player: Player)
+	local connections = {}
+	for _, name in WATCHED do
+		table.insert(connections, player:GetAttributeChangedSignal(name):Connect(repaint))
+	end
+	watching[player] = connections
+end
+
+local function unwatch(player: Player)
+	local connections: { RBXScriptConnection } = watching[player] or {}
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	watching[player] = nil
+end
+
+local function template(holder: Instance?, name: string): GuiObject?
+	local found: GuiObject? = nil
+	local children: { Instance } = if holder then holder:GetChildren() else {}
+	for _, child in children do
+		if child.Name ~= name or not child:IsA("GuiObject") then
+			continue
+		end
+		if found then
+			child:Destroy()
+		else
+			found = child
+			child.Visible = false
+		end
+	end
+	return found
+end
+
+local function bind(): boolean
+	local gui = ClientReady.WaitForGui(MODES_GUI)
+	local root = find(gui, "background")
+	local page = find(root, "here_page")
+	if not root or not page or not page:IsA("GuiObject") then
+		warn(`[PlayHereController] {MODES_GUI}/.../here_page is missing`)
+		return false
+	end
+	background = root
+	herePage = page
+	roomList = find(find(page, "games"), "list")
+	roomTemplate = template(roomList, "room_row")
+	peopleList = find(find(page, "people"), "list")
+	personTemplate = template(peopleList, "player_row")
+	bindCreate(page)
+	local seats = find(page, "seats")
+	roomView = find(page, "room_view")
+	seatTemplate = template(seats, "seat")
+	if roomView then
+		roomView.Visible = false
+		connect(find(roomView, "leave_button"), function()
+			if blocked(true) then
+				return
+			end
+			Sfx.Play("UI_Close")
+			RoomAction:Fire({ action = "leave" })
+		end)
+		connect(find(roomView, "start_button"), function()
+			Sfx.Play("UI_Pop")
+			RoomAction:Fire({ action = "start" })
+		end)
+		connect(find(roomView, "bots_button"), function()
+			local mine = roomOfMine()
+			if mine then
+				RoomAction:Fire({ action = "bots", bots = not mine.bots })
+			end
+		end)
+	end
+	connect(find(root, "tab_here"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Here")
+	end)
+	connect(find(root, "tab_online"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Online")
+	end)
+	connect(find(root, "tab_campaign"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Campaign")
+	end)
+	connect(find(root, "tab_daily"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Daily")
+	end)
+	-- Every visit opens on PLAY HERE (or the tab asked for), with the create panel folded away.
+	janitor:Add(LobbyPanels.Changed:Connect(function(name: string?)
+		if name == MODES_PANEL then
+			if createPanel then
+				createPanel.Visible = false
+			end
+			RequestRooms:Fire({})
+			setTab(opening or "Here")
+			opening = nil
+		end
+	end), "Disconnect")
+	setTab("Here")
+	return true
+end
+
+local function onRooms(data: any)
+	if type(data) ~= "table" or type(data.rooms) ~= "table" then
+		return
+	end
+	local list: { RoomView } = {}
+	for _, room in data.rooms do
+		if type(room) == "table" and type(room.id) == "number" and type(room.members) == "table" then
+			table.insert(list, room :: any)
+		end
+	end
+	rooms = list
+	repaint()
+end
+
+local function onQueue(data: any)
+	if type(data) == "table" and type(data.localSizes) == "table" then
+		localSizes = data.localSizes
+		repaint()
+	end
+end
+
+local function onParty(data: any)
+	table.clear(partyIds)
+	partyLeader = type(data) ~= "table" or data.isLeader ~= false
+	local members = if type(data) == "table" and type(data.members) == "table" then data.members else {}
+	for _, member in members do
+		local id = if type(member) == "table" then member.userId else member
+		if type(id) == "number" then
+			partyIds[id] = true
+		end
+	end
+end
+
+function PlayHereController:Init() end
+
+function PlayHereController:Start()
+	if not bind() then
+		return
+	end
+	bindOffer()
+	janitor:Add(listJanitor, "Destroy")
+	janitor:Add(RoomState.OnClientEvent:Connect(onRooms), "Disconnect")
+	janitor:Add(QueueState.OnClientEvent:Connect(onQueue), "Disconnect")
+	janitor:Add(PartyState.OnClientEvent:Connect(onParty), "Disconnect")
+	janitor:Add(ChallengeOffer.OnClientEvent:Connect(onOffer), "Disconnect")
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	janitor:Add(Players.PlayerAdded:Connect(function(player)
+		watch(player)
+		repaint()
+	end), "Disconnect")
+	janitor:Add(Players.PlayerRemoving:Connect(function(player)
+		thumbs[player.UserId] = nil
+		unwatch(player)
+		task.defer(repaint)
+	end), "Disconnect")
+	RequestRooms:Fire({})
+end
+
+return PlayHereController

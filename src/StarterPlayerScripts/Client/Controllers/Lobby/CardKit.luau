@@ -3,8 +3,8 @@
 -- set its texts and its action button, and show a blast's glyphs or a skin's tank.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
 
 export type Janitor = { Add: (self: any, item: any, method: any?) -> any }
 export type CosmeticKind = "Skin" | "Explosion"

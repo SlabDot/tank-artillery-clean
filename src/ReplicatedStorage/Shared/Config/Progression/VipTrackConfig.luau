@@ -1,0 +1,108 @@
+--!strict
+-- The VIP track: a gold reward on every level of the level road, claimable by VIP owners (the gamepass) up to the
+-- level they have reached, Pass Royale style. Every level pays Medals; every ItemEvery-th level an item from
+-- CrateConfig.Items instead, cycling through ItemCycle; Milestones override single levels, and can be a skin or a
+-- weapon (paid as DuplicateMedals when already owned). VIP is bought with Robux, so the items (all random) count as
+-- paid random items: an account that may not buy those gets NoRandomMedals instead.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
+local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
+local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+
+export type Reward = {
+	-- "Medals", "Item" (CrateConfig.Items id in `id`), "Skin" (SkinConfig id) or "Weapon" (WeaponConfig id).
+	kind: string,
+	id: string?,
+	amount: number,
+	text: string,
+}
+
+local VipTrackConfig = {}
+
+-- Medals on an ordinary level: Base, plus PerStep for every StepLevels levels reached.
+VipTrackConfig.Medals = { Base = 10, PerStep = 5, StepLevels = 5 }
+
+VipTrackConfig.ItemEvery = 5
+VipTrackConfig.ItemCycle = { "PickCard", "WheelSpin", "CoinGacha", "SkinTicket" }
+
+-- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux) and two War weapons; Garden and Bumper
+-- left the free row for these spots.
+VipTrackConfig.Milestones = {
+	[8] = { kind = "Skin", id = "Wooden", amount = 1 },
+	[18] = { kind = "Skin", id = "Pencil", amount = 1 },
+	[25] = { kind = "Medals", amount = 500 },
+	[26] = { kind = "Skin", id = "Garden", amount = 1 },
+	[38] = { kind = "Skin", id = "Snow", amount = 1 },
+	[45] = { kind = "Skin", id = "Balloon", amount = 1 },
+	[50] = { kind = "Item", id = "SkinTicket", amount = 3 },
+	[60] = { kind = "Weapon", id = "WarthogRun", amount = 1 },
+	[70] = { kind = "Skin", id = "Roadwork", amount = 1 },
+	[75] = { kind = "Medals", amount = 1500 },
+	[85] = { kind = "Weapon", id = "SteelStampede", amount = 1 },
+	[90] = { kind = "Skin", id = "Bumper", amount = 1 },
+	[95] = { kind = "Skin", id = "Pixel", amount = 1 },
+	[100] = { kind = "Medals", amount = 5000 },
+} :: { [number]: { kind: string, id: string?, amount: number } }
+
+-- Medals paid instead of a skin or weapon reward the player already owns.
+VipTrackConfig.DuplicateMedals = { Skin = 150, PaidSkin = 600, Weapon = 600 }
+
+-- Medals paid instead of each random item, for accounts that may not buy paid random items.
+VipTrackConfig.NoRandomMedals = {
+	PickCard = 25,
+	WheelSpin = 40,
+	CoinGacha = 20,
+	SkinTicket = 600,
+} :: { [string]: number }
+
+local function medalsAt(level: number): number
+	local rule = VipTrackConfig.Medals
+	return rule.Base + (level // rule.StepLevels) * rule.PerStep
+end
+
+local function describe(kind: string, id: string?, amount: number): Reward
+	if kind == "Item" and id then
+		local item = CrateConfig.Items[id]
+		local name = if item then item.name else id
+		return { kind = kind, id = id, amount = amount, text = if amount > 1 then `{amount}x {name}` else name }
+	elseif kind == "Skin" and id then
+		local skin = SkinConfig.Get(id)
+		return { kind = kind, id = id, amount = 1, text = `{if skin then skin.name else id} skin` }
+	elseif kind == "Weapon" and id then
+		local weapon = WeaponConfig.Weapons[id]
+		return { kind = kind, id = id, amount = 1, text = if weapon then weapon.name else id }
+	end
+	return { kind = "Medals", amount = amount, text = `{amount} Medals` }
+end
+
+-- The VIP reward at `level`, or nil past the last level. `randomAllowed` false swaps an item for its Medals.
+function VipTrackConfig.RewardAt(level: number, randomAllowed: boolean): Reward?
+	if level < 1 or level > LevelConfig.MaxLevel or level ~= math.floor(level) then
+		return nil
+	end
+	local milestone = VipTrackConfig.Milestones[level]
+	local kind, id, amount = "Medals", nil, medalsAt(level)
+	if milestone then
+		kind, id, amount = milestone.kind, milestone.id, milestone.amount
+	elseif level % VipTrackConfig.ItemEvery == 0 then
+		local cycle = VipTrackConfig.ItemCycle
+		kind, id, amount = "Item", cycle[(level // VipTrackConfig.ItemEvery - 1) % #cycle + 1], 1
+	end
+	if kind == "Item" and id and not randomAllowed then
+		return describe("Medals", nil, (VipTrackConfig.NoRandomMedals[id] or 0) * amount)
+	end
+	return describe(kind, id, amount)
+end
+
+-- The reward as InventoryService grants (Medals and items; VipTrackService grants skins and weapons itself).
+function VipTrackConfig.Grants(reward: Reward): { RewardsConfig.Grant }
+	local grant: RewardsConfig.Grant = if reward.kind == "Item"
+		then { kind = "Item", id = reward.id, amount = reward.amount }
+		else { kind = "Medals", amount = reward.amount }
+	return { grant }
+end
+
+return VipTrackConfig

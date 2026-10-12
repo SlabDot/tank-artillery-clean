@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local SceneryParts = require(script.Parent.Parent.SceneryParts)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxSound = require(script.Parent.Parent.FxSound)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local TUNE = WeaponConfig.Weapons.CrayonRain.tune
 local BLUE = Color3.fromRGB(70, 140, 255)

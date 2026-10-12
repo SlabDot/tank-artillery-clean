@@ -5,8 +5,8 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local StudioConfig = require(ReplicatedStorage.Shared.Config.StudioConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Log)
+local StudioConfig = require(ReplicatedStorage.Shared.Config.Core.StudioConfig)
+local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
 
 local AUTO_ROUND_ATTRIBUTE = "StudioAutoRound"
 

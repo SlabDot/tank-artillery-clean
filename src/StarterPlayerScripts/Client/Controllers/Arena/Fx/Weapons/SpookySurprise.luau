@@ -1,14 +1,14 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBlasts = require(script.Parent.Parent.FxBlasts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxVfx = require(script.Parent.Parent.FxVfx)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
-local SceneryParts = require(script.Parent.Parent.SceneryParts)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxVfx = require(script.Parent.Parent:WaitForChild("FxVfx"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
 
 local SPECIAL = SceneryConfig.Fx.Special
 local LAVENDER = Color3.fromRGB(200, 170, 255)

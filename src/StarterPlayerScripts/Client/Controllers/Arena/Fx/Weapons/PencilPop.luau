@@ -1,9 +1,9 @@
 --!strict
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxSound = require(script.Parent.Parent.FxSound)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local GRAPHITE = Color3.fromRGB(62, 62, 70)
 local WHITE = Color3.new(1, 1, 1)

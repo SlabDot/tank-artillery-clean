@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local WeaponSoundConfig = require(ReplicatedStorage.Shared.Config.WeaponSoundConfig)
+local WeaponSoundConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponSoundConfig)
 
 local SOUNDS = WeaponSoundConfig
 

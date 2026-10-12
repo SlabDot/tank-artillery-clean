@@ -2,10 +2,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local FxArena = require(script.Parent.FxArena)
-local FxQuality = require(script.Parent.FxQuality)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
 
 local ASSETS = "Assets"
 local IMPACTS = "ImpactFx"

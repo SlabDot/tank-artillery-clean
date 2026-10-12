@@ -2,7 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
 
 local MIN_FACING = 0.9
 

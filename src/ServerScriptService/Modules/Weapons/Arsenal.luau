@@ -2,8 +2,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 
 local Arsenal = {}
 

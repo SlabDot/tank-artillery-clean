@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local GroundMesh = require(script.Parent:WaitForChild("GroundMesh"))
-local Log = require(ReplicatedStorage.Shared.Util.Log)
+local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
 
 local GROUND = SceneryConfig.Scenery.Ground
 local SAG_ALLOWANCE = GROUND.GrassBand / 2

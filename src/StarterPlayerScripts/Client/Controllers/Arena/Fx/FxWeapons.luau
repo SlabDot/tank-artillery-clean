@@ -1,8 +1,8 @@
 --!strict
-local FxArena = require(script.Parent.FxArena)
-local FxDraw = require(script.Parent.FxDraw)
-local FxFlame = require(script.Parent.FxFlame)
-local FxWeaponKits = require(script.Parent.FxWeaponKits)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxDraw = require(script.Parent:WaitForChild("FxDraw"))
+local FxFlame = require(script.Parent:WaitForChild("FxFlame"))
+local FxWeaponKits = require(script.Parent:WaitForChild("FxWeaponKits"))
 
 local FxWeapons = {}
 

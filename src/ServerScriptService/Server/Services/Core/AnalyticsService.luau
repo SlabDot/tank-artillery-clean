@@ -5,7 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local Funnel = require(ReplicatedStorage.Shared.Config.OnboardingFunnel)
+local Funnel = require(ReplicatedStorage.Shared.Config.Core.OnboardingFunnel)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)

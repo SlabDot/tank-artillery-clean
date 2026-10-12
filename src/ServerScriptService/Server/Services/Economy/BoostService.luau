@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local BoostConfig = require(ReplicatedStorage.Shared.Config.BoostConfig)
+local BoostConfig = require(ReplicatedStorage.Shared.Config.Economy.BoostConfig)
 
 local BOOST_NAMES = { "CurrencyBoost", "XPBoost" }
 

@@ -2,7 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
+local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
 local TankPaint = {}

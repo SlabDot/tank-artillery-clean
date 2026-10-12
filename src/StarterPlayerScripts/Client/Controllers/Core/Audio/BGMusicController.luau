@@ -1,0 +1,191 @@
+--!strict
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
+local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
+local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+
+-- Each Sound in SoundService.Bgmusic names its playlist in this attribute; one without it plays in the lobby.
+local SCENE_ATTRIBUTE = "Scene"
+local LOBBY_SCENE = "Lobby"
+local BATTLE_SCENE = "Battle"
+local SCENE_POLL_SECONDS = 0.25
+local SWITCH_FADE = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+local BGMusicController = {}
+
+local function reportMusic(name: string?)
+	local mgr = Loader.SFXController
+	if mgr and typeof(mgr.SetMusic) == "function" then
+		pcall(function() mgr:SetMusic(name) end)
+	end
+end
+local function reportAmbience(name: string, on: boolean)
+	local mgr = Loader.SFXController
+	if mgr and typeof(mgr.SetAmbience) == "function" then
+		pcall(function() mgr:SetAmbience(name, on) end)
+	end
+end
+
+local function currentScene(): string
+	return if ArenaContext.inArena then BATTLE_SCENE else LOBBY_SCENE
+end
+
+local function shuffle(list: { Sound })
+	for i = #list, 2, -1 do
+		local j = math.random(1, i)
+		list[i], list[j] = list[j], list[i]
+	end
+end
+
+function BGMusicController:Init() end
+
+function BGMusicController:Start()
+	local folder = SoundService:WaitForChild("Bgmusic", 30)
+	if not folder then
+		warn("[BGMusicController] SoundService.Bgmusic not found")
+		return
+	end
+
+	local songs: { Sound } = {}
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Sound") then
+			table.insert(songs, child)
+		end
+	end
+	if #songs == 0 then
+		warn("[BGMusicController] No songs found in Bgmusic folder")
+		return
+	end
+
+	local musicValue: BoolValue? = nil
+	local settingsFolder: Instance? = nil
+	do
+		-- Event-driven, no 30s give-up: a slow load binds the toggle late, not never.
+		local playerData = ClientReady.GetPlayerData()
+		settingsFolder = playerData and playerData:WaitForChild("Settings", 10)
+		local value = settingsFolder and settingsFolder:WaitForChild("Music", 10)
+		if value and value:IsA("BoolValue") then
+			musicValue = value
+		end
+	end
+
+	local musicGroup = Instance.new("SoundGroup")
+	musicGroup.Name = "MusicGroup"
+	musicGroup.Parent = SoundService
+	for _, song in songs do
+		song.SoundGroup = musicGroup
+	end
+	do
+		local volumes: { [string]: NumberValue } = {}
+		local function applyVolume()
+			local function fraction(key: string): number
+				local value = volumes[key]
+				return SettingsConfig.VolumeFraction(key, value and value.Value)
+			end
+			musicGroup.Volume = fraction("MasterVolume") * fraction("MusicVolume")
+		end
+		for _, key in { "MasterVolume", "MusicVolume" } do
+			local value = settingsFolder and settingsFolder:FindFirstChild(key)
+			if value and value:IsA("NumberValue") then
+				volumes[key] = value
+				value:GetPropertyChangedSignal("Value"):Connect(applyVolume)
+			end
+		end
+		applyVolume()
+	end
+
+	local function musicOn(): boolean
+		return musicValue == nil or musicValue.Value == true
+	end
+
+	do
+		local ocean = Instance.new("Sound")
+		ocean.Name = "OceanAmbience"
+		ocean.SoundId = "rbxassetid://78025480791776"
+		ocean.Looped = true
+		ocean.Volume = 0.18
+		ocean.SoundGroup = musicGroup
+		ocean.Parent = SoundService
+		ocean:Play()
+		local function applyOcean()
+			if musicOn() then ocean:Resume() else ocean:Pause() end
+			reportAmbience("OceanAmbience", musicOn())
+		end
+		applyOcean()
+		if musicValue then
+			musicValue:GetPropertyChangedSignal("Value"):Connect(applyOcean)
+		end
+	end
+
+	local currentSong: Sound? = nil
+
+	if musicValue then
+		musicValue:GetPropertyChangedSignal("Value"):Connect(function()
+			if not currentSong then return end
+			if musicOn() then
+				currentSong:Resume()
+				reportMusic(currentSong.Name)
+			else
+				currentSong:Pause()
+				reportMusic(nil)
+			end
+		end)
+	end
+
+	local playlists: { [string]: { Sound } } = {}
+	local baseVolume: { [Sound]: number } = {}
+	for _, song in songs do
+		local scene = song:GetAttribute(SCENE_ATTRIBUTE)
+		local key = if type(scene) == "string" then scene else LOBBY_SCENE
+		playlists[key] = playlists[key] or {}
+		table.insert(playlists[key], song)
+		baseVolume[song] = song.Volume
+	end
+
+	-- Plays `song` until it ends or the scene changes, which fades it out so the other playlist takes over.
+	local function playUntilDone(song: Sound, scene: string)
+		currentSong = song
+		song.Looped = false
+		song.Volume = baseVolume[song]
+		song:Play()
+		reportMusic(musicOn() and song.Name or nil)
+		-- Ended never fires while paused, so a song paused by the music toggle waits here until it is back on.
+		if not musicOn() then
+			song:Pause()
+		end
+		local ended = false
+		local connection = song.Ended:Connect(function()
+			ended = true
+		end)
+		while not ended and currentScene() == scene do
+			task.wait(SCENE_POLL_SECONDS)
+		end
+		connection:Disconnect()
+		if not ended then
+			local fade = TweenService:Create(song, SWITCH_FADE, { Volume = 0 })
+			fade:Play()
+			fade.Completed:Wait()
+			song:Stop()
+		end
+	end
+
+	task.spawn(function()
+		while true do
+			local scene = currentScene()
+			local list = playlists[scene] or playlists[LOBBY_SCENE] or songs
+			shuffle(list)
+			for _, song in list do
+				playUntilDone(song, scene)
+				if currentScene() ~= scene then
+					break
+				end
+			end
+		end
+	end)
+end
+
+return BGMusicController

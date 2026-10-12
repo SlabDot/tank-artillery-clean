@@ -1,10 +1,10 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local FxArena = require(script.Parent.FxArena)
-local FxQuality = require(script.Parent.FxQuality)
-local SceneryParts = require(script.Parent.SceneryParts)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
 
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 local ANCHOR_SIZE = Vector3.one * 0.2

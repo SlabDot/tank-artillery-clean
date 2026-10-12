@@ -1,10 +1,10 @@
 --!strict
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBursts = require(script.Parent.Parent.FxBursts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
-local SceneryParts = require(script.Parent.Parent.SceneryParts)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBursts = require(script.Parent.Parent:WaitForChild("FxBursts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
 
 local DOUGH = Color3.fromRGB(214, 160, 90)
 local CHIP = Color3.fromRGB(70, 40, 25)

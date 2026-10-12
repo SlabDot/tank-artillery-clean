@@ -1,9 +1,9 @@
 --!strict
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local SceneryParts = require(script.Parent.Parent.SceneryParts)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxSound = require(script.Parent.Parent.FxSound)
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local LAVENDER = Color3.fromRGB(196, 168, 245)
 local PASTELS = {

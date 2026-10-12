@@ -1,18 +1,18 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local FxArena = require(script.Parent.FxArena)
-local FxBits = require(script.Parent.FxBits)
-local FxBursts = require(script.Parent.FxBursts)
-local FxCamera = require(script.Parent.FxCamera)
-local FxExplosionStyle = require(script.Parent.FxExplosionStyle)
-local FxLabels = require(script.Parent.FxLabels)
-local FxPartPool = require(script.Parent.FxPartPool)
-local FxSound = require(script.Parent.FxSound)
-local FxVfx = require(script.Parent.FxVfx)
+local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxBits = require(script.Parent:WaitForChild("FxBits"))
+local FxBursts = require(script.Parent:WaitForChild("FxBursts"))
+local FxCamera = require(script.Parent:WaitForChild("FxCamera"))
+local FxExplosionStyle = require(script.Parent:WaitForChild("FxExplosionStyle"))
+local FxLabels = require(script.Parent:WaitForChild("FxLabels"))
+local FxPartPool = require(script.Parent:WaitForChild("FxPartPool"))
+local FxSound = require(script.Parent:WaitForChild("FxSound"))
+local FxVfx = require(script.Parent:WaitForChild("FxVfx"))
 
 local FX = SceneryConfig.Fx
 local BLAST = FX.Blast

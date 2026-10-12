@@ -1,11 +1,11 @@
 --!strict
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxCamera = require(script.Parent.Parent.FxCamera)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
-local FxVfx = require(script.Parent.Parent.FxVfx)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxCamera = require(script.Parent.Parent:WaitForChild("FxCamera"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local FxVfx = require(script.Parent.Parent:WaitForChild("FxVfx"))
 
 local WEAPON_ID = "BunkerBuster"
 local HOT = Color3.fromRGB(255, 220, 140)

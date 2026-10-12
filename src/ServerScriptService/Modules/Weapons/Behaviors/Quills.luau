@@ -1,9 +1,9 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
 local PlanCore = require(script.Parent.Parent.PlanCore)
 
 type Ctx = PlanCore.Ctx

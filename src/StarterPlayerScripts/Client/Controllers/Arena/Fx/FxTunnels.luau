@@ -1,10 +1,10 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local FxArena = require(script.Parent.FxArena)
-local SceneryParts = require(script.Parent.SceneryParts)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
 
 local TUNNEL = SceneryConfig.Fx.Tunnel
 local SHEET = 0.05

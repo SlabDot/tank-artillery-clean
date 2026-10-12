@@ -2,17 +2,17 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Ballistics)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
-local FxArena = require(script.Parent.FxArena)
-local FxBits = require(script.Parent.FxBits)
-local FxBursts = require(script.Parent.FxBursts)
-local FxDraw = require(script.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.FxKitTypes)
-local SceneryParts = require(script.Parent.SceneryParts)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxBits = require(script.Parent:WaitForChild("FxBits"))
+local FxBursts = require(script.Parent:WaitForChild("FxBursts"))
+local FxDraw = require(script.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent:WaitForChild("FxKitTypes"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
 
 export type Streak = {
 	color: Color3,

@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBlasts = require(script.Parent.Parent.FxBlasts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxKitArt = require(script.Parent.Parent.FxKitArt)
-local FxSound = require(script.Parent.Parent.FxSound)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local CHAIN_SECONDS = WeaponConfig.Visuals.ChainSeconds
 local CYAN = Color3.fromRGB(110, 235, 255)

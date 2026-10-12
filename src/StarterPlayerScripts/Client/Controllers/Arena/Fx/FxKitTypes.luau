@@ -1,5 +1,5 @@
 --!strict
-local FxArena = require(script.Parent.FxArena)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
 
 -- Types only, so weapon kits can use them without requiring FxWeaponKits, which loads the kits.
 -- One projectile as the server planned it.

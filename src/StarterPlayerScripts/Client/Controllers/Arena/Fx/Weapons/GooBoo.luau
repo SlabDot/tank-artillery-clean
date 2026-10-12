@@ -1,14 +1,14 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxBlasts = require(script.Parent.Parent.FxBlasts)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
-local SceneryParts = require(script.Parent.Parent.SceneryParts)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
 
 local SPECIAL = SceneryConfig.Fx.Special
 local DEBRIS = SceneryConfig.Fx.Debris

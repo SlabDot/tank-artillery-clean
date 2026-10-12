@@ -3,9 +3,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 local FxCamera = require(script.Parent.Parent:WaitForChild("Fx"):WaitForChild("FxCamera"))
 

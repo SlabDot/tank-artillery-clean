@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local FxArena = require(script.Parent.FxArena)
-local FxMover = require(script.Parent.FxMover)
-local SceneryParts = require(script.Parent.SceneryParts)
-local SceneryView = require(script.Parent.SceneryView)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local FxMover = require(script.Parent:WaitForChild("FxMover"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryView = require(script.Parent:WaitForChild("SceneryView"))
 
 local WIND = SceneryConfig.Fx.Wind
 local STREAK_COLOR = Color3.fromRGB(240, 246, 255)

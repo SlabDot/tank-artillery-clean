@@ -3,7 +3,7 @@
 -- parts that glow, and the burst a shot throws from the barrel, made with the weapons' own effect kits.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SkinFlairConfig = require(ReplicatedStorage.Shared.Config.SkinFlairConfig)
+local SkinFlairConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinFlairConfig)
 local Fx = script.Parent.Parent:WaitForChild("Fx")
 local FxArena = require(Fx:WaitForChild("FxArena"))
 local FxBits = require(Fx:WaitForChild("FxBits"))

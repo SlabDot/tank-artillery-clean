@@ -1,9 +1,9 @@
 --!strict
-local FxArena = require(script.Parent.Parent.FxArena)
-local FxDraw = require(script.Parent.Parent.FxDraw)
-local FxFlame = require(script.Parent.Parent.FxFlame)
-local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
-local FxSound = require(script.Parent.Parent.FxSound)
+local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
+local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
+local FxFlame = require(script.Parent.Parent:WaitForChild("FxFlame"))
+local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
+local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
 
 local WEAPON_ID = "DragonSneeze"
 

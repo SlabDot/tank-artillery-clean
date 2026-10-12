@@ -6,10 +6,10 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
-local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
+local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local FunnelConfig = require(ReplicatedStorage.Shared.Config.FunnelConfig)
-local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
+local FunnelConfig = require(ReplicatedStorage.Shared.Config.Core.FunnelConfig)
+local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
 
 local FunnelStep = Packet("FunnelStep")
 

@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
-local FxQuality = require(script.Parent.FxQuality)
-local SceneryContext = require(script.Parent.SceneryContext)
-local SceneryParts = require(script.Parent.SceneryParts)
-local SceneryPlants = require(script.Parent.SceneryPlants)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
+local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryPlants = require(script.Parent:WaitForChild("SceneryPlants"))
 
 local DECOR = SceneryConfig.Scenery.Decor
 local PLACE_TRIES_PER_ITEM = 5

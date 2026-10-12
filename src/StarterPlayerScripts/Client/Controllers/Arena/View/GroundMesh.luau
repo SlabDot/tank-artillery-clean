@@ -2,11 +2,11 @@
 local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.SceneryConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Log)
-local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
+local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
+local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
 local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
 
 local MESH = SceneryConfig.Scenery.Ground.Mesh

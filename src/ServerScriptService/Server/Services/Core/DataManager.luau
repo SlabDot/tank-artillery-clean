@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ProfileService = require(ServerScriptService.Packages.ProfileService)
 local ProfileTemplate = require(ServerScriptService.Modules.ProfileTemplate)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 
 -- PremiumShopConfig is optional; used to sync gamepass ownership on join.
 local PremiumConfig: any = nil
@@ -53,6 +54,8 @@ local MIRROR_KEYS: { [string]: boolean } = {
 	Medals = true,
 	Keys = true,
 	Xp = true,
+	ClaimedLevelRewards = true,
+	ClaimedVipRewards = true,
 }
 
 local function classForValue(value: any): string?
@@ -236,9 +239,23 @@ function DataManager:ResetData(player: Player): boolean
 	return true
 end
 
+-- Schema 3 made level rewards claimed by hand. Every level an older save had already reached was paid out
+-- automatically, so those count as claimed.
+local function claimReachedLevels(data: any)
+	local claimed = if type(data.ClaimedLevelRewards) == "table" then data.ClaimedLevelRewards else {}
+	data.ClaimedLevelRewards = claimed
+	for level = 2, PlayerLevel.FromXp(tonumber(data.Xp) or 0) do
+		claimed[tostring(level)] = true
+	end
+	data.SchemaVersion = 3
+end
+
 -- Schema 2 merged Coins into Medals: old balances convert once at GameConfig.CoinsPerMedal.
 local function migrate(data: any)
 	if (tonumber(data.SchemaVersion) or 1) >= 2 then
+		if data.SchemaVersion < 3 then
+			claimReachedLevels(data)
+		end
 		return
 	end
 	local rate = GameConfig.CoinsPerMedal
@@ -250,7 +267,7 @@ local function migrate(data: any)
 		data.Stats.MedalsEarned = math.floor((tonumber(data.Stats.CurrencyEarned) or 0) / rate)
 		data.Stats.CurrencyEarned = nil
 	end
-	data.SchemaVersion = 2
+	claimReachedLevels(data)
 end
 
 -- In Studio PlayerAdded and the existing-players loop can both fire for one player, and the

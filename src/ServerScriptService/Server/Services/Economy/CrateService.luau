@@ -28,6 +28,9 @@ local CrateService = {}
 
 local log = Log.new("CrateService")
 local lastOpen: { [Player]: number } = {}
+-- What each crate of the last roll gave on its own (rewards merges repeats), sent with the result so the reveal can
+-- roll every crate.
+local lastRolls: { [Player]: { Reward } } = {}
 
 local function addReward(rewards: { Reward }, kind: string, id: string, amount: number, duplicate: boolean?)
 	for _, reward in rewards do
@@ -107,12 +110,19 @@ end
 
 local function rollDrops(player: Player, drops: { CrateConfig.Drop }, count: number, source: string): { Reward }
 	local rewards: { Reward } = {}
+	local rolls: { Reward } = {}
 	for _ = 1, count do
 		local drop = CrateRoller.Pick(drops, dropWeight)
 		if drop then
-			applyDrop(player, drop, rewards, source)
+			local one: { Reward } = {}
+			applyDrop(player, drop, one, source)
+			for _, reward in one do
+				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
+				table.insert(rolls, table.clone(reward))
+			end
 		end
 	end
+	lastRolls[player] = rolls
 	return rewards
 end
 
@@ -211,7 +221,8 @@ function CrateService:OpenWithMedals(player: Player, crateId: string, count: num
 end
 
 function CrateService:SendResult(player: Player, crateId: string, rewards: { Reward }, extra: { [string]: any }?)
-	local payload: { [string]: any } = { ok = true, crateId = crateId, rewards = rewards }
+	local payload: { [string]: any } = { ok = true, crateId = crateId, rewards = rewards, rolls = lastRolls[player] }
+	lastRolls[player] = nil
 	for key, value in extra or {} do
 		payload[key] = value
 	end
@@ -312,6 +323,7 @@ function CrateService:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		lastOpen[player] = nil
+		lastRolls[player] = nil
 	end)
 end
 

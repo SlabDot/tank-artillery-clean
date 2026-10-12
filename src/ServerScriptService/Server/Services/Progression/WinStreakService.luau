@@ -18,6 +18,9 @@ local WinStreakBoard = Packet("WinStreakBoard")
 local StreakSaveOffer = Packet("StreakSaveOffer")
 local RequestWinStreaks = Packet("RequestWinStreaks")
 local Notify = Packet("Notify")
+local RestoreStreakWithMedals = Packet("RestoreStreakWithMedals")
+
+local DAY_SECONDS = 86400
 
 type Entry = { userId: number, name: string, streak: number }
 
@@ -26,7 +29,10 @@ local WinStreakService = {}
 local log = Log.new("WinStreakService")
 local store: OrderedDataStore? = nil
 local storeRows: { Entry } = {}
+-- Everyone who ever reaches the board lands here, so a long-lived server starts it over past this.
+local NAME_CACHE_MAX = 500
 local nameCache: { [number]: string } = {}
+local nameCount = 0
 local bestCache: { [Player]: number } = {}
 local dirty: { [Player]: boolean } = {}
 -- Each running match's players and the streak each brought in; a team match also waits for its winning side.
@@ -42,7 +48,12 @@ local function getUserName(userId: number): string
 		return Players:GetNameFromUserIdAsync(userId)
 	end)
 	local result = if ok and type(name) == "string" then name else `Player {userId}`
+	if nameCount >= NAME_CACHE_MAX then
+		table.clear(nameCache)
+		nameCount = 0
+	end
 	nameCache[userId] = result
+	nameCount += 1
 	return result
 end
 
@@ -165,15 +176,46 @@ local function setStreak(player: Player, streak: number)
 	grantMilestone(player, streak)
 end
 
+-- Streak Saves bought today; a count from an earlier day no longer counts.
+local function savesToday(player: Player): number
+	if readNumber(player, "StreakSavesDay") ~= os.time() // DAY_SECONDS then
+		return 0
+	end
+	return readNumber(player, "StreakSavesToday")
+end
+
+-- The price step the next Streak Save costs, and its number (the last step repeats).
+local function saveStep(player: Player): (WinStreakConfig.SaveStep, number)
+	local steps = WinStreakConfig.Save.Steps
+	local index = math.min(savesToday(player) + 1, #steps)
+	return steps[index], index
+end
+
+-- Sends the open offer with today's prices, or closes it on the client when there is none.
+local function sendOffer(player: Player)
+	if not WinStreakService:CanRestore(player) then
+		StreakSaveOffer:FireClient(player, { closed = true })
+		return
+	end
+	local step, index = saveStep(player)
+	StreakSaveOffer:FireClient(player, {
+		streak = readNumber(player, "LostStreak"),
+		expiresAt = readNumber(player, "LostStreakUntil"),
+		medals = step.Medals,
+		robux = step.Robux,
+		step = index,
+		steps = #WinStreakConfig.Save.Steps,
+	})
+end
+
 local function offerSave(player: Player, lost: number)
 	local save = WinStreakConfig.Save
 	if lost < save.MinStreak then
 		return
 	end
-	local expiresAt = os.time() + save.Seconds
 	Loader.DataManager:SetValue(player, "LostStreak", lost)
-	Loader.DataManager:SetValue(player, "LostStreakUntil", expiresAt)
-	StreakSaveOffer:FireClient(player, { streak = lost, expiresAt = expiresAt })
+	Loader.DataManager:SetValue(player, "LostStreakUntil", os.time() + save.Seconds)
+	sendOffer(player)
 end
 
 local function settle(matchId: number, outcome: GameEvents.RoundOutcome, won: (Player) -> boolean)
@@ -245,16 +287,54 @@ function WinStreakService:CanRestore(player: Player): boolean
 	return readNumber(player, "LostStreak") > 0 and os.time() <= readNumber(player, "LostStreakUntil")
 end
 
--- A Streak Save: the lost streak comes back, plus any wins since. Never yields, so it is safe inside a receipt.
+-- What the next Streak Save costs this player today.
+function WinStreakService:SaveStep(player: Player): WinStreakConfig.SaveStep
+	return (saveStep(player))
+end
+
+-- A Streak Save: the lost streak comes back, plus any wins since, and the next save today costs a step more. Never
+-- yields, so it is safe inside a receipt.
 function WinStreakService:RestoreLost(player: Player): boolean
 	if not self:CanRestore(player) then
 		return false
 	end
 	local lost = readNumber(player, "LostStreak")
+	local bought = savesToday(player) + 1
 	Loader.DataManager:SetValue(player, "LostStreak", 0)
 	Loader.DataManager:SetValue(player, "LostStreakUntil", 0)
+	Loader.DataManager:SetValue(player, "StreakSavesDay", os.time() // DAY_SECONDS)
+	Loader.DataManager:SetValue(player, "StreakSavesToday", bought)
 	setStreak(player, lost + readNumber(player, "WinStreak"))
+	sendOffer(player)
 	return true
+end
+
+-- Admin testing: pretends a `lost` streak just ended and opens the offer; `resetPrices` puts today's price back to
+-- the first step.
+function WinStreakService:SimulateLoss(player: Player, lost: number, resetPrices: boolean?)
+	if resetPrices then
+		Loader.DataManager:SetValue(player, "StreakSavesToday", 0)
+	end
+	offerSave(player, math.max(lost, WinStreakConfig.Save.MinStreak))
+end
+
+-- Today's Medal price: taken only once the save is sure, and given back if the restore still fails.
+local function restoreWithMedals(player: Player)
+	if player:GetAttribute("DataLoaded") ~= true or not WinStreakService:CanRestore(player) then
+		Notify:FireClient(player, { text = "There is no streak to save.", kind = "error" })
+		return
+	end
+	local step = saveStep(player)
+	if not Loader.CurrencyService:Spend(player, "Medals", step.Medals, "StreakSave") then
+		Notify:FireClient(player, { text = "Not enough Medals", kind = "error" })
+		return
+	end
+	if not WinStreakService:RestoreLost(player) then
+		Loader.CurrencyService:Grant(player, "Medals", step.Medals, "StreakSaveRefund")
+		Notify:FireClient(player, { text = "The streak couldn't be saved, Medals refunded.", kind = "error" })
+		return
+	end
+	Notify:FireClient(player, { text = "Streak saved!", kind = "success" })
 end
 
 function WinStreakService:Init() end
@@ -272,6 +352,8 @@ function WinStreakService:Start()
 	PacketGuard.connect(RequestWinStreaks, "RequestWinStreaks", 1, function(player)
 		self:SendBoard(player)
 	end)
+	-- An action, so it is never guard-dropped: restoreWithMedals checks the offer, price and balance itself.
+	RestoreStreakWithMedals.OnServerEvent:Connect(restoreWithMedals)
 
 	GameEvents.RoundStarted:Connect(onRoundStarted)
 	GameEvents.RoundEnded:Connect(onRoundEnded)
@@ -282,6 +364,10 @@ function WinStreakService:Start()
 		if best > 0 then
 			bestCache[player] = best
 			dirty[player] = true
+		end
+		-- An offer still running when the player arrives (back from a match server) is shown again here.
+		if self:CanRestore(player) then
+			sendOffer(player)
 		end
 	end)
 

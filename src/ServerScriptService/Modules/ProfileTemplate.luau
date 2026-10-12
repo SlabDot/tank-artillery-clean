@@ -8,7 +8,7 @@ local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
 
 return {
 	-- 2: Coins (Currency, TotalCurrency) merged into Medals; DataManager migrates older saves.
-	SchemaVersion = 2,
+	SchemaVersion = 3,
 
 	-- { [classId] = true }. Standard is the free starting tank; ClassService equips it on a fresh profile.
 	OwnedClasses = { Standard = true },
@@ -42,6 +42,10 @@ return {
 	-- Account XP from matches. Shared/Util/PlayerLevel turns it into the level that unlocks weapons.
 	Xp = 0,
 	TotalXp = 0,
+	-- { [tostring(level)] = true } for each level reward claimed by hand from the Level Rewards panel.
+	ClaimedLevelRewards = {},
+	-- VIP track rewards claimed, by tostring(level) -> true (the gold row on the level road; VIP owners only).
+	ClaimedVipRewards = {},
 	-- Premium currency (bought with Robux or earned from rewards) and keys (open reward crates).
 	Medals = 0,
 	TotalMedals = 0,
@@ -76,6 +80,12 @@ return {
 	-- The streak a loss just ended, restorable with a Streak Save until os.time() passes LostStreakUntil.
 	LostStreak = 0,
 	LostStreakUntil = 0,
+	-- Streak Saves bought on day StreakSavesDay (os.time() // 86400); each one that day costs the next price step.
+	StreakSavesToday = 0,
+	StreakSavesDay = 0,
+	-- Tank Club free draft rerolls used on day ClubRerollsDay (os.time() // 86400).
+	ClubRerollsUsed = 0,
+	ClubRerollsDay = 0,
 
 	-- Cached only; RankService recomputes the points from its sources on load.
 	RankPoints = 0,

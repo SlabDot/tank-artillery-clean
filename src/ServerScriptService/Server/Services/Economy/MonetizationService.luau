@@ -13,14 +13,33 @@ local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
+local DraftConfig = require(ReplicatedStorage.Shared.Config.DraftConfig)
 local WinStreakConfig = require(ReplicatedStorage.Shared.Config.WinStreakConfig)
 local ReceiptLedger = require(ServerScriptService.Modules.Economy.ReceiptLedger)
 local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
+local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 
 type SkinProduct = PremiumConfig.SkinProduct
 type MedalBundle = PremiumConfig.MedalBundle
 
 local FAKE_PURCHASES = (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) == true
+-- The match-start roll's Robux buys: which DraftService action each delivers, and the Medals it pays back if the
+-- hand has moved on by the time the receipt arrives.
+local DRAFT_PRODUCTS: { [string]: { action: string, refund: number } } = {
+	DraftReroll = { action = "reroll", refund = DraftConfig.RerollRobux },
+	DraftAllWeapons = { action = "all", refund = DraftConfig.AllRobux },
+}
+
+-- The Starter Pack is a real limited offer: it starts on the first lobby visit and ends `StarterPack.Remaining`
+-- seconds later by the wall clock, online or not, for good. The end time is mirrored to this attribute (0 once it
+-- is over or bought) so the client can count down.
+local STARTER_KEY = "StarterPack"
+local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
+-- The clock waits until the player is free in a lobby: past the first match and the lobby guide, not in a match.
+-- The guide is set a moment after a join, so that has to hold for STARTER_SETTLE seconds in a row first.
+local STARTER_CHECK_SECONDS = 2
+local STARTER_SETTLE = 10
 
 local MonetizationService = {}
 MonetizationService._owns = {} :: { [number]: { [string]: boolean } }
@@ -52,16 +71,16 @@ end
 function MonetizationService:_refresh(player: Player)
 	if not player then return end
 	local owned = {}
+	if not player:GetAttribute("DataLoaded") then
+		local t = 0
+		while player.Parent and not player:GetAttribute("DataLoaded") and t < 15 do
+			task.wait(0.1); t += 0.1
+		end
+		if not player.Parent then return end
+	end
 	-- With fake purchases, ownership comes only from the profile, so an admin /reset really
 	-- clears passes instead of snapping back to the tester's real Marketplace ownership.
 	if FAKE_PURCHASES then
-		if not player:GetAttribute("DataLoaded") then
-			local t = 0
-			while player.Parent and not player:GetAttribute("DataLoaded") and t < 15 do
-				task.wait(0.1); t += 0.1
-			end
-			if not player.Parent then return end
-		end
 		local DataManager = self.DataManager or Loader.DataManager
 		local passes = DataManager and DataManager:GetValue(player, "GamePasses")
 		if type(passes) ~= "table" then passes = {} end
@@ -69,6 +88,7 @@ function MonetizationService:_refresh(player: Player)
 			owned[passKey] = passes[pass.DataKey] == true
 		end
 		self._owns[player.UserId] = owned
+		self:_grantPassRewards(player)
 		return
 	end
 	for passKey, pass in pairs(PremiumConfig.GamePasses) do
@@ -83,6 +103,7 @@ function MonetizationService:_refresh(player: Player)
 		if owned[passKey] then self:_persistPass(player, pass.DataKey) end
 	end
 	self._owns[player.UserId] = owned
+	self:_grantPassRewards(player)
 end
 
 function MonetizationService:OwnsGamepass(player: Player, key: string): boolean
@@ -102,16 +123,96 @@ function MonetizationService:GetGamepassCurrencyMult(player: Player): number
 	return mult
 end
 
+local function starterData(player: Player): { [string]: any }?
+	local DataManager = Loader.DataManager
+	local data = DataManager and DataManager:GetValue(player, STARTER_KEY)
+	return if type(data) == "table" then data else nil
+end
+
+-- When the Starter Pack offer ends, or 0 when it isn't (or is no longer) on offer.
+function MonetizationService:StarterOfferEndsAt(player: Player): number
+	local data = starterData(player)
+	if not data or data.Purchased == true or data.Available == false or data.Started ~= true then
+		return 0
+	end
+	local endsAt = (tonumber(data.OfferTime) or 0) + (tonumber(data.Remaining) or 0)
+	return if endsAt > os.time() then endsAt else 0
+end
+
+function MonetizationService:_publishStarter(player: Player)
+	if not player.Parent then return end
+	local endsAt = self:StarterOfferEndsAt(player)
+	player:SetAttribute(STARTER_ATTRIBUTE, endsAt)
+	if endsAt > 0 then
+		task.delay(endsAt - os.time() + 1, function()
+			if player.Parent and self:StarterOfferEndsAt(player) == 0 then
+				player:SetAttribute(STARTER_ATTRIBUTE, 0)
+			end
+		end)
+	end
+end
+
+local function freeInLobby(player: Player): boolean
+	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	return played >= 1 and player:GetAttribute("LobbyGuide") == nil and player:GetAttribute("InMatch") ~= true
+end
+
+-- The offer clock starts the first time the player is free in a lobby, where the offer can be seen.
+function MonetizationService:_startStarter(player: Player)
+	self:_publishStarter(player)
+	local data = starterData(player)
+	if not data or ServerRole.IsMatchServer() or data.Started == true or data.Purchased == true then
+		return
+	end
+	local settled = 0
+	while player.Parent and settled < STARTER_SETTLE do
+		task.wait(STARTER_CHECK_SECONDS)
+		settled = if freeInLobby(player) then settled + STARTER_CHECK_SECONDS else 0
+	end
+	if not player.Parent then
+		return
+	end
+	Loader.DataManager:SetValue(player, `{STARTER_KEY}.Started`, true)
+	Loader.DataManager:SetValue(player, `{STARTER_KEY}.OfferTime`, os.time())
+	self:_publishStarter(player)
+end
+
 function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	local product = PremiumConfig.Products[key]
 	if not product then return false end
-	local amount = product.Grant and tonumber(product.Grant.Medals)
-	if not amount or amount <= 0 then return true end
-	local CurrencyService = self.CurrencyService or Loader.CurrencyService
-	if not CurrencyService then return false end
-	-- Its own sku so bought currency is never summed with earned currency when tuning.
-	CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
+	if key == STARTER_KEY then
+		Loader.DataManager:SetValue(player, `{STARTER_KEY}.Purchased`, true)
+		self:_publishStarter(player)
+	end
+	local grant = product.Grant or {}
+	local amount = tonumber(grant.Medals)
+	if amount and amount > 0 then
+		local CurrencyService = self.CurrencyService or Loader.CurrencyService
+		if not CurrencyService then return false end
+		-- Its own sku so bought currency is never summed with earned currency when tuning.
+		CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
+	end
+	for itemId, count in grant.Items or {} do
+		Loader.InventoryService:AddItem(player, itemId, count)
+	end
+	local weapon = grant.Weapon and WeaponConfig.Weapons[grant.Weapon]
+	if weapon and not Loader.InventoryService:GrantWeapon(player, weapon.id) then
+		local medals = tonumber(grant.WeaponDuplicateMedals) or 0
+		notify(player, `You already have {weapon.name}: +{medals} Medals instead`, "success")
+		Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate")
+	end
 	return true
+end
+
+-- Pass rewards that live in the profile. Granting is a no-op once owned, so this runs on every refresh.
+function MonetizationService:_grantPassRewards(player: Player)
+	local owned = self._owns[player.UserId]
+	if not owned or not PlayerProfile.IsLoaded(player) then return end
+	for passKey, pass in pairs(PremiumConfig.GamePasses) do
+		if owned[passKey] and pass.Skin and Loader.InventoryService:GrantCosmetic(player, "Skin", pass.Skin) then
+			notify(player, `{pass.Display.Name}: unlocked the {pass.Skin} skin!`, "success")
+		end
+	end
 end
 
 function MonetizationService:_grantItem(player: Player, itemId: string): boolean
@@ -180,20 +281,41 @@ function MonetizationService:_grantWeaponUpgrade(player: Player, level: number):
 end
 
 -- Crates, direct skins, medal bundles and weapon upgrades. Never yields, because it runs inside ReceiptLedger.
+local function streakSaveStep(productKey: string): WinStreakConfig.SaveStep?
+	for _, step in WinStreakConfig.Save.Steps do
+		if step.Product == productKey then
+			return step
+		end
+	end
+	return nil
+end
+
 function MonetizationService:_grantEconomy(player: Player, productKey: string): boolean
 	local upgradeLevel = upgradeLevelOf(productKey)
 	if upgradeLevel then
 		return self:_grantWeaponUpgrade(player, upgradeLevel)
 	end
-	local save = WinStreakConfig.Save
-	if productKey == save.Product then
+	local draft = DRAFT_PRODUCTS[productKey]
+	if draft then
+		local delivered = if draft.action == "reroll"
+			then Loader.DraftService:PaidReroll(player)
+			else Loader.DraftService:PaidTakeAll(player)
+		if delivered then
+			return true
+		end
+		-- The hand moved on between the prompt and the receipt; the Robux comes back as Medals.
+		notify(player, `That roll has moved on: +{draft.refund} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, draft.refund, "DraftRefund")
+	end
+	local saveStep = streakSaveStep(productKey)
+	if saveStep then
 		if Loader.WinStreakService:RestoreLost(player) then
 			notify(player, "Streak saved!", "success")
 			return true
 		end
 		-- The offer ran out between the prompt and the receipt; the Robux comes back as Medals.
-		notify(player, `That streak can't be saved any more: +{save.Robux} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, save.Robux, "StreakSaveRefund")
+		notify(player, `That streak can't be saved any more: +{saveStep.Robux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, saveStep.Robux, "StreakSaveRefund")
 	end
 	local Inventory = Loader.InventoryService
 	local crate, pack = CrateConfig.FindPack(productKey)
@@ -307,8 +429,14 @@ function MonetizationService:_economyKey(data: any): string?
 	elseif data.kind == "medals" and type(data.id) == "string" then
 		local bundle = PremiumConfig.MedalBundles[data.id]
 		return bundle and bundle.Product
-	elseif data.kind == "streakSave" then
-		return WinStreakConfig.Save.Product
+	elseif data.kind == "streakSave" and type(data.product) == "string" and streakSaveStep(data.product) then
+		return data.product
+	elseif data.kind == "draft" then
+		for key, draft in DRAFT_PRODUCTS do
+			if draft.action == data.action then
+				return key
+			end
+		end
 	end
 	return nil
 end
@@ -326,6 +454,8 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "You already own that explosion."
 	elseif data.kind == "streakSave" and not Loader.WinStreakService:CanRestore(player) then
 		return "There is no streak to save."
+	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
+		return "That roll has moved on."
 	end
 	return nil
 end
@@ -400,9 +530,18 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 	if type(data) == "table" and data.kind == "weaponUpgrade" then
 		return self:_onPromptWeaponUpgrade(player, data.weaponId)
 	end
+	-- The Streak Save sold is the player's price step for today, whatever the client asked for.
+	if type(data) == "table" and data.kind == "streakSave" then
+		data = { kind = "streakSave", product = Loader.WinStreakService:SaveStep(player).Product }
+	end
 	if type(data) == "table" and self:_economyKey(data) then
 		local refusal = self:_economyRefusal(player, data)
 		if refusal then notify(player, refusal, "info"); return end
+	end
+	-- A receipt for a prompt opened in time still grants; only a new prompt is refused.
+	if type(data) == "table" and data.key == STARTER_KEY and self:StarterOfferEndsAt(player) == 0 then
+		notify(player, "That offer has ended.", "info")
+		return
 	end
 	local productId = self:_resolveProductId(data)
 	if productId and productId > 0 then
@@ -430,6 +569,7 @@ function MonetizationService:_onPromptGamepass(player: Player, data: any)
 		if not owned then owned = {}; self._owns[player.UserId] = owned end
 		owned[key] = true
 		self:_persistPass(player, pass.DataKey)
+		self:_grantPassRewards(player)
 		notify(player, "Unlocked! (dev free)", "success")
 		return
 	end
@@ -461,7 +601,12 @@ function MonetizationService:_buildReverseMaps()
 	for _, step in WeaponUpgradeConfig.Levels do
 		if step.product then table.insert(economyKeys, step.product) end
 	end
-	table.insert(economyKeys, WinStreakConfig.Save.Product)
+	for _, step in WinStreakConfig.Save.Steps do
+		table.insert(economyKeys, step.Product)
+	end
+	for key in DRAFT_PRODUCTS do
+		table.insert(economyKeys, key)
+	end
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
 		if pid > 0 then productIdToEconomyKey[pid] = key end
@@ -501,6 +646,9 @@ function MonetizationService:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self._owns[player.UserId] = nil
+	end)
+	PlayerProfile.OnLoaded(function(player)
+		self:_startStarter(player)
 	end)
 end
 

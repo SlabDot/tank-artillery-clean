@@ -10,6 +10,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxSound = require(script.Parent.Parent.FxSound)
+local FxVfx = require(script.Parent.Parent.FxVfx)
 
 local WEAPON_ID = "Skybreaker"
 local SATELLITE_MODEL = "Skybreaker"
@@ -17,9 +18,9 @@ local DRONE_MODEL = "Skybreaker_Marker"
 local CYAN = Color3.fromRGB(90, 190, 255)
 local CORE = Color3.fromRGB(225, 245, 255)
 local SPARKS = { CYAN, CORE }
-local SATELLITE_STUDS = 26
+local SATELLITE_STUDS = 42
 -- The satellite hangs this far above where the strikes start falling.
-local SATELLITE_ABOVE = 9
+local SATELLITE_ABOVE = 4
 local ARRIVE_FROM = 70
 local ARRIVE_SECONDS = 0.4
 local UNFOLD_SECONDS = 0.25
@@ -41,7 +42,10 @@ local HOTSPOT_SIZE = 4
 local BEAM_HOLD = 0.2
 local BEAM_FADE = 0.25
 local FLARE_SIZE = 4
-local FRAME_WIDTH = 180
+local FRAME_WIDTH = 230
+-- The authored laser (Assets/WeaponFx/SkybreakerBeam): Origin sits on the satellite, End on the ground and the
+-- AreaBeam column, built lying along its X axis, is stretched between them.
+local BEAM_FX = "SkybreakerBeam"
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -184,13 +188,67 @@ local function flare(satellite: Satellite)
 	end
 end
 
--- One shooter's laser: on from the first strike landing to the last, in shot time.
-type Firing = { first: number, last: number }
+-- One shooter's laser: on from the first strike landing to the last, in shot time, aimed at each strike in turn.
+type Hit = { at: number, spot: Vector3 }
+type Firing = { first: number, last: number, hits: { Hit } }
 
 local firings: { [number]: Firing } = {}
 
+-- Where the laser points at `now`: the next strike to land, so the beam sweeps across them one by one; the marked
+-- spot before the first.
+local function aimOf(satellite: Satellite, firing: Firing, now: number): Vector3
+	for _, hit in firing.hits do
+		if hit.at >= now - BEAM_HOLD then
+			return hit.spot
+		end
+	end
+	local final = firing.hits[#firing.hits]
+	return if final then final.spot else satellite.target
+end
+
+local function placeAt(part: Instance?, at: Vector3)
+	if part and part:IsA("BasePart") then
+		part.CFrame = CFrame.new(at) * part.CFrame.Rotation
+	end
+end
+
+-- The authored laser, reaching down from the satellite with the first strike and held until the last one lands.
+local function holdLaser(userId: number, satellite: Satellite, firing: Firing): boolean
+	local folder = FxDraw.Folder()
+	local laser = FxVfx.Hold(BEAM_FX, CFrame.new(satellite.emitter()))
+	if not folder or not laser then
+		return false
+	end
+	local origin, finish, column = laser:FindFirstChild("Origin"), laser:FindFirstChild("End"), laser:FindFirstChild("AreaBeam")
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function()
+		local now = FxArena.Clock()
+		if not FxArena.active or FxDraw.Folder() ~= folder or now > firing.last + BEAM_HOLD then
+			(connection :: RBXScriptConnection):Disconnect()
+			FxVfx.Release(laser)
+			if firings[userId] == firing then
+				firings[userId] = nil
+			end
+			return
+		end
+		local from, to = satellite.emitter(), aimOf(satellite, firing, now)
+		local tip = from:Lerp(to, math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1))
+		placeAt(origin, from)
+		placeAt(finish, tip)
+		if column and column:IsA("BasePart") then
+			column.Size = Vector3.new(math.max((tip - from).Magnitude, 0.1), column.Size.Y, column.Size.Z)
+			column.CFrame = CFrame.lookAt((from + tip) / 2, tip) * CFrame.Angles(0, math.pi / 2, 0)
+		end
+	end)
+	return true
+end
+
 -- The laser: straight out of the satellite's emitter onto the marked spot, flickering, until the last strike lands.
+-- Drawn in code only when effects are turned down and the authored one is not shown.
 local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
+	if holdLaser(userId, satellite, firing) then
+		return
+	end
 	local folder = FxDraw.Folder()
 	local beam = FxKitArt.Piece("SkyLaser", Vector3.one, CYAN, CFrame.new(), 30, {
 		material = Enum.Material.Neon,
@@ -220,7 +278,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 			end
 			return
 		end
-		local from, to = satellite.emitter(), satellite.target
+		local from, to = satellite.emitter(), aimOf(satellite, firing, now)
 		local reach = math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1)
 		local fade = math.clamp((now - endAt) / BEAM_FADE, 0, 1)
 		local flicker = 1 + math.sin(now * FLICKER_SPEED) * FLICKER
@@ -233,6 +291,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 		if reach < 1 then
 			return
 		end
+		hotspot.Position = to
 		hotspot.Size = Vector3.one * HOTSPOT_SIZE * width
 		hotspot.Transparency = 0.2 + 0.8 * fade
 		if now >= nextSpark and fade == 0 then
@@ -246,14 +305,26 @@ end
 local function strike(info: FxKitTypes.ShellInfo)
 	local last = info.samples[#info.samples]
 	local lands = FxArena.Clock() + info.flight
+	local hit: Hit = { at = lands, spot = FxDraw.At(last[1], last[2]) }
 	FxDraw.Ring(last[1], last[2], RETICLE_FROM, 1, math.max(0, info.flight - BEAM_LEAD), CYAN)
+	-- Each strike is a shot out of the satellite: a flash on its emitter as the beam reaches the spot.
+	FxDraw.Later(math.max(0, info.flight - BEAM_LEAD * 0.5), function()
+		local satellite = satellites[info.userId]
+		if satellite then
+			flare(satellite)
+		end
+	end)
 	local firing = firings[info.userId]
 	if firing then
 		firing.first = math.min(firing.first, lands)
 		firing.last = math.max(firing.last, lands)
+		table.insert(firing.hits, hit)
+		table.sort(firing.hits, function(a: Hit, b: Hit): boolean
+			return a.at < b.at
+		end)
 		return
 	end
-	local fresh: Firing = { first = lands, last = lands }
+	local fresh: Firing = { first = lands, last = lands, hits = { hit } }
 	firings[info.userId] = fresh
 	FxSound.Cue(WEAPON_ID, "Charge", FxDraw.At(last[1], last[2]))
 	FxDraw.Later(math.max(0, info.flight - BEAM_LEAD), function()

@@ -1,13 +1,24 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+require(ReplicatedStorage.Shared.PacketSync)
+local Packet = require(ReplicatedStorage.Packages.Packet)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.SubscriptionConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
+local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+
+local ClaimLevelReward = Packet("ClaimLevelReward")
+local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
+local Notify = Packet("Notify")
+
+local CLAIMED_KEY = "ClaimedLevelRewards"
 
 export type Payout = {
 	-- Medals, the only currency.
@@ -32,34 +43,39 @@ local RewardService = {}
 local log = Log.new("RewardService")
 local ledgers: { [Player]: Ledger } = {}
 
--- Boosts apply once, at banking, and multiply: purchased tier x VIP x friends x timed gift boost.
+-- Boosts apply once, at banking. Only the biggest of the purchased tier, VIP and the timed gift boost counts,
+-- because multiplied together they reached 32x and made every medal price meaningless; Premium and friends add on top.
 local function medalMultiplier(player: Player): number
-	local multiplier = 1
+	local best = 1
 	local BoostService = Loader.BoostService
 	if BoostService then
-		multiplier *= BoostService:GetMultiplier(player, "CurrencyBoost")
+		best = math.max(best, BoostService:GetMultiplier(player, "CurrencyBoost"))
 	end
 	local MonetizationService = Loader.MonetizationService
 	if MonetizationService then
-		multiplier *= MonetizationService:GetGamepassCurrencyMult(player)
-	end
-	local FriendBoostService = Loader.FriendBoostService
-	if FriendBoostService then
-		multiplier *= FriendBoostService:GetMultiplier(player)
+		best = math.max(best, MonetizationService:GetGamepassCurrencyMult(player))
 	end
 	local InventoryService = Loader.InventoryService
 	if InventoryService then
-		multiplier *= InventoryService:CoinBoostMultiplier(player)
+		best = math.max(best, InventoryService:CoinBoostMultiplier(player))
 	end
-	return multiplier
+	local PremiumPerksService = Loader.PremiumPerksService
+	if PremiumPerksService then
+		best *= PremiumPerksService:GetMultiplier(player)
+	end
+	local FriendBoostService = Loader.FriendBoostService
+	return if FriendBoostService then best * FriendBoostService:GetMultiplier(player) else best
 end
 
-local function medalsFor(ledger: Ledger, left: boolean): number
+local function medalsFor(ledger: Ledger, left: boolean, won: boolean): number
 	local medals = 0
 	for _, row in GameConfig.Payouts.ByTurns do
 		if ledger.turns >= row.turns then
 			medals = math.max(medals, row.medals)
 		end
+	end
+	if won then
+		medals += GameConfig.Payouts.WinBonus
 	end
 	return if left then math.floor(medals * GameConfig.Payouts.LeftMultiplier) else medals
 end
@@ -88,14 +104,71 @@ local function grantAccountXp(player: Player, amount: number)
 	local before = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	Loader.DataManager:AdjustValue(player, "Xp", amount)
 	local after = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	-- Level rewards wait in the Level Rewards panel until claimed (claimLevel).
 	for level = before + 1, after do
 		GameEvents.AccountLevelUp:Fire(player, level)
-		local reward = RewardsConfig.LevelRewards[level]
-		local grants = reward and reward.grants
-		if grants and Loader.InventoryService then
-			Loader.InventoryService:Grant(player, grants, `Level:{level}`)
+	end
+end
+
+-- A member's Club crate: opened into the usual reveal, or its Medals for an account that may not open paid random items.
+local function openClubCrate(player: Player, crateId: string, level: number)
+	if not RandomItemPolicy.IsAllowed(player) then
+		Loader.InventoryService:AddMedals(player, SubscriptionConfig.RoadNoRandomMedals, `ClubRoad:{level}`)
+		return
+	end
+	local Crates = Loader.CrateService
+	local rewards = Crates:OpenPaid(player, crateId, 1)
+	if rewards then
+		Crates:SendResult(player, crateId, rewards, { count = 1 })
+	end
+end
+
+-- Pays one reached level's reward once; false when it is not reached, has nothing to pay, or was paid already.
+local function claimLevel(player: Player, level: number): boolean
+	local reward = RewardsConfig.LevelRewards[level]
+	local grants: { RewardsConfig.Grant } = (reward and reward.grants) or {}
+	local data = Loader.DataManager
+	local claimed = data:GetValue(player, CLAIMED_KEY)
+	local reached = PlayerLevel.FromXp(tonumber(data:GetValue(player, "Xp")) or 0)
+	-- Tank Club members get every free level reward several times over, in the same single grant, and a Club
+	-- level also opens a paid crate, which makes even a level with nothing else to pay claimable for them.
+	local Club = Loader.SubscriptionService
+	local member = Club ~= nil and Club:IsMember(player)
+	local crateId = if member then SubscriptionConfig.RoadCrate(level) else nil
+	if (#grants == 0 and not crateId) or type(claimed) ~= "table" or claimed[tostring(level)] or level > reached then
+		return false
+	end
+	local times = if member then SubscriptionConfig.LevelRewardTimes else 1
+	local paid = grants
+	if times > 1 then
+		paid = {}
+		for _, grant in grants do
+			local scaled: RewardsConfig.Grant = table.clone(grant)
+			scaled.amount *= times
+			table.insert(paid, scaled)
 		end
 	end
+	-- Marked before granting, so a second request racing this one can never pay twice.
+	data:SetValue(player, `{CLAIMED_KEY}.{level}`, true)
+	if #paid > 0 and not Loader.InventoryService:Grant(player, paid, `Level:{level}`) then
+		data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
+		return false
+	end
+	if crateId then
+		openClubCrate(player, crateId, level)
+	end
+	return true
+end
+
+local function claimAll(player: Player): number
+	local reached = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	local count = 0
+	for level = 2, reached do
+		if claimLevel(player, level) then
+			count += 1
+		end
+	end
+	return count
 end
 
 local function addStat(player: Player, stat: string, amount: number)
@@ -104,8 +177,8 @@ local function addStat(player: Player, stat: string, amount: number)
 	end
 end
 
+-- Only this match's players: other matches on the server are still running and keep their ledgers.
 function RewardService:_open(players: { Player })
-	table.clear(ledgers)
 	for _, player in players do
 		ledgers[player] = { turns = 0, damage = 0, kills = 0, shots = 0, hits = 0, died = false }
 	end
@@ -127,7 +200,7 @@ function RewardService:Settle(
 
 	local won = if teamWon ~= nil then teamWon else winner == player
 	local left = Loader.RoundService:GetStatus(player) == "Left"
-	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left)
+	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left, won)
 	currency = math.floor(currency * medalMultiplier(player))
 
 	local experience = GameConfig.Experience
@@ -174,6 +247,24 @@ end
 function RewardService:Init() end
 
 function RewardService:Start()
+	-- Claims are actions: every one is validated by claimLevel (reached, has grants, not yet claimed), so none is
+	-- dropped by a rate limit and a repeat can never pay twice.
+	ClaimLevelReward.OnServerEvent:Connect(function(player: Player, data: any)
+		local level = if type(data) == "table" then tonumber(data.level) else nil
+		if not level or level ~= math.floor(level) or not RewardsConfig.LevelRewards[level] then
+			return
+		end
+		if claimLevel(player, level) then
+			Notify:FireClient(player, { text = `Level {level} reward claimed!`, kind = "success" })
+		end
+	end)
+	ClaimAllLevelRewards.OnServerEvent:Connect(function(player: Player)
+		local count = claimAll(player)
+		if count > 0 then
+			Notify:FireClient(player, { text = `{count} level reward{if count == 1 then "" else "s"} claimed!`, kind = "success" })
+		end
+	end)
+
 	GameEvents.RoundStarted:Connect(function(_matchId: number, players: { Player })
 		self:_open(players)
 	end)

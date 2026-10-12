@@ -12,7 +12,6 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local DraftOffer = Packet("DraftOffer")
 local DraftPick = Packet("DraftPick")
 local DraftReroll = Packet("DraftReroll")
-local DraftTakeAll = Packet("DraftTakeAll")
 
 local TAKE_ALL = "All"
 
@@ -33,7 +32,8 @@ local DraftService = {}
 
 local rng = Random.new()
 local hands: { [Tank]: Hand } = {}
-local allUses: { [Tank]: number } = {}
+-- Rerolls each tank has bought this round, which sets the price of the next one.
+local rerolls: { [Tank]: number } = {}
 
 local function usesFor(tank: Tank, id: string): number
 	local base = WeaponConfig.Weapons[id].ammo or 0
@@ -52,6 +52,14 @@ local function pool(tank: Tank): { string }
 	return list
 end
 
+-- A first-match rematch always deals the weapon its hints teach.
+local function featured(tank: Tank, candidates: { string }): string?
+	local player: Player? = tank.player
+	local id = if player then Loader.FirstMatchService:FeaturedWeapon(player) else nil
+	local index = if id then table.find(candidates, id) else nil
+	return if index then table.remove(candidates, index) else nil
+end
+
 local function draw(tank: Tank, avoid: { string }): { string }
 	local candidates = {}
 	for _, id in pool(tank) do
@@ -63,6 +71,10 @@ local function draw(tank: Tank, avoid: { string }): { string }
 		candidates = pool(tank)
 	end
 	local cards = {}
+	local first = featured(tank, candidates)
+	if first then
+		table.insert(cards, first)
+	end
 	while #cards < DraftConfig.Choices and #candidates > 0 do
 		table.insert(cards, table.remove(candidates, rng:NextInteger(1, #candidates)) :: string)
 	end
@@ -87,8 +99,14 @@ local function allOpen(tank: Tank, hand: Hand): boolean
 	return not hand.allUsed and finishedTurns(tank) >= DraftConfig.AllAfterTurns
 end
 
-local function allPrice(tank: Tank): number
-	return if (allUses[tank] or 0) < DraftConfig.AllFreeUses then 0 else DraftConfig.AllCost
+local function rerollPrice(tank: Tank): number
+	return DraftConfig.RerollCost + DraftConfig.RerollCostStep * (rerolls[tank] or 0)
+end
+
+-- Tank Club members' free rerolls left today; a free one costs nothing and is used before Medals.
+local function freeRerolls(player: Player?): number
+	local Club = Loader.SubscriptionService
+	return if player and Club then Club:FreeRerollsLeft(player) else 0
 end
 
 local function isOpen(hand: Hand): boolean
@@ -101,11 +119,12 @@ local function send(tank: Tank, hand: Hand)
 		return
 	end
 	local open = isOpen(hand)
+	local free = freeRerolls(player)
 	DraftOffer:FireClient(player, {
 		choices = if open then hand.cards else {},
-		rerollCost = DraftConfig.RerollCost,
+		rerollCost = if free > 0 then 0 else rerollPrice(tank),
+		freeRerolls = free,
 		canReroll = open and untouched(tank, hand),
-		allCost = allPrice(tank),
 		allOpen = open and allOpen(tank, hand),
 		endsAt = hand.endsAt,
 		picked = hand.picked,
@@ -126,6 +145,50 @@ local function give(tank: Tank, ids: { string }, uses: number?)
 		tank.unlocked[id] = true
 		tank.ammo[id] = uses or usesFor(tank, id)
 	end
+end
+
+local function closeLater(tank: Tank, hand: Hand)
+	local endsAt = hand.endsAt
+	task.delay(endsAt - workspace:GetServerTimeNow() + DraftConfig.GraceSeconds, function()
+		if hands[tank] == hand and not hand.closed and hand.endsAt == endsAt then
+			hand.closed = true
+			send(tank, hand)
+		end
+	end)
+end
+
+-- A Robux purchase can outlast the hand's few seconds, so a paid action reopens the hand with a fresh clock rather
+-- than being refused after the player has paid.
+local function reopen(tank: Tank, hand: Hand)
+	hand.closed = false
+	hand.endsAt = workspace:GetServerTimeNow() + DraftConfig.Seconds
+	closeLater(tank, hand)
+end
+
+-- `paid` rerolls raise the next Medal price; a free Club one does not.
+local function rerollHand(player: Player, tank: Tank, hand: Hand, paid: boolean)
+	if paid then
+		rerolls[tank] = (rerolls[tank] or 0) + 1
+	end
+	take(tank, hand.granted)
+	hand.cards = draw(tank, hand.cards)
+	hand.granted = table.clone(hand.cards)
+	give(tank, hand.cards)
+	Loader.ArenaService:SendTank(tank)
+	Loader.InventoryService:SendInventory(player)
+	send(tank, hand)
+end
+
+local function takeAllHand(player: Player, tank: Tank, hand: Hand)
+	take(tank, hand.granted)
+	hand.granted = pool(tank)
+	give(tank, hand.granted, DraftConfig.UsesPerCard)
+	hand.allUsed = true
+	hand.closed = true
+	hand.picked = TAKE_ALL
+	Loader.ArenaService:SendTank(tank)
+	Loader.InventoryService:SendInventory(player)
+	send(tank, hand)
 end
 
 local function handOf(player: Player): (Tank?, Hand?)
@@ -156,13 +219,7 @@ function DraftService:Deal(tank: Tank)
 	hands[tank] = hand
 	Loader.ArenaService:SendTank(tank)
 	send(tank, hand)
-
-	task.delay(DraftConfig.Seconds + DraftConfig.GraceSeconds, function()
-		if hands[tank] == hand and not hand.closed then
-			hand.closed = true
-			send(tank, hand)
-		end
-	end)
+	closeLater(tank, hand)
 end
 
 function DraftService:Hand(tank: Tank): { string }
@@ -187,42 +244,51 @@ function DraftService:Reroll(player: Player): boolean
 	if not tank or not hand then
 		return false
 	end
-	local inventory = Loader.InventoryService
-	if not isOpen(hand) or not untouched(tank, hand) or not inventory:TakeMedals(player, DraftConfig.RerollCost, "DraftReroll") then
+	if not isOpen(hand) or not untouched(tank, hand) then
 		send(tank, hand)
 		return false
 	end
-	take(tank, hand.granted)
-	hand.cards = draw(tank, hand.cards)
-	hand.granted = table.clone(hand.cards)
-	give(tank, hand.cards)
-	Loader.ArenaService:SendTank(tank)
-	inventory:SendInventory(player)
-	send(tank, hand)
+	-- Only spent once the reroll is certain to happen.
+	local Club = Loader.SubscriptionService
+	if Club and Club:TakeFreeReroll(player) then
+		rerollHand(player, tank, hand, false)
+		return true
+	end
+	if not Loader.InventoryService:TakeMedals(player, rerollPrice(tank), "DraftReroll") then
+		send(tank, hand)
+		return false
+	end
+	rerollHand(player, tank, hand, true)
 	return true
 end
 
-function DraftService:TakeAll(player: Player): boolean
+-- Whether a Robux "reroll" or "all" can still be delivered, checked before the purchase is prompted.
+function DraftService:CanBuy(player: Player, action: string): boolean
 	local tank, hand = handOf(player)
 	if not tank or not hand then
 		return false
 	end
-	local inventory = Loader.InventoryService
-	local price = allPrice(tank)
-	if not isOpen(hand) or not allOpen(tank, hand) or (price > 0 and not inventory:TakeMedals(player, price, "DraftAllWeapons")) then
-		send(tank, hand)
+	return if action == "reroll" then untouched(tank, hand) else allOpen(tank, hand)
+end
+
+-- Delivers a Robux reroll; false when it no longer can (a card was fired, the hand moved on).
+function DraftService:PaidReroll(player: Player): boolean
+	local tank, hand = handOf(player)
+	if not tank or not hand or not untouched(tank, hand) then
 		return false
 	end
-	take(tank, hand.granted)
-	hand.granted = pool(tank)
-	give(tank, hand.granted, DraftConfig.UsesPerCard)
-	hand.allUsed = true
-	allUses[tank] = (allUses[tank] or 0) + 1
-	hand.closed = true
-	hand.picked = TAKE_ALL
-	Loader.ArenaService:SendTank(tank)
-	inventory:SendInventory(player)
-	send(tank, hand)
+	reopen(tank, hand)
+	rerollHand(player, tank, hand, true)
+	return true
+end
+
+-- Delivers a Robux All Weapons (it has no Medal price); false when it no longer can.
+function DraftService:PaidTakeAll(player: Player): boolean
+	local tank, hand = handOf(player)
+	if not tank or not hand or not allOpen(tank, hand) then
+		return false
+	end
+	takeAllHand(player, tank, hand)
 	return true
 end
 
@@ -236,9 +302,9 @@ function DraftService:Start()
 				hands[tank] = nil
 			end
 		end
-		for tank in table.clone(allUses) do
+		for tank in table.clone(rerolls) do
 			if tank.matchId == matchId then
-				allUses[tank] = nil
+				rerolls[tank] = nil
 			end
 		end
 	end)
@@ -254,15 +320,11 @@ function DraftService:Start()
 		self:Reroll(player)
 	end)
 
-	DraftTakeAll.OnServerEvent:Connect(function(player: Player)
-		self:TakeAll(player)
-	end)
-
 	Players.PlayerRemoving:Connect(function(player)
 		local tank = Loader.ArenaService:TankOf(player)
 		if tank then
 			hands[tank] = nil
-			allUses[tank] = nil
+			rerolls[tank] = nil
 		end
 	end)
 end

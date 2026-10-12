@@ -1,10 +1,11 @@
 --!strict
 -- Walks a new player through the lobby after their first match, one step of FirstMatchConfig.LobbyFlow at a time:
--- open the level-up crate, equip its skin, the level road, beat the Rookie Bot again, open the victory crate,
--- upgrade its weapon, open the medal bag and buy a crate with it, the daily reward, then PLAY. The server names the
--- current step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks
--- up where they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as
--- STEP n of the flow and ends on NICE!.
+-- open the level-up crate, equip its skin, the level road, open the victory crate and upgrade its weapon, beat the
+-- Rookie Bot again with it, open the Training Chest and buy a crate with it, then PLAY. The server names the current
+-- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
+-- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
+-- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,6 +18,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
+local GuideSkip = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideSkip"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local GuidePointer = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuidePointer"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
@@ -33,6 +35,9 @@ local ROOT_NAME = "Hint"
 local HUD_GUI = "LobbyHud"
 local HUD_ROOT = "HUD_3"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+-- Reported to end the whole tutorial (FirstMatchService).
+local SKIP_STEP = "Skip"
+local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
 local LEVELS_PANEL = "LevelRewards"
@@ -40,7 +45,7 @@ local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
 local PARTY_GUI = "LobbyParty"
 local INVITE_BUTTON = "invite_button"
--- Steps up to PLAY are counted (STEP n/7); the invite comes a match later.
+-- Steps up to PLAY are counted; the invite comes a match later.
 local COUNTED_STEPS = table.find(FirstMatchConfig.LobbyFlow, "Play") or #FirstMatchConfig.LobbyFlow
 local TANKS_BUTTON = "customize_button"
 local WEAPONS_BUTTON = "weapons_button"
@@ -73,6 +78,7 @@ local player = Players.LocalPlayer
 local parts: Parts? = nil
 local pointer: GuidePointer.Pointer? = nil
 local hand: GuideHand.Hand? = nil
+local skip: GuideSkip.Skip? = nil
 local guide = Janitor.new()
 -- What one step listens to, dropped when the step ends or the guide is cut off mid-step.
 local stepJanitor = Janitor.new()
@@ -80,6 +86,8 @@ local running = false
 -- While the rematch step is up, PLAY starts the rematch instead of opening the mode picker.
 local takingPlay = false
 local playTaken = false
+-- The hint on screen, so it can be drawn again for a different input device.
+local shownArgs: { name: string?, target: GuidePointer.Target?, number: number? } = {}
 
 local function current(): string?
 	local step = player:GetAttribute(GUIDE_ATTRIBUTE)
@@ -107,26 +115,48 @@ local function place()
 		return
 	end
 	local root = view.root
-	if LobbyPanels.Current() == nil then
-		root.AnchorPoint, root.Position = view.homeAnchor, view.home
-		return
-	end
-	local hole = pointer and pointer.hole
-	local screen = pointer and pointer.screen.AbsoluteSize
-	if not hole or not screen then
-		root.AnchorPoint = Vector2.new(0.5, 1)
-		root.Position = UDim2.fromScale(0.5, CALLOUT_BOTTOM)
+	-- Next to whatever is ringed, so on a small screen it never lands on the top bar or the medal counter.
+	local guide = pointer
+	local hole = guide and guide.hole
+	local screen = guide and guide.screen.AbsoluteSize
+	if not guide or not hole or not screen then
+		if LobbyPanels.Current() == nil then
+			root.AnchorPoint, root.Position = view.homeAnchor, view.home
+		else
+			root.AnchorPoint = Vector2.new(0.5, 1)
+			root.Position = UDim2.fromScale(0.5, CALLOUT_BOTTOM)
+		end
 		return
 	end
 	local size = root.AbsoluteSize
 	local gap = size.Y * CALLOUT_GAP
-	local x = math.clamp((hole.Min.X + hole.Max.X) / 2, size.X / 2, math.max(size.X / 2, screen.X - size.X / 2))
-	if hole.Min.Y - gap - size.Y >= gap then
+	local hud = player:WaitForChild("PlayerGui"):FindFirstChild(HUD_GUI)
+	local safe = hud and hud:FindFirstChild(HUD_ROOT)
+	local x = GuidePointer.ClampX(
+		(hole.Min.X + hole.Max.X) / 2,
+		size.X,
+		guide.screen,
+		if safe and safe:IsA("GuiObject") then safe else nil
+	)
+	-- Above it only when that stays clear of Roblox's top-bar buttons.
+	local top = GuiService.TopbarInset.Max.Y + gap
+	if hole.Min.Y - gap - size.Y >= top then
 		root.AnchorPoint = Vector2.new(0.5, 1)
 		root.Position = UDim2.fromOffset(x, hole.Min.Y - gap)
 	else
 		root.AnchorPoint = Vector2.new(0.5, 0)
 		root.Position = UDim2.fromOffset(x, hole.Max.Y + gap)
+	end
+end
+
+-- Writes a hint label and its `<name>_shadow` copy (the headline drop shadow, docs/UI_STYLE.md) together.
+local function setText(label: TextLabel, text: string, visible: boolean)
+	label.Text = text
+	label.Visible = visible
+	local shadow = label.Parent and label.Parent:FindFirstChild(`{label.Name}_shadow`)
+	if shadow and shadow:IsA("TextLabel") then
+		shadow.Text = text
+		shadow.Visible = visible
 	end
 end
 
@@ -137,6 +167,7 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 		return
 	end
 	local hint = if name then FirstMatchConfig.LobbyHints[name] else nil
+	shownArgs = { name = name, target = target, number = number }
 	if pointer then
 		GuidePointer.Show(pointer, if hint then target else nil, true)
 	end
@@ -152,18 +183,21 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	if hint and gamepad and target and typeof(target) == "Instance" then
 		Loader.GamepadController:Offer(target :: GuiObject)
 	end
+	if skip then
+		GuideSkip.Show(skip, hint ~= nil)
+	end
 	if not hint then
 		view.root.Visible = false
 		return
 	end
 	local changed = view.title.Text ~= hint.title or not view.root.Visible
-	view.title.Text = hint.title
-	view.keys.Text = (if InputMode.IsGamepad() then hint.pad else nil) or hint.keys or ""
-	view.keys.Visible = view.keys.Text ~= ""
+	setText(view.title, hint.title, true)
+	local mode = InputMode.Get()
+	local keys = (if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil) or hint.keys or ""
+	setText(view.keys, keys, keys ~= "")
 	if view.step then
 		local counted = number ~= nil and number <= COUNTED_STEPS
-		view.step.Visible = counted
-		view.step.Text = if counted then `STEP {number}/{COUNTED_STEPS}` else ""
+		setText(view.step, if counted then `STEP {number}/{COUNTED_STEPS}` else "", counted)
 	end
 	view.root.Visible = true
 	place()
@@ -237,7 +271,11 @@ end
 -- The crate the level (or the rematch) paid: the hint, then the server opens it into the usual reveal.
 local function openCrate(step: string, number: number): boolean
 	show(step, nil, number)
-	task.wait(FirstMatchConfig.CrateHintSeconds)
+	-- A panel opened over it (the level road, say) takes the screen; the hint steps aside rather than sit on top.
+	local giveUp = os.clock() + FirstMatchConfig.CrateHintSeconds
+	while running and clear() and os.clock() < giveUp do
+		task.wait(POLL_SECONDS)
+	end
 	show(nil)
 	report(step)
 	awaitReveal()
@@ -332,6 +370,12 @@ end
 
 -- CRATES, then the Skin Crate's Medal button until they buy one (or close the shop), and its reveal.
 local function buyCrate(number: number): boolean
+	-- Where paid random items are barred the shop hides its crates; the server skips this step, but an admin can
+	-- flip the policy while it is up.
+	if player:GetAttribute(PAID_RANDOM_ATTRIBUTE) ~= true then
+		report("BuyCrate")
+		return true
+	end
 	if not pressButton("Shop", CRATES_BUTTON, SHOP_PANEL, number) then
 		return false
 	end
@@ -500,8 +544,19 @@ local function bind(): boolean
 	}
 	pointer = if gui:IsA("ScreenGui") then GuidePointer.Bind(gui) else nil
 	hand = if gui:IsA("ScreenGui") then GuideHand.Bind(gui) else nil
+	skip = if gui:IsA("ScreenGui")
+		then GuideSkip.Bind(gui, function()
+			TutorialStep:Fire({ step = SKIP_STEP })
+			finish()
+		end)
+		else nil
 	RunService.RenderStepped:Connect(place)
 	return true
+end
+
+-- True while a guide hint is on screen.
+function LobbyGuideController:IsShowing(): boolean
+	return parts ~= nil and parts.root.Visible
 end
 
 -- Called by the lobby's PLAY button first; true when the guide has taken the press.
@@ -520,6 +575,11 @@ function LobbyGuideController:Start()
 		return
 	end
 	player:GetAttributeChangedSignal(GUIDE_ATTRIBUTE):Connect(onGuideChanged)
+	InputMode.Changed:Connect(function()
+		if shownArgs.name then
+			show(shownArgs.name, shownArgs.target, shownArgs.number)
+		end
+	end)
 	onGuideChanged()
 end
 

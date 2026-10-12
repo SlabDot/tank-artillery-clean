@@ -107,14 +107,18 @@ local function isPointer(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
-local function aimFromScreen(screenPosition: Vector3)
+-- Input positions exclude the top bar inset; WorldToViewportPoint (the pivot and handle) includes it.
+local function viewport(screenPosition: Vector3): Vector2
+	return Vector2.new(screenPosition.X, screenPosition.Y) + GuiService:GetGuiInset()
+end
+
+-- Aims so the aim's own point lands on `point` (viewport pixels).
+local function aimToward(point: Vector2)
 	local pivot, radius = AimGuide.PivotOnScreen()
 	if not pivot or not ArenaContext.MyTank() or radius <= 0 then
 		return
 	end
-	-- Input positions exclude the top bar inset; WorldToViewportPoint includes it.
-	local inset = GuiService:GetGuiInset()
-	local offset = Vector2.new(screenPosition.X, screenPosition.Y) + inset - pivot
+	local offset = point - pivot
 	if offset.Magnitude < 1 then
 		return
 	end
@@ -233,9 +237,22 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		return
 	end
 	if isPointer(input) then
+		-- The mouse is the aim's own point: a click aims right there and the aim follows the cursor. A finger only
+		-- grabs the aim and moves it by as much as it drags, so it never snaps to where the finger landed and the
+		-- finger never has to cover the shot.
 		if ArenaContext.CanAim() and not ArenaContext.drag then
-			ArenaContext.drag = { input = input, angle = ArenaContext.angle, power = ArenaContext.power }
-			aimFromScreen(input.Position)
+			local grab = viewport(input.Position)
+			local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
+			ArenaContext.drag = {
+				input = input,
+				angle = ArenaContext.angle,
+				power = ArenaContext.power,
+				grab = grab,
+				handle = if mouse then grab else AimGuide.HandleOnScreen(ArenaContext.angle, ArenaContext.power) or grab,
+			}
+			if mouse then
+				aimToward(grab)
+			end
 		end
 		return
 	end
@@ -284,7 +301,7 @@ local function onDragMoved(input: InputObject)
 	local moved = input == current.input
 		or (dragType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
 	if moved then
-		aimFromScreen(input.Position)
+		aimToward(current.handle + viewport(input.Position) - current.grab)
 	end
 end
 
@@ -329,6 +346,16 @@ function ArenaInput.Connect()
 	GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(refreshPad)
 end
 
+-- Stops a held arrow on `target` when this step would carry the aim onto or past it; from the target itself the
+-- arrow moves freely, so the player can still aim elsewhere.
+local function lockOn(from: number, to: number, target: number, key: string): number
+	if math.floor(from + 0.5) == target or (from - target) * (to - target) > 0 then
+		return to
+	end
+	(ArenaContext.held :: any)[key] = 0
+	return target
+end
+
 function ArenaInput.Step(dt: number)
 	local zoom = (if pad.zoomIn > TRIGGER_DEADZONE then pad.zoomIn else 0)
 		- (if pad.zoomOut > TRIGGER_DEADZONE then pad.zoomOut else 0)
@@ -341,6 +368,11 @@ function ArenaInput.Step(dt: number)
 		if held.angle ~= 0 or held.power ~= 0 then
 			local angle = ArenaContext.angle + held.angle * ANGLE_RATE * dt
 			local power = ArenaContext.power + held.power * POWER_RATE * dt
+			local lock = ArenaContext.aimLock
+			if lock then
+				angle = lockOn(ArenaContext.angle, angle, lock.angle, "angle")
+				power = lockOn(ArenaContext.power, power, lock.power, "power")
+			end
 			setAim(
 				math.clamp(angle, TankConfig.AngleMin, TankConfig.AngleMax),
 				math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)

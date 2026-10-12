@@ -9,19 +9,18 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxSound = require(script.Parent.Parent.FxSound)
+local FxVfx = require(script.Parent.Parent.FxVfx)
 local SceneryParts = require(script.Parent.Parent.SceneryParts)
 
 local FLARE_RED = Color3.fromRGB(255, 60, 40)
 local FLARE_HOT = Color3.fromRGB(255, 190, 160)
 local FLARE_CASING = Color3.fromRGB(150, 24, 24)
-local SMOKE_RED = Color3.fromRGB(230, 70, 60)
 local EXHAUST = Color3.fromRGB(255, 170, 60)
 local BOMB_SMOKE = Color3.fromRGB(120, 116, 110)
 local FLARE_LENGTH = 1.6
 local FLARE_WIDTH = 0.6
-local FLARE_SMOKE_EVERY = 0.12
 local PLANE_MODEL = "WarthogRun"
-local PLANE_STUDS = 16
+local PLANE_STUDS = 28
 -- The jet enters this far before the drop spot and crosses it as the bombs release.
 local RUN_IN = 90
 local RUN_OUT = 130
@@ -57,8 +56,16 @@ local function flare(): Model
 	return model
 end
 
--- The flare stands burning where it landed, pouring red smoke, until the bombs arrive.
+-- The flare stands burning where it landed (the authored Assets/WeaponFx/WarthogFlare) until the bombs arrive; with
+-- effects turned down it is a plain glow.
 local function plantFlare(position: Vector3, seconds: number)
+	local burning = FxVfx.Hold("WarthogFlare", CFrame.new(position))
+	if burning then
+		FxDraw.Later(seconds, function()
+			FxVfx.Release(burning)
+		end)
+		return
+	end
 	local tip = FxKitArt.Piece("FlareGlow", Vector3.one * FLARE_WIDTH * 1.6, FLARE_HOT, CFrame.new(position), seconds, {
 		material = Enum.Material.Neon,
 		shape = Enum.PartType.Ball,
@@ -66,12 +73,6 @@ local function plantFlare(position: Vector3, seconds: number)
 	if tip then
 		FxArena.Tween(tip, 0.25, { Size = Vector3.one * FLARE_WIDTH * 2.4, Color = FLARE_RED })
 		FxArena.Tween(tip, 0.3, { Transparency = 1 }, nil, nil, math.max(0, FxArena.Real(seconds) - 0.3))
-	end
-	local puffs = math.floor(seconds / FLARE_SMOKE_EVERY)
-	for index = 0, puffs do
-		FxDraw.Later(index * FLARE_SMOKE_EVERY, function()
-			FxKitArt.Smoke(position, 1, SMOKE_RED, 0.6)
-		end)
 	end
 end
 

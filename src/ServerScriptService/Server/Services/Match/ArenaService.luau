@@ -101,6 +101,8 @@ local tankOf: { [Player]: Tank } = {}
 local tankById: { [number]: Tank } = {}
 local pinnedMap: string? = nil
 local lastAim: { [Player]: number } = {}
+-- The newest aim that arrived inside the send gap, relayed once the gap ends so a drag's final aim always lands.
+local heldAim: { [Player]: { angle: number, power: number } } = {}
 local sentLevel: { [Player]: number } = {}
 
 local function view(tank: Tank): { [string]: any }
@@ -126,6 +128,11 @@ local function view(tank: Tank): { [string]: any }
 		alive = tank.alive,
 		ammo = tank.ammo,
 	}
+end
+
+-- What driving changes. Every client merges tank rows, so a move only needs these fields, not the whole view.
+local function moveView(tank: Tank): { [string]: any }
+	return { userId = tank.userId, x = tank.x, y = tank.y, fuel = tank.fuel }
 end
 
 local function views(arena: Arena): { { [string]: any } }
@@ -441,6 +448,7 @@ function ArenaService:Teardown(matchId: number)
 		if player and tankOf[player] == tank then
 			tankOf[player] = nil
 			lastAim[player] = nil
+			heldAim[player] = nil
 		end
 	end
 end
@@ -522,25 +530,44 @@ function ArenaService:Start()
 		end
 	end)
 
-	AimUpdate.OnServerEvent:Connect(function(player: Player, data: any)
+	local function relayAim(player: Player, angle: number, power: number)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil
-		if type(data) ~= "table" or not tank or not arena or tank ~= arena.activeTank or type(data.angle) ~= "number" then
+		if not tank or not arena or tank ~= arena.activeTank then
 			return
 		end
-		local now = os.clock()
-		if now - (lastAim[player] or 0) < TankConfig.AimSendGap then
-			return
-		end
-		lastAim[player] = now
+		lastAim[player] = os.clock()
+		tank.angle = math.clamp(angle, TankConfig.AngleMin, TankConfig.AngleMax)
+		tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
+		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
+	end
 
+	AimUpdate.OnServerEvent:Connect(function(player: Player, data: any)
+		local tank = tankOf[player]
+		if type(data) ~= "table" or not tank or type(data.angle) ~= "number" then
+			return
+		end
 		local power = if type(data.power) == "number" then data.power else tank.power
 		if data.angle ~= data.angle or power ~= power then
 			return
 		end
-		tank.angle = math.clamp(data.angle, TankConfig.AngleMin, TankConfig.AngleMax)
-		tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
-		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
+		local wait = TankConfig.AimSendGap - (os.clock() - (lastAim[player] or 0))
+		if wait <= 0 then
+			relayAim(player, data.angle, power)
+			return
+		end
+		local waiting = heldAim[player] ~= nil
+		heldAim[player] = { angle = data.angle, power = power }
+		if waiting then
+			return
+		end
+		task.delay(wait, function()
+			local held = heldAim[player]
+			heldAim[player] = nil
+			if held and player.Parent then
+				relayAim(player, held.angle, held.power)
+			end
+		end)
 	end)
 
 	MoveIntent.OnServerEvent:Connect(function(player: Player, data: any)
@@ -568,10 +595,10 @@ function ArenaService:Start()
 				local moved = tryMove(tank, dt, arena.heights)
 				if moved and broadcast then
 					sent = true
-					fireArena(arena, TankUpdate, view(tank))
+					fireArena(arena, TankUpdate, moveView(tank))
 				elseif not moved and tank.moveDir ~= 0 then
 					tank.moveDir = 0
-					fireArena(arena, TankUpdate, view(tank))
+					fireArena(arena, TankUpdate, moveView(tank))
 				end
 			end
 			if sent then
@@ -582,6 +609,7 @@ function ArenaService:Start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastAim[player] = nil
+		heldAim[player] = nil
 		sentLevel[player] = nil
 	end)
 end

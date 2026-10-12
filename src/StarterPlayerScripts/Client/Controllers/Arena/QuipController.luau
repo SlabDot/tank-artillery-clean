@@ -9,6 +9,7 @@ local ArenaConfig = require(ReplicatedStorage.Shared.Config.ArenaConfig)
 local QuipConfig = require(ReplicatedStorage.Shared.Config.QuipConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
+local ScreenFit = require(ReplicatedStorage.Shared.Util.ScreenFit)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 
@@ -193,7 +194,7 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui?
 	if scale and scale:IsA("UIScale") then
 		scale.Scale = 0
 	end
-	local height = gui.Size.Y.Offset
+	local height = gui.Size.Y.Offset * ScreenFit.Scale()
 	gui.StudsOffset = Vector3.new(0, bubbleOffset(hull, height), 0)
 	gui.Adornee = hull
 	gui.Parent = hull
@@ -237,7 +238,7 @@ local function say(userId: number, kind: string, forced: boolean?)
 	bubbles[userId] = gui
 	local scale = gui:FindFirstChild("Pop", true)
 	if scale and scale:IsA("UIScale") then
-		UiTheme.Tween(scale, BUBBLE.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+		UiTheme.Tween(scale, BUBBLE.PopSeconds, { Scale = ScreenFit.Scale() }, Enum.EasingStyle.Back)
 	end
 	task.delay(BUBBLE.HoldSeconds, function()
 		if bubbles[userId] == gui then
@@ -322,11 +323,12 @@ local function announce(kind: string, a: string, b: string)
 		label.RichText = true
 		label.Text = fill(richEscape(line), killer, victim)
 	end
+	local fit = ScreenFit.Scale()
 	local pop = banner:FindFirstChildOfClass("UIScale") or UiTheme.New("UIScale", { Name = "Pop" }, banner)
-	pop.Scale = 0.4
+	pop.Scale = 0.4 * fit
 	banner.Visible = true
 	banner.Parent = list
-	UiTheme.Tween(pop, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	UiTheme.Tween(pop, 0.3, { Scale = fit }, Enum.EasingStyle.Back)
 	task.delay(FEED.HoldSeconds, fadeBanner, banner)
 end
 

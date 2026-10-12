@@ -66,6 +66,8 @@ local VOLUME_NORMALIZE: { [string]: number } = {
 	Metal_Clang = 0.5,
 	Orbital_Whoosh = 0.5,
 	Energy_Surge = 0.5,
+	Reveal_Spin = 0.5,
+	Card_Flip = 0.6,
 }
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
@@ -77,10 +79,14 @@ local VARIANTS: { [string]: { string } } = {
 	Animal_Cluck = { "77584650945481", "101833869886488" },
 	Animal_Chirp = { "136598865488265", "70471553536780" },
 	Animal_Growl = { "9120039903", "9120040138" },
+	Reveal_Spin = { "119868279005714", "110022406097621" },
+	Card_Flip = { "77158612385089", "3456145589" },
 }
 
 -- Created under SoundEffects on Start if the place file doesn't author them.
 local DEFINED: { [string]: string } = {
+	Reveal_Spin = "119868279005714",
+	Card_Flip = "77158612385089",
 	ButtonClick = "88442833509532",
 	UI_Hover = "139800881181209",
 	UI_Open = "15675024286",

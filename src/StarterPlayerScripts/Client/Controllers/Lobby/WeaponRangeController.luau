@@ -75,6 +75,9 @@ type RangeTank = {
 	shownY: number,
 	angle: number,
 	alive: boolean,
+	-- Set by the explosion preview's kill so the dummy stays a wreck until the loop resets, whatever the
+	-- simulation's later tank rows say.
+	wrecked: boolean?,
 	recoilAt: number?,
 	knock: number,
 	knockAt: number,
@@ -367,7 +370,7 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 		RangeGround.HeightAt(current.ground, x - HALF_BODY),
 		RangeGround.HeightAt(current.ground, x + HALF_BODY),
 		tank.angle,
-		not tank.alive
+		not tank.alive or tank.wrecked == true
 	)
 end
 
@@ -570,7 +573,11 @@ local function playBlast(current: Stage, data: any, timeline: Timeline)
 		RangeGround.Apply(current.ground, first, last, slice)
 	end
 	applyTanks(current, data.tanks, timeline)
-	local shown = if FxArena.explosionFor[RANGE.ShooterId] then asKill(data) else data
+	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil
+	local shown = if styled then asKill(data) else data
+	if styled then
+		current.target.wrecked = true
+	end
 	Loader.ProjectileFxController:PlayBlast(current.fxId, shown)
 	react(current, data, timeline)
 end
@@ -593,9 +600,8 @@ local function clearRegion(camera: Camera?): Region
 		return RANGE.ClearRegion
 	end
 	local viewport = camera.ViewportSize
-	local gui = frame:FindFirstAncestorOfClass("ScreenGui")
-	local inset = if gui and not gui.IgnoreGuiInset then GuiService:GetGuiInset() else Vector2.zero
-	local topLeft = frame.AbsolutePosition + inset
+	-- AbsolutePosition is measured from below the top bar even in a ScreenGui that ignores the inset.
+	local topLeft = frame.AbsolutePosition + GuiService:GetGuiInset()
 	local bottomRight = topLeft + frame.AbsoluteSize
 	return {
 		Left = topLeft.X / viewport.X,
@@ -606,12 +612,14 @@ local function clearRegion(camera: Camera?): Region
 end
 
 -- Fits `bounds` (arena x and y: left, right, bottom, top) into the clear region, along the authored view's direction.
+-- With a `ground` height, that height sits GroundShare up from the region's bottom instead of centring the bounds.
 local function fit(
 	current: Stage,
 	bounds: { number },
 	minDistance: number,
 	maxDistance: number,
-	pitch: number?
+	pitch: number?,
+	ground: number?
 ): (CFrame, Vector3)
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(16, 9)
@@ -624,6 +632,12 @@ local function fit(
 		halfWidth / (tanWidth * (clear.Right - clear.Left)),
 		halfHeight / (tanHeight * (clear.Bottom - clear.Top))
 	) * RANGE.FitMargin
+	local groundLine = if ground then clear.Bottom - RANGE.GroundShare * (clear.Bottom - clear.Top) else nil
+	if ground and groundLine then
+		-- Far enough back that the top of the bounds still fits above the pinned ground line.
+		local above = math.max(0, bounds[4] - ground)
+		distance = math.max(distance, above / (2 * tanHeight * (groundLine - clear.Top)) * RANGE.FitMargin)
+	end
 	distance = math.clamp(distance, minDistance, maxDistance)
 	local center = current.origin + Vector3.new((bounds[1] + bounds[2]) / 2, (bounds[3] + bounds[4]) / 2, 0)
 	local look = current.view.CFrame.LookVector
@@ -632,9 +646,14 @@ local function fit(
 		look = flat * math.cos(math.rad(pitch)) - Vector3.yAxis * math.sin(math.rad(pitch))
 	end
 	local aim = CFrame.lookAt(Vector3.zero, look)
-	-- Shifts the camera so the centre lands in the middle of the clear region instead of the screen's.
+	-- Shifts the camera so the centre lands in the middle of the clear region instead of the screen's (or, with a
+	-- ground, where the ground line lands on its share).
+	local middle = (clear.Top + clear.Bottom) / 2
+	if ground and groundLine then
+		middle = groundLine + (ground - center.Y + current.origin.Y) / (2 * distance * tanHeight)
+	end
 	local across = (clear.Left + clear.Right - 1) * distance * tanWidth
-	local up = (1 - clear.Top - clear.Bottom) * distance * tanHeight
+	local up = (1 - 2 * middle) * distance * tanHeight
 	local position = center - look * distance - aim.RightVector * across - aim.UpVector * up
 	return CFrame.lookAt(position, position + look), center
 end
@@ -708,7 +727,7 @@ local function framing(current: Stage, timeline: Timeline?, above: number?): (CF
 			addPoint(bounds, blast.x, blast.y, (tonumber(blast.radius) or 0) + RANGE.FitPadding)
 		end
 	end
-	return fit(current, bounds, RANGE.MinDistance, RANGE.MaxDistance)
+	return fit(current, bounds, RANGE.MinDistance, RANGE.MaxDistance, nil, RANGE.GroundHeight)
 end
 
 -- A weapon's own camera moves (FxCamera.Frame: a strafing jet, a satellite, a charging tank) play on the range too:
@@ -756,6 +775,7 @@ local function resetStage(current: Stage, timeline: Timeline)
 	syncExtras(current, timeline)
 	for _, tank in { current.shooter, current.target } do
 		tank.alive = true
+		tank.wrecked = nil
 		tank.knock = 0
 		tank.recoilAt = nil
 	end
@@ -807,7 +827,10 @@ local function playLoop(timeline: Timeline, token: number)
 		end
 		current.shooter.recoilAt = os.clock()
 		Loader.ProjectileFxController:PlayShot(fxId, timeline.shot)
-		local shotSeconds = (tonumber(timeline.duration) or 0) / RANGE.TimeScale + RANGE.HoldSeconds
+		-- An explosion preview holds on the wreck long enough to watch the whole style play out.
+		local hold = RANGE.HoldSeconds
+			+ (if FxArena.explosionFor[RANGE.ShooterId] then RANGE.ExplosionHoldSeconds else 0)
+		local shotSeconds = (tonumber(timeline.duration) or 0) / RANGE.TimeScale + hold
 		task.spawn(followKitCamera, current, view, focus, token, shotSeconds)
 		for _, event in timeline.events do
 			if type(event) ~= "table" or type(event.at) ~= "number" then
@@ -824,7 +847,7 @@ local function playLoop(timeline: Timeline, token: number)
 				end
 			end)
 		end
-		task.wait((tonumber(timeline.duration) or 0) / RANGE.TimeScale + RANGE.HoldSeconds)
+		task.wait(shotSeconds)
 	end
 end
 

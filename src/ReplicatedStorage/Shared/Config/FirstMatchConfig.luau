@@ -34,27 +34,25 @@ FirstMatchConfig.TurnSeconds = 60
 
 -- Client hint timings. The first hint waits out the map title (about 3.6 s).
 FirstMatchConfig.HintStartDelay = 3.6
-FirstMatchConfig.GoalSeconds = 3.5
-FirstMatchConfig.WeaponSkipSeconds = 7
--- How long NICE! shows after a step is done, before the next hint.
-FirstMatchConfig.NiceSeconds = 0.9
--- How long YOUR TURN! stays up on the player's second turn (it also goes once they fire).
-FirstMatchConfig.YourTurnSeconds = 5
--- The tank has to drive at least this far (studs) for the drive hint to count as done.
-FirstMatchConfig.DriveDistance = 2
--- Degrees or power points the aim has to move for the aim hint to count as done.
+FirstMatchConfig.GoalSeconds = 2.5
+-- How long PERFECT! shows after a step is done, before the next hint.
+FirstMatchConfig.NiceSeconds = 0.6
+-- How long HIT! or SO CLOSE! shows once a shot has played out.
+FirstMatchConfig.ResultSeconds = 1.6
+-- When no aim can hit the bot this turn (a hill in the way), moving the aim this many degrees or power points
+-- finishes the aim hint instead.
 FirstMatchConfig.AimChange = 3
 
--- The lobby guide, step by step: open the level-up crate, equip its skin, see the level road, beat the Rookie Bot
--- again, open the victory crate, upgrade the weapon it held, open the medal bag, spend it on a crate, the daily
--- reward, then PLAY. FirstMatchService moves a player along it.
+-- The lobby guide, step by step: open the level-up crate, equip its skin, see the level road, open the victory
+-- crate, upgrade the weapon it held, beat the Rookie Bot again with it, open the medal bag, spend it on a crate,
+-- then PLAY. FirstMatchService moves a player along it.
 FirstMatchConfig.LobbyFlow = {
 	"Crate",
 	"Tanks",
 	"Levels",
-	"Rematch",
 	"WeaponCrate",
 	"Weapons",
+	"Rematch",
 	"Complete",
 	"BuyCrate",
 	"Play",
@@ -63,14 +61,15 @@ FirstMatchConfig.LobbyFlow = {
 -- Invite is no numbered step: it waits until the player is back from their first real match (this many matches
 -- played in all, the two against the Rookie Bot included).
 FirstMatchConfig.InviteAfterMatches = 3
--- The crates the guide opens, and what they hold (CrateConfig.Items). The rematch pays the victory crate, whose
--- weapon is topped up to its first upgrade so the guide can show upgrading it; finishing the training pays the
--- medal bag (the Training Chest), revealed at a fixed tier so it lands as a jackpot.
+-- The crates the guide opens, and what they hold (CrateConfig.Items). The first win pays the victory crate, whose
+-- weapon is topped up to its first upgrade so the guide can show upgrading it, and the rematch teaches firing it;
+-- winning the rematch pays the medal bag (the Training Chest), revealed at a fixed tier so it lands as a jackpot.
+-- CrateWeapon flies like a shell, so the aim ring can show a shot that hits.
 FirstMatchConfig.LevelCrate = "LevelUpCrate"
 FirstMatchConfig.VictoryCrate = "VictoryCrate"
 FirstMatchConfig.MedalBag = "MedalBag"
 FirstMatchConfig.CrateSkin = "Scrapyard"
-FirstMatchConfig.CrateWeapon = "DragonSneeze"
+FirstMatchConfig.CrateWeapon = "PopcornParty"
 -- The crate the guide has them buy with the medal bag (its 1-crate Medal pack).
 FirstMatchConfig.BuyCrate = "FreeSkin"
 -- How long a crate hint is up before the crate opens.
@@ -90,55 +89,45 @@ FirstMatchConfig.LobbyGuideMaxMatches = 4
 FirstMatchConfig.LobbyGuideDelay = 1.5
 
 FirstMatchConfig.LobbyHints = {
-	Crate = { title = "LEVEL UP REWARD!", keys = "You won a Level Up Crate. Tap it open!", pad = "You won a Level Up Crate. Press A to open it!" },
-	Tanks = { title = "NEW SKIN!", keys = "Tap TANKS to see your new skin", pad = "Press A on TANKS to see your new skin" },
-	Equip = { title = "EQUIP IT!", keys = "Tap EQUIP to put it on your tank", pad = "Press A on EQUIP to put it on your tank" },
-	Levels = { title = "LEVEL ROAD", keys = "Tap your level to see what you unlock next", pad = "Press A on your level to see what you unlock next" },
-	LevelRoad = { title = "WIN TO LEVEL UP!", keys = "Every match earns XP, and every level unlocks a reward" },
-	Rematch = {
-		title = "ROUND 2!",
-		keys = "Beat the Rookie Bot again to win a NEW WEAPON. Tap PLAY!",
-		pad = "Beat the Rookie Bot again to win a NEW WEAPON. Press A on PLAY!",
-	},
-	WeaponCrate = { title = "VICTORY!", keys = "You won a Victory Crate. Tap it open!", pad = "You won a Victory Crate. Press A to open it!" },
-	Weapons = { title = "NEW WEAPON!", keys = "Tap WEAPONS to see Dragon Sneeze", pad = "Press A on WEAPONS to see Dragon Sneeze" },
-	Upgrade = {
-		title = "UPGRADE IT!",
-		keys = "Its weapon XP is full. Tap UPGRADE to make it stronger",
-		pad = "Its weapon XP is full. Press A on UPGRADE to make it stronger",
-	},
-	Complete = { title = "TRAINING COMPLETE!", keys = "You're ready for real battles. Here's your prize!" },
-	Shop = { title = "SPEND YOUR MEDALS", keys = "Tap CRATES to open the shop", pad = "Press A on CRATES to open the shop" },
-	Buy = { title = "BUY A SKIN CRATE!", keys = "Tap 500 to buy one with your medals", pad = "Press A on 500 to buy one with your medals" },
-	Play = { title = "READY TO BATTLE?", keys = "Tap PLAY to find a real match", pad = "Press A on PLAY to find a real match" },
-	Invite = {
-		title = "PLAY WITH FRIENDS!",
-		keys = "Tap INVITE to bring a friend into your party",
-		pad = "Press A on INVITE to bring a friend into your party",
-	},
-	InviteParty = { title = "INVITE A FRIEND", keys = "Friends in your party queue together, and team up in 2v2" },
+	Crate = { title = "LEVEL UP!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
+	Tanks = { title = "NEW SKIN!", keys = "Click TANKS", touch = "Tap TANKS", pad = "Press A on TANKS" },
+	Equip = { title = "EQUIP IT!", keys = "Click EQUIP", touch = "Tap EQUIP", pad = "Press A on EQUIP" },
+	Levels = { title = "LEVEL ROAD", keys = "Click your level", touch = "Tap your level", pad = "Press A on your level" },
+	LevelRoad = { title = "EVERY LEVEL = A REWARD", keys = "Close it to carry on", pad = "Press B to carry on" },
+	Rematch = { title = "TRY IT OUT!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
+	WeaponCrate = { title = "VICTORY!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
+	Weapons = { title = "NEW WEAPON!", keys = "Click WEAPONS", touch = "Tap WEAPONS", pad = "Press A on WEAPONS" },
+	Upgrade = { title = "UPGRADE IT!", keys = "Click UPGRADE", touch = "Tap UPGRADE", pad = "Press A on UPGRADE" },
+	Complete = { title = "TRAINING DONE!", keys = "Here's your prize" },
+	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
+	Buy = { title = "GET A SKIN!", keys = "Click 50", touch = "Tap 50", pad = "Press A on 50" },
+	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
+	Invite = { title = "PLAY WITH FRIENDS!", keys = "Click INVITE", touch = "Tap INVITE", pad = "Press A on INVITE" },
+	InviteParty = { title = "INVITE A FRIEND", keys = "Close it to carry on", pad = "Press B to carry on" },
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
 
 FirstMatchConfig.Hints = {
-	Goal = { title = "BEAT THE ROOKIE BOT!", keys = "Take turns shooting. Last tank standing wins" },
-	Rematch = { title = "WIN A NEW WEAPON!", keys = "Beat the Rookie Bot one more time" },
-	Drive = { title = "DRIVE", keys = "Hold A or D to move", touch = "Hold the arrows to move", pad = "Push the left stick to move" },
+	Goal = { title = "BEAT THE BOT!", keys = "Last tank standing wins" },
+	Rematch = { title = "NEW WEAPON!", keys = "Popcorn Party: 5 shots at once" },
+	Move = { title = "DRIVE!", keys = "Hold an arrow or A / D", touch = "Hold an arrow", pad = "Left stick" },
+	Pick = { title = "PICK POPCORN PARTY", keys = "Click it, or Q / E", touch = "Tap it", pad = "LB / RB" },
 	Aim = {
-		title = "AIM",
-		keys = "Drag anywhere. The dots show your shot, pull farther for more power",
-		pad = "Right stick: left and right turns the barrel, up and down sets the power",
+		title = "AIM AT THE RING",
+		keys = "Click the ring, or arrow keys",
+		touch = "Tap arrows to {power} · {angle}°",
+		pad = "Right stick to the ring",
 	},
-	Weapon = {
-		title = "PICK A WEAPON",
-		keys = "Choose one below, or press Q / E",
-		touch = "Tap one below",
-		pad = "Press LB / RB to switch, or Y to see them all",
+	Fire = { title = "FIRE!", keys = "Click FIRE or Space", touch = "Tap FIRE", pad = "Press A" },
+	Nice = { title = "PERFECT!", keys = "" },
+	Hit = { title = "HIT!", keys = "" },
+	Miss = { title = "SO CLOSE!", keys = "Wind changes every turn" },
+	YourTurn = {
+		title = "YOUR TURN",
+		keys = "Aim at the ring, then Space",
+		touch = "{power} · {angle}°, then FIRE",
+		pad = "Aim at the ring, then A",
 	},
-	Fire = { title = "FIRE!", keys = "Press FIRE or Space", touch = "Tap FIRE", pad = "Press A to fire" },
-	Nice = { title = "NICE!", keys = "" },
-	BotTurn = { title = "ROOKIE BOT'S TURN", keys = "Watch where its shot lands. Wind bends every shot!" },
-	YourTurn = { title = "YOUR TURN!", keys = "Aim, pick a weapon and fire. Beat the bot!" },
 } :: { [string]: Hint }
 
 return FirstMatchConfig

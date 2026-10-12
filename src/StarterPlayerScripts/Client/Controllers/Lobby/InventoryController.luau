@@ -25,6 +25,7 @@ local GUI_NAME = "LobbyInventory"
 local ROOT_NAME = "Inventory"
 local PICK_CARD_ID = "PickCard"
 local LOADING = "LOADING..."
+local CHIP_MIN_TEXT = 9
 local EMPTY_ITEMS = "NOTHING HERE YET - CLAIM DAILY AND PLAYTIME REWARDS!"
 local SOON_TEXT = "COMING SOON"
 local SOON_BLURB = "Contents coming soon"
@@ -303,6 +304,16 @@ local function bind(): boolean
 	keysText = if keys then CardKit.Text(keys, "text") else nil
 	boostChip = if boost and boost:IsA("GuiObject") then boost else nil
 	boostText = if boost then CardKit.Text(boost, "text") else nil
+	-- The chips grow sideways to fit their text, so it cannot be TextScaled; it follows the chip's height instead.
+	for _, label in { keysText, boostText } :: { TextLabel? } do
+		if label then
+			local function fit()
+				label.TextSize = math.max(CHIP_MIN_TEXT, math.floor(label.AbsoluteSize.Y))
+			end
+			janitor:Add(label:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit), "Disconnect")
+			fit()
+		end
+	end
 	emptyText = CardKit.Text(background, "empty_text")
 	local detailsFrame = background:FindFirstChild("details")
 	details = if detailsFrame and detailsFrame:IsA("GuiObject") then detailsFrame else nil

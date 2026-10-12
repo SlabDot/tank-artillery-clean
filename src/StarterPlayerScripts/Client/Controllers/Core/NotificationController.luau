@@ -5,6 +5,7 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 
 require(ReplicatedStorage.Shared.PacketSync)
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
@@ -30,6 +31,10 @@ local MIN_GAP_SECONDS = 0.8
 local MAX_QUEUED = 3
 -- Errors and warnings answer something the player just did, so they show at once, even mid-match.
 local URGENT_KINDS: { [string]: boolean } = { error = true, warn = true }
+-- A reward reveal (RewardRevealController's focus key) or a lobby guide hint has the player's attention; other
+-- toasts wait for it rather than piling on top.
+local REVEAL_FOCUS = "RewardReveal"
+local BUSY_POLL_SECONDS = 0.25
 local ENTER_FROM = 0.7
 local ENTER_FADE_SECONDS = 0.15
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
@@ -191,6 +196,11 @@ local function present(text: string, kind: string?, bottom: boolean?)
 	holdThenDismiss(toast, toasts)
 end
 
+local function busy(): boolean
+	local guide = Loader.LobbyGuideController
+	return UiFocus.Holds(REVEAL_FOCUS) or (guide ~= nil and guide:IsShowing())
+end
+
 local function pump()
 	if pumping then
 		return
@@ -198,6 +208,10 @@ local function pump()
 	pumping = true
 	task.spawn(function()
 		while #queue > 0 and not holding do
+			if busy() then
+				task.wait(BUSY_POLL_SECONDS)
+				continue
+			end
 			local wait = MIN_GAP_SECONDS - (os.clock() - lastShownAt)
 			if wait > 0 then
 				task.wait(wait)

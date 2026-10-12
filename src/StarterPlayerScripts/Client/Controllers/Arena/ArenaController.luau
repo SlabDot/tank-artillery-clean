@@ -245,6 +245,9 @@ local function animateShot(data: { [string]: any })
 	context.shotActive = true
 	context.waitingForShot = false
 	context.shotId += 1
+	if context.turn and context.turn.userId == data.userId then
+		context.turnSpent = true
+	end
 	local shooter = context.tanks[data.userId]
 	if shooter then
 		shooter.recoilAt = os.clock()
@@ -297,6 +300,7 @@ local function onTurn(data: any)
 	end
 	context.shotActive = false
 	context.waitingForShot = false
+	context.turnSpent = false
 	context.turn = {
 		userId = data.userId,
 		timer = { startedAt = data.startedAt, duration = data.duration },

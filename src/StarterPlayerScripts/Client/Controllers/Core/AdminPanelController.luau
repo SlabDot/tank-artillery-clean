@@ -1,4 +1,5 @@
 --!strict
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -56,6 +57,15 @@ local ITEMS = {
 	{ kind = "cmd", text = "🎉  Fill My Party",     cmd = "/party fill",   color = BLUE },
 	{ kind = "cmd", text = "📨  Get An Invite",     cmd = "/party invite", color = BLUE },
 	{ kind = "cmd", text = "🧹  Clear Simulated",   cmd = "/party clear",  color = BLUE },
+
+	{ kind = "header", text = "LOOT BOXES (POLICY)" },
+	{ kind = "cmd", text = "🎁  Crates ON (allowed)",     cmd = "/lootbox on",   color = GREEN },
+	{ kind = "cmd", text = "🚫  Crates OFF (restricted)", cmd = "/lootbox off",  color = RED },
+	{ kind = "cmd", text = "🌐  Crates AUTO (policy)",    cmd = "/lootbox auto", color = BLUE },
+
+	{ kind = "header", text = "WIN STREAK" },
+	{ kind = "cmd", text = "🔥  Lose A 7 Streak",      cmd = "/streaklost 7",       color = ORANGE },
+	{ kind = "cmd", text = "♻  Lose + Reset Prices",   cmd = "/streaklost 7 reset", color = ORANGE },
 
 	{ kind = "header", text = "DAILY REWARDS" },
 	{ kind = "cmd", text = "⏩  Skip Daily Cooldown", cmd = "/skipdaily",  color = ORANGE },
@@ -116,6 +126,16 @@ local function build(playerGui: Instance)
 	fs.Color = Color3.fromRGB(70, 80, 110)
 	fs.Thickness = 1.5
 	fs.Parent = frame
+
+	-- The toggle sits in Roblox's top bar, just right of its menu buttons, so it never covers a panel's title.
+	local function dock()
+		local bar = GuiService.TopbarInset
+		local top = bar.Min.Y + math.max(0, (bar.Height - toggle.Size.Y.Offset) / 2)
+		toggle.Position = UDim2.fromOffset(bar.Min.X + 8, top)
+		frame.Position = UDim2.fromOffset(bar.Min.X + 8, bar.Max.Y + 6)
+	end
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(dock)
+	dock()
 
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.new(1, -16, 0, 28)
@@ -193,6 +213,14 @@ local function build(playerGui: Instance)
 		toggle.Text = open and "🛠 CLOSE" or "🛠 ADMIN"
 	end
 	toggle.Activated:Connect(function() setOpen(not frame.Visible) end)
+
+	-- No button on screen: it crowded the top bar. RightShift opens the panel; chat commands work everywhere.
+	toggle.Visible = false
+	player:GetAttributeChangedSignal("InMatch"):Connect(function()
+		if player:GetAttribute("InMatch") == true then
+			setOpen(false)
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input, gpe)
 		if gpe then return end

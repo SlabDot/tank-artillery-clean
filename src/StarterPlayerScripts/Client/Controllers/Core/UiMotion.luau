@@ -119,6 +119,14 @@ local function homeOf(target: GuiObject): UDim2
 	return home :: UDim2
 end
 
+-- Moves a sliding part to a new resting place, which its slides then come from and return to.
+function UiMotion.Rehome(target: GuiObject, position: UDim2)
+	if homes[target] ~= position then
+		homes[target] = position
+		target.Position = position
+	end
+end
+
 -- Full-screen panels open by sliding each part in from its own edge; scaling the whole screen would pull its edges in.
 function UiMotion.SlideIn(frame: GuiObject, slides: { Slide })
 	screens[frame] = (screens[frame] or 0) + 1

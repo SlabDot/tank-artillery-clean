@@ -122,7 +122,7 @@ Packet("DraftTakeAll", Packet.Any) -- client -> server {}
 Packet("StartPractice", Packet.Any) -- client -> server { kind = "Solo" | "Bot" }
 Packet("RequestPartyState", Packet.Any) -- client -> server {}
 Packet("FieldState", Packet.Any) -- server -> all { round, objects = { { id, kind, x, y, x2?, y2?, dirX?, dirY?, roundsLeft } } }
-Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt }
+Packet("StreakSaveOffer", Packet.Any) -- server -> client { streak, expiresAt, medals, robux, step, steps } or { closed = true }
 Packet("PartyManage", Packet.Any) -- client -> server { action = "kick" | "promote" | "cancel", userId }
 Packet("RequestWeaponPreview", Packet.Any) -- client -> server { weaponId }
 Packet("WeaponPreview", Packet.Any) -- server -> client { weaponId, level, shooterId, targetId, heights, tanks, shot, events = { { at, blast? , tanks? } }, duration } or { weaponId, failed }
@@ -131,5 +131,14 @@ Packet("MatchWaiting", Packet.Any) -- server -> client (match servers) { phase =
 Packet("StarterClaimed", Packet.Any) -- client -> server {} (the starter rolls were claimed; the first match's first turn waits for it)
 Packet("TutorialStep", Packet.Any) -- client -> server { step = "Drive" | "Aim" | "Weapon" | "Tanks" | "Weapons" | "Daily" } (a first-match hint or lobby guide step was done, for the onboarding funnel)
 Packet("FunnelStep", Packet.Any) -- client -> server { funnel, step } (a panel opened or a reward claimed; only FunnelConfig's client steps count)
+Packet("ClaimLevelReward", Packet.Any) -- client -> server { level } (claim one reached level's reward from the Level Rewards panel)
+Packet("ClaimAllLevelRewards", Packet.Any) -- client -> server {} (claim every reached, unclaimed level reward)
+Packet("BuyWithMedals", Packet.Any) -- client -> server { kind = "Weapon"|"Explosion"|"Skin", id } (buy a crate drop outright; crate-free accounts only)
+Packet("BuyWithMedalsResult", Packet.Any) -- server -> client { ok, kind, id, reason? }
+Packet("RestoreStreakWithMedals", Packet.Any) -- client -> server {} (restore the lost win streak at today's Medal price)
+Packet("ClaimVipReward", Packet.Any) -- client -> server { level } (claim one reached level's VIP track reward; VIP owners only)
+Packet("ClaimAllVipRewards", Packet.Any) -- client -> server {} (claim every reached, unclaimed VIP track reward)
+Packet("PromptSubscription", Packet.Any) -- client -> server {} (open Roblox's purchase prompt for the Tank Club subscription)
+Packet("AdminPreview", Packet.Any) -- server -> client { kind } (an admin command's visual preview, e.g. "perfect")
 
 return {}

@@ -228,6 +228,12 @@ function ShopService:Start()
 	PlayerProfile.OnLoaded(function(player)
 		RandomItemPolicy.IsAllowed(player)
 	end)
+	-- An admin flipping /lootbox swaps the shop between its crate and crate-free versions at once.
+	RandomItemPolicy.Changed:Connect(function(player: Player)
+		if player.Parent and player:GetAttribute("DataLoaded") == true then
+			self:SendSnapshot(player)
+		end
+	end)
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastAction[player] = nil

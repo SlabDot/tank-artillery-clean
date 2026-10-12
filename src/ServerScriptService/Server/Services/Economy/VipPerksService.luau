@@ -18,11 +18,13 @@ local function ownsVip(player: Player): boolean
 		local ok, owns = pcall(function()
 			return MonetizationService:OwnsGamepass(player, VIP_KEY)
 		end)
-		if ok and owns ~= nil then
-			return owns == true
+		if ok and owns == true then
+			return true
 		end
 	end
 
+	-- MonetizationService answers false until its own Marketplace check finishes, which is after this runs on join,
+	-- so the saved pass (only ever written true) has to count too.
 	DataManager = DataManager or Loader.DataManager
 	if DataManager then
 		local passes = DataManager:GetValue(player, "GamePasses")

@@ -9,6 +9,7 @@ local Format = require(ReplicatedStorage.Shared.Util.Format)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
+local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
@@ -19,7 +20,8 @@ local PANEL_NAME = "TimeRewards"
 local GUI_NAME = "LobbyTimeRewards"
 local ROOT_NAME = "Time_Rewards"
 local CLAIM_POP = 1.15
-local CLAIMED_TINT = Color3.fromRGB(120, 120, 130)
+-- Claimed cards keep their colour, darkened like an owned shop card.
+local CLAIMED_SHADE = 0.55
 local CLAIMED_ICON_FADE = 0.5
 -- The time tab is the card colour this much darker.
 local TIME_TAB_SHADE = 0.55
@@ -28,8 +30,11 @@ local LOCKED_SLATE = Color3.fromRGB(50, 52, 62)
 local LOCKED_SHADE = 0.6
 local LOCKED_ICON_TINT = Color3.fromRGB(90, 90, 90)
 local LOCKED_TEXT_FADE = 0.3
-local COUNTDOWN_COLOR = Color3.fromRGB(255, 214, 64)
+local CLAIM_COLOR = Color3.fromRGB(29, 255, 93)
+local DISABLED_COLOR = Color3.fromRGB(90, 96, 112)
+local CLAIM_TEXT = "CLAIM"
 local CLAIMED_TEXT = "CLAIMED"
+local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
 local DONE_TEXT = "ALL GIFTS CLAIMED!"
 local NEXT_TEXT = 'NEXT GIFT IN <font color="#FFD640">%s</font>'
@@ -44,16 +49,21 @@ type Gift = {
 	root: GuiObject,
 	tint: Color3,
 	button: GuiButton?,
-	buttonText: GuiObject?,
+	buttonText: TextLabel?,
+	buttonShadow: TextLabel?,
+	hit: GuiButton?,
+	glow: GuiObject?,
+	timer: TextLabel?,
+	timerShadow: TextLabel?,
 	timeTab: ImageLabel?,
 	timeText: TextLabel?,
-	timeColor: Color3,
 	icon: ImageLabel?,
 	badge: GuiObject?,
 	rewardText: TextLabel?,
+	rewardShadow: TextLabel?,
 	done: GuiObject?,
 	lock: GuiObject?,
-	breathing: boolean,
+	breaths: { Tween },
 }
 
 local GiftsController = {}
@@ -75,6 +85,19 @@ end
 local function secondsLeft(): number
 	local left = if status then tonumber(status.secondsLeft) or 0 else 0
 	return math.max(0, left - (os.clock() - statusAt))
+end
+
+local function countdown(seconds: number): string
+	return if seconds >= HOUR then Format.ClockLong(seconds) else Format.Clock(seconds)
+end
+
+local function setText(label: TextLabel?, shadow: TextLabel?, text: string, visible: boolean)
+	for _, item in { label, shadow } do
+		if item then
+			item.Text = text
+			item.Visible = visible
+		end
+	end
 end
 
 local function waitText(minutes: number): string
@@ -101,11 +124,35 @@ end
 
 local function giftTint(gift: Gift, state: GiftState): Color3
 	if state == "Claimed" then
-		return CLAIMED_TINT
+		return gift.tint:Lerp(Color3.new(0, 0, 0), CLAIMED_SHADE)
 	elseif state == "Locked" then
 		return gift.tint:Lerp(LOCKED_SLATE, LOCKED_SHADE)
 	end
 	return gift.tint
+end
+
+-- The label and its shadow swell together while the gift is ready; the button's own scale belongs to the press.
+local function breathe(gift: Gift, on: boolean)
+	if on == (#gift.breaths > 0) then
+		return
+	end
+	for _, tween in gift.breaths do
+		tween:Cancel()
+	end
+	table.clear(gift.breaths)
+	for _, label in { gift.buttonText, gift.buttonShadow } do
+		if not label then
+			continue
+		end
+		if on then
+			table.insert(gift.breaths, UiMotion.Breathe(label))
+		else
+			local scale = label:FindFirstChildOfClass("UIScale")
+			if scale then
+				scale.Scale = 1
+			end
+		end
+	end
 end
 
 local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftState)
@@ -118,12 +165,10 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.timeTab then
 		gift.timeTab.ImageColor3 = tint:Lerp(Color3.new(0, 0, 0), TIME_TAB_SHADE)
 	end
-	local timeText = gift.timeText
-	if timeText then
-		local counting = state == "Counting"
-		timeText.Text = if counting then Format.Clock(secondsLeft()) else waitText(reward.minutes)
-		timeText.TextColor3 = if counting then COUNTDOWN_COLOR else gift.timeColor
+	if gift.timeText then
+		gift.timeText.Text = waitText(reward.minutes)
 	end
+	setText(gift.timer, gift.timerShadow, countdown(secondsLeft()), state == "Counting")
 	local icon = gift.icon
 	local key = artKey(reward)
 	local art = icon and key and icon:GetAttribute(key)
@@ -137,10 +182,14 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.badge then
 		gift.badge.Visible = key == BOOST_KIND and not claimed
 	end
-	if gift.rewardText then
-		gift.rewardText.Visible = not ready
-		gift.rewardText.Text = if claimed then CLAIMED_TEXT else string.upper(reward.text)
-		gift.rewardText.TextTransparency = if locked then LOCKED_TEXT_FADE else 0
+	setText(gift.rewardText, gift.rewardShadow, string.upper(reward.text), true)
+	for _, label in { gift.rewardText, gift.rewardShadow } do
+		if label then
+			label.TextTransparency = if locked then LOCKED_TEXT_FADE else 0
+		end
+	end
+	if gift.glow then
+		gift.glow.Visible = ready
 	end
 	if gift.done then
 		gift.done.Visible = claimed
@@ -148,14 +197,19 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.lock then
 		gift.lock.Visible = locked
 	end
+	if gift.hit then
+		gift.hit.Visible = ready
+	end
 	local button = gift.button
 	if button then
-		button.Visible = ready
-		-- The label pulses, not the button: the button's own scale belongs to the hover and press feedback.
-		if ready and gift.buttonText and not gift.breathing then
-			gift.breathing = true
-			UiMotion.Breathe(gift.buttonText)
+		button.Visible = ready or claimed
+		button.Interactable = ready
+		button.Selectable = ready
+		if button:IsA("ImageButton") then
+			button.ImageColor3 = if ready then CLAIM_COLOR else DISABLED_COLOR
 		end
+		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT else CLAIMED_TEXT, true)
+		breathe(gift, ready)
 	end
 end
 
@@ -179,7 +233,7 @@ local function paint()
 		paintGift(gift, reward, state)
 	end
 	if nextText then
-		nextText.Text = if completed then DONE_TEXT elseif ready then READY_TEXT else string.format(NEXT_TEXT, Format.Clock(left))
+		nextText.Text = if completed then DONE_TEXT elseif ready then READY_TEXT else string.format(NEXT_TEXT, countdown(left))
 	end
 	if data and not completed and left <= 0 and data.canClaim ~= true and not asked then
 		asked = true
@@ -191,6 +245,20 @@ end
 function GiftsController:IsReady(): boolean
 	local data = status
 	return data ~= nil and data.completed ~= true and (data.canClaim == true or secondsLeft() <= 0)
+end
+
+-- Opens scrolled to the row holding the gift being earned, so it is never below the fold.
+local function showCurrent(list: ScrollingFrame)
+	local data = status
+	local gift = gifts[if data then tonumber(data.index) or 1 else 1]
+	local row = gift and gift.root.Parent
+	if not row or not row:IsA("GuiObject") then
+		return
+	end
+	local top = row.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y
+	local bottom = top + row.AbsoluteSize.Y - list.AbsoluteWindowSize.Y
+	local y = list.CanvasPosition.Y
+	list.CanvasPosition = Vector2.new(0, math.max(0, math.clamp(y, bottom, math.max(bottom, top))))
 end
 
 local function open()
@@ -206,6 +274,7 @@ local function open()
 		for _, row in list:GetChildren() do
 			UiMotion.StaggerChildren(row)
 		end
+		task.defer(showCurrent, list)
 	end
 end
 
@@ -215,38 +284,62 @@ local function close()
 	end
 end
 
+-- The rows are sized by width, which automatic canvas sizing ignores, so the canvas follows the layout.
+local function fitCanvas(list: ScrollingFrame?)
+	local layout = list and list:FindFirstChildOfClass("UIListLayout")
+	if not list or not layout then
+		return
+	end
+	local padding = list:FindFirstChildOfClass("UIPadding")
+	local function fit()
+		local edges = if padding then padding.PaddingTop.Offset + padding.PaddingBottom.Offset else 0
+		list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + edges)
+	end
+	janitor:Add(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit), "Disconnect")
+	fit()
+end
+
 local function bindGift(background: Instance, index: number): Gift?
 	local card = background:FindFirstChild(`gift_{index}`, true)
 	if not card or not card:IsA("GuiObject") then
 		return nil
 	end
 	local button: GuiButton? = child(card, "claim_button", "GuiButton")
+	local hit: GuiButton? = child(card, "hit_button", "GuiButton")
 	local timeTab: ImageLabel? = child(card, "time_label", "ImageLabel")
-	local timeText: TextLabel? = child(timeTab, "time_text", "TextLabel")
 	local cardColor = card:GetAttribute("CardColor")
 	local authored = if card:IsA("ImageLabel") then card.ImageColor3 else Color3.new(1, 1, 1)
 	local gift: Gift = {
 		root = card,
 		tint = if typeof(cardColor) == "Color3" then cardColor else authored,
 		button = button,
-		buttonText = child(button, "button_text", "GuiObject"),
+		buttonText = child(button, "button_text", "TextLabel"),
+		buttonShadow = child(button, "button_text_shadow", "TextLabel"),
+		hit = hit,
+		glow = child(card, "card_glow", "GuiObject"),
+		timer = child(card, "timer_text", "TextLabel"),
+		timerShadow = child(card, "timer_text_shadow", "TextLabel"),
 		timeTab = timeTab,
-		timeText = timeText,
-		timeColor = if timeText then timeText.TextColor3 else Color3.new(1, 1, 1),
+		timeText = child(timeTab, "time_text", "TextLabel"),
 		icon = child(card, "reward_icon", "ImageLabel"),
 		badge = child(card, "boost_badge", "GuiObject"),
 		rewardText = child(card, "reward_text", "TextLabel"),
+		rewardShadow = child(card, "reward_text_shadow", "TextLabel"),
 		done = child(card, "done_icon", "GuiObject"),
 		lock = child(card, "lock_icon", "GuiObject"),
-		breathing = false,
+		breaths = {},
 	}
-	if button then
-		janitor:Add(button.Activated:Connect(function()
-			local data = status
-			if data and tonumber(data.index) == index and (data.canClaim == true or secondsLeft() <= 0) then
-				ClaimPlaytimeReward:Fire({})
-			end
-		end), "Disconnect")
+	local function claim()
+		local data = status
+		if data and tonumber(data.index) == index and (data.canClaim == true or secondsLeft() <= 0) then
+			ClaimPlaytimeReward:Fire({})
+			RewardFly.Claimed(card)
+		end
+	end
+	for _, target in { button, hit } do
+		if target then
+			janitor:Add(target.Activated:Connect(claim), "Disconnect")
+		end
 	end
 	return gift
 end
@@ -262,6 +355,7 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	scroll = child(background, "ScrollingFrame", "ScrollingFrame")
+	fitCanvas(scroll)
 	nextText = child(background, "next_text", "TextLabel")
 	for index = 1, #RewardsConfig.Playtime do
 		local gift = bindGift(background, index)

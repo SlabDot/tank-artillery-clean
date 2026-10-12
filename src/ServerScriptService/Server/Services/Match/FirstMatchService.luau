@@ -26,7 +26,6 @@ local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
 local ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_GAP = 10
 local HINT_STEPS: { [string]: number } = {
-	Drive = Funnel.HintDrive,
 	Aim = Funnel.HintAim,
 	Weapon = Funnel.HintWeapon,
 }
@@ -35,9 +34,9 @@ local GUIDE_STEPS: { [string]: number } = {
 	Crate = Funnel.GuideCrate,
 	Tanks = Funnel.GuideTanks,
 	Levels = Funnel.GuideLevels,
-	Rematch = Funnel.RematchWon,
 	WeaponCrate = Funnel.GuideWeaponCrate,
 	Weapons = Funnel.GuideWeapons,
+	Rematch = Funnel.RematchWon,
 	Complete = Funnel.TrainingComplete,
 	BuyCrate = Funnel.GuideBuyCrate,
 	Play = Funnel.QueueEntered,
@@ -48,8 +47,6 @@ local GUIDE_CRATES: { [string]: string } = {
 	WeaponCrate = FirstMatchConfig.VictoryCrate,
 	Complete = FirstMatchConfig.MedalBag,
 }
--- What the rematch win pays, for the guide to open.
-local REMATCH_PRIZES = { FirstMatchConfig.VictoryCrate }
 
 local FirstMatchService = {}
 
@@ -60,6 +57,8 @@ local guideAt: { [Player]: number } = {}
 local lastRematch: { [Player]: number } = {}
 -- Set while a reported guide step is being carried out, which can yield before the step moves on.
 local finishing: { [Player]: boolean } = {}
+-- The step a client reports to skip the rest of the tutorial.
+local SKIP_STEP = "Skip"
 -- Guide changes held until their match closes, so no guide step (or its crate reveal) starts on the result screen.
 local afterMatch: { [number]: { () -> () } } = {}
 
@@ -146,6 +145,13 @@ local function refreshGuide(player: Player)
 	setGuideIndex(player, nextApplicable(player, index))
 end
 
+-- Ends the tutorial for good: progress moves past the guide's last step, so no server shows it again.
+local function skipGuide(player: Player)
+	funnel(player, GUIDE_STEPS[FirstMatchConfig.LobbyFlow[#FirstMatchConfig.LobbyFlow]])
+	guideAt[player] = #FirstMatchConfig.LobbyFlow + 1
+	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
+end
+
 local function advanceGuide(player: Player)
 	local index = (guideAt[player] or 1) + 1
 	if not forced() then
@@ -198,7 +204,10 @@ local function finishGuideStep(player: Player, step: string)
 		rematch(player)
 		return
 	end
-	if step == "Complete" and Loader.AnalyticsService:GetOnboardingStep(player) < Funnel.TrainingComplete then
+	local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+	if step == "WeaponCrate" and reached < Funnel.GuideWeaponCrate then
+		Loader.InventoryService:AddItem(player, FirstMatchConfig.VictoryCrate, 1)
+	elseif step == "Complete" and reached < Funnel.TrainingComplete then
 		Loader.InventoryService:AddItem(player, FirstMatchConfig.MedalBag, 1)
 	end
 	local crate = GUIDE_CRATES[step]
@@ -215,6 +224,16 @@ end
 local function cameBackWithRequest(player: Player): boolean
 	local data: any = player:GetJoinData().TeleportData
 	return type(data) == "table" and type(data.again) == "table"
+end
+
+-- True once the lobby guide has given `player` the victory weapon, so a first match is the rematch that teaches it.
+function FirstMatchService:IsRematch(player: Player): boolean
+	return Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.GuideWeapons
+end
+
+-- The weapon a player's hand must hold in their rematch, so its hint has something to pick; nil anywhere else.
+function FirstMatchService:FeaturedWeapon(player: Player): string?
+	return if inFirstMatch(player) and self:IsRematch(player) then FirstMatchConfig.CrateWeapon else nil
 end
 
 -- True when `player`'s starter rolls play in the first match rather than as soon as their profile loads.
@@ -307,13 +326,8 @@ local function whenClosed(matchId: number, callback: () -> ())
 	table.insert(list, callback)
 end
 
--- A win in the rematch pays the prizes the lobby guide opens next, once they are back in the lobby.
+-- A win in the rematch moves the lobby guide on to TRAINING COMPLETE!, once they are back in the lobby.
 local function onRematchWon(player: Player, matchId: number)
-	if forced() or Loader.AnalyticsService:GetOnboardingStep(player) < Funnel.RematchWon then
-		for _, itemId in REMATCH_PRIZES do
-			Loader.InventoryService:AddItem(player, itemId, 1)
-		end
-	end
 	funnel(player, Funnel.RematchWon)
 	whenClosed(matchId, function()
 		if player.Parent and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == "Rematch" then
@@ -336,7 +350,7 @@ local function onRealRoundEnded(matchId: number)
 	end
 end
 
-local function onRoundEnded(matchId: number, _outcome: GameEvents.RoundOutcome, winner: Player?)
+local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, winner: Player?)
 	if Loader.RoundService:PracticeKind(matchId) ~= "First" then
 		onRealRoundEnded(matchId)
 		return
@@ -352,6 +366,10 @@ local function onRoundEnded(matchId: number, _outcome: GameEvents.RoundOutcome, 
 			if winner == player then
 				onRematchWon(player, matchId)
 			end
+			continue
+		end
+		-- Quitting the first match is not finishing it: no guide follows, and they are sent to it again next join.
+		if outcome == "Abandoned" then
 			continue
 		end
 		funnel(player, Funnel.MatchFinished)
@@ -378,6 +396,10 @@ function FirstMatchService:Start()
 		if type(name) ~= "string" then
 			return
 		end
+		if name == SKIP_STEP then
+			skipGuide(player)
+			return
+		end
 		local hint = HINT_STEPS[name]
 		if hint and inFirstMatch(player) then
 			funnel(player, hint)
@@ -400,7 +422,7 @@ function FirstMatchService:Start()
 			return
 		end
 		for _, player in players do
-			local rematchRound = Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.GuideLevels
+			local rematchRound = FirstMatchService:IsRematch(player)
 			player:SetAttribute(ROUND_ATTRIBUTE, if rematchRound then 2 else 1)
 			funnel(player, if rematchRound then Funnel.RematchStarted else Funnel.MatchStarted)
 		end

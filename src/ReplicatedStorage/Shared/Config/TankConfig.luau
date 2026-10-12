@@ -6,7 +6,7 @@ TankConfig.MaxHealth = 100
 -- Soaks damage before health does and never regenerates during a match.
 TankConfig.MaxArmor = 50
 -- Every tank's size, drawn and hit alike: the body, hit radius, barrel and turret pivot below all grow with it.
-TankConfig.Scale = 1.5
+TankConfig.Scale = 1.75
 TankConfig.HitRadius = 4 * TankConfig.Scale
 TankConfig.BodySize = Vector3.new(8, 3, 5) * TankConfig.Scale
 TankConfig.BarrelLength = 6 * TankConfig.Scale

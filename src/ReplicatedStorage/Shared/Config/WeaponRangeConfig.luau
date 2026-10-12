@@ -75,6 +75,8 @@ WeaponRangeConfig.RestAngle = 12
 WeaponRangeConfig.GlideSeconds = 1.1
 WeaponRangeConfig.AimSeconds = 0.7
 WeaponRangeConfig.HoldSeconds = 1.6
+-- Extra hold in the Explosions tab, on the wrecked dummy, so the whole explosion style plays out before the reset.
+WeaponRangeConfig.ExplosionHoldSeconds = 2.5
 -- After each reset the tanks idle this long before the next shot, blast or emote, so the loop never feels like spam.
 WeaponRangeConfig.RestSeconds = 4
 WeaponRangeConfig.FadeSeconds = 0.45
@@ -91,6 +93,8 @@ WeaponRangeConfig.FitPadding = 8
 -- the whole shot.
 WeaponRangeConfig.FrameMaxHeight = 42
 WeaponRangeConfig.FitMargin = 1.15
+-- Share of the range window, from its bottom, left to the ground under the shot; the rest is sky for the shot.
+WeaponRangeConfig.GroundShare = 0.2
 -- The part of the screen the panels leave clear while the range shows (fractions of the screen from its left and top
 -- edges); the shot is framed into it.
 WeaponRangeConfig.ClearRegion = { Left = 0.31, Right = 0.97, Top = 0.1, Bottom = 0.68 }

@@ -90,12 +90,12 @@ local function pickNamed(...: string): (GuiObject) -> GuiObject?
 	end
 end
 
--- The crate reveal: CLAIM once it is up, the wheel's hub, the face-down cards; nothing while it waits for a tap
--- (A then opens the crate or skips ahead through RewardRevealController).
+-- The crate reveal: the wheel's hub, the face-down cards; nothing while it waits for a tap (A then opens the crate,
+-- skips ahead or collects through RewardRevealController).
 local function revealPick(root: GuiObject): GuiObject?
-	local claim = named(root, "claim_button")
-	if claim then
-		return claim
+	local collect = root:FindFirstChild("collect_text", true)
+	if collect and collect:IsA("GuiObject") and shown(collect) then
+		return nil
 	end
 	local wheel = root:FindFirstChild("wheel", true)
 	if wheel and wheel:IsA("GuiObject") and shown(wheel) then
@@ -312,7 +312,10 @@ function GamepadController:Start()
 	local highlight = StarterGui:FindFirstChild(HIGHLIGHT_GUI)
 	local template = highlight and highlight:FindFirstChild(HIGHLIGHT_NAME)
 	if template and template:IsA("GuiObject") then
-		player:WaitForChild("PlayerGui").SelectionImageObject = template:Clone()
+		-- The authored template stays hidden, or it rings the whole screen; only the selection's copy shows.
+		local ring = template:Clone()
+		ring.Visible = true
+		player:WaitForChild("PlayerGui").SelectionImageObject = ring
 	end
 	ContextActionService:BindActionAtPriority(BACK_ACTION, onBack, false, BACK_PRIORITY, Enum.KeyCode.ButtonB)
 	InputMode.Changed:Connect(function(mode: InputMode.Mode)

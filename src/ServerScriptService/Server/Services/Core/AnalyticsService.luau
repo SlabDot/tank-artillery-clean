@@ -30,7 +30,10 @@ local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
 -- whose numbers mean other steps now: such a player is past onboarding if they have played, else starts over.
-local STORED_BASE = 2000
+-- The numbering just before this one (base 2000) still maps step for step, through PREVIOUS_STEPS.
+local STORED_BASE = 3000
+local PREVIOUS_BASE = 2000
+local PREVIOUS_STEPS = { 1, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 11, 11, 12, 16, 17, 18, 19, 20 }
 -- Progression paths: how long players take to clear each account level and each rank.
 local LEVEL_PATH = "AccountLevel"
 local RANK_PATH = "Rank"
@@ -65,7 +68,10 @@ local function readFunnelStep(player: Player): number?
 	if not DataManager then return nil end
 	local saved = tonumber(DataManager:GetValue(player, "FunnelStep")) or 0
 	local step = saved - STORED_BASE
-	if saved > 0 and saved < STORED_BASE then
+	if saved > PREVIOUS_BASE and saved < STORED_BASE then
+		step = PREVIOUS_STEPS[saved - PREVIOUS_BASE] or 0
+		pcall(function() DataManager:SetValue(player, "FunnelStep", STORED_BASE + step) end)
+	elseif saved > 0 and saved < STORED_BASE then
 		local played = tonumber(DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
 		step = if played > 0 then Funnel.Final else 0
 		pcall(function() DataManager:SetValue(player, "FunnelStep", STORED_BASE + step) end)

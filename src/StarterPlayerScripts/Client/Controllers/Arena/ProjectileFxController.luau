@@ -41,6 +41,7 @@ local BlastResolved = Packet("BlastResolved")
 local TankUpdate = Packet("TankUpdate")
 local TurnState = Packet("TurnState")
 local RoundState = Packet("RoundState")
+local AdminPreview = Packet("AdminPreview")
 
 local FX = SceneryConfig.Fx
 local CAMERA = FX.Camera
@@ -448,6 +449,25 @@ local function onBlast(data: any)
 	end
 end
 
+-- The perfect-shot moment on the nearest opponent (or the player's own tank when alone), for the /perfect preview.
+local function previewPerfect()
+	local mine = FxArena.tankSpots[player.UserId]
+	local target: FxArena.TankSpot? = nil
+	local best = math.huge
+	for userId, spot in FxArena.tankSpots do
+		if userId ~= player.UserId and spot.alive then
+			local gap = if mine then math.abs(spot.x - mine.x) else 0
+			if gap < best then
+				best, target = gap, spot
+			end
+		end
+	end
+	local chosen = target or mine
+	if chosen then
+		FxHits.PreviewPerfect(chosen)
+	end
+end
+
 local function onTurn(data: any)
 	if type(data) ~= "table" or type(data.wind) ~= "number" or not FxArena.active then
 		return
@@ -539,6 +559,11 @@ function ProjectileFxController:Start()
 	BlastResolved.OnClientEvent:Connect(fromArena(onBlast))
 	TankUpdate.OnClientEvent:Connect(fromArena(rememberTank))
 	TurnState.OnClientEvent:Connect(fromArena(onTurn))
+	AdminPreview.OnClientEvent:Connect(function(data: any)
+		if type(data) == "table" and data.kind == "perfect" and FxArena.active then
+			previewPerfect()
+		end
+	end)
 	RoundState.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and data.phase == "Lobby" and owner == "arena" then
 			clear()

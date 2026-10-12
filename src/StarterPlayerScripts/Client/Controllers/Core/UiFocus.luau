@@ -23,6 +23,7 @@ local holders: { [string]: (() -> ()) | boolean } = {}
 -- Holders that keep the world sharp, because the panel shows something in it (the lobby tank).
 local sharp: { [string]: boolean } = {}
 local parts: { Part } = {}
+local peeks: { [GuiObject]: number } = {}
 local waiting: { () -> () } = {}
 local focused = false
 local blurred = false
@@ -154,8 +155,34 @@ function UiFocus.SlideIn()
 	end
 end
 
+-- Brings one registered HUD part back for `seconds` while a panel has focus (the medal counter catching a reward),
+-- then tucks it away again if the panel is still open.
+function UiFocus.Peek(frame: GuiObject, seconds: number)
+	if not focused then
+		return
+	end
+	for _, part in parts do
+		if part.frame == frame then
+			peeks[frame] = (peeks[frame] or 0) + 1
+			local token = peeks[frame]
+			tween(frame, IN_SECONDS, { Position = part.home }, Enum.EasingStyle.Back)
+			task.delay(seconds, function()
+				if focused and peeks[frame] == token then
+					tween(frame, IN_SECONDS, { Position = part.home + part.away }, Enum.EasingStyle.Quad)
+				end
+			end)
+			return
+		end
+	end
+end
+
 function UiFocus.IsFocused(): boolean
 	return focused
+end
+
+-- True while `key` holds focus (one particular panel or popup rather than any).
+function UiFocus.Holds(key: string): boolean
+	return holders[key] ~= nil
 end
 
 -- Runs `callback` now, or once the last panel closes and the HUD starts sliding back.

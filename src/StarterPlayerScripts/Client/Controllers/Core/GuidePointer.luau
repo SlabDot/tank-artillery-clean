@@ -3,7 +3,6 @@
 -- target and, for a HUD control, the rest of the screen dims to grey around a clear hole over it. A target is a HUD
 -- control or a spot on screen (a tank in the arena). The pieces are authored in the guide's ScreenGui (`Overlay`
 -- with `Top`/`Bottom`/`Left`/`Right`, and `highlight`); this only places and animates them.
-local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -34,13 +33,48 @@ export type Pointer = {
 
 local GuidePointer = {}
 
-local function insetFor(object: GuiObject, screen: ScreenGui): Vector2
-	local owner = object:FindFirstAncestorOfClass("ScreenGui")
-	if owner and owner.IgnoreGuiInset == screen.IgnoreGuiInset then
-		return Vector2.zero
+-- `object`'s top-left in the guide screen's pixels. Measured against the screen's full-size `Overlay` frame rather
+-- than the ScreenGui itself: a ScreenGui's AbsolutePosition shifts with its ScreenInsets mode, a frame's never does.
+function GuidePointer.ToScreen(object: GuiObject, screen: ScreenGui): Vector2
+	local overlay = screen:FindFirstChild("Overlay")
+	local origin = if overlay and overlay:IsA("GuiObject") then overlay.AbsolutePosition else screen.AbsolutePosition
+	return object.AbsolutePosition - origin
+end
+
+-- The x a centred box `width` wide may take on the guide screen without running under a notch: inside `safe`, a
+-- frame on a screen that keeps to the device's safe area, or the whole screen without one.
+function GuidePointer.ClampX(x: number, width: number, screen: ScreenGui, safe: GuiObject?): number
+	local left, right = 0, screen.AbsoluteSize.X
+	if safe and safe.AbsoluteSize.X > 0 then
+		left = GuidePointer.ToScreen(safe, screen).X
+		right = left + safe.AbsoluteSize.X
 	end
-	local inset = GuiService:GetGuiInset()
-	return if screen.IgnoreGuiInset then inset else -inset
+	return math.clamp(x, left + width / 2, math.max(left + width / 2, right - width / 2))
+end
+
+-- Whether `object` can really be seen: it and every frame above it visible, its ScreenGui enabled, and it on
+-- screen. A button inside a closed panel, or one slid off screen with its HUD, must never be pointed at.
+function GuidePointer.Shown(object: GuiObject): boolean
+	if object.AbsoluteSize.X <= 0 or object.AbsoluteSize.Y <= 0 then
+		return false
+	end
+	local node: Instance? = object
+	while node do
+		if node:IsA("GuiObject") then
+			if not node.Visible then
+				return false
+			end
+		elseif node:IsA("LayerCollector") then
+			if not node.Enabled then
+				return false
+			end
+			local view = node.AbsoluteSize
+			local at, size = object.AbsolutePosition, object.AbsoluteSize
+			return at.X + size.X > 0 and at.Y + size.Y > -60 and at.X < view.X and at.Y < view.Y
+		end
+		node = node.Parent
+	end
+	return false
 end
 
 local function setDim(pointer: Pointer, on: boolean)
@@ -87,11 +121,11 @@ local function step(pointer: Pointer)
 	local size: Vector2
 	if typeof(target) == "Instance" then
 		local object = target :: GuiObject
-		if not object.Parent or not object.Visible or object.AbsoluteSize.X <= 0 then
+		if not object.Parent or not GuidePointer.Shown(object) then
 			hide(pointer)
 			return
 		end
-		origin = object.AbsolutePosition + insetFor(object, pointer.screen)
+		origin = GuidePointer.ToScreen(object, pointer.screen)
 		size = object.AbsoluteSize
 	else
 		local point = (target :: () -> Vector2?)()

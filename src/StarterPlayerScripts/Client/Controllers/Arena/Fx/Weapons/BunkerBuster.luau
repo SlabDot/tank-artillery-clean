@@ -5,6 +5,7 @@ local FxDraw = require(script.Parent.Parent.FxDraw)
 local FxKitArt = require(script.Parent.Parent.FxKitArt)
 local FxKitTypes = require(script.Parent.Parent.FxKitTypes)
 local FxSound = require(script.Parent.Parent.FxSound)
+local FxVfx = require(script.Parent.Parent.FxVfx)
 
 local WEAPON_ID = "BunkerBuster"
 local HOT = Color3.fromRGB(255, 220, 140)
@@ -26,7 +27,6 @@ local HOLD_SCALE = 0.75
 local ZOOM_LEAD = 0.5
 local ZOOM_WIDTH = 70
 local ZOOM_HOLD = 1
-local COLUMN_PUFFS = 6
 local RELEASE_WIDTH = 120
 local RELEASE_SECONDS = 1.1
 
@@ -122,23 +122,16 @@ local function breakIn(x: number, y: number, radius: number)
 	FxSound.Cue(WEAPON_ID, "Rumble", center)
 end
 
--- Underground blast: a flash, a column of fire up out of the hole and rocks flung high.
+-- Underground blast: a flash, the authored eruption out of the hole and rocks flung high.
 local function eruption(x: number, y: number, radius: number)
 	local center = FxDraw.At(x, y)
 	FxSound.Cue(WEAPON_ID, "Erupt", center)
 	FxCamera.Flash()
 	FxCamera.Frame(center + Vector3.new(0, radius, 0), RELEASE_WIDTH, RELEASE_SECONDS)
-	for index = 1, COLUMN_PUFFS do
-		local share = index / COLUMN_PUFFS
-		FxDraw.Later(index * 0.03, function()
-			local to = center + Vector3.new(0, radius * 2.2 * share, 0)
-			FxKitArt.Billow(center, to, Vector2.new(radius * 0.25, radius * 0.5), HOT, ORANGE, 1.1)
-		end)
-	end
+	FxVfx.Effect("BunkerBusterEruption", center, radius, 0)
 	FxDraw.Spray(center, 26, ROCKS, 58, false, 1.8)
 	FxDraw.Spray(center, 18, SPARKS, 44, true, 1)
 	FxDraw.Ring(x, y, radius * 0.3, radius * 1.8, 0.5, ORANGE)
-	FxKitArt.Smoke(center, 10, DUST, radius / 6)
 end
 
 function Kit.Blast(data: FxKitTypes.BlastData)

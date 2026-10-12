@@ -10,6 +10,7 @@ local PacketGuard = require(ServerScriptService.Modules.PacketGuard)
 local PlayerProfile = require(ServerScriptService.Modules.PlayerProfile)
 local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
 local RewardsConfig = require(ReplicatedStorage.Shared.Config.RewardsConfig)
+local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.SubscriptionConfig)
 local Log = require(ReplicatedStorage.Shared.Util.Log)
 
 local DailyRewardUpdate = Packet("DailyRewardUpdate")
@@ -84,6 +85,10 @@ function DailyRewardService:Claim(player: Player): boolean
 	DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
 	DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
 	Loader.InventoryService:Grant(player, reward.grants, "Daily")
+	local Club = Loader.SubscriptionService
+	if Club and Club:IsMember(player) then
+		Loader.InventoryService:AddMedals(player, SubscriptionConfig.DailyMedals, "ClubDaily")
+	end
 	GameEvents.DailyRewardClaimed:Fire(player, status.day)
 
 	Notify:FireClient(player, { text = `Day {status.day} reward: {reward.text}!`, kind = "success" })

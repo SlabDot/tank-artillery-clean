@@ -43,10 +43,18 @@ local SCOPE_BUTTONS: { [string]: string } = { Local = "scope_local", Global = "s
 local POP_SECONDS = 0.25
 local REPAINT_SECONDS = 0.25
 local DOTS_PER_SECOND = 2
--- Cards never change size on hover: a grown card slides under the next row. The art hops up inside it instead.
+-- The art hops up inside a hovered card and the card grows only a little, so it never reaches the next row.
 local ART_LIFT = 0.04
 local ART_LIFT_SECONDS = 0.18
+local HOVER_SCALE = 1.06
 local PRESS_SCALE = 0.96
+-- The authored gold `select_stroke` rings only the card being searched for: the card art has transparent padding,
+-- so a ring on hover floats off the card. A hover sweeps the card's authored `shine` glint across it instead.
+local RING_QUEUED = { Thickness = 5, Transparency = 0 }
+local SHINE_SECONDS = 0.55
+local RING_SECONDS = 0.12
+-- UiMotion.Buttons skips buttons carrying this; a card's hit area moves with its card.
+local MOTION_ATTRIBUTE = "UiMotion"
 local PRESS_SECONDS = 0.08
 local DOT_PULSE_SECONDS = 0.8
 -- Cards show their `ColorImage` art; hovering one (or being queued in it) swaps in the lighter `HoverImage`.
@@ -147,7 +155,11 @@ local function paintCards()
 			card.check.Visible = chosen
 		end
 		if card.stroke then
-			card.stroke.Thickness = 0
+			local ring = if chosen then RING_QUEUED else nil
+			if ring then
+				card.stroke.Thickness = ring.Thickness
+			end
+			UiTheme.Tween(card.stroke, RING_SECONDS, { Transparency = if ring then ring.Transparency else 1 })
 		end
 		if card.info then
 			card.info.Text = describe(card.mode)
@@ -332,6 +344,22 @@ local function closeModes()
 	if modesRoot then
 		modesRoot.Visible = false
 	end
+	-- A hidden card never gets its MouseLeave.
+	hovered = nil
+	for _, card in cards do
+		card.pop.Scale = 1
+	end
+	paintCards()
+end
+
+local function pickScope(side: string)
+	if scope == side then
+		return
+	end
+	scope = side
+	scopePicked = true
+	Sfx.Play("UI_Pop")
+	paintCards()
 end
 
 local function play()
@@ -344,6 +372,16 @@ local function play()
 	end
 	JoinQueue:Fire({ mode = selected, scope = scope })
 	LobbyPanels.Close(PANEL_NAME)
+end
+
+local function sweep(card: Instance)
+	local shine = card:FindFirstChild("shine")
+	local gradient = shine and shine:FindFirstChildOfClass("UIGradient")
+	if not gradient then
+		return
+	end
+	gradient.Offset = Vector2.new(-1, 0)
+	UiTheme.Tween(gradient, SHINE_SECONDS, { Offset = Vector2.new(1, 0) })
 end
 
 local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate: GuiObject?)
@@ -362,14 +400,24 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = card.ZIndex + 5,
 	}, card)
-	janitor:Add(hit.MouseEnter:Connect(function()
-		if allowed[mode] ~= false and mode ~= selected then
+	hit:SetAttribute(MOTION_ATTRIBUTE, true)
+	-- A gamepad's selection is its hover.
+	local function enter()
+		if hovered == mode then
+			return
+		end
+		if allowed[mode] ~= false then
 			Sfx.Play("UI_Hover")
 		end
 		hovered = mode
+		local entry = cards[mode]
+		if entry and allowed[mode] ~= false then
+			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
+			sweep(card)
+		end
 		paintCards()
-	end), "Disconnect")
-	janitor:Add(hit.MouseLeave:Connect(function()
+	end
+	local function leave()
 		local entry = cards[mode]
 		if entry and entry.pop.Scale ~= 1 then
 			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = 1 })
@@ -378,7 +426,11 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 			hovered = nil
 			paintCards()
 		end
-	end), "Disconnect")
+	end
+	janitor:Add(hit.MouseEnter:Connect(enter), "Disconnect")
+	janitor:Add(hit.SelectionGained:Connect(enter), "Disconnect")
+	janitor:Add(hit.MouseLeave:Connect(leave), "Disconnect")
+	janitor:Add(hit.SelectionLost:Connect(leave), "Disconnect")
 	janitor:Add(hit.MouseButton1Down:Connect(function()
 		local entry = cards[mode]
 		if entry and allowed[mode] ~= false then
@@ -395,7 +447,7 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		local entry = cards[mode]
 		if entry then
 			entry.pop.Scale = PRESS_SCALE
-			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = if hovered == mode then HOVER_SCALE else 1 }, Enum.EasingStyle.Back)
 		end
 		play()
 	end), "Disconnect")
@@ -426,6 +478,9 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	}
 	if badge and badge:IsA("GuiObject") then
 		badge.Visible = false
+	end
+	if stroke and stroke:IsA("UIStroke") then
+		stroke.Transparency = 1
 	end
 end
 
@@ -476,12 +531,7 @@ local function bindModes()
 				scopeButtons[side] = button
 				UiMotion.Button(button)
 				janitor:Add(button.Activated:Connect(function()
-					if scope ~= side then
-						scope = side
-						scopePicked = true
-						Sfx.Play("UI_Pop")
-						paintCards()
-					end
+					pickScope(side)
 				end), "Disconnect")
 			end
 		end
@@ -496,6 +546,11 @@ local function bindModes()
 		close = closeModes,
 		root = function()
 			return modesRoot
+		end,
+		tabs = function()
+			if canGlobal then
+				pickScope(if scope == "Local" then "Global" else "Local")
+			end
 		end,
 	})
 end

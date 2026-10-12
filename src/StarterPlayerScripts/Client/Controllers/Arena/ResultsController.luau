@@ -78,12 +78,11 @@ local DEFEAT_TINT = Color3.fromRGB(255, 226, 226)
 -- The authored XP bar masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
 local MASK_EDGE = 0.496
 local XP_BAR = "ProgressBar/barbkg"
--- After the reward tiles count up, the level strip fills; a level gained bumps the badge, then the reveal shows what
--- it unlocked.
+-- After the reward tiles count up, the level strip fills and a level gained bumps the badge; what it unlocked waits on
+-- the lobby's Level Rewards road (LevelRoadPromptController opens it there).
 local LEVEL_STRIP = "level_strip"
 local LEVEL_UP_SOUND = "Reveal_Chime"
 local LEVEL_UP_POP = 1.5
-local LEVEL_REVEAL_DELAY = 0.8
 local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } = {
 	Won = { gui = "MatchRoundWon", root = "Round_Won", level = { "Background", "level_icon", "Number_label" } },
 }
@@ -459,15 +458,6 @@ local function celebrateLevel(strip: LevelStrip)
 	end
 end
 
-local function revealUnlocks(before: number, after: number, token: number)
-	task.delay(LEVEL_REVEAL_DELAY, function()
-		local reveal = Loader.RewardRevealController
-		if levelToken == token and reveal then
-			reveal:ShowLevelUp(after, LevelUnlocks.Between(before, after))
-		end
-	end)
-end
-
 -- Every result, won or lost, fills the level strip from where the match started to where it ended.
 local function playLevel(strip: LevelStrip, data: { [string]: any }, delay: number)
 	levelToken += 1
@@ -505,7 +495,6 @@ local function playLevel(strip: LevelStrip, data: { [string]: any }, delay: numb
 			celebrateLevel(strip)
 			mask.Offset = Vector2.new(-MASK_EDGE, 0)
 			fillTo(mask, afterIn / math.max(1, afterNeed), seconds / 2)
-			revealUnlocks(before, after, token)
 		end)
 	end)
 end

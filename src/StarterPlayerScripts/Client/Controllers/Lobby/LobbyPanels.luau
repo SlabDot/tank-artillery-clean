@@ -108,6 +108,12 @@ function LobbyPanels.Toggle(name: string)
 	end
 end
 
+-- A full-screen panel slides its parts in from the edges instead of popping a window.
+function LobbyPanels.IsFullScreen(name: string?): boolean
+	local panel = if name then panels[name] else nil
+	return panel ~= nil and panel.slides ~= nil
+end
+
 function LobbyPanels.Current(): string?
 	return current
 end

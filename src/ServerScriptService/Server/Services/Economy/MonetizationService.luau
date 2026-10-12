@@ -10,6 +10,7 @@ local Packet = require(ReplicatedStorage.Packages.Packet)
 local PremiumConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
+local StageConfig = require(ReplicatedStorage.Shared.Config.StageConfig)
 local DevProducts = require(ReplicatedStorage.Shared.Config.DevProducts)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.WeaponUpgradeConfig)
@@ -40,6 +41,8 @@ local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
 -- The guide is set a moment after a join, so that has to hold for STARTER_SETTLE seconds in a row first.
 local STARTER_CHECK_SECONDS = 2
 local STARTER_SETTLE = 10
+-- Sold outright only to accounts that can't open crates; everyone else wins them from the crates.
+local DIRECT_KINDS: { [any]: boolean } = { skin = true, weapon = true, explosion = true }
 
 local MonetizationService = {}
 MonetizationService._owns = {} :: { [number]: { [string]: boolean } }
@@ -141,7 +144,8 @@ end
 
 function MonetizationService:_publishStarter(player: Player)
 	if not player.Parent then return end
-	local endsAt = self:StarterOfferEndsAt(player)
+	-- The pack holds a Skin Ticket, a paid random item, so it is never offered where those are restricted.
+	local endsAt = if RandomItemPolicy.IsAllowed(player) then self:StarterOfferEndsAt(player) else 0
 	player:SetAttribute(STARTER_ATTRIBUTE, endsAt)
 	if endsAt > 0 then
 		task.delay(endsAt - os.time() + 1, function()
@@ -169,7 +173,13 @@ function MonetizationService:_startStarter(player: Player)
 		task.wait(STARTER_CHECK_SECONDS)
 		settled = if freeInLobby(player) then settled + STARTER_CHECK_SECONDS else 0
 	end
-	if not player.Parent then
+	self:StartStarterOffer(player)
+end
+
+-- Starts the offer clock now (the lobby guide's Play step shows the pack); does nothing once it has started.
+function MonetizationService:StartStarterOffer(player: Player)
+	local data = starterData(player)
+	if not player.Parent or not data or ServerRole.IsMatchServer() or data.Started == true or data.Purchased == true then
 		return
 	end
 	Loader.DataManager:SetValue(player, `{STARTER_KEY}.Started`, true)
@@ -180,17 +190,13 @@ end
 function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	local product = PremiumConfig.Products[key]
 	if not product then return false end
-	if key == STARTER_KEY then
-		Loader.DataManager:SetValue(player, `{STARTER_KEY}.Purchased`, true)
-		self:_publishStarter(player)
-	end
 	local grant = product.Grant or {}
 	local amount = tonumber(grant.Medals)
 	if amount and amount > 0 then
 		local CurrencyService = self.CurrencyService or Loader.CurrencyService
 		if not CurrencyService then return false end
 		-- Its own sku so bought currency is never summed with earned currency when tuning.
-		CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key))
+		if not CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key)) then return false end
 	end
 	for itemId, count in grant.Items or {} do
 		Loader.InventoryService:AddItem(player, itemId, count)
@@ -200,6 +206,11 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 		local medals = tonumber(grant.WeaponDuplicateMedals) or 0
 		notify(player, `You already have {weapon.name}: +{medals} Medals instead`, "success")
 		Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate")
+	end
+	-- Marked only once paid out: a receipt that fails above is retried, and must still find the pack unbought.
+	if key == STARTER_KEY then
+		Loader.DataManager:SetValue(player, `{STARTER_KEY}.Purchased`, true)
+		self:_publishStarter(player)
 	end
 	return true
 end
@@ -291,6 +302,14 @@ local function streakSaveStep(productKey: string): WinStreakConfig.SaveStep?
 end
 
 function MonetizationService:_grantEconomy(player: Player, productKey: string): boolean
+	if productKey == StageConfig.DailySkipProduct then
+		if Loader.StageService:GrantSkip(player) then
+			return true
+		end
+		-- Every challenge was cleared between the prompt and the receipt; the Robux comes back as Medals.
+		notify(player, `Nothing left to skip today: +{StageConfig.DailySkipRobux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, StageConfig.DailySkipRobux, "DailySkipRefund")
+	end
 	local upgradeLevel = upgradeLevelOf(productKey)
 	if upgradeLevel then
 		return self:_grantWeaponUpgrade(player, upgradeLevel)
@@ -322,7 +341,9 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 	if crate and pack then
 		local rewards = Loader.CrateService:OpenPaid(player, crate.id, pack.count)
 		if not rewards then
-			return false
+			-- A crate that can't open now never will on a retry, so the Robux comes back as Medals.
+			notify(player, `That crate couldn't open: +{pack.robux or 0} Medals instead`, "info")
+			return Inventory:AddMedals(player, pack.robux or 0, "CrateRefund")
 		end
 		Loader.CrateService:SendResult(player, crate.id, rewards, { count = pack.count })
 		return true
@@ -431,6 +452,8 @@ function MonetizationService:_economyKey(data: any): string?
 		return bundle and bundle.Product
 	elseif data.kind == "streakSave" and type(data.product) == "string" and streakSaveStep(data.product) then
 		return data.product
+	elseif data.kind == "dailySkip" then
+		return StageConfig.DailySkipProduct
 	elseif data.kind == "draft" then
 		for key, draft in DRAFT_PRODUCTS do
 			if draft.action == data.action then
@@ -446,6 +469,8 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 	if data.kind == "crate" then
 		if not Loader.CrateService:CanSell(tostring(data.crateId)) then return "Coming soon!" end
 		if not RandomItemPolicy.IsAllowed(player) then return "Crates are not available for your account." end
+	elseif DIRECT_KINDS[data.kind] and RandomItemPolicy.IsAllowed(player) then
+		return "Win it from the crates in the shop."
 	elseif data.kind == "skin" and Loader.InventoryService:Owns(player, "Skin", tostring(data.id)) then
 		return "You already own that skin."
 	elseif data.kind == "weapon" and Loader.InventoryService:OwnsWeapon(player, tostring(data.id)) then
@@ -454,6 +479,8 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "You already own that explosion."
 	elseif data.kind == "streakSave" and not Loader.WinStreakService:CanRestore(player) then
 		return "There is no streak to save."
+	elseif data.kind == "dailySkip" and not Loader.StageService:CanSkip(player, data.id) then
+		return "That challenge is already done."
 	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
 		return "That roll has moved on."
 	end
@@ -537,8 +564,13 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 	if type(data) == "table" and self:_economyKey(data) then
 		local refusal = self:_economyRefusal(player, data)
 		if refusal then notify(player, refusal, "info"); return end
+		if data.kind == "dailySkip" then Loader.StageService:SetSkipTarget(player, tostring(data.id)) end
 	end
 	-- A receipt for a prompt opened in time still grants; only a new prompt is refused.
+	if type(data) == "table" and data.key == STARTER_KEY and not RandomItemPolicy.IsAllowed(player) then
+		notify(player, "That offer is not available for your account.", "info")
+		return
+	end
 	if type(data) == "table" and data.key == STARTER_KEY and self:StarterOfferEndsAt(player) == 0 then
 		notify(player, "That offer has ended.", "info")
 		return
@@ -607,6 +639,7 @@ function MonetizationService:_buildReverseMaps()
 	for key in DRAFT_PRODUCTS do
 		table.insert(economyKeys, key)
 	end
+	table.insert(economyKeys, StageConfig.DailySkipProduct)
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
 		if pid > 0 then productIdToEconomyKey[pid] = key end
@@ -643,6 +676,9 @@ function MonetizationService:Start()
 	end
 	Players.PlayerAdded:Connect(function(player)
 		task.spawn(function() self:_refresh(player) end)
+	end)
+	RandomItemPolicy.Changed:Connect(function(player: Player)
+		self:_publishStarter(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self._owns[player.UserId] = nil

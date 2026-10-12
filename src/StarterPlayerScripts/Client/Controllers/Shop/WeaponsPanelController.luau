@@ -17,6 +17,7 @@ local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local WeaponLevel = require(ReplicatedStorage.Shared.Util.WeaponLevel)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
 local LobbyPanels = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
+local Badge = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("Badge"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local ArenaArsenal = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaArsenal"))
@@ -231,6 +232,8 @@ local upgrade: Upgrade? = nil
 local pending = false
 local pendingToken = 0
 local hoveredId: string? = nil
+-- Set by Show: the panel opens on what was asked for, not on what needs attention.
+local openTarget = false
 
 -- Searches the whole subtree, so the authored art can wrap the parts the code fills in.
 local function child(parent: Instance?, name: string): Instance?
@@ -706,7 +709,25 @@ local function onCardClicked(entry: Entry)
 	pick(entry.id)
 end
 
+-- A weapon whose XP has filled to its next upgrade waits on its card's badge, and on the WEAPONS tab's.
+local function upgradeReady(id: string): boolean
+	return Loader.WeaponLevelsController:IsReady(id)
+end
+
+local function badgeOf(holder: Instance): GuiObject?
+	local badge = holder:FindFirstChild("badge")
+	return if badge and badge:IsA("GuiObject") then badge else nil
+end
+
+local function paintTabBadges()
+	for _, tab in tabs do
+		local count = if tab.id == "Weapons" then Loader.WeaponLevelsController:ReadyCount() else 0
+		Badge.Set(badgeOf(tab.button), count)
+	end
+end
+
 local function paintCard(card: GuiObject, entry: Entry)
+	Badge.Set(badgeOf(card), if currentTab == "Weapons" and upgradeReady(entry.id) then 1 else 0)
 	setText(textOf(card, "weapon_name"), string.upper(entry.name))
 	setText(textOf(card, "weapon_lvl"), entry.status)
 	paintFrame(card, entry)
@@ -851,6 +872,7 @@ function render()
 	end
 	setText(countLabel, count)
 	fillStrip()
+	paintTabBadges()
 	local current = selected[currentTab]
 	if not entryById(current) then
 		local first = entries[1]
@@ -914,6 +936,17 @@ local function open()
 	RequestArsenal:Fire({})
 	RequestCosmetics:Fire({})
 	FunnelStep:Fire({ funnel = "Upgrade", step = "PanelOpened" })
+	-- Opened from the HUD, it goes straight to the first weapon waiting to be upgraded.
+	if not openTarget then
+		for _, entry in WeaponsPanelEntries.Weapons() do
+			if upgradeReady(entry.id) then
+				currentTab = "Weapons"
+				selected.Weapons = entry.id
+				break
+			end
+		end
+	end
+	openTarget = false
 	selectTab(currentTab)
 end
 
@@ -1403,6 +1436,7 @@ function WeaponsPanelController:Show(tab: string, id: string?)
 		selectTab(tab)
 		return
 	end
+	openTarget = true
 	currentTab = tab
 	local lobby = Loader.LobbyController
 	if lobby then

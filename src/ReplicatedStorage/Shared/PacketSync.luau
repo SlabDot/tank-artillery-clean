@@ -140,5 +140,15 @@ Packet("ClaimVipReward", Packet.Any) -- client -> server { level } (claim one re
 Packet("ClaimAllVipRewards", Packet.Any) -- client -> server {} (claim every reached, unclaimed VIP track reward)
 Packet("PromptSubscription", Packet.Any) -- client -> server {} (open Roblox's purchase prompt for the Tank Club subscription)
 Packet("AdminPreview", Packet.Any) -- server -> client { kind } (an admin command's visual preview, e.g. "perfect")
+Packet("RequestStages", Packet.Any) -- client -> server {} (ask for StageState)
+Packet("StageState", Packet.Any) -- server -> client { stars, chests, unlocked, day, picks, dailyCleared, dailyChest }
+Packet("PlayStage", Packet.Any) -- client -> server { id } (start a Campaign or Daily Challenge stage)
+Packet("StageResult", Packet.Any) -- server -> client { id, stars, best, won, medals, chest } (a stage just ended)
+Packet("RequestRooms", Packet.Any) -- client -> server {} (ask for RoomState)
+Packet("RoomState", Packet.Any) -- server -> client { rooms = { { id, hostId, hostName, mode, friends, bots, members } } }
+Packet("RoomAction", Packet.Any) -- client -> server { action = "create"|"join"|"leave"|"start"|"bots", mode?, friends?, bots?, roomId? }
+Packet("Challenge", Packet.Any) -- client -> server { userId } (challenge a player in this lobby to a 1v1)
+Packet("ChallengeOffer", Packet.Any) -- server -> client { fromId, fromName, expiresAt } (someone challenged you)
+Packet("ChallengeRespond", Packet.Any) -- client -> server { fromId, accept } (answer a challenge)
 
 return {}

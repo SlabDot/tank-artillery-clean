@@ -7,6 +7,7 @@ local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local ArenaContext = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
 
 local PANEL_NAME = "LevelRewards"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
@@ -15,7 +16,7 @@ local IN_MATCH_ATTRIBUTE = "InMatch"
 local SETTLE_SECONDS = 2.5
 local POLL_SECONDS = 0.5
 -- Gives up on a lobby that never comes clear, rather than opening the road in the middle of something later.
-local GIVE_UP_SECONDS = 45
+local GIVE_UP_SECONDS = 90
 
 -- Rewards wait on the Level Rewards road instead of popping up mid-match: back in the lobby after a round (or on
 -- arriving from a match server), the road opens by itself when there is something to claim, so the player sees
@@ -25,9 +26,14 @@ local LevelRoadPromptController = {}
 local player = Players.LocalPlayer
 local token = 0
 
+-- InMatch clears as the result screen opens, while the win or loss scene still plays: the road waits until the
+-- arena is gone and the doors have opened back onto the lobby.
 local function clear(): boolean
+	local doors = Loader.TransitionController
 	return player:GetAttribute(GUIDE_ATTRIBUTE) == nil
 		and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true
+		and not ArenaContext.inArena
+		and (doors == nil or doors:IsOpen())
 		and LobbyPanels.Current() == nil
 		and not UiFocus.IsFocused()
 end

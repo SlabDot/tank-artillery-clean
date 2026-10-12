@@ -98,6 +98,9 @@ local DEFINED: { [string]: string } = {
 	Timer_Tick = "134410911353980",
 	Countdown_Beep = "139571940014575",
 	Chaching = "129022784031041",
+	-- Collecting a reward: a bright chime with a coin pickup laid on top (played together).
+	Collect = "91735091370012",
+	CoinPickup = "4612375051",
 	MoneyLand = "74054153559436",
 	Tank_Shot = "98838885221462",
 	Explosion = "137394388266558",
@@ -141,7 +144,8 @@ local DEFINED: { [string]: string } = {
 	Blast_Doom = "94978851787238",
 	Tank_Hit = "9119072660",
 	Shell_Whoosh = "9126229715",
-	Claim = "129022784031041",
+	-- A reward card claimed (RewardFly): the same chime as collecting a reveal, so every claim sounds alike.
+	Claim = "91735091370012",
 	Reveal_Chime = "9048764475",
 	Reveal_Burst = "9117841338",
 	Reveal_Jackpot = "1848281810",

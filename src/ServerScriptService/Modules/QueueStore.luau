@@ -20,6 +20,8 @@ export type Assignment = { accessCode: string, mode: string }
 export type Roster = {
 	mode: string,
 	kind: string?,
+	-- The StageConfig stage id of a "Stage" round.
+	stage: string?,
 	seats: { { userId: number?, team: number, bot: any?, party: number? } },
 }
 

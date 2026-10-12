@@ -68,6 +68,8 @@ ResultsConfig.Revive = {
 -- it then brings everyone.
 ResultsConfig.PlayAgain = {
 	Label = "PLAY AGAIN",
+	-- A lost stage (Daily Challenge or campaign) replays it.
+	Retry = "RETRY",
 	Queued = "QUEUED (%d)",
 	Again = "READY!",
 	Leader = "WAITING FOR LEADER",

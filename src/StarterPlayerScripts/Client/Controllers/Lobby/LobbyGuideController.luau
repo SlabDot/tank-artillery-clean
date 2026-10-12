@@ -1,6 +1,6 @@
 --!strict
 -- Walks a new player through the lobby after their first match, one step of FirstMatchConfig.LobbyFlow at a time:
--- open the level-up crate, equip its skin, the level road, open the victory crate and upgrade its weapon, beat the
+-- claim the level-up crate on the level road, equip its skin, open the victory crate and upgrade its weapon, beat the
 -- Rookie Bot again with it, open the Training Chest and buy a crate with it, then PLAY. The server names the current
 -- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
 -- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
@@ -43,7 +43,17 @@ local GARAGE_PANEL = "Weapons"
 local LEVELS_PANEL = "LevelRewards"
 local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
+local STARTER_PANEL = "StarterPack"
 local PARTY_GUI = "LobbyParty"
+local LEVELS_GUI = "LobbyLevelRewards"
+local CLOSE_BUTTON = "close"
+-- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]), and the mirrored
+-- folder of claimed level rewards.
+local GUIDE_LEVEL = 2
+local CLAIMED_LEVELS = "ClaimedLevelRewards"
+local STARTER_WAIT = 3
+-- Hints over an open panel that ring its close button: the panel is the point, so it is never greyed out.
+local UNDIMMED: { [string]: boolean } = { InviteParty = true }
 local INVITE_BUTTON = "invite_button"
 -- Steps up to PLAY are counted; the invite comes a match later.
 local COUNTED_STEPS = table.find(FirstMatchConfig.LobbyFlow, "Play") or #FirstMatchConfig.LobbyFlow
@@ -169,7 +179,7 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	local hint = if name then FirstMatchConfig.LobbyHints[name] else nil
 	shownArgs = { name = name, target = target, number = number }
 	if pointer then
-		GuidePointer.Show(pointer, if hint then target else nil, true)
+		GuidePointer.Show(pointer, if hint then target else nil, not (name and UNDIMMED[name]))
 	end
 	-- Every lobby step is a tap on what it rings; on a gamepad what it rings is selected instead, ready for A.
 	local gamepad = InputMode.IsGamepad()
@@ -282,18 +292,36 @@ local function openCrate(step: string, number: number): boolean
 	return true
 end
 
--- The level road: what every level unlocks, open until they close it.
-local function levelRoad(number: number): boolean
-	if not pressButton("Levels", LEVEL_PLATE, LEVELS_PANEL, number) then
-		return false
+local function levelClaimed(level: number): boolean
+	local data = player:FindFirstChild("PlayerData")
+	local claimed = data and data:FindFirstChild(CLAIMED_LEVELS)
+	return claimed ~= nil and claimed:FindFirstChild(tostring(level)) ~= nil
+end
+
+-- The level-up reward: the level plate opens the road, CLAIM on its level takes the crate, the road closes and the
+-- server opens the crate into the usual reveal. Closing the road unclaimed still counts (the server claims it).
+local function claimLevelCrate(number: number): boolean
+	if not levelClaimed(GUIDE_LEVEL) then
+		if not pressButton("Crate", LEVEL_PLATE, LEVELS_PANEL, number) then
+			return false
+		end
+		local rewards = Loader.LevelRewardsController
+		local button: GuiObject? = nil
+		waitUntil(function()
+			button = if rewards then rewards:ClaimButton(GUIDE_LEVEL) else nil
+			return button ~= nil or levelClaimed(GUIDE_LEVEL) or LobbyPanels.Current() ~= LEVELS_PANEL
+		end, CARDS_WAIT)
+		show("Claim", button, number)
+		waitUntil(function()
+			return levelClaimed(GUIDE_LEVEL) or LobbyPanels.Current() ~= LEVELS_PANEL
+		end)
+		show(nil)
+		if LobbyPanels.Current() == LEVELS_PANEL then
+			LobbyPanels.Close()
+		end
 	end
-	show("LevelRoad", nil, number)
-	waitUntil(function()
-		return LobbyPanels.Current() ~= LEVELS_PANEL
-	end)
-	show(nil)
-	report("Levels")
-	nice()
+	report("Crate")
+	awaitReveal()
 	return true
 end
 
@@ -372,7 +400,7 @@ end
 local function buyCrate(number: number): boolean
 	-- Where paid random items are barred the shop hides its crates; the server skips this step, but an admin can
 	-- flip the policy while it is up.
-	if player:GetAttribute(PAID_RANDOM_ATTRIBUTE) ~= true then
+	if player:GetAttribute(PAID_RANDOM_ATTRIBUTE) == false then
 		report("BuyCrate")
 		return true
 	end
@@ -428,7 +456,7 @@ local function invite(): boolean
 	if LobbyPanels.Current() ~= PARTY_PANEL then
 		return false
 	end
-	show("InviteParty")
+	show("InviteParty", findIn(PARTY_GUI, CLOSE_BUTTON))
 	waitUntil(function()
 		return LobbyPanels.Current() ~= PARTY_PANEL
 	end)
@@ -437,7 +465,27 @@ local function invite(): boolean
 	return true
 end
 
+-- Once training is over, the Starter Pack gets its one showing before the player heads into real matches. The panel
+-- decides whether it can be offered at all (bought, expired, barred by policy) and says so.
+local function offerStarterPack()
+	local panel = Loader.StarterPackPanelController
+	if not panel or type(panel.OfferOnce) ~= "function" then
+		return
+	end
+	-- The server starts the offer as this step begins; its end time can replicate a moment after the step does.
+	if not waitUntil(function()
+		return panel:OfferOnce()
+	end, STARTER_WAIT) then
+		return
+	end
+	waitUntil(function()
+		return LobbyPanels.Current() ~= STARTER_PANEL
+	end)
+	waitUntil(clear)
+end
+
 local function play(number: number): boolean
+	offerStarterPack()
 	local target = findButton(PLAY_BUTTON)
 	if not target then
 		return false
@@ -451,14 +499,14 @@ end
 
 -- Runs one step; true once it has been reported to the server.
 local function runStep(step: string, number: number): boolean
-	if step == "Crate" or step == "WeaponCrate" then
+	if step == "Crate" then
+		return claimLevelCrate(number)
+	elseif step == "WeaponCrate" then
 		return openCrate(step, number)
 	elseif step == "Complete" then
 		return complete(number)
 	elseif step == "Tanks" then
 		return equipSkin(number)
-	elseif step == "Levels" then
-		return levelRoad(number)
 	elseif step == "Rematch" then
 		return rematch(number)
 	elseif step == "Weapons" then

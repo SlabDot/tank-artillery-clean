@@ -11,9 +11,10 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local ResultsConfig = require(ReplicatedStorage.Shared.Config.ResultsConfig)
+local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local TransitionConfig = require(ReplicatedStorage.Shared.Config.TransitionConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
-local LevelUnlocks = require(ReplicatedStorage.Shared.Util.LevelUnlocks)
 local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
@@ -25,16 +26,16 @@ local ResultSplash = require(script.Parent:WaitForChild("View"):WaitForChild("Re
 local VictoryBanner = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryBanner"))
 local VictoryStage = require(script.Parent:WaitForChild("View"):WaitForChild("VictoryStage"))
 local AvatarPortrait = require(script.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
+local XpPop = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("XpPop"))
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
 local JoinQueue = Packet("JoinQueue")
+local LeaveMatch = Packet("LeaveMatch")
 local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
-
-local Colors = UiTheme.Colors
 
 local RESULTS_GUI = "MatchResults"
 local RESULTS_ROOT = "Results"
@@ -78,11 +79,6 @@ local DEFEAT_TINT = Color3.fromRGB(255, 226, 226)
 -- The authored XP bar masks (UIGradient transparency) turn clear here, so Offset = fill - MASK_EDGE.
 local MASK_EDGE = 0.496
 local XP_BAR = "ProgressBar/barbkg"
--- After the reward tiles count up, the level strip fills and a level gained bumps the badge; what it unlocked waits on
--- the lobby's Level Rewards road (LevelRoadPromptController opens it there).
-local LEVEL_STRIP = "level_strip"
-local LEVEL_UP_SOUND = "Reveal_Chime"
-local LEVEL_UP_POP = 1.5
 local SPLASHES: { [string]: { gui: string, root: string, level: { string } } } = {
 	Won = { gui = "MatchRoundWon", root = "Round_Won", level = { "Background", "level_icon", "Number_label" } },
 }
@@ -92,23 +88,11 @@ type Splash = {
 	level: TextLabel?,
 	mask: UIGradient?,
 	xpText: TextLabel?,
+	bar: GuiObject?,
 	banner: VictoryBanner.Banner?,
-}
-type LevelStrip = {
-	root: Instance,
-	badge: TextLabel?,
-	badgeHolder: GuiObject?,
-	mask: UIGradient?,
-	barText: TextLabel?,
-	gain: TextLabel?,
-	levelUp: GuiObject?,
-	nextIcon: ImageLabel?,
-	nextTitle: TextLabel?,
-	nextName: TextLabel?,
 }
 type Screen = {
 	root: GuiObject,
-	level: LevelStrip?,
 	shade: GuiObject?,
 	shadeRest: number,
 	banner: ImageLabel?,
@@ -125,6 +109,7 @@ type Screen = {
 	timerFill: GuiObject?,
 	play: ImageButton?,
 	playText: TextLabel?,
+	lobby: ImageButton?,
 }
 type StatRow = {
 	userId: number,
@@ -142,12 +127,16 @@ local janitor = Janitor.new()
 local screen: Screen? = nil
 local splashes: { [string]: Splash } = {}
 local splashToken = 0
-local levelToken = 0
 local rows: { ImageLabel } = {}
 local stats: { StatRow } = {}
 local lastResult: { [string]: any }? = nil
 -- The first match and its rematch end in the lobby, where the guide picks up, so they offer no Play Again.
 local tutorialRound = false
+-- A Daily Challenge or campaign stage: a lost one offers RETRY, which replays it.
+local stageRound = false
+-- Set once LOBBY or PLAY AGAIN is pressed: the doors close and this result screen is done.
+local leaving = false
+local choiceToken = 0
 local pulse: Tween? = nil
 local defeatGrade: ColorCorrectionEffect? = nil
 
@@ -212,6 +201,7 @@ local function paintPlayAgain()
 	end
 	current.play.Visible = not tutorialRound
 	local labels = ResultsConfig.PlayAgain
+	local lost = lastResult ~= nil and resultKey(lastResult) == "Lost"
 	local waiting = queue.queued or queue.again or not queue.leader
 	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
 	setPulse(current.play, not waiting and current.root.Visible)
@@ -220,7 +210,40 @@ local function paintPlayAgain()
 			then string.format(labels.Queued, queue.size)
 			elseif queue.again then labels.Again
 			elseif not queue.leader then labels.Leader
+			elseif stageRound and lost then labels.Retry
 			else labels.Label
+	end
+end
+
+-- The result card shows on its own for RoundConfig.Phases.Ending, then LOBBY and PLAY AGAIN come up beside the
+-- timer; the round waits for the choice (EndingChoice) rather than sending everyone off.
+local function revealChoice(current: Screen)
+	choiceToken += 1
+	local token = choiceToken
+	local actions = current.actions
+	if not actions then
+		return
+	end
+	actions.Visible = false
+	task.delay(RoundConfig.Phases.Ending, function()
+		if token == choiceToken and current.root.Visible then
+			actions.Visible = true
+			paintPlayAgain()
+		end
+	end)
+end
+
+-- The doors shut first, so the arena never vanishes under the result card.
+local function leaveBehindDoors(send: () -> ())
+	if leaving then
+		return
+	end
+	leaving = true
+	local doors = Loader.TransitionController
+	if doors then
+		doors:Cover(send)
+	else
+		send()
 	end
 end
 
@@ -311,7 +334,10 @@ local function paintRows(data: { [string]: any }, animate: boolean)
 		if teams and stat.team == 2 and type(enemyImage) == "string" then
 			row.Image = enemyImage
 		end
-		local own = stat.userId == ownId
+		local ownStroke = row:FindFirstChild("own_stroke")
+		if ownStroke and ownStroke:IsA("UIStroke") then
+			ownStroke.Enabled = stat.userId == ownId
+		end
 		local fields: { [string]: string } = {
 			place_text = `#{index}`,
 			player_name = stat.name,
@@ -323,9 +349,6 @@ local function paintRows(data: { [string]: any }, animate: boolean)
 			local label = textAt(row, name)
 			if label then
 				label.Text = text
-				if own and (name == "place_text" or name == "player_name") then
-					label.TextColor3 = Colors.Accent
-				end
 			end
 		end
 		local icon = find(row, "player_icon")
@@ -420,85 +443,6 @@ local function fillTo(mask: UIGradient, fraction: number, seconds: number): Twee
 	return UiTheme.Tween(mask, seconds, { Offset = Vector2.new(math.clamp(fraction, 0, 1) - MASK_EDGE, 0) })
 end
 
-local function paintNext(strip: LevelStrip, level: number)
-	local nextLevel, unlock = LevelUnlocks.Next(level)
-	if strip.nextTitle then
-		strip.nextTitle.Text = if nextLevel then `NEXT: LV {nextLevel}` else "MAX LEVEL"
-	end
-	if strip.nextName then
-		strip.nextName.Text = if unlock then string.upper(LevelUnlocks.Name(unlock)) else "ALL UNLOCKED!"
-	end
-	local icon = strip.nextIcon
-	if icon then
-		local image = if unlock then LevelUnlocks.Image(unlock) else ""
-		local fallback = if unlock then strip.root:GetAttribute(`Icon_{unlock.kind}`) else nil
-		icon.Image = if image ~= "" then image elseif type(fallback) == "string" then fallback else ""
-	end
-end
-
-local function paintLevel(strip: LevelStrip, level: number, inLevel: number, need: number)
-	if strip.badge then
-		strip.badge.Text = `LEVEL {level}`
-	end
-	if strip.barText then
-		strip.barText.Text = `{Format.Comma(inLevel)} / {Format.Comma(need)} XP`
-	end
-	paintNext(strip, level)
-end
-
-local function celebrateLevel(strip: LevelStrip)
-	Sfx.Play(LEVEL_UP_SOUND)
-	if strip.badgeHolder then
-		HudFx.Pop(strip.badgeHolder, LEVEL_UP_POP, 0)
-	end
-	local levelUp = strip.levelUp
-	if levelUp then
-		levelUp.Visible = true
-		HudFx.Pop(levelUp, LEVEL_UP_POP, 0)
-	end
-end
-
--- Every result, won or lost, fills the level strip from where the match started to where it ended.
-local function playLevel(strip: LevelStrip, data: { [string]: any }, delay: number)
-	levelToken += 1
-	local token = levelToken
-	local total = if type(data.totalXp) == "number" then data.totalXp else 0
-	local gained = if type(data.accountXp) == "number" then data.accountXp else 0
-	local before, beforeIn, beforeNeed = PlayerLevel.FromXp(total - gained)
-	local after, afterIn, afterNeed = PlayerLevel.FromXp(total)
-	paintLevel(strip, before, beforeIn, beforeNeed)
-	if strip.gain then
-		strip.gain.Text = `+{Format.Comma(gained)} XP`
-	end
-	if strip.levelUp then
-		strip.levelUp.Visible = false
-	end
-	local mask = strip.mask
-	if not mask then
-		return
-	end
-	local seconds = ResultsConfig.Splash.FillSeconds
-	mask.Offset = Vector2.new(beforeIn / math.max(1, beforeNeed) - MASK_EDGE, 0)
-	task.delay(delay, function()
-		if levelToken ~= token then
-			return
-		end
-		if after == before then
-			fillTo(mask, afterIn / math.max(1, afterNeed), seconds)
-			return
-		end
-		fillTo(mask, 1, seconds / 2).Completed:Once(function()
-			if levelToken ~= token then
-				return
-			end
-			paintLevel(strip, after, afterIn, afterNeed)
-			celebrateLevel(strip)
-			mask.Offset = Vector2.new(-MASK_EDGE, 0)
-			fillTo(mask, afterIn / math.max(1, afterNeed), seconds / 2)
-		end)
-	end)
-end
-
 local function show(data: { [string]: any }, withSound: boolean)
 	local current = screen
 	if not current then
@@ -523,12 +467,11 @@ local function show(data: { [string]: any }, withSound: boolean)
 	paintRows(data, firstShow)
 	paintTimer()
 	paintPlayAgain()
-	if firstShow and current.level then
-		playLevel(current.level, data, REWARD_DELAY + POP_SECONDS + COUNT_SECONDS)
-	end
 
 	if firstShow then
 		current.root.Visible = true
+		leaving = false
+		revealChoice(current)
 		paintPlayAgain()
 		if withSound then
 			playResultSound(key)
@@ -556,7 +499,6 @@ end
 
 local function hide()
 	hideSplashes()
-	levelToken += 1
 	lastResult = nil
 	if screen then
 		screen.root.Visible = false
@@ -594,6 +536,7 @@ local function bindSplash(key: string, spec: { gui: string, root: string, level:
 		level = if level and level:IsA("TextLabel") then level else nil,
 		mask = bar and bar:FindFirstChildOfClass("UIGradient"),
 		xpText = if xpText and xpText:IsA("TextLabel") then xpText else nil,
+		bar = if bar and bar:IsA("GuiObject") then bar else nil,
 		banner = if key == "Won" and background then VictoryBanner.Bind(background) else nil,
 	}
 end
@@ -619,22 +562,11 @@ local function playXp(splash: Splash, data: { [string]: any }, token: number, de
 		if splashToken ~= token then
 			return
 		end
-		if afterLevel == beforeLevel then
-			fillTo(mask, afterIn / math.max(1, afterNeed), seconds)
-			return
+		if splash.bar then
+			XpPop.Play(splash.bar, gained)
 		end
-		fillTo(mask, 1, seconds / 2).Completed:Once(function()
-			if splashToken ~= token then
-				return
-			end
-			if level then
-				level.Text = tostring(afterLevel)
-			end
-			ResultSplash.Bump(splash.motion)
-			Sfx.Play("UI_Pop")
-			mask.Offset = Vector2.new(-MASK_EDGE, 0)
-			fillTo(mask, afterIn / math.max(1, afterNeed), seconds / 2)
-		end)
+		-- A level-up waits for the lobby: the bar fills to the top and the number stays.
+		fillTo(mask, if afterLevel == beforeLevel then afterIn / math.max(1, afterNeed) else 1, seconds)
 	end)
 end
 
@@ -702,6 +634,13 @@ local function playDefeat(data: { [string]: any }, token: number)
 	end)
 end
 
+-- The victory scene sits between two door transitions; an Ending too short to hold them shows the card at once.
+local function stageFits(): boolean
+	local doors = TransitionConfig.Seconds * 3 + TransitionConfig.MinShutSeconds + TransitionConfig.LobbyLead
+	local ending = RoundConfig.Phases.Ending + RoundConfig.Phases.EndingChoice
+	return ending >= ResultsConfig.Stage.CloseDelay + doors + ResultsConfig.Stage.Seconds + RoundConfig.Phases.Ending
+end
+
 local function showSplash(key: string, data: { [string]: any }): boolean
 	if key == "Lost" then
 		hideSplashes()
@@ -714,7 +653,7 @@ local function showSplash(key: string, data: { [string]: any }): boolean
 	end
 	hideSplashes()
 	local token = splashToken
-	if not VictoryStage.CanShow() then
+	if not stageFits() or not VictoryStage.CanShow() then
 		return false
 	end
 	task.delay(ResultsConfig.Stage.CloseDelay, function()
@@ -733,34 +672,19 @@ local function bindPlay(button: ImageButton)
 		end
 		queue.again = true
 		paintPlayAgain()
-		JoinQueue:Fire({ again = true })
+		leaveBehindDoors(function()
+			JoinQueue:Fire({ again = true })
+		end)
 	end)
 end
 
-local function bindLevelStrip(panel: Instance?): LevelStrip?
-	local strip = find(panel, LEVEL_STRIP)
-	if not strip then
-		return nil
-	end
-	local badge = find(strip, "level_badge")
-	local moving = strip:FindFirstChild("BarMoving", true)
-	local levelUp = find(strip, "levelup_text")
-	local icon = find(strip, "next_icon")
-	if levelUp and levelUp:IsA("GuiObject") then
-		levelUp.Visible = false
-	end
-	return {
-		root = strip,
-		badge = textAt(badge, "level_text"),
-		badgeHolder = if badge and badge:IsA("GuiObject") then badge else nil,
-		mask = moving and moving:FindFirstChildOfClass("UIGradient"),
-		barText = if moving then textAt(moving, "xp_text") else nil,
-		gain = textAt(strip, "gain_text"),
-		levelUp = if levelUp and levelUp:IsA("GuiObject") then levelUp else nil,
-		nextIcon = if icon and icon:IsA("ImageLabel") then icon else nil,
-		nextTitle = textAt(strip, "next_title"),
-		nextName = textAt(strip, "next_name"),
-	}
+local function bindLobby(button: ImageButton)
+	HudWidgets.PressFeedback(button)
+	button.Activated:Connect(function()
+		leaveBehindDoors(function()
+			LeaveMatch:Fire({})
+		end)
+	end)
 end
 
 local function bindScreen(gui: Instance)
@@ -776,6 +700,7 @@ local function bindScreen(gui: Instance)
 	local template = find(panel, `standings/{ROW_TEMPLATE}`)
 	local actions = find(root, "footer")
 	local play = find(actions, "play_button")
+	local lobby = find(actions, "lobby_button")
 	local rewards = {}
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
@@ -788,7 +713,6 @@ local function bindScreen(gui: Instance)
 	end
 	local current: Screen = {
 		root = root,
-		level = bindLevelStrip(panel),
 		shade = shade,
 		shadeRest = if shade then shade.BackgroundTransparency else 1,
 		banner = if banner and banner:IsA("ImageLabel") then banner else nil,
@@ -805,10 +729,14 @@ local function bindScreen(gui: Instance)
 		timerFill = find(actions, "timer_bar/fill"),
 		play = if play and play:IsA("ImageButton") then play else nil,
 		playText = textAt(play, "play_text"),
+		lobby = if lobby and lobby:IsA("ImageButton") then lobby else nil,
 	}
 	screen = current
 	if current.play then
 		bindPlay(current.play)
+	end
+	if current.lobby then
+		bindLobby(current.lobby)
 	end
 	paintPlayAgain()
 end
@@ -838,6 +766,7 @@ function ResultsController:Start()
 			return
 		end
 		tutorialRound = data.practice == "First"
+		stageRound = data.practice == "Stage"
 		if data.phase == "Ending" then
 			if type(data.startedAt) == "number" and type(data.duration) == "number" then
 				endingTimer = { startedAt = data.startedAt, duration = data.duration }

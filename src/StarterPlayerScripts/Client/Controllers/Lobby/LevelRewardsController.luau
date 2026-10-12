@@ -15,7 +15,9 @@ local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local LevelTrack = require(script.Parent:WaitForChild("LevelTrack"))
 local LobbyPanels = require(script.Parent:WaitForChild("LobbyPanels"))
 local RewardFly = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("RewardFly"))
+local Badge = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("Badge"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
+local XpPop = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("XpPop"))
 
 local ClaimLevelReward = Packet("ClaimLevelReward")
 local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
@@ -41,7 +43,6 @@ local FILL_SECONDS = 0.6
 local ENTRANCE_FILL_DELAY = 0.5
 local ENTRANCE_FILL_SECONDS = 0.9
 local BADGE_POP = 1.25
-local NEW_BADGE_POP = 1.6
 local CLAIM_SPACING = 0.3
 local CLAIM_SOUND_GAP = 0.25
 -- Owning VIP or the loot-box policy changing repaints the VIP row.
@@ -57,6 +58,7 @@ type HudProgress = {
 	shownLevel: number?,
 	mask: UIGradient?,
 	xpText: TextLabel?,
+	bar: GuiObject?,
 	road: { RoadNode },
 }
 
@@ -121,21 +123,20 @@ local function pendingCount(): number
 	return #LevelTrack.Pending(current) + #LevelTrack.VipPending(current)
 end
 
+function LevelRewardsController:ClaimButton(level: number): GuiObject?
+	return LevelTrack.ClaimButton(level)
+end
+
 -- Something reached is still waiting to be claimed, on either row.
 function LevelRewardsController:HasClaimable(): boolean
 	return pendingCount() > 0
 end
 
--- The HUD plate's "!" and the panel's CLAIM ALL follow what is waiting; CLAIM ALL takes the hint line's spot.
+-- The HUD plate's badge counts what is waiting and the panel's CLAIM ALL follows it, taking the hint line's spot.
 local function paintClaims()
-	local waiting = LevelRewardsController:HasClaimable()
-	local badge = hud.newBadge
-	if badge then
-		if waiting and not badge.Visible then
-			UiMotion.Pop(badge, NEW_BADGE_POP)
-		end
-		badge.Visible = waiting
-	end
+	local count = pendingCount()
+	local waiting = count > 0
+	Badge.Set(hud.newBadge, count)
 	if claimAll then
 		claimAll.Visible = waiting
 	end
@@ -326,6 +327,7 @@ local function bindHud()
 			level = textIn(plate, "Number_label"),
 			mask = moving and moving:FindFirstChildOfClass("UIGradient"),
 			xpText = textIn(plate, "xp_text"),
+			bar = if moving and moving:IsA("GuiObject") then moving else nil,
 			road = road,
 		}
 		local name = textIn(plate, "player_name")
@@ -459,7 +461,13 @@ function LevelRewardsController:Start()
 		end
 		xpValue = found
 		paintHud()
+		local lastXp = found.Value
 		janitor:Add(found.Changed:Connect(function()
+			local gained = found.Value - lastXp
+			lastXp = found.Value
+			if gained > 0 and hud.bar then
+				XpPop.Play(hud.bar, gained)
+			end
 			paintHud(true)
 			shownPending = pendingCount()
 			paintClaims()

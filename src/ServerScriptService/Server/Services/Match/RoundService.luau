@@ -14,6 +14,8 @@ local Log = require(ReplicatedStorage.Shared.Util.Log)
 local GameModes = require(ReplicatedStorage.Shared.Util.GameModes)
 local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.MatchmakingConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local StageConfig = require(ReplicatedStorage.Shared.Config.StageConfig)
+local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 local TimerKit = require(ReplicatedStorage.Shared.Util.TimerKit)
 
 local RoundState = Packet("RoundState")
@@ -39,8 +41,10 @@ type MatchPlayer = {
 export type BotProxy = { UserId: number, Name: string, DisplayName: string, IsBot: boolean }
 export type Seat = { player: Player?, bot: any?, team: number }
 -- "Solo" is a training round alone, "Bot" a practice duel against the training bot, "First" a new player's first
--- match against the rookie bot (it counts in full); nil is a real match, with or without bots filling seats.
-export type PracticeKind = "Solo" | "Bot" | "First"
+-- match against the rookie bot (it counts in full), "Stage" a Campaign or Daily Challenge stage (StageConfig),
+-- "Custom" a game a player set up in the lobby (a room or a 1v1 challenge); nil is a real match, with or without bots
+-- filling seats.
+export type PracticeKind = "Solo" | "Bot" | "First" | "Stage" | "Custom"
 
 type MatchBot = {
 	proxy: BotProxy,
@@ -54,6 +58,7 @@ export type Match = {
 	timer: TimerKit.Timer,
 	mode: RoundConfig.ModeId,
 	practice: PracticeKind?,
+	stage: string?,
 	players: { [Player]: MatchPlayer },
 	bots: { [number]: MatchBot },
 }
@@ -86,6 +91,7 @@ local function statePayload(match: Match): { [string]: any }
 		matchId = match.id,
 		mode = match.mode,
 		practice = match.practice,
+		stage = match.stage,
 		players = statusList(match),
 	}
 end
@@ -250,6 +256,19 @@ function RoundService:PracticeKind(matchId: number?): PracticeKind?
 	return if match then match.practice else nil
 end
 
+-- The StageConfig stage match `matchId` plays, if it is one.
+function RoundService:Stage(matchId: number?): StageConfig.Stage?
+	local match = self:Get(matchId)
+	local id = match and match.stage
+	return if id then StageConfig.Get(id) else nil
+end
+
+-- Practice that pays like the practice duel: nobody wins for rewards, quests or streaks, and bots carry no stand-in.
+-- Custom games count the same way, so friends can't trade wins for rewards.
+local function unscored(match: Match): boolean
+	return match.practice == "Bot" or match.practice == "Stage" or match.practice == "Custom"
+end
+
 function RoundService:GetPlayers(matchId: number?): { Player }
 	local match = self:Get(matchId)
 	local list = {}
@@ -317,7 +336,7 @@ end
 function RoundService:BotProxy(userId: number): BotProxy?
 	local match = matchOfBot[userId]
 	local entry = match and match.bots[userId]
-	return if entry and match and match.practice ~= "Bot" then entry.proxy else nil
+	return if entry and match and not unscored(match) then entry.proxy else nil
 end
 
 -- Room for another match in this server: a lobby runs up to MaxLocalMatches at once, a match server just its own.
@@ -352,7 +371,12 @@ end
 -- Starts a round with `seats` already seated (parties together, teams decided, bots filling the rest), so teams
 -- follow them rather than being reshuffled. Players who left, or who are still seated in another match, are skipped.
 -- Returns whether it started, and the new match's id.
-function RoundService:StartMatch(startMode: RoundConfig.ModeId, seats: { Seat }, kind: PracticeKind?): (boolean, number?)
+function RoundService:StartMatch(
+	startMode: RoundConfig.ModeId,
+	seats: { Seat },
+	kind: PracticeKind?,
+	stageId: string?
+): (boolean, number?)
 	if not self:CanStart() then
 		return false, nil
 	end
@@ -384,6 +408,7 @@ function RoundService:StartMatch(startMode: RoundConfig.ModeId, seats: { Seat },
 		timer = TimerKit.Start(0),
 		mode = startMode,
 		practice = kind,
+		stage = if kind == "Stage" and stageId and StageConfig.Get(stageId) then stageId else nil,
 		players = {},
 		bots = {},
 	}
@@ -419,6 +444,36 @@ function RoundService:StartMatch(startMode: RoundConfig.ModeId, seats: { Seat },
 end
 
 -- Forgets a match and sends its players back to the lobby. `silent` skips telling anyone (it never started).
+-- Players done with the result screen (LOBBY, or PLAY AGAIN) leave it now instead of when the round closes: back to
+-- this lobby, or home from a match server. False when none of them was on one.
+function RoundService:LeaveEnding(players: { Player }): boolean
+	local leaving: { Player } = {}
+	for _, player in players do
+		local match = matchOfPlayer[player]
+		if match and match.phase == "Ending" then
+			matchOfPlayer[player] = nil
+			player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
+			table.insert(leaving, player)
+			if not ServerRole.IsMatchServer() then
+				RoundState:FireClient(player, lobbyPayload(match.id))
+			end
+		end
+	end
+	if #leaving > 0 and ServerRole.IsMatchServer() then
+		Loader.MatchServerService:SendHome(leaving)
+	end
+	return #leaving > 0
+end
+
+local function anyoneOnResults(match: Match): boolean
+	for player in match.players do
+		if matchOfPlayer[player] == match and player.Parent then
+			return true
+		end
+	end
+	return false
+end
+
 function RoundService:_close(match: Match, silent: boolean?)
 	matches[match.id] = nil
 	for player in match.players do
@@ -495,14 +550,14 @@ function RoundService:EndRound(
 		return
 	end
 
-	setPhase(match, "Ending", RoundConfig.Phases.Ending)
+	setPhase(match, "Ending", RoundConfig.Phases.Ending + RoundConfig.Phases.EndingChoice)
 	for player in match.players do
 		player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
 	end
 	local winnerUserId = if winner then winner.UserId else winnerId
 	-- A practice duel against the training bot reports nobody as the winner to rewards, quests or streaks; the
 	-- result screen still names who actually won. Bots filling a real match change nothing: it counts in full.
-	if match.practice == "Bot" then
+	if unscored(match) then
 		winner = nil
 	end
 	for player, entry in match.players do
@@ -569,7 +624,7 @@ function RoundService:_tickMatch(match: Match)
 		return
 	end
 
-	if match.phase == "Ending" and TimerKit.IsDone(match.timer) then
+	if match.phase == "Ending" and (TimerKit.IsDone(match.timer) or not anyoneOnResults(match)) then
 		self:_close(match)
 	end
 end
@@ -583,7 +638,9 @@ function RoundService:Start()
 	end)
 
 	LeaveMatch.OnServerEvent:Connect(function(player)
-		self:Drop(player, "Quit")
+		if not self:LeaveEnding({ player }) then
+			self:Drop(player, "Quit")
+		end
 	end)
 
 	GameEvents.TankDestroyed:Connect(function(victim: any)

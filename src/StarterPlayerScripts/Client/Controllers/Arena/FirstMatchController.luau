@@ -13,6 +13,7 @@ local Janitor = require(ReplicatedStorage.Packages.Janitor)
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local GuideHand = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideHand"))
 local GuideSkip = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("GuideSkip"))
 local InputMode = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
@@ -52,8 +53,12 @@ local ARROW_STEPS: { [string]: boolean } = { Aim = true, YourTurn = true }
 local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
 local DIMMED: { [string]: boolean } = { Move = true, Pick = true, Fire = true }
--- The drive step is done once the tank has rolled this far (studs), or it has no fuel left to try.
-local MOVE_STUDS = 3
+-- The drive step is done once the tank reaches the flag (FirstMatchConfig.DriveSpot), or its fuel is nearly gone.
+local MOVE_FUEL_SHARE = 0.1
+-- The flag marking the drive step's spot (ReplicatedStorage.Assets), its pivot set on the ground.
+local FLAG_ASSET = "TutorialFlag"
+-- No taught step can strand a player: after this much of their own turn time on it, it counts as done anyway.
+local STEP_GIVE_UP: { [string]: number } = { Move = 25, Pick = 20, Aim = 30 }
 local DRIVE_LEFT, DRIVE_RIGHT = "drive_left", "drive_right"
 -- Seconds between checks of whether the player's aim would hit, each of which flies a whole shot.
 local ON_TARGET_SECONDS = 0.1
@@ -107,7 +112,12 @@ local shownKeys = ""
 -- HUD buttons by path, found once: show() runs every frame and a recursive search each time adds up.
 local buttons: { [string]: GuiObject } = {}
 local aimFrom: { angle: number, power: number }? = nil
-local moveFrom: number? = nil
+local flag: Instance? = nil
+-- Set once the tank reaches the flag: it is held there until the player's first shot.
+local parked = false
+-- Seconds of the player's own turn spent on the current step, and when that was last counted.
+local stepActive = 0
+local lastTick = os.clock()
 local header: GuiObject? = nil
 -- The battle HUD keeps to the device's safe area, so its root marks where the hint may go on a notched phone.
 local safeArea: GuiObject? = nil
@@ -245,7 +255,8 @@ local function driveTarget(): GuiObject?
 			enemy = tank
 		end
 	end
-	local right = mine == nil or enemy == nil or enemy.x >= mine.x
+	local goal = if steps[step] == "Move" then FirstMatchConfig.DriveSpot elseif enemy then enemy.x else nil
+	local right = mine == nil or goal == nil or goal >= mine.x
 	return hudButton(if right then DRIVE_RIGHT else DRIVE_LEFT)
 end
 
@@ -339,12 +350,36 @@ local function goTo(index: number)
 	step = index
 	stepStarted = os.clock()
 	aimFrom = nil
-	moveFrom = nil
+	stepActive = 0
+end
+
+local function removeFlag()
+	if flag then
+		flag:Destroy()
+		flag = nil
+	end
+end
+
+local function placeFlag()
+	local arena = ArenaContext.folder
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local template = assets and assets:FindFirstChild(FLAG_ASSET)
+	if flag or not arena or not template or not template:IsA("Model") then
+		return
+	end
+	local x = FirstMatchConfig.DriveSpot
+	local model = template:Clone()
+	model:PivotTo(CFrame.new(ArenaContext.WorldPosition(x, Terrain.HeightAt(ArenaContext.heights, x))))
+	model.Parent = arena
+	flag = model
 end
 
 local function stop()
 	lesson:Cleanup()
+	removeFlag()
+	parked = false
 	ArenaContext.aimLock = nil
+	ArenaContext.moveLock = false
 	step, coaching = 0, false
 	niceUntil, resultUntil, result, healthAtShot = 0, 0, nil, nil
 	AimCoach.Reset()
@@ -401,15 +436,24 @@ local function lessonStep(name: string)
 		show(nil)
 		return
 	end
+	local giveUp = STEP_GIVE_UP[name]
+	if giveUp and stepActive >= giveUp then
+		advance()
+		return
+	end
 	if name == "Move" then
 		show(name)
 		local mine = ArenaContext.MyTank()
 		if not mine then
 			return
 		end
-		local from = moveFrom or mine.x
-		moveFrom = from
-		if math.abs(mine.x - from) >= MOVE_STUDS or mine.fuel <= 0 then
+		placeFlag()
+		if math.abs(mine.x - FirstMatchConfig.DriveSpot) <= FirstMatchConfig.DriveSpotReach then
+			parked = true
+			removeFlag()
+			advance()
+		elseif mine.fuel <= mine.maxFuel * MOVE_FUEL_SHARE then
+			removeFlag()
 			advance()
 		end
 	elseif name == "Pick" then
@@ -452,20 +496,25 @@ local function update()
 		stop()
 		return
 	end
+	local now = os.clock()
+	if ArenaContext.CanAim() and not coaching and not UiFocus.IsFocused() then
+		stepActive += now - lastTick
+	end
+	lastTick = now
 	watchShot(ArenaContext.waitingForShot or ArenaContext.shotActive)
 	checkOnTarget()
 	local aiming = ArenaContext.CanAim() and (coaching or name == "Aim" or name == "Fire")
 	-- On a touch screen the arrows teach aiming: their readout and the hint carry the numbers, so the drag ring
-	-- stays away, and a held arrow stops on the aim that hits.
+	-- stays away. Any aim that comes near the one that hits locks onto it (ArenaInput).
 	local touch = InputMode.IsTouch()
-	ArenaContext.aimLock = if aiming and touch then solution() else nil
+	ArenaContext.aimLock = if aiming then solution() else nil
+	ArenaContext.moveLock = parked and not coaching
 	if UiFocus.IsFocused() then
 		show(nil)
 		paintRing(false)
 		return
 	end
 	paintRing(aiming and not touch)
-	local now = os.clock()
 	if now < resultUntil and result then
 		show(result)
 	elseif now < niceUntil then
@@ -585,10 +634,8 @@ local function onRoundState(data: any)
 		return
 	end
 	if data.phase ~= "Active" or data.practice ~= "First" then
-		if data.phase ~= "Active" then
-			matchId = nil
-			stop()
-		end
+		matchId = nil
+		stop()
 		return
 	end
 	if matchId == data.matchId then

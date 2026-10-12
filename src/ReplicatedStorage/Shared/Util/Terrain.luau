@@ -117,6 +117,29 @@ function Terrain.Generate(seed: number, tankCount: number): Heights
 	return heights
 end
 
+export type GroundPoint = { x: number, height: number }
+
+-- A drawn ground instead of a generated one (the tutorial's): eased between `points` (studs, left to right), then
+-- smoothed like any map.
+function Terrain.FromPoints(points: { GroundPoint }): Heights
+	local heights = table.create(ArenaConfig.Columns, 0)
+	local segment = 1
+	for column = 1, ArenaConfig.Columns do
+		local x = Terrain.ColumnCenter(column)
+		while points[segment + 1] and points[segment + 1].x < x do
+			segment += 1
+		end
+		local from, to = points[segment], points[segment + 1] or points[segment]
+		local span = to.x - from.x
+		local t = if span > 0 then math.clamp((x - from.x) / span, 0, 1) else 0
+		local eased = t * t * (3 - 2 * t)
+		heights[column] = clampHeight(from.height + (to.height - from.height) * eased)
+	end
+	TerrainSculpt.Smooth(heights, ArenaConfig.SurfaceSmoothing)
+	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
+	return heights
+end
+
 -- Linear between column centres, so a tank rolling across a column edge does not snap.
 function Terrain.HeightAt(heights: Heights, x: number): number
 	local columns = ArenaConfig.Columns

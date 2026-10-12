@@ -1,0 +1,274 @@
+--!strict
+-- Bot stages: the Campaign's chapters and the Daily Challenge pool. A stage is a practice match (it pays like the
+-- practice duel) with its own map, bots and twist, scored in stars: always for winning, then for finishing above
+-- `health` of your tank's health and within `turns` of your own turns. Campaign pays `firstClear` once per stage.
+
+export type Skill = "Easy" | "Normal" | "Hard" | "Boss"
+export type BotSpec = { name: string, level: number, skill: Skill, health: number?, skinId: string? }
+export type Stage = {
+	id: string,
+	name: string,
+	blurb: string,
+	-- A SceneryConfig theme name.
+	map: string,
+	-- "Duel" for one bot; "Teams" seats every bot on the other side (up to three).
+	mode: "Duel" | "Teams",
+	bots: { BotSpec },
+	-- Multipliers on the usual wind and on your fuel, and the share of your health you start on.
+	wind: number?,
+	fuel: number?,
+	startHealth: number?,
+	stars: { health: number, turns: number },
+	firstClear: number?,
+	boss: boolean?,
+}
+export type Chapter = { id: string, name: string, stages: { Stage }, chestMedals: number, starsToUnlock: number }
+
+local StageConfig = {}
+
+-- The Campaign shows COMING SOON (and its stages can't be played) until this is true; Daily Challenges always run.
+StageConfig.CampaignOpen = false
+
+-- How a bot of each skill plays (BotService's tuning; Normal is BotConfig's own hand).
+StageConfig.Skills = {
+	Easy = { ThinkSeconds = 2.2, AngleJitter = 7, PowerJitter = 9, SpecialChance = 0.1 },
+	Normal = { ThinkSeconds = 1.8, AngleJitter = 4, PowerJitter = 5, SpecialChance = 0.25 },
+	Hard = { ThinkSeconds = 1.4, AngleJitter = 2, PowerJitter = 3, SpecialChance = 0.4 },
+	Boss = { ThinkSeconds = 1.6, AngleJitter = 2.5, PowerJitter = 3.5, SpecialChance = 0.6 },
+}
+
+StageConfig.Chapters = {
+	{
+		id = "Meadow",
+		name = "Sunny Meadow",
+		chestMedals = 200,
+		starsToUnlock = 0,
+		stages = {
+			{
+				id = "1-1",
+				name = "Training Ground",
+				blurb = "Learn the ropes against a rookie",
+				map = "Sunny Meadow",
+				mode = "Duel",
+				bots = { { name = "Rookie Rex", level = 3, skill = "Easy" } },
+				stars = { health = 0.5, turns = 8 },
+				firstClear = 25,
+			},
+			{
+				id = "1-2",
+				name = "Windy Hill",
+				blurb = "The wind blows twice as hard",
+				map = "Sunny Meadow",
+				mode = "Duel",
+				bots = { { name = "Gusty Gus", level = 5, skill = "Normal" } },
+				wind = 2,
+				stars = { health = 0.5, turns = 8 },
+				firstClear = 30,
+			},
+			{
+				id = "1-3",
+				name = "Two's Company",
+				blurb = "Two bots team up on you",
+				map = "Sunny Meadow",
+				mode = "Teams",
+				bots = { { name = "Pip", level = 4, skill = "Easy" }, { name = "Squeak", level = 4, skill = "Easy" } },
+				stars = { health = 0.4, turns = 10 },
+				firstClear = 40,
+			},
+			{
+				id = "1-4",
+				name = "Running Low",
+				blurb = "Almost no fuel: aim, don't drive",
+				map = "Sunny Meadow",
+				mode = "Duel",
+				bots = { { name = "Sarge Bolt", level = 8, skill = "Normal" } },
+				fuel = 0.35,
+				stars = { health = 0.5, turns = 9 },
+				firstClear = 50,
+			},
+			{
+				id = "1-5",
+				name = "Big Bertha",
+				blurb = "BOSS: a tank with triple health",
+				map = "Sunny Meadow",
+				mode = "Duel",
+				bots = { { name = "Big Bertha", level = 12, skill = "Boss", health = 300 } },
+				stars = { health = 0.3, turns = 14 },
+				firstClear = 100,
+				boss = true,
+			},
+		},
+	},
+} :: { Chapter }
+
+-- Three of these are picked for each day (UTC); clearing all three pays that day's DailyPrizes entry.
+StageConfig.DailyCount = 3
+StageConfig.DailyMedals = 12
+-- SKIP on a daily card: a Robux product (DevProducts.DailySkip) that counts that challenge as cleared, Medals and all.
+StageConfig.DailySkipProduct = "DailySkip"
+-- Clearing all three pays one prize that changes every day, cycling this list: Medals, or an item (CrateConfig.Items)
+-- opened at once. An account that may not get random items (a SKIP is bought with Robux) gets NoRandomMedals instead.
+export type Prize = { kind: "Medals" | "Item", amount: number?, id: string? }
+StageConfig.DailyPrizes = {
+	{ kind = "Item", id = "WheelSpin" },
+	{ kind = "Medals", amount = 30 },
+	{ kind = "Item", id = "PickCard" },
+	{ kind = "Item", id = "CardboardCrate" },
+	{ kind = "Medals", amount = 30 },
+	{ kind = "Item", id = "WeaponCrate" },
+	{ kind = "Item", id = "ExplosionCrate" },
+} :: { Prize }
+StageConfig.DailyPrizeNoRandomMedals = 30
+StageConfig.DailySkipRobux = 15
+StageConfig.Daily = {
+	{
+		id = "D-Sniper",
+		name = "Sniper Duel",
+		blurb = "No wind at all, one sharp shooter",
+		map = "Moon Pop",
+		mode = "Duel",
+		bots = { { name = "Deadeye", level = 10, skill = "Hard" } },
+		wind = 0,
+		stars = { health = 0.5, turns = 8 },
+	},
+	{
+		id = "D-GangUp",
+		name = "Gang Up",
+		blurb = "You against three",
+		map = "Dino Dig",
+		mode = "Teams",
+		bots = {
+			{ name = "Grit", level = 6, skill = "Easy" },
+			{ name = "Grime", level = 6, skill = "Easy" },
+			{ name = "Gravel", level = 6, skill = "Easy" },
+		},
+		stars = { health = 0.3, turns = 12 },
+	},
+	{
+		id = "D-LastStand",
+		name = "Last Stand",
+		blurb = "You start on a third of your health",
+		map = "Frosty Fizz",
+		mode = "Duel",
+		bots = { { name = "Frostbite", level = 8, skill = "Normal" } },
+		startHealth = 0.35,
+		stars = { health = 0.2, turns = 8 },
+	},
+	{
+		id = "D-Hurricane",
+		name = "Hurricane",
+		blurb = "Triple wind: read it or miss",
+		map = "Tropical Tumble",
+		mode = "Duel",
+		bots = { { name = "Cyclone", level = 8, skill = "Normal" } },
+		wind = 3,
+		stars = { health = 0.5, turns = 10 },
+	},
+	{
+		id = "D-Empty",
+		name = "Running on Empty",
+		blurb = "A quarter tank of fuel",
+		map = "Candy Canyon",
+		mode = "Duel",
+		bots = { { name = "Sugar Rush", level = 9, skill = "Normal" } },
+		fuel = 0.25,
+		stars = { health = 0.5, turns = 9 },
+	},
+	{
+		id = "D-Boss",
+		name = "Boss Brawl",
+		blurb = "A boss tank with extra health",
+		map = "Dino Dig",
+		mode = "Duel",
+		bots = { { name = "T-Wrecks", level = 14, skill = "Boss", health = 260 } },
+		stars = { health = 0.3, turns = 14 },
+		boss = true,
+	},
+	{
+		id = "D-Twins",
+		name = "Twin Trouble",
+		blurb = "Two sharp bots side by side",
+		map = "Moon Pop",
+		mode = "Teams",
+		bots = { { name = "Tick", level = 9, skill = "Normal" }, { name = "Tock", level = 9, skill = "Normal" } },
+		stars = { health = 0.4, turns = 12 },
+	},
+	{
+		id = "D-Frost",
+		name = "Frost Duel",
+		blurb = "One cold, careful sharpshooter",
+		map = "Frosty Fizz",
+		mode = "Duel",
+		bots = { { name = "Icicle", level = 12, skill = "Hard" } },
+		stars = { health = 0.5, turns = 8 },
+	},
+} :: { Stage }
+
+local byId: { [string]: Stage } = {}
+for _, chapter in StageConfig.Chapters do
+	for _, stage in chapter.stages do
+		byId[stage.id] = stage
+	end
+end
+for _, stage in StageConfig.Daily do
+	byId[stage.id] = stage
+end
+
+function StageConfig.Get(id: string): Stage?
+	return byId[id]
+end
+
+function StageConfig.IsDaily(id: string): boolean
+	return string.sub(id, 1, 2) == "D-"
+end
+
+-- The chapter holding campaign stage `id`, and the stage's place in it.
+function StageConfig.ChapterOf(id: string): (Chapter?, number?)
+	for _, chapter in StageConfig.Chapters do
+		for index, stage in chapter.stages do
+			if stage.id == id then
+				return chapter, index
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- The UTC day number, which the daily board and its picks are keyed on.
+function StageConfig.Day(now: number): number
+	return now // 86400
+end
+
+-- The daily stage ids for `day`: the same three for everyone, from a shuffle seeded by the day.
+function StageConfig.DailyPicks(day: number): { string }
+	local pool = {}
+	for _, stage in StageConfig.Daily do
+		table.insert(pool, stage.id)
+	end
+	local random = Random.new(day * 7919 + 17)
+	for index = #pool, 2, -1 do
+		local swap = random:NextInteger(1, index)
+		pool[index], pool[swap] = pool[swap], pool[index]
+	end
+	local picks = {}
+	for index = 1, math.min(StageConfig.DailyCount, #pool) do
+		table.insert(picks, pool[index])
+	end
+	return picks
+end
+
+-- The item clearing all of `day`'s challenges pays.
+function StageConfig.DailyPrize(day: number): Prize
+	local prizes = StageConfig.DailyPrizes
+	return prizes[day % #prizes + 1]
+end
+
+-- Stars earned: 1 for winning, +1 at or above the stage's health share, +1 within its turn count.
+function StageConfig.Stars(stage: Stage, won: boolean, healthShare: number, turns: number): number
+	if not won then
+		return 0
+	end
+	return 1 + (if healthShare >= stage.stars.health then 1 else 0) + (if turns <= stage.stars.turns then 1 else 0)
+end
+
+return StageConfig

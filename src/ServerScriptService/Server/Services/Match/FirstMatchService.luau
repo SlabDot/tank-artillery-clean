@@ -25,6 +25,7 @@ local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
 -- 1 in a player's first match against the Rookie Bot, 2 in the rematch the lobby guide sends them to.
 local ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_GAP = 10
+local REMATCH_TRIES = 3
 local HINT_STEPS: { [string]: number } = {
 	Aim = Funnel.HintAim,
 	Weapon = Funnel.HintWeapon,
@@ -33,7 +34,6 @@ local HINT_STEPS: { [string]: number } = {
 local GUIDE_STEPS: { [string]: number } = {
 	Crate = Funnel.GuideCrate,
 	Tanks = Funnel.GuideTanks,
-	Levels = Funnel.GuideLevels,
 	WeaponCrate = Funnel.GuideWeaponCrate,
 	Weapons = Funnel.GuideWeapons,
 	Rematch = Funnel.RematchWon,
@@ -55,8 +55,11 @@ local fellBack: { [Player]: boolean } = {}
 local claimed: { [Player]: boolean } = {}
 local guideAt: { [Player]: number } = {}
 local lastRematch: { [Player]: number } = {}
+local rematchFailures: { [Player]: number } = {}
 -- Set while a reported guide step is being carried out, which can yield before the step moves on.
 local finishing: { [Player]: boolean } = {}
+-- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]).
+local GUIDE_LEVEL = 2
 -- The step a client reports to skip the rest of the tutorial.
 local SKIP_STEP = "Skip"
 -- Guide changes held until their match closes, so no guide step (or its crate reveal) starts on the result screen.
@@ -132,7 +135,12 @@ end
 
 local function setGuideIndex(player: Player, index: number)
 	guideAt[player] = index
-	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, FirstMatchConfig.LobbyFlow[index])
+	local step = FirstMatchConfig.LobbyFlow[index]
+	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at Play.
+	if step == "Play" then
+		Loader.MonetizationService:StartStarterOffer(player)
+	end
+	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, step)
 end
 
 -- Puts a player in the lobby on the guide step their progress has reached (forced: wherever this session got to).
@@ -146,8 +154,11 @@ local function refreshGuide(player: Player)
 end
 
 -- Ends the tutorial for good: progress moves past the guide's last step, so no server shows it again.
+-- Marked rather than logged: a logged step back-fills every one before it, which would count a skip as finishing.
 local function skipGuide(player: Player)
-	funnel(player, GUIDE_STEPS[FirstMatchConfig.LobbyFlow[#FirstMatchConfig.LobbyFlow]])
+	local Analytics = Loader.AnalyticsService
+	Analytics:LogCustom(player, "TutorialSkipped", Analytics:GetOnboardingStep(player))
+	Analytics:MarkOnboardingStep(player, Funnel.Final)
 	guideAt[player] = #FirstMatchConfig.LobbyFlow + 1
 	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
 end
@@ -194,8 +205,14 @@ local function rematch(player: Player)
 		return
 	end
 	lastRematch[player] = now
-	if not Loader.MatchmakingService:StartFirstMatch(player) then
-		log:Warn("%s's rematch against the Rookie Bot did not start", player.Name)
+	if Loader.MatchmakingService:StartFirstMatch(player) then
+		return
+	end
+	log:Warn("%s's rematch against the Rookie Bot did not start", player.Name)
+	rematchFailures[player] = (rematchFailures[player] or 0) + 1
+	-- Rather than a TRY IT OUT! that never works: the guide carries on without the rematch.
+	if rematchFailures[player] >= REMATCH_TRIES then
+		advanceGuide(player)
 	end
 end
 
@@ -205,10 +222,18 @@ local function finishGuideStep(player: Player, step: string)
 		return
 	end
 	local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+	-- The step is logged before anything that can fail, so a re-report after an error never grants the crate twice.
 	if step == "WeaponCrate" and reached < Funnel.GuideWeaponCrate then
+		funnel(player, Funnel.GuideWeaponCrate)
 		Loader.InventoryService:AddItem(player, FirstMatchConfig.VictoryCrate, 1)
 	elseif step == "Complete" and reached < Funnel.TrainingComplete then
+		funnel(player, Funnel.TrainingComplete)
 		Loader.InventoryService:AddItem(player, FirstMatchConfig.MedalBag, 1)
+	end
+	-- The level-up crate is the level road's reward, claimed there by the player; one who closed the road without
+	-- claiming still gets it.
+	if step == "Crate" then
+		Loader.RewardService:ClaimLevel(player, GUIDE_LEVEL)
 	end
 	local crate = GUIDE_CRATES[step]
 	local opened = crate ~= nil and openGuideCrate(player, crate)
@@ -374,6 +399,8 @@ local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, w
 		end
 		funnel(player, Funnel.MatchFinished)
 		Loader.AnalyticsService:LogCustom(player, "FirstMatchWon", if winner == player then 1 else 0)
+		-- A draw or a loss can leave them short of the level whose road reward the guide's first step claims.
+		Loader.RewardService:RaiseToLevel(player, GUIDE_LEVEL)
 		whenClosed(matchId, function()
 			if player.Parent then
 				refreshGuide(player)
@@ -442,7 +469,9 @@ function FirstMatchService:Start()
 	end)
 	-- Only a finished guide ends the funnel; queueing out of it early would otherwise mark every guide step done.
 	GameEvents.QueueJoined:Connect(function(player: Player)
-		if not isNew(player) and Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.TrainingComplete then
+		local guide = player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE)
+		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		if not isNew(player) and reached >= Funnel.TrainingComplete and (guide == nil or guide == "Play") then
 			funnel(player, Funnel.QueueEntered)
 		end
 	end)
@@ -451,6 +480,7 @@ function FirstMatchService:Start()
 		fellBack[player] = nil
 		claimed[player] = nil
 		guideAt[player] = nil
+		rematchFailures[player] = nil
 		lastRematch[player] = nil
 		finishing[player] = nil
 	end)

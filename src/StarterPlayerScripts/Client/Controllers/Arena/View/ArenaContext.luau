@@ -96,6 +96,8 @@ local ArenaContext = {
 	held = { angle = 0, power = 0, move = 0 },
 	-- An aim the held arrows stop on when they reach it (the first match's coaching), so a held arrow cannot run past.
 	aimLock = nil :: { angle: number, power: number }?,
+	-- Set by the first-match lesson while the tank is parked on its spot: drive input is ignored.
+	moveLock = false,
 	waitingForShot = false,
 	shotActive = false,
 	-- The turn's one shot has been fired; its shell landing does not hand the turn back before the next one starts.

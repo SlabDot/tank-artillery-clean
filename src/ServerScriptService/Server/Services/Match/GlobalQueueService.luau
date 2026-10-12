@@ -21,6 +21,7 @@ local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 local BotConfig = require(ReplicatedStorage.Shared.Config.BotConfig)
 local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.MatchmakingConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local StageConfig = require(ReplicatedStorage.Shared.Config.StageConfig)
 
 local Notify = Packet("Notify")
 
@@ -268,6 +269,26 @@ function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 		end
 		if not Teleporter.ToMatch({ player }, accessCode) then
 			notify(player, "Couldn't reach your practice round - please try again")
+		end
+	end)
+	return true
+end
+
+-- A Campaign or Daily Challenge stage gets a match server of its own too; the roster names the stage.
+function GlobalQueueService:StartStage(player: Player, stage: StageConfig.Stage): boolean
+	local seats = {}
+	for _, seat in Loader.BotService:StageSeats(stage, nil) do
+		table.insert(seats, if seat.bot then { team = seat.team, bot = seat.bot } else { userId = player.UserId, team = seat.team })
+	end
+	local roster: QueueStore.Roster = { mode = stage.mode, kind = "Stage", stage = stage.id, seats = seats }
+	task.spawn(function()
+		local accessCode, serverId = Teleporter.Reserve()
+		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
+			notify(player, "Couldn't start the stage right now - please try again")
+			return
+		end
+		if not Teleporter.ToMatch({ player }, accessCode) then
+			notify(player, "Couldn't reach your stage - please try again")
 		end
 	end)
 	return true

@@ -7,7 +7,6 @@ local HudStyle = {
 	-- The authored bar masks (UIGradient transparency) turn clear at this point, so Offset = fill - MaskEdge.
 	MaskEdge = 0.496,
 	-- Degrees clockwise from straight up where the fuel arc art starts (E) and ends (F).
-	FuelArc = { From = -140, To = 140 },
 	-- POWER and ANGLE: each change punches the number; hitting the end of the range wiggles its box.
 	Dials = {
 		Punch = 1.12,
@@ -25,9 +24,7 @@ local HudStyle = {
 	},
 	-- Fractions of a full tank where the fuel number turns yellow (Warn) and red with a throbbing gauge (Low).
 	Fuel = {
-		Warn = 0.5,
 		Low = 0.25,
-		WarnColor = Color3.fromRGB(255, 206, 70),
 		PulseScale = 1.08,
 		PulseSeconds = 0.45,
 	},

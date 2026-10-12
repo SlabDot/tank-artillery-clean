@@ -15,6 +15,7 @@ local PlayerLevel = require(ReplicatedStorage.Shared.Util.PlayerLevel)
 local RoundView = require(ReplicatedStorage.Shared.Util.RoundView)
 local UiTheme = require(ReplicatedStorage.Shared.Util.UiTheme)
 local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiFocus"))
+local Badge = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("Badge"))
 local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("UiMotion"))
 local HudMenuMotion = require(script.Parent:WaitForChild("HudMenuMotion"))
 
@@ -360,31 +361,31 @@ local function findBadge(button: Instance?): GuiObject?
 	return badge
 end
 
--- Shows a button's authored `badge` (the "!") whenever there is something waiting behind it, and says so in a
--- toast the moment it becomes ready while the player is in the lobby (never for what was already waiting on join).
+-- Shows on a button's authored `badge` how many things wait behind it (Core/Badge), and says so in a toast the moment
+-- something new is ready while the player is in the lobby (never for what was already waiting on join).
 local function bindBadges(hud: Instance)
-	local checks: { { badge: GuiObject, ready: () -> boolean, toast: string, was: boolean? } } = {}
-	local function add(buttonName: string, toast: string, ready: () -> boolean)
+	local checks: { { badge: GuiObject, count: () -> number, toast: string, was: number? } } = {}
+	local function add(buttonName: string, toast: string, count: () -> number)
 		local badge = findBadge(hud:FindFirstChild(buttonName, true))
 		if badge then
-			table.insert(checks, { badge = badge, ready = ready, toast = toast })
+			table.insert(checks, { badge = badge, count = count, toast = toast })
 		end
 	end
 	add("rewards_button", "A free gift is ready! Open REWARDS", function()
 		local gifts = Loader.GiftsController
-		return gifts ~= nil and gifts:IsReady()
+		return if gifts then gifts:ReadyCount() else 0
 	end)
 	add("shop_button", "Your daily reward is ready in the SHOP!", function()
 		local shop = Loader.LobbyShopController
-		return shop ~= nil and shop:DailyReady()
+		return if shop and shop:DailyReady() then 1 else 0
 	end)
 	add("tasks_button", "Quest complete! Claim it in QUESTS", function()
 		local quests = Loader.QuestController
-		return quests ~= nil and quests:HasClaimable()
+		return if quests and quests.ClaimableCount then quests:ClaimableCount() else 0
 	end)
 	add("weapons_button", "A weapon is ready to upgrade in WEAPONS!", function()
 		local weapons = Loader.WeaponLevelsController
-		return weapons ~= nil and weapons:AnyReady()
+		return if weapons then weapons:ReadyCount() else 0
 	end)
 	if #checks == 0 then
 		return
@@ -399,17 +400,16 @@ local function bindBadges(hud: Instance)
 		while running do
 			local inLobby = Players.LocalPlayer:GetAttribute("InMatch") ~= true
 			for _, check in checks do
-				local show = check.ready()
-				if show and not check.badge.Visible then
-					UiMotion.Pop(check.badge, 1.6)
+				local count = check.count()
+				if Badge.Set(check.badge, count) then
 					Sfx.Play("UI_Pop")
 				end
-				check.badge.Visible = show
 				local notifications = Loader.NotificationController
-				if show and check.was == false and inLobby and notifications and os.clock() >= quietUntil then
+				local grew = check.was ~= nil and count > check.was
+				if grew and inLobby and notifications and os.clock() >= quietUntil then
 					notifications:Show(check.toast, "info")
 				end
-				check.was = show
+				check.was = count
 			end
 			task.wait(BADGE_CHECK_SECONDS)
 		end

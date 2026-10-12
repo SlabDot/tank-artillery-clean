@@ -16,6 +16,7 @@ local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
 local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
 
 local Notify = Packet("Notify")
+local PartyLeave = Packet("PartyLeave")
 local RoundState = Packet("RoundState")
 
 local GUI_NAME = "Notifications"
@@ -40,6 +41,18 @@ local ENTER_FADE_SECONDS = 0.15
 local BOTTOM_DEBOUNCE_SECONDS = 1.5
 -- While a menu has focus the top stack rises to the screen's edge, clear of the panel's header.
 local MENU_LIFT = UDim2.fromScale(0, -0.17)
+-- A toast can carry one action button (`toast_action/action_button`): the server names the action, the client
+-- knows what it does. It stays up longer so there is time to press it.
+local ACTION_TEMPLATE = "toast_action"
+local ACTION_HOLD_SECONDS = 5
+local ACTIONS: { [string]: { label: string, run: () -> () } } = {
+	LeaveParty = {
+		label = "LEAVE PARTY",
+		run = function()
+			PartyLeave:Fire({})
+		end,
+	},
+}
 local KIND_SOUNDS: { [string]: string } = {
 	error = "ErrorSound",
 	success = "Success",
@@ -60,7 +73,7 @@ local order = 0
 local shown: { [GuiObject]: { text: string, token: number } } = {}
 local lastBottomText = ""
 local lastBottomAt = 0
-local queue: { { text: string, kind: string?, bottom: boolean? } } = {}
+local queue: { { text: string, kind: string?, bottom: boolean?, action: string? } } = {}
 local lastShownAt = 0
 local pumping = false
 -- While the player's own round is being played, everything else waits for it to end.
@@ -123,14 +136,14 @@ local function bindScreen(gui: Instance)
 	end
 end
 
-local function holdThenDismiss(toast: GuiObject, toasts: { GuiObject })
+local function holdThenDismiss(toast: GuiObject, toasts: { GuiObject }, hold: number?)
 	local entry = shown[toast]
 	if not entry then
 		return
 	end
 	entry.token += 1
 	local token = entry.token
-	task.delay(HOLD_SECONDS, function()
+	task.delay(hold or HOLD_SECONDS, function()
 		if shown[toast] ~= entry or entry.token ~= token then
 			return
 		end
@@ -152,10 +165,11 @@ local function findShown(toasts: { GuiObject }, text: string): GuiObject?
 	return nil
 end
 
-local function present(text: string, kind: string?, bottom: boolean?)
+local function present(text: string, kind: string?, bottom: boolean?, action: string?)
 	bottom = bottom or inMatch
 	local container = if bottom then ui.bottom else ui.top
-	local template = templateFor(kind)
+	local spec = if action then ACTIONS[action] else nil
+	local template = if spec then ui.templates[ACTION_TEMPLATE] or templateFor(kind) else templateFor(kind)
 	if not container or not template then
 		return
 	end
@@ -193,7 +207,26 @@ local function present(text: string, kind: string?, bottom: boolean?)
 	while #toasts > MAX_VISIBLE do
 		dismiss(table.remove(toasts, 1) :: GuiObject)
 	end
-	holdThenDismiss(toast, toasts)
+	local button = toast:FindFirstChild("action_button", true)
+	if button and button:IsA("GuiButton") then
+		button.Visible = spec ~= nil
+		if spec then
+			local caption = button:FindFirstChild("button_text")
+			if caption and caption:IsA("TextLabel") then
+				caption.Text = spec.label
+			end
+			UiMotion.Button(button)
+			button.Activated:Connect(function()
+				spec.run()
+				local index = table.find(toasts, toast)
+				if index then
+					table.remove(toasts, index)
+				end
+				dismiss(toast)
+			end)
+		end
+	end
+	holdThenDismiss(toast, toasts, if spec then ACTION_HOLD_SECONDS else nil)
 end
 
 local function busy(): boolean
@@ -217,17 +250,18 @@ local function pump()
 				task.wait(wait)
 				continue
 			end
-			local nextToast = table.remove(queue, 1) :: { text: string, kind: string?, bottom: boolean? }
-			present(nextToast.text, nextToast.kind, nextToast.bottom)
+			local nextToast = table.remove(queue, 1) :: { text: string, kind: string?, bottom: boolean?, action: string? }
+			present(nextToast.text, nextToast.kind, nextToast.bottom, nextToast.action)
 		end
 		pumping = false
 	end)
 end
 
-function NotificationController:Show(text: string, kind: string?, bottom: boolean?)
+-- `action` names an ACTIONS entry whose button the toast carries.
+function NotificationController:Show(text: string, kind: string?, bottom: boolean?, action: string?)
 	text = tostring(text)
 	if URGENT_KINDS[kind or ""] then
-		present(text, kind, bottom)
+		present(text, kind, bottom, action)
 		return
 	end
 	for _, waiting in queue do
@@ -235,7 +269,7 @@ function NotificationController:Show(text: string, kind: string?, bottom: boolea
 			return
 		end
 	end
-	table.insert(queue, { text = text, kind = kind, bottom = bottom })
+	table.insert(queue, { text = text, kind = kind, bottom = bottom, action = action })
 	while #queue > MAX_QUEUED do
 		table.remove(queue, 1)
 	end
@@ -257,7 +291,8 @@ function NotificationController:Init() end
 function NotificationController:Start()
 	janitor:Add(Notify.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" and type(data.text) == "string" then
-			self:Show(data.text, if type(data.kind) == "string" then data.kind else nil)
+			local action = if type(data.action) == "string" and ACTIONS[data.action] then data.action else nil
+			self:Show(data.text, if type(data.kind) == "string" then data.kind else nil, nil, action)
 		end
 	end), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)

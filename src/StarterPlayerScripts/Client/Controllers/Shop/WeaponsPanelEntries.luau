@@ -186,8 +186,8 @@ end
 
 type Plan = { action: Action, offer: CrateOffer?, detail: string, tag: string }
 
--- What a locked item's buttons and text say. With crates: its level, its Robux price or GET, and the crate on the
--- second button. Without: a crate-only item's big button buys it for Medals (a Robux price moves to the second
+-- What a locked item's buttons and text say. With crates: its level or GET, and the crate on the second button (Robux
+-- items are bought outright only without crates). Without: a crate-only item's big button buys it for Medals (a Robux price moves to the second
 -- button), and a level unlock can be bought early for Medals on the second button.
 local function lockedPlan(kind: string, id: string, unlockLevel: number?, robuxPrice: number?, buyRobux: () -> ()): Plan
 	local word = CRATE_WORDS[kind] or ""
@@ -195,15 +195,12 @@ local function lockedPlan(kind: string, id: string, unlockLevel: number?, robuxP
 		local offer = WeaponsPanelEntries.CrateOffer(kind, id)
 		-- A crate-only item's crate button already gets it; a GET beside it would only repeat that.
 		local action = if unlockLevel then levelAction(unlockLevel)
-			elseif robuxPrice then robuxAction(robuxPrice, buyRobux)
 			elseif offer then {}
 			else shopAction(kind, id)
 		return {
 			action = action,
 			offer = offer,
-			detail = if unlockLevel then `REACH LEVEL {unlockLevel}`
-				elseif robuxPrice then `BUY OR WIN FROM {word} CRATES`
-				else `WIN IT FROM {word} CRATES`,
+			detail = if unlockLevel then `REACH LEVEL {unlockLevel}` else `WIN IT FROM {word} CRATES`,
 			tag = if unlockLevel then `UNLOCK LV {unlockLevel}` else `{word} CRATE`,
 		}
 	end
@@ -381,9 +378,6 @@ local function tankPlan(id: string, unlockLevel: number?, price: number?): Plan
 	local plan = lockedPlan("Skin", id, if price then nil else unlockLevel, price, function()
 		PromptProduct:Fire({ kind = "skin", id = id })
 	end)
-	if price and WeaponsPanelEntries.CratesAllowed() then
-		plan.tag = Format.Robux(price)
-	end
 	return plan
 end
 

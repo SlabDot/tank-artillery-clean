@@ -1,6 +1,6 @@
 --!strict
 -- The new-player funnel, in the order a new player meets it: the first match against the Rookie Bot (its starter
--- rolls and aim hint), then the lobby guide (open the level-up crate, equip its skin, the level road, the victory
+-- rolls and aim hint), then the lobby guide (claim the level-up crate on the level road, equip its skin, the victory
 -- crate's weapon and its upgrade), a rematch against the bot that has them pick that weapon, the training chest
 -- spent on a crate, a real queue, and after that first real match a nudge to invite a friend. FirstMatchService
 -- logs every step.

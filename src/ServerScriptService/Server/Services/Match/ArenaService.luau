@@ -51,6 +51,8 @@ export type Tank = {
 	skinId: string,
 	explosionId: string?,
 	look: BotIdentity.Look?,
+	-- A stage bot's StageConfig skill, which picks how well it aims.
+	skill: string?,
 	x: number,
 	y: number,
 	angle: number,
@@ -173,6 +175,15 @@ local function shuffle<T>(list: { T })
 	end
 end
 
+-- The drawn tutorial ground puts the player on the left slot and the bot on the right.
+local function playerFirst(seats: { Seat }): { Seat }
+	local ordered = table.clone(seats)
+	table.sort(ordered, function(a, b)
+		return a.player ~= nil and b.player == nil
+	end)
+	return ordered
+end
+
 local function teamSeating(seats: { Seat }): { Seat }
 	local sides: { { Seat } } = { {}, {} }
 	for _, seat in seats do
@@ -230,12 +241,19 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	end
 
 	local rookie = bot ~= nil and Loader.RoundService:PracticeKind(arena.matchId) == "First"
-	local maxHealth = if rookie then FirstMatchConfig.Bot.Health else math.floor(TankConfig.MaxHealth * perk("HealthMul"))
+	local stage = Loader.RoundService:Stage(arena.matchId)
+	local maxHealth = if rookie then FirstMatchConfig.Bot.Health
+		elseif bot and type((bot :: any).health) == "number" then (bot :: any).health
+		else math.floor(TankConfig.MaxHealth * perk("HealthMul"))
+	-- A stage's twists only ever handicap the player: a start on part health, a smaller fuel tank.
+	local health = if player and stage and stage.startHealth
+		then math.max(1, math.floor(maxHealth * stage.startHealth))
+		else maxHealth
 	local maxArmor = if rookie then FirstMatchConfig.Bot.Armor else TankConfig.MaxArmor
 	local level = if player then Arsenal.Level(player) elseif bot then bot.level else 1
 	local skinId = if player then player:GetAttribute("SkinId") elseif bot then bot.skinId else nil
 	local explosionId = if player then player:GetAttribute("ExplosionId") elseif bot then bot.explosionId else nil
-	local maxFuel = baseFuel(level) * perk("FuelMul")
+	local maxFuel = baseFuel(level) * perk("FuelMul") * (if player and stage and stage.fuel then stage.fuel else 1)
 	local arsenal: { string } = if player then Arsenal.ForPlayer(player) else Arsenal.Unlocked(level)
 	local unlocked: { [string]: boolean } = {}
 	for _, id in arsenal do
@@ -259,8 +277,9 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		y = Terrain.HeightAt(arena.heights, x),
 		angle = if x < Terrain.Width() / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
 		power = TankConfig.PowerStart,
-		health = maxHealth,
+		health = health,
 		maxHealth = maxHealth,
+		skill = if bot then (bot :: any).skill else nil,
 		armor = maxArmor,
 		maxArmor = maxArmor,
 		fuel = maxFuel,
@@ -364,12 +383,13 @@ function ArenaService:Mode(matchId: number): RoundConfig.ModeId
 end
 
 -- Clients pick the map from the seed, so pinning a map means nudging the seed until it lands on it.
-local function seedFor(base: number): number
-	if not pinnedMap then
+local function seedFor(base: number, map: string?): number
+	local wanted = map or pinnedMap
+	if not wanted then
 		return base
 	end
 	for step = 0, #SceneryConfig.Themes do
-		if SceneryConfig.MapForSeed(base + step).name == pinnedMap then
+		if SceneryConfig.MapForSeed(base + step).name == wanted then
 			return base + step
 		end
 	end
@@ -402,12 +422,15 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 		return false
 	end
 	local tankCount = #seats
-	local seed = seedFor(math.random(1, 2 ^ 30))
+	local stage = Loader.RoundService:Stage(matchId)
+	local seed = seedFor(math.random(1, 2 ^ 30), if stage then stage.map else nil)
+	-- The first match is played on a drawn ground: the new player starts behind a hill and drives up it to shoot.
+	local tutorial = Loader.RoundService:PracticeKind(matchId) == "First"
 	local arenaMode: RoundConfig.ModeId = buildMode or RoundConfig.DefaultMode :: RoundConfig.ModeId
 	-- Clients draw only their own match's arena, so every arena can share the one origin without meeting another.
 	local arena: Arena = {
 		matchId = matchId,
-		heights = Terrain.Generate(seed, tankCount),
+		heights = if tutorial then Terrain.FromPoints(FirstMatchConfig.Ground) else Terrain.Generate(seed, tankCount),
 		tanks = {},
 		origin = Maps.Origin("Arena") or DEFAULT_ORIGIN,
 		seed = seed,
@@ -417,8 +440,8 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 		lastMoveBroadcast = 0,
 	}
 	local teamMode = GameModes.IsTeams(arenaMode)
-	local seating: { Seat } = if teamMode then teamSeating(seats) else seats
-	local slots = spawnPositions(tankCount, not teamMode)
+	local seating: { Seat } = if teamMode then teamSeating(seats) elseif tutorial then playerFirst(seats) else seats
+	local slots = spawnPositions(tankCount, not teamMode and not tutorial)
 	for index, seat in seating do
 		local tank = newTank(seat, slots[index], arena)
 		table.insert(arena.tanks, tank)

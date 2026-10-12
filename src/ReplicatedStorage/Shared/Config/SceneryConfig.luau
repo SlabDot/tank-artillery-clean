@@ -1011,10 +1011,12 @@ SceneryConfig.Scenery = {
 		CowShare = 0.7,
 		SeedSalt = 7919,
 		Scale = 2.2,
+		-- Cows are the map's mascots: drawn bigger than the rest so they read from the battle camera.
+		KindScale = { Cow = 1.8 } :: { [string]: number },
 		ScaleJitterMin = 0.9,
 		ScaleJitterMax = 1.1,
-		MinGap = 30,
-		TankClearance = 16,
+		MinGap = 36,
+		TankClearance = 20,
 		EdgeMargin = 8,
 		-- The ground is drawn as a sheet at z 4.7; the further behind it an animal stands, the more the high camera
 		-- shows it floating above the ground line, so they stand just behind it.

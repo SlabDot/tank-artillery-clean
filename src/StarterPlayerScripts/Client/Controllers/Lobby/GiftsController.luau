@@ -36,6 +36,7 @@ local CLAIM_TEXT = "CLAIM"
 local CLAIMED_TEXT = "CLAIMED"
 local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
+local READY_MANY_TEXT = "%d GIFTS READY!"
 local DONE_TEXT = "ALL GIFTS CLAIMED!"
 local NEXT_TEXT = 'NEXT GIFT IN <font color="#FFD640">%s</font>'
 -- More than one medal shows the stack art; the boost gets the `boost_badge` over its medal pile.
@@ -82,9 +83,40 @@ local function child(parent: Instance?, name: string, className: string): any
 	return if found and found:IsA(className) then found else nil
 end
 
+-- Seconds played this session, counted on from the server's last word.
+local function played(): number
+	local elapsed = if status then tonumber(status.elapsed) or 0 else 0
+	return elapsed + (os.clock() - statusAt)
+end
+
+local function reached(index: number): boolean
+	local reward = RewardsConfig.Playtime[index]
+	return reward ~= nil and played() >= reward.minutes * 60
+end
+
+local function currentIndex(): number
+	return if status then tonumber(status.index) or 1 else 1
+end
+
+-- Gifts reached and not yet claimed: all of them can be claimed at once.
+local function readyCount(): number
+	if not status or status.completed == true then
+		return 0
+	end
+	local count = 0
+	local index = currentIndex()
+	while reached(index) do
+		count += 1
+		index += 1
+	end
+	return count
+end
+
+-- Until the first gift not reached yet comes in.
 local function secondsLeft(): number
-	local left = if status then tonumber(status.secondsLeft) or 0 else 0
-	return math.max(0, left - (os.clock() - statusAt))
+	local index = currentIndex() + readyCount()
+	local reward = RewardsConfig.Playtime[index]
+	return if reward then math.max(0, reward.minutes * 60 - played()) else 0
 end
 
 local function countdown(seconds: number): string
@@ -215,10 +247,11 @@ end
 
 local function paint()
 	local data = status
-	local current = if data then tonumber(data.index) or 1 else 1
+	local current = currentIndex()
 	local completed = data ~= nil and data.completed == true
+	local readyNow = readyCount()
+	local counting = current + readyNow
 	local left = secondsLeft()
-	local ready = data ~= nil and (data.canClaim == true or left <= 0) and not completed
 	for index, gift in gifts do
 		local reward = RewardsConfig.Playtime[index]
 		if not reward then
@@ -227,15 +260,18 @@ local function paint()
 		end
 		local state: GiftState = if completed or index < current
 			then "Claimed"
-			elseif index > current then "Locked"
-			elseif ready then "Ready"
-			else "Counting"
+			elseif index < counting then "Ready"
+			elseif index == counting then "Counting"
+			else "Locked"
 		paintGift(gift, reward, state)
 	end
 	if nextText then
-		nextText.Text = if completed then DONE_TEXT elseif ready then READY_TEXT else string.format(NEXT_TEXT, countdown(left))
+		nextText.Text = if completed then DONE_TEXT
+			elseif readyNow > 1 then string.format(READY_MANY_TEXT, readyNow)
+			elseif readyNow == 1 then READY_TEXT
+			else string.format(NEXT_TEXT, countdown(left))
 	end
-	if data and not completed and left <= 0 and data.canClaim ~= true and not asked then
+	if data and not completed and readyNow > 0 and data.canClaim ~= true and not asked then
 		asked = true
 		RequestPlaytimeData:Fire({})
 	end
@@ -243,14 +279,17 @@ end
 
 -- A gift is waiting to be claimed (the lobby HUD shows a dot on REWARDS).
 function GiftsController:IsReady(): boolean
-	local data = status
-	return data ~= nil and data.completed ~= true and (data.canClaim == true or secondsLeft() <= 0)
+	return readyCount() > 0
+end
+
+-- How many gifts are waiting (the count on the REWARDS badge).
+function GiftsController:ReadyCount(): number
+	return readyCount()
 end
 
 -- Opens scrolled to the row holding the gift being earned, so it is never below the fold.
 local function showCurrent(list: ScrollingFrame)
-	local data = status
-	local gift = gifts[if data then tonumber(data.index) or 1 else 1]
+	local gift = gifts[currentIndex()]
 	local row = gift and gift.root.Parent
 	if not row or not row:IsA("GuiObject") then
 		return
@@ -330,10 +369,15 @@ local function bindGift(background: Instance, index: number): Gift?
 		breaths = {},
 	}
 	local function claim()
-		local data = status
-		if data and tonumber(data.index) == index and (data.canClaim == true or secondsLeft() <= 0) then
+		-- Any reached gift claims them all; each claimed card flies its reward.
+		if index >= currentIndex() and reached(index) then
+			for claimedIndex = currentIndex(), currentIndex() + readyCount() - 1 do
+				local claimedGift = gifts[claimedIndex]
+				if claimedGift then
+					RewardFly.Claimed(claimedGift.root)
+				end
+			end
 			ClaimPlaytimeReward:Fire({})
-			RewardFly.Claimed(card)
 		end
 	end
 	for _, target in { button, hit } do
@@ -387,9 +431,14 @@ function GiftsController:Start()
 		statusAt = os.clock()
 		asked = false
 		paint()
-		local claimed = if previous and tonumber(data.index) and tonumber(data.index) > previous then gifts[previous] else nil
-		if claimed and root and root.Visible then
-			UiMotion.Pop(claimed.root, CLAIM_POP)
+		local now = tonumber(data.index)
+		if previous and now and now > previous and root and root.Visible then
+			for index = previous, now - 1 do
+				local claimed = gifts[index]
+				if claimed then
+					UiMotion.Pop(claimed.root, CLAIM_POP)
+				end
+			end
 			Sfx.Play("Claim")
 		end
 	end), "Disconnect")

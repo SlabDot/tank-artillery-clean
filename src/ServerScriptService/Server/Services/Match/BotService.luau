@@ -10,11 +10,14 @@ local ExplosionConfig = require(ReplicatedStorage.Shared.Config.ExplosionConfig)
 local SkinConfig = require(ReplicatedStorage.Shared.Config.SkinConfig)
 local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
 local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.FirstMatchConfig)
+local StageConfig = require(ReplicatedStorage.Shared.Config.StageConfig)
 local TankConfig = require(ReplicatedStorage.Shared.Config.TankConfig)
 local Terrain = require(ReplicatedStorage.Shared.Util.Terrain)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 
 local SELF_HIT_PENALTY = 1000
+local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
+local REMATCH_ROUND = 2
 -- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
 local TRAINING_BOT = {
 	userId = BotConfig.UserId,
@@ -40,9 +43,13 @@ local plansSinceYield = 0
 
 type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
 
--- The rookie bot in a new player's first match plays the easier hand.
+-- The rookie bot in a new player's first match plays the easier hand; a stage's bots play their skill's.
 local function tuning(tank: Tank): Tuning
-	return if Loader.RoundService:PracticeKind(tank.matchId) == "First" then FirstMatchConfig.Bot else BotConfig
+	if Loader.RoundService:PracticeKind(tank.matchId) == "First" then
+		return FirstMatchConfig.Bot
+	end
+	local skill = tank.skill and (StageConfig.Skills :: any)[tank.skill]
+	return skill or BotConfig
 end
 
 local function stillTurn(tank: Tank, turn: number): boolean
@@ -153,7 +160,9 @@ end
 -- still fly at the player but always land in front of them.
 local function shortOf(tank: Tank, target: Tank): Tank
 	local toward = if target.x >= tank.x then 1 else -1
-	local x = target.x - toward * FirstMatchConfig.Bot.MissDistance
+	local rematch = target.player ~= nil and target.player:GetAttribute(FIRST_MATCH_ROUND_ATTRIBUTE) == REMATCH_ROUND
+	local miss = if rematch then FirstMatchConfig.Bot.RematchMissDistance else FirstMatchConfig.Bot.MissDistance
+	local x = target.x - toward * miss
 	return { x = x, y = Terrain.HeightAt(Loader.ArenaService:Heights(tank.matchId), x) }
 end
 
@@ -169,6 +178,43 @@ end
 -- The first match's opponent: the training bot under another name, at a lower level, playing an easier hand.
 function BotService:RookieBot(): { [string]: any }
 	return table.clone(ROOKIE_BOT)
+end
+
+-- A stage's bots, as seated in a round or filed in a match server's roster: the training bot under each spec's name,
+-- level, skill and health.
+function BotService:StageBots(stage: StageConfig.Stage): { { [string]: any } }
+	local list = {}
+	for _, spec in stage.bots do
+		local bot = table.clone(TRAINING_BOT)
+		bot.name = spec.name
+		bot.displayName = spec.name
+		bot.level = spec.level
+		bot.skill = spec.skill
+		bot.health = spec.health
+		bot.skinId = spec.skinId or bot.skinId
+		table.insert(list, bot)
+	end
+	return list
+end
+
+-- The seats of a stage match: the player alone on one side, its bots on the other.
+function BotService:StageSeats(stage: StageConfig.Stage, player: any): { any }
+	local seats: { any } = { { player = player, team = if stage.mode == "Teams" then 1 else 0 } }
+	for _, bot in self:StageBots(stage) do
+		table.insert(seats, { bot = bot, team = if stage.mode == "Teams" then 2 else 0 })
+	end
+	return seats
+end
+
+function BotService:StartStage(player: Player, stage: StageConfig.Stage): boolean
+	if player.Parent == nil then
+		return false
+	end
+	local started = Loader.RoundService:StartMatch(stage.mode, self:StageSeats(stage, player), "Stage", stage.id)
+	if started then
+		log:Info("stage %s for %s", stage.id, player.Name)
+	end
+	return started
 end
 
 function BotService:StartFirstMatch(player: Player): boolean

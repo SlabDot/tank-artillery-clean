@@ -16,7 +16,6 @@ local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemP
 
 local ClaimLevelReward = Packet("ClaimLevelReward")
 local ClaimAllLevelRewards = Packet("ClaimAllLevelRewards")
-local Notify = Packet("Notify")
 
 local CLAIMED_KEY = "ClaimedLevelRewards"
 
@@ -177,6 +176,17 @@ local function addStat(player: Player, stat: string, amount: number)
 	end
 end
 
+-- Tops account XP up to the start of `level`, for a guide that needs that level's road reward to exist.
+function RewardService:RaiseToLevel(player: Player, level: number)
+	local xp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0
+	grantAccountXp(player, PlayerLevel.XpToReach(level) - xp)
+end
+
+-- Pays one reached level's reward, as a claim from the Level Rewards road would; false when it can't.
+function RewardService:ClaimLevel(player: Player, level: number): boolean
+	return claimLevel(player, level)
+end
+
 -- Only this match's players: other matches on the server are still running and keep their ledgers.
 function RewardService:_open(players: { Player })
 	for _, player in players do
@@ -254,15 +264,11 @@ function RewardService:Start()
 		if not level or level ~= math.floor(level) or not RewardsConfig.LevelRewards[level] then
 			return
 		end
-		if claimLevel(player, level) then
-			Notify:FireClient(player, { text = `Level {level} reward claimed!`, kind = "success" })
-		end
+		-- No toast: the reveal and the coins flying to the counter already show the claim.
+		claimLevel(player, level)
 	end)
 	ClaimAllLevelRewards.OnServerEvent:Connect(function(player: Player)
-		local count = claimAll(player)
-		if count > 0 then
-			Notify:FireClient(player, { text = `{count} level reward{if count == 1 then "" else "s"} claimed!`, kind = "success" })
-		end
+		claimAll(player)
 	end)
 
 	GameEvents.RoundStarted:Connect(function(_matchId: number, players: { Player })

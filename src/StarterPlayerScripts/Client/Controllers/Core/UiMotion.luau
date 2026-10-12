@@ -28,6 +28,7 @@ local COUNT_SECONDS = 0.8
 local SHAKE_ANGLES = { -4, 4, -3, 2, 0 }
 local SHAKE_STEP = 0.05
 local BOUND_ATTRIBUTE = "UiMotion"
+local boundButtons: { [GuiButton]: boolean } = setmetatable({} :: any, { __mode = "k" })
 local SLIDE_IN_SECONDS = 0.42
 local SLIDE_OUT_SECONDS = 0.22
 local REVEAL_SECONDS = 0.25
@@ -238,9 +239,18 @@ end
 -- Hover grows the button a little and a press squashes it. Buttons that already carry a UIScale are
 -- animated by their own controller and are left alone.
 function UiMotion.Button(button: GuiButton)
-	if button:GetAttribute(BOUND_ATTRIBUTE) or button:FindFirstChildOfClass("UIScale") then
+	if boundButtons[button] then
 		return
 	end
+	-- A copy of a bound button (a list row cloned from its template) carries the attribute and the Press scale but
+	-- none of the connections, so it is bound afresh; an attribute with no Press scale is a controller opting out.
+	local stale = button:FindFirstChild("Press")
+	if stale and stale:IsA("UIScale") then
+		stale:Destroy()
+	elseif button:GetAttribute(BOUND_ATTRIBUTE) or button:FindFirstChildOfClass("UIScale") then
+		return
+	end
+	boundButtons[button] = true
 	button:SetAttribute(BOUND_ATTRIBUTE, true)
 	-- The engine's hover tint restores the colour it saw on enter, undoing tints controllers set meanwhile
 	-- (a tab turning active), and doubles up with the scale feedback.

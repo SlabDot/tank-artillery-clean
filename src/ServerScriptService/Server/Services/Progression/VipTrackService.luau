@@ -13,7 +13,6 @@ local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemP
 
 local ClaimVipReward = Packet("ClaimVipReward")
 local ClaimAllVipRewards = Packet("ClaimAllVipRewards")
-local Notify = Packet("Notify")
 
 local CLAIMED_KEY = "ClaimedVipRewards"
 local ALL_GAP = 1
@@ -76,9 +75,8 @@ function VipTrackService:Start()
 		if not level or level ~= math.floor(level) then
 			return
 		end
-		if claim(player, level) then
-			Notify:FireClient(player, { text = `VIP level {level} reward claimed!`, kind = "success" })
-		end
+		-- No toast: the reveal and the coins flying to the counter already show the claim.
+		claim(player, level)
 	end)
 	ClaimAllVipRewards.OnServerEvent:Connect(function(player: Player)
 		local now = os.clock()
@@ -86,14 +84,8 @@ function VipTrackService:Start()
 			return
 		end
 		lastAll[player] = now
-		local count = 0
 		for level = 1, reached(player) do
-			if claim(player, level) then
-				count += 1
-			end
-		end
-		if count > 0 then
-			Notify:FireClient(player, { text = `{count} VIP reward{if count == 1 then "" else "s"} claimed!`, kind = "success" })
+			claim(player, level)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

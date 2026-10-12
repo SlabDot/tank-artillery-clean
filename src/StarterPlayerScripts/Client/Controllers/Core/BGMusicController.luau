@@ -1,10 +1,19 @@
 --!strict
 local SoundService = game:GetService("SoundService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 local ClientReady = require(ReplicatedStorage.Shared.Util.ClientReady)
 local SettingsConfig = require(ReplicatedStorage.Shared.Config.SettingsConfig)
+local ArenaContext = require(script.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+
+-- Each Sound in SoundService.Bgmusic names its playlist in this attribute; one without it plays in the lobby.
+local SCENE_ATTRIBUTE = "Scene"
+local LOBBY_SCENE = "Lobby"
+local BATTLE_SCENE = "Battle"
+local SCENE_POLL_SECONDS = 0.25
+local SWITCH_FADE = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local BGMusicController = {}
 
@@ -19,6 +28,10 @@ local function reportAmbience(name: string, on: boolean)
 	if mgr and typeof(mgr.SetAmbience) == "function" then
 		pcall(function() mgr:SetAmbience(name, on) end)
 	end
+end
+
+local function currentScene(): string
+	return if ArenaContext.inArena then BATTLE_SCENE else LOBBY_SCENE
 end
 
 local function shuffle(list: { Sound })
@@ -123,19 +136,53 @@ function BGMusicController:Start()
 		end)
 	end
 
+	local playlists: { [string]: { Sound } } = {}
+	local baseVolume: { [Sound]: number } = {}
+	for _, song in songs do
+		local scene = song:GetAttribute(SCENE_ATTRIBUTE)
+		local key = if type(scene) == "string" then scene else LOBBY_SCENE
+		playlists[key] = playlists[key] or {}
+		table.insert(playlists[key], song)
+		baseVolume[song] = song.Volume
+	end
+
+	-- Plays `song` until it ends or the scene changes, which fades it out so the other playlist takes over.
+	local function playUntilDone(song: Sound, scene: string)
+		currentSong = song
+		song.Looped = false
+		song.Volume = baseVolume[song]
+		song:Play()
+		reportMusic(musicOn() and song.Name or nil)
+		-- Ended never fires while paused, so a song paused by the music toggle waits here until it is back on.
+		if not musicOn() then
+			song:Pause()
+		end
+		local ended = false
+		local connection = song.Ended:Connect(function()
+			ended = true
+		end)
+		while not ended and currentScene() == scene do
+			task.wait(SCENE_POLL_SECONDS)
+		end
+		connection:Disconnect()
+		if not ended then
+			local fade = TweenService:Create(song, SWITCH_FADE, { Volume = 0 })
+			fade:Play()
+			fade.Completed:Wait()
+			song:Stop()
+		end
+	end
+
 	task.spawn(function()
 		while true do
-			shuffle(songs)
-			for _, song in ipairs(songs) do
-				currentSong = song
-				song.Looped = false
-				song:Play()
-				reportMusic(musicOn() and song.Name or nil)
-				-- Ended never fires while paused, so Ended:Wait() below waits for music to be toggled back on.
-				if not musicOn() then
-					song:Pause()
+			local scene = currentScene()
+			local list = playlists[scene] or playlists[LOBBY_SCENE] or songs
+			shuffle(list)
+			for _, song in list do
+				playUntilDone(song, scene)
+				if currentScene() ~= scene then
+					break
 				end
-				song.Ended:Wait()
 			end
 		end
 	end)

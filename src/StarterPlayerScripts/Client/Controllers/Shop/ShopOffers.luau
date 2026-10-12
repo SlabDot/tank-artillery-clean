@@ -7,7 +7,9 @@ require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local CrateConfig = require(ReplicatedStorage.Shared.Config.CrateConfig)
 local ImagesConfig = require(ReplicatedStorage.Shared.Config.ImagesConfig)
+local LevelConfig = require(ReplicatedStorage.Shared.Config.LevelConfig)
 local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.PremiumShopConfig)
+local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.SubscriptionConfig)
 local WeaponConfig = require(ReplicatedStorage.Shared.Config.WeaponConfig)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local CardKit = require(script.Parent.Parent:WaitForChild("Lobby"):WaitForChild("CardKit"))
@@ -20,6 +22,7 @@ local PromptGamepass = Packet("PromptGamepass")
 local BUNDLE_SLOTS = 6
 -- When the limited Starter Pack offer ends (0 once it is over or bought), set by MonetizationService.
 local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
+local CLUB_ATTRIBUTE = "ClubMember"
 
 type State = ShopKit.State
 -- icon is an image id, or an `Icon_<key>` attribute name on the card's `rewards` row.
@@ -111,6 +114,11 @@ local function fillOffer(
 	end
 end
 
+-- How many Club crates the whole level road holds.
+local function levelRoadCrates(): number
+	return LevelConfig.MaxLevel // SubscriptionConfig.RoadEvery
+end
+
 local function ownsPass(key: string): boolean
 	local data = Players.LocalPlayer:FindFirstChild("PlayerData")
 	local passes = data and data:FindFirstChild("GamePasses")
@@ -148,12 +156,36 @@ function ShopOffers.PaintGamepasses(state: State)
 		local endsAt = player:GetAttribute(STARTER_ATTRIBUTE)
 		return type(endsAt) == "number" and endsAt > os.time()
 	end
-	if cards[2] then
-		local card = cards[2]
-		card.Visible = starter ~= nil and starterOpen()
-		state.cards:Add(player:GetAttributeChangedSignal(STARTER_ATTRIBUTE):Connect(function()
-			card.Visible = starter ~= nil and starterOpen()
-		end), "Disconnect")
+	-- Tank Club takes the Starter Pack's place once that offer is over or bought.
+	local club = cards[3]
+	local function placeOffers()
+		local open = starter ~= nil and starterOpen()
+		if cards[2] then
+			cards[2].Visible = open
+		end
+		if club then
+			club.Visible = not open
+		end
+	end
+	placeOffers()
+	state.cards:Add(player:GetAttributeChangedSignal(STARTER_ATTRIBUTE):Connect(placeOffers), "Disconnect")
+	if club then
+		local function paintClub()
+			local member = player:GetAttribute(CLUB_ATTRIBUTE) == true
+			local rewards: { OfferReward } = {
+				{ icon = "Rewards", label = "Rewards!", count = `x{SubscriptionConfig.LevelRewardTimes}` },
+				{ icon = "Medals", label = "Daily!", count = `+{SubscriptionConfig.DailyMedals}` },
+				{ icon = "Crate", label = "Crates!", count = `x{levelRoadCrates()}` },
+			}
+			fillOffer(state, club, "Tank Club", rewards, if member then "MEMBER" else "JOIN", if member then nil else function()
+				local panel = Loader.VipPanelController
+				if panel and panel.Show then
+					panel:Show()
+				end
+			end)
+		end
+		paintClub()
+		state.cards:Add(player:GetAttributeChangedSignal(CLUB_ATTRIBUTE):Connect(paintClub), "Disconnect")
 	end
 	if cards[2] and starter and cards[2].Visible then
 		local rewards: { OfferReward } = { { icon = "Medals", label = "Medals!", count = Format.Comma(starter.Grant.Medals) } }

@@ -30,6 +30,24 @@ function WeaponLevelsController:GetAll(): { [string]: number }
 end
 
 -- Some weapon's XP is full, so it can be upgraded now (weapon XP only builds on weapons the player has).
+-- Weapons whose XP has filled to their next upgrade (the count on the WEAPONS badge).
+function WeaponLevelsController:ReadyCount(): number
+	local count = 0
+	for id, earned in xp do
+		local needed = WeaponLevel.XpForNext(levels[id] or 1)
+		if needed and earned >= needed then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Whether weapon `id` has filled to its next upgrade.
+function WeaponLevelsController:IsReady(id: string): boolean
+	local needed = WeaponLevel.XpForNext(levels[id] or 1)
+	return needed ~= nil and (xp[id] or 0) >= needed
+end
+
 function WeaponLevelsController:AnyReady(): boolean
 	for id, earned in xp do
 		local needed = WeaponLevel.XpForNext(levels[id] or 1)

@@ -18,6 +18,7 @@ local ServerRole = require(ReplicatedStorage.Shared.Util.ServerRole)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.MatchmakingConfig)
 local RoundConfig = require(ReplicatedStorage.Shared.Config.RoundConfig)
+local StageConfig = require(ReplicatedStorage.Shared.Config.StageConfig)
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
@@ -55,7 +56,10 @@ local queuedGroup: { [Player]: { Player } } = {}
 -- A party member standing in the queue zone is told once why it does not queue them, not every tick.
 local zoneWarned: { [Player]: boolean } = {}
 -- Play Again presses waiting for the lobby: the mode to queue for, or the practice kind to restart.
-local again: { [Player]: { mode: RoundConfig.ModeId, practice: string?, scope: string? } } = {}
+local again: { [Player]: { mode: RoundConfig.ModeId, practice: string?, scope: string?, stage: string? } } = {}
+-- Every client reads who is queued for what from these (the Play menu's Players Here list).
+local QUEUE_MODE_ATTRIBUTE = "QueueMode"
+local QUEUE_SCOPE_ATTRIBUTE = "QueueScope"
 
 local function resetQueues()
 	for _, id in RoundConfig.ModeOrder do
@@ -300,6 +304,8 @@ local function detach(player: Player, reason: string): RoundConfig.ModeId?
 	end
 	queueScope[player] = nil
 	queueMode[player] = nil
+	player:SetAttribute(QUEUE_MODE_ATTRIBUTE, nil)
+	player:SetAttribute(QUEUE_SCOPE_ATTRIBUTE, nil)
 	queuedGroup[player] = nil
 	queuedAt[player] = nil
 	return mode
@@ -339,6 +345,8 @@ function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope
 		queueMode[member] = target
 		queueScope[member] = where
 		lastScope[member] = where
+		member:SetAttribute(QUEUE_MODE_ATTRIBUTE, target)
+		member:SetAttribute(QUEUE_SCOPE_ATTRIBUTE, where)
 		queuedGroup[member] = group
 		queuedAt[member] = now
 		lastMode[member] = target
@@ -519,13 +527,18 @@ function MatchmakingService:PlayAgain(player: Player)
 		mode = match.mode,
 		scope = lastScope[player],
 		practice = if #group == 1 then match.practice else nil,
+		stage = if #group == 1 then match.stage else nil,
 	}
+	-- The whole group leaves the result screen at once, so the next match does not wait for the round to close.
+	RoundService:LeaveEnding(group)
 	self:_playAgain()
 	broadcast()
 end
 
 -- What `player` asked Play Again for (a match server sends them to a lobby with it); nil if they did not.
-function MatchmakingService:AgainRequest(player: Player): { mode: RoundConfig.ModeId, practice: string? }?
+function MatchmakingService:AgainRequest(
+	player: Player
+): { mode: RoundConfig.ModeId, practice: string?, stage: string? }?
 	return again[player]
 end
 
@@ -542,7 +555,11 @@ function MatchmakingService:_playAgain()
 			self:Add(player, request.mode, request.scope)
 		elseif RoundService:CanStart() then
 			again[player] = nil
-			self:StartPractice(player, request.practice)
+			if request.practice == "Stage" then
+				self:_againStage(player, request.stage)
+			else
+				self:StartPractice(player, request.practice)
+			end
 		end
 	end
 end
@@ -571,6 +588,29 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 	end
 	log:Info("starting a training round for %s", player.Name)
 	return (RoundService:StartMatch(RoundConfig.DefaultMode, { { player = player, team = 0 } }, "Solo"))
+end
+
+-- A Campaign or Daily Challenge stage, already checked as playable by StageService. Like practice, it skips the queue.
+function MatchmakingService:StartStage(player: Player, stage: StageConfig.Stage): boolean
+	if queueMode[player] or #groupOf(player) > 1 then
+		return false
+	end
+	if global() then
+		return Loader.GlobalQueueService:StartStage(player, stage)
+	end
+	local RoundService = Loader.RoundService
+	if not open or not RoundService or not RoundService:CanStart() then
+		return false
+	end
+	return Loader.BotService:StartStage(player, stage)
+end
+
+-- Play Again on a stage replays it, if StageService still lets this player play it.
+function MatchmakingService:_againStage(player: Player, stageId: any)
+	local Stages = Loader.StageService
+	if Stages and type(stageId) == "string" then
+		Stages:Play(player, stageId)
+	end
 end
 
 -- A new player's first match: a counted 1v1 against the rookie bot. Only the server starts it, never a request.
@@ -625,6 +665,8 @@ local function rejoin(player: Player)
 		end
 		if request.practice == "Solo" or request.practice == "Bot" then
 			MatchmakingService:StartPractice(player, request.practice)
+		elseif request.practice == "Stage" then
+			MatchmakingService:_againStage(player, request.stage)
 		else
 			local mode = GameModes.Parse(request.mode)
 			if mode then

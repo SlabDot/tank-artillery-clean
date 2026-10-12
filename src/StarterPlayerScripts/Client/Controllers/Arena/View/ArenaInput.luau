@@ -31,6 +31,9 @@ local STICK_DEADZONE = 0.2
 local DRIVE_THRESHOLD = 0.45
 local DPAD_AIM = 0.35
 local TRIGGER_DEADZONE = 0.1
+-- A dragged aim this close to ArenaContext.aimLock (degrees, power points) locks onto it.
+local SNAP_ANGLE = 4
+local SNAP_POWER = 5
 -- Zoom steps (mouse-wheel notches) per second with a trigger fully pulled.
 local TRIGGER_ZOOM_RATE = 4
 local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
@@ -126,10 +129,13 @@ local function aimToward(point: Vector2)
 	if degrees < 0 then
 		degrees = if offset.X >= 0 then TankConfig.AngleMin else TankConfig.AngleMax
 	end
-	setAim(
-		math.clamp(degrees, TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(offset.Magnitude / radius * TankConfig.PowerMax, TankConfig.PowerMin, TankConfig.PowerMax)
-	)
+	local angle = math.clamp(degrees, TankConfig.AngleMin, TankConfig.AngleMax)
+	local power = math.clamp(offset.Magnitude / radius * TankConfig.PowerMax, TankConfig.PowerMin, TankConfig.PowerMax)
+	local lock = ArenaContext.aimLock
+	if lock and math.abs(angle - lock.angle) <= SNAP_ANGLE and math.abs(power - lock.power) <= SNAP_POWER then
+		angle, power = lock.angle, lock.power
+	end
+	setAim(angle, power)
 end
 
 local function isGamepad(input: InputObject): boolean
@@ -382,10 +388,11 @@ function ArenaInput.Step(dt: number)
 
 	if ArenaContext.CanMove() then
 		local now = os.clock()
-		if held.move ~= lastSentMove or (held.move ~= 0 and now - lastMoveSend >= MOVE_REFRESH) then
-			lastSentMove = held.move
+		local move = if ArenaContext.moveLock then 0 else held.move
+		if move ~= lastSentMove or (move ~= 0 and now - lastMoveSend >= MOVE_REFRESH) then
+			lastSentMove = move
 			lastMoveSend = now
-			MoveIntent:Fire({ dir = held.move })
+			MoveIntent:Fire({ dir = move })
 		end
 	elseif lastSentMove ~= 0 then
 		lastSentMove = 0

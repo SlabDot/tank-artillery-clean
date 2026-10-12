@@ -45,6 +45,7 @@ local CHAR_BLEND = 0.8
 -- jolts up, the turret is blown off in a backflip and lands askew on the wreck, and the wreck burns a while.
 local BOOM_DELAY = SceneryConfig.Fx.Kill.BoomDelay
 local FLASH_TRANSPARENCY = 0.15
+local OUTLINE_TRANSPARENCY = 0.1
 local FLASH_STEP = 0.06
 local SHUDDER_STUDS = 0.22
 local SHUDDER_SPEED = 75
@@ -98,6 +99,8 @@ export type Model = {
 	diedAt: number?,
 	look: Look?,
 	flash: Highlight?,
+	-- Which side the tank is on, drawn as its outline (TankModel.SetOutline); nil draws none.
+	outline: Color3?,
 	burning: boolean,
 	lastX: number?,
 	lastTime: number,
@@ -211,6 +214,32 @@ local function hide(parts: { BasePart })
 	end
 end
 
+-- One Highlight per tank carries both its side outline and the white hit flash: two on one model fight over it.
+-- The skins take their colour from the mesh art, so a white part colour would not show; a highlight does.
+local function applyHighlight(model: Model)
+	local flashing = model.look == "flash"
+	local outline = model.outline
+	local highlight = model.flash
+	if not flashing and not outline then
+		if highlight then
+			highlight.Enabled = false
+		end
+		return
+	end
+	if not highlight then
+		local made = Instance.new("Highlight")
+		made.FillColor = Color3.new(1, 1, 1)
+		made.DepthMode = Enum.HighlightDepthMode.Occluded
+		made.Parent = model.instance
+		model.flash, highlight = made, made
+	end
+	assert(highlight)
+	highlight.Enabled = true
+	highlight.FillTransparency = if flashing then FLASH_TRANSPARENCY else 1
+	highlight.OutlineColor = outline or Color3.new(1, 1, 1)
+	highlight.OutlineTransparency = if outline then OUTLINE_TRANSPARENCY else 1
+end
+
 local function paint(model: Model, look: Look)
 	if model.look == look then
 		return
@@ -225,20 +254,15 @@ local function paint(model: Model, look: Look)
 	if not charred then
 		hide(model.smoke)
 	end
-	-- The skins take their colour from the mesh art, so a white part colour would not show; a highlight does.
-	local flash = model.flash
-	if look == "flash" and not flash then
-		local made = Instance.new("Highlight")
-		made.FillColor = Color3.new(1, 1, 1)
-		made.FillTransparency = FLASH_TRANSPARENCY
-		made.OutlineTransparency = 1
-		made.DepthMode = Enum.HighlightDepthMode.Occluded
-		made.Parent = model.instance
-		model.flash, flash = made, made
+	applyHighlight(model)
+end
+
+function TankModel.SetOutline(model: Model, color: Color3?)
+	if model.outline == color then
+		return
 	end
-	if flash then
-		flash.Enabled = look == "flash"
-	end
+	model.outline = color
+	applyHighlight(model)
 end
 
 -- `trackStuds` sizes the tank by its track length; the arena default matches TankConfig.BodySize.

@@ -28,6 +28,8 @@ local BlastResolved = Packet("BlastResolved")
 local ShotResult = Packet("ShotResult")
 
 local TICK_SECONDS = 0.25
+local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
+local REMATCH_ROUND = 2
 
 type ShotInfo = { userId: number, weaponId: string, damageMul: number, blasts: number }
 -- ArenaService.Tank; a bot's tank has no player.
@@ -58,8 +60,12 @@ local TurnService = {}
 
 local log = Log.new("TurnService")
 local turnsOf: { [number]: Turns } = {}
+-- The shot that first hurt each rematch Rookie Bot; weak keys, so a finished match's tanks drop out.
+local rookieGuardShot: { [any]: ShotInfo } = setmetatable({}, { __mode = "k" }) :: any
 -- A finished match's last turn number, kept until the match closes so round-end readers still see it.
 local finalTurn: { [number]: number } = {}
+-- Each tank's turn count once a match's turns stop, kept until it closes (a stage scores it on the results).
+local finalTaken: { [number]: { [Tank]: number } } = {}
 local idleTurns: { [Player]: number } = {}
 
 local function fire(turns: Turns, packet: any, data: any)
@@ -193,7 +199,9 @@ local function beginTurn(turns: Turns)
 
 	turns.turnNumber += 1
 	turns.current = tank
-	turns.wind = math.random(-ArenaConfig.WindMax, ArenaConfig.WindMax)
+	local stage = Loader.RoundService:Stage(turns.matchId)
+	local windScale = if stage and stage.wind then stage.wind else 1
+	turns.wind = math.round(math.random(-ArenaConfig.WindMax, ArenaConfig.WindMax) * windScale)
 	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
 	-- A new player reading the first match's hints never runs out of time.
 	if tank.player and Loader.RoundService:PracticeKind(turns.matchId) == "First" then
@@ -248,19 +256,51 @@ local function applyPull(turns: Turns, pull: BlastOps.Pull)
 	end
 end
 
--- Nothing hurts the new player in a match against the Rookie Bot, so they always win: whatever the bot's aimed miss
--- still grazes is undone, and so is a shot of their own that lands on themselves.
-local function spareFromRookie(turns: Turns): { [Tank]: { health: number, armor: number } }
+local function isRematch(turns: Turns): boolean
+	for _, tank in tanksOf(turns) do
+		if tank.player and tank.player:GetAttribute(FIRST_MATCH_ROUND_ATTRIBUTE) == REMATCH_ROUND then
+			return true
+		end
+	end
+	return false
+end
+
+-- The new player always wins against the Rookie Bot: in the first match nothing hurts them (whatever the bot's aimed
+-- miss still grazes is undone, and so is a shot of their own that lands on themselves); in the rematch its hits land
+-- but never take them below RematchPlayerFloor. Each player tank's state before the blast, and its floor when its
+-- hits land.
+local function spareFromRookie(turns: Turns): { [Tank]: { health: number, armor: number, floor: number? } }
 	local spared = {}
 	if Loader.RoundService:PracticeKind(turns.matchId) ~= "First" then
 		return spared
 	end
+	local rematch = isRematch(turns)
 	for _, tank in tanksOf(turns) do
 		if tank.player then
-			spared[tank] = { health = tank.health, armor = tank.armor }
+			local floor = if rematch
+				then math.min(tank.health, math.ceil(tank.maxHealth * FirstMatchConfig.Bot.RematchPlayerFloor))
+				else nil
+			spared[tank] = { health = tank.health, armor = tank.armor, floor = floor }
 		end
 	end
 	return spared
+end
+
+-- The rematch's Rookie Bot lives through the first shot that hurts it (one Popcorn Party volley would otherwise end
+-- the match), so it gets a turn to shoot back and the new player sees that tanks fight back. Health before the blast,
+-- by bot tank.
+local function guardRookie(turns: Turns, shot: ShotInfo): { [Tank]: number }
+	local guarded = {}
+	if Loader.RoundService:PracticeKind(turns.matchId) ~= "First" or not isRematch(turns) then
+		return guarded
+	end
+	for _, tank in tanksOf(turns) do
+		local guardShot = rookieGuardShot[tank]
+		if tank.bot and tank.alive and (guardShot == nil or guardShot == shot) then
+			guarded[tank] = tank.health
+		end
+	end
+	return guarded
 end
 
 local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: BlastOps.Blast, index: number)
@@ -268,16 +308,37 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 	local RoundService = Loader.RoundService
 	local heights = ArenaService:Heights(turns.matchId)
 	local spared = spareFromRookie(turns)
+	local guarded = guardRookie(turns, shot)
 	local first, last, hits = BlastOps.Apply(heights, tanksOf(turns) :: any, blast, shot.damageMul)
+	for _, hit in hits do
+		local tank = hit.tank :: any
+		local before = guarded[tank]
+		if before then
+			rookieGuardShot[tank] = shot
+			local floor = math.min(before, math.ceil(tank.maxHealth * FirstMatchConfig.Bot.RematchFloor))
+			if tank.health < floor then
+				tank.health, tank.alive = floor, true
+				local saved = hit :: any
+				saved.damage, saved.killed = before - floor, false
+			end
+		end
+	end
 	if next(spared) then
 		local kept = {}
 		for _, hit in hits do
 			local saved = spared[hit.tank :: any]
-			if saved then
-				local tank = hit.tank :: any
-				tank.health, tank.armor, tank.alive = saved.health, saved.armor, true
-			else
+			local tank = hit.tank :: any
+			if not saved then
 				table.insert(kept, hit)
+			elseif saved.floor then
+				if tank.health < saved.floor then
+					local landed = hit :: any
+					tank.health, tank.alive = saved.floor, true
+					landed.damage, landed.killed = saved.health - saved.floor, false
+				end
+				table.insert(kept, hit)
+			else
+				tank.health, tank.armor, tank.alive = saved.health, saved.armor, true
 			end
 		end
 		hits = kept
@@ -556,6 +617,7 @@ local function stopTurns(matchId: number)
 	turns.token += 1
 	turnsOf[matchId] = nil
 	finalTurn[matchId] = turns.turnNumber
+	finalTaken[matchId] = turns.turnsTaken
 	Loader.ArenaService:SetFreeMove(matchId, false)
 	Loader.ArenaService:SetActive(matchId, nil)
 end
@@ -589,7 +651,8 @@ end
 -- Turns this tank has been given so far this round, including the current one.
 function TurnService:TurnsTaken(tank: Tank): number
 	local turns = turnsOf[tank.matchId]
-	return if turns then turns.turnsTaken[tank] or 0 else 0
+	local taken = if turns then turns.turnsTaken else finalTaken[tank.matchId]
+	return if taken then taken[tank] or 0 else 0
 end
 
 -- The exact input the real shot is simulated with, so the bot aims with the same physics.
@@ -673,6 +736,7 @@ function TurnService:Start()
 	GameEvents.MatchClosed:Connect(function(matchId: number)
 		stopTurns(matchId)
 		finalTurn[matchId] = nil
+		finalTaken[matchId] = nil
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)

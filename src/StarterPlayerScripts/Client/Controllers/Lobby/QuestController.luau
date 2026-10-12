@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
 require(ReplicatedStorage.Shared.PacketSync)
 local Packet = require(ReplicatedStorage.Packages.Packet)
 local Janitor = require(ReplicatedStorage.Packages.Janitor)
@@ -37,13 +38,19 @@ local INACTIVE_TAB_SCALE = 0.92
 local TAB_SECONDS = 0.15
 local ACTIVE_IMAGE_ATTRIBUTE = "ActiveImage"
 local ACTIVE_OUTLINE_NAME = "ActiveOutline"
+local SLIDER_NAME = "quest_tabs"
+local SLIDER_FADE = 0.35
+local SLIDER_GAP = 0.02
 -- With a single board left there are no tabs, and the list takes these authored attributes to fill their space.
 local SOLO_POSITION_ATTRIBUTE = "SoloPosition"
 local SOLO_SIZE_ATTRIBUTE = "SoloSize"
 local TABS: { { board: string, button: string, text: string } } = {
-	{ board = "Daily", button = "quest_button_1", text = "DAILY QUESTS" },
-	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER QUESTS %d/%d" },
+	{ board = "Daily", button = "quest_button_1", text = "DAILY" },
+	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER %d/%d" },
 }
+local BOARD_TITLES: { [string]: string } = { Daily = "DAILY QUESTS", Beginner = "BEGINNER QUESTS" }
+-- Every quest kind so far is made progress on in matches, so GO opens the Play menu.
+local PLAY_PANEL = "GameModes"
 -- The Beginner tab goes away once every one of its quests is claimed.
 local FINITE_BOARD = "Beginner"
 local DONE_TINT = Color3.fromRGB(120, 120, 130)
@@ -115,6 +122,7 @@ local allTitleText = ""
 local allSubText = ""
 local leaving: { [string]: boolean } = {}
 local resetLabel: GuiObject? = nil
+local boardTitle: TextLabel? = nil
 local timeLabel: TextLabel? = nil
 local latest: QuestState? = nil
 local selected = "Daily"
@@ -211,9 +219,10 @@ local function buildRow(key: string): Row
 	end
 	local go: GuiButton? = child(frame, "go_button", "GuiButton")
 	if go then
-		setText(child(go, "button_text", "TextLabel"), "GO")
+		setText(child(go, "button_text", "TextLabel"), "GO!")
 		row.janitor:Add(go.Activated:Connect(function()
-			LobbyPanels.Close(PANEL_NAME)
+			Sfx.Play("UI_Pop")
+			LobbyPanels.Open(PLAY_PANEL)
 		end), "Disconnect")
 	end
 	local buy: GuiButton? = child(frame, "buy_button", "GuiButton")
@@ -242,7 +251,7 @@ local function paintRow(quest: QuestRow, order: number)
 
 	local target = math.max(1, quest.target)
 	local progress = math.clamp(quest.progress, 0, target)
-	setText(child(frame, "quest_title", "TextLabel"), quest.text)
+	setText(child(frame, "quest_title", "TextLabel"), string.upper(quest.text))
 	-- Each kind's art is an attribute on the authored icon, named after the kind.
 	local icon = child(frame, "quest_icon", "ImageLabel")
 	local art = icon and type(quest.kind) == "string" and icon:GetAttribute(quest.kind)
@@ -296,6 +305,7 @@ local function paintTimer()
 	local board = currentBoard()
 	local resetsAt = if board and type(board.resetsAt) == "number" then board.resetsAt else nil
 	local shown = selected == "Daily" and resetsAt ~= nil
+	setText(boardTitle, BOARD_TITLES[selected] or "")
 	if resetLabel then
 		resetLabel.Visible = shown
 	end
@@ -329,11 +339,59 @@ local function claimedCount(quests: { QuestRow }): number
 	return count
 end
 
+-- The Play menu's slider: the tabs share the authored `quest_tabs` track, a green `pill` glides under the open one
+-- and the others fade back. CHALLENGES (a link to the Daily Challenges) keeps the last slot.
+local function paintSlider(track: Instance, finished: boolean)
+	local slots: { GuiObject } = {}
+	for _, tab in tabs do
+		local button = tab.button :: GuiObject
+		button.Visible = not (finished and tab.board == FINITE_BOARD)
+		if button.Visible then
+			table.insert(slots, button)
+		end
+	end
+	local link = track:FindFirstChild("challenges_button")
+	if link and link:IsA("GuiObject") then
+		table.insert(slots, link)
+	end
+	local pill = track:FindFirstChild("pill")
+	local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quint)
+	for index, button in slots do
+		button.Position = UDim2.fromScale((index - 0.5) / #slots, 0.5)
+		button.Size = UDim2.fromScale(1 / #slots, 1)
+	end
+	for _, tab in tabs do
+		local button = tab.button :: GuiObject
+		local active = tab.board == selected
+		local fade = if active then 0 else SLIDER_FADE
+		for _, part in button:GetDescendants() do
+			if part:IsA("TextLabel") then
+				part.TextTransparency = fade
+			elseif part:IsA("ImageLabel") then
+				part.ImageTransparency = fade
+			end
+		end
+		if active and pill and pill:IsA("GuiObject") then
+			pill.Size = UDim2.fromScale(1 / #slots - SLIDER_GAP, pill.Size.Y.Scale)
+			TweenService:Create(pill, info, { Position = button.Position }):Play()
+		end
+		if tab.board == FINITE_BOARD then
+			setText(tab.text, string.format(tab.label, claimedCount(questsOf(FINITE_BOARD)), #questsOf(FINITE_BOARD)))
+		end
+	end
+end
+
 local function paintTabs()
 	local finite = questsOf(FINITE_BOARD)
 	local finished = #finite == 0 or claimedCount(finite) >= #finite
 	if finished and selected == FINITE_BOARD then
 		selected = TABS[1].board
+	end
+	local first = tabs[1]
+	local track = first and (first.button :: Instance).Parent
+	if track and track.Name == SLIDER_NAME then
+		paintSlider(track, finished)
+		return
 	end
 	local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quad)
 	for _, tab in tabs do
@@ -392,7 +450,8 @@ local function burstFrom(row: GuiObject)
 	local from = row.AbsolutePosition + row.AbsoluteSize / 2
 	local screen = gui.AbsoluteSize
 	local to = Vector2.new(screen.X * COIN_TARGET.X, screen.Y * COIN_TARGET.Y)
-	Sfx.Play("Chaching")
+	Sfx.Play("Collect")
+	Sfx.Play("CoinPickup")
 	for index = 1, COIN_COUNT do
 		local coin = template:Clone()
 		coin.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -489,6 +548,21 @@ function QuestController:GetState(): QuestState?
 end
 
 -- A finished quest is waiting to be claimed on any board (the lobby HUD shows a dot on TASKS).
+-- Quests finished and not yet claimed, on every board (the count on the QUESTS badge).
+function QuestController:ClaimableCount(): number
+	local state = self:GetState()
+	local boards = if state then (state :: any).boards else nil
+	local count = 0
+	for _, board in (if type(boards) == "table" then boards else {}) do
+		for _, quest in (if type(board) == "table" and type(board.quests) == "table" then board.quests else {}) do
+			if type(quest) == "table" and quest.complete and not quest.claimed then
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
 function QuestController:HasClaimable(): boolean
 	local state = self:GetState()
 	local boards = if state then (state :: any).boards else nil
@@ -544,8 +618,9 @@ function QuestController:Close()
 end
 
 local function bindTabs(background: Instance)
+	local track = background:FindFirstChild(SLIDER_NAME)
 	for _, spec in TABS do
-		local button: GuiButton? = child(background, spec.button, "GuiButton")
+		local button: GuiButton? = child(track, spec.button, "GuiButton") or child(background, spec.button, "GuiButton")
 		if not button then
 			warn(`[QuestController] {GUI_NAME} is missing {spec.button}`)
 			continue
@@ -617,6 +692,21 @@ local function bind(): boolean
 	allSubText = if allSub then allSub.Text else ""
 	resetLabel = child(background, "daily_reset_text", "GuiObject")
 	timeLabel = child(background, "time_text", "TextLabel")
+	boardTitle = child(background, "board_title", "TextLabel")
+	-- CHALLENGES leads to the Daily Challenges, on the Play menu's DAILY tab.
+	local slider = background and background:FindFirstChild(SLIDER_NAME)
+	local challenges: GuiButton? = child(slider, "challenges_button", "GuiButton")
+		or child(background, "challenges_button", "GuiButton")
+	if challenges then
+		UiMotion.Button(challenges)
+		janitor:Add(challenges.Activated:Connect(function()
+			Sfx.Play("UI_Pop")
+			local campaign = Loader.CampaignController
+			if campaign then
+				campaign:ShowDaily()
+			end
+		end), "Disconnect")
+	end
 
 	local button = allButton
 	if button then

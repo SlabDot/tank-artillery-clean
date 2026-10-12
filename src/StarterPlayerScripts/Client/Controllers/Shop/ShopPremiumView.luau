@@ -137,6 +137,15 @@ function ShopPremiumView.Crates(list: ScrollingFrame, premium: { [string]: any }
 end
 
 function ShopPremiumView.Skins(list: ScrollingFrame, premium: { [string]: any }?)
+	if premium and premium.paidRandomAllowed == true then
+		UiTheme.Row(list, {
+			title = "Win skins from the Skin Crate",
+			detail = "Skins are sold outright only where crates are unavailable.",
+			accent = Colors.Neutral,
+			layoutOrder = 1,
+		})
+		return
+	end
 	local owned = if premium and type(premium.ownedSkins) == "table" then premium.ownedSkins else {}
 	for index, skinId in sortedKeys(PremiumShopConfig.SkinProducts, skinOrder) do
 		local skin = PremiumShopConfig.SkinProducts[skinId]

@@ -36,7 +36,10 @@ local MARKER_BOB = 0.6
 local EDGE_ARROW_INSET = 16
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
-local MY_NAME_COLOR = Color3.fromRGB(255, 226, 120)
+-- Which side a tank is on, on its name, health bar and outline: you, a teammate, or an enemy (everyone else in FFA).
+local ME_COLOR = Color3.fromRGB(90, 230, 110)
+local ALLY_COLOR = Color3.fromRGB(110, 175, 255)
+local ENEMY_COLOR = Color3.fromRGB(255, 95, 85)
 local HEALTH_WARN = 0.5
 local HEALTH_LOW = 0.25
 local HEALTH_WARN_COLOR = Color3.fromRGB(255, 206, 70)
@@ -161,6 +164,9 @@ local function placeTank(tank: TankView)
 		tank.shownAlive = shown
 		billboard.Enabled = shown
 	end
+	if model and not tank.alive and model.outline then
+		TankModel.SetOutline(model, nil)
+	end
 	paintTagBars(tank)
 	paintDamage(tank)
 end
@@ -224,7 +230,6 @@ local function buildTag(tank: TankView, hull: Part)
 	end
 	billboard.Adornee = hull
 	billboard.Parent = hull
-	label.TextColor3 = if isMe(tank) then MY_NAME_COLOR else label.TextColor3
 	label.Text = if isMe(tank) then `{tank.name} (You)` else tank.name
 	if marker and marker:IsA("TextLabel") then
 		marker.Visible = false
@@ -232,6 +237,31 @@ local function buildTag(tank: TankView, hull: Part)
 	end
 	tank.billboard, tank.tagRoot, tank.tagScale, tank.label = billboard, root, uiScale, label
 	tank.healthBar, tank.armorBar = readBar(root, "health"), readBar(root, "armor")
+end
+
+local function sideColor(tank: TankView): Color3
+	if isMe(tank) then
+		return ME_COLOR
+	end
+	local mine = ArenaContext.MyTank()
+	local ally = mine ~= nil and tank.team ~= 0 and tank.team == mine.team
+	return if ally then ALLY_COLOR else ENEMY_COLOR
+end
+
+-- Needs every tank spawned first: whether a tank is a teammate depends on which one is the player's.
+local function paintSide(tank: TankView)
+	local color = sideColor(tank)
+	if tank.label then
+		tank.label.TextColor3 = color
+	end
+	local bar = tank.healthBar
+	if bar then
+		bar.color = color
+		bar.fill.BackgroundColor3 = color
+	end
+	if tank.model then
+		TankModel.SetOutline(tank.model, color)
+	end
 end
 
 local function buildDamage(tank: TankView, hull: BasePart)
@@ -418,6 +448,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		placeTank(tank)
 	end
 	for _, tank in ArenaContext.tankOrder do
+		paintSide(tank)
 		if not isMe(tank) then
 			buildArrow(tank, screen)
 		end

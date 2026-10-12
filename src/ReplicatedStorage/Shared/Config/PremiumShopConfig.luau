@@ -25,7 +25,7 @@ PremiumShopConfig.Products = {
 	-- Weapon unlocks a WeaponConfig weapon early; a player who already has it gets WeaponDuplicateMedals instead.
 	StarterPack = {
 		Id = P.StarterPack,
-		Robux = 129,
+		Robux = 49,
 		OldRobux = 299,
 		Grant = { Medals = 300, Items = { SkinTicket = 1 }, Weapon = "BubbleTrouble", WeaponDuplicateMedals = 150 },
 	},
@@ -63,12 +63,13 @@ export type MedalBundle = { Product: string, Name: string, Robux: number, Medals
 
 -- Robux is the target price shown until the product has an id; the dashboard price is charged.
 PremiumShopConfig.SkinTiers = {
-	Low = { Name = "Low Tier", Robux = 289, DuplicateMedals = 600 },
-	Mid = { Name = "Mid Tier", Robux = 975, DuplicateMedals = 2000 },
-	High = { Name = "High Tier", Robux = 1499, DuplicateMedals = 3500 },
+	Low = { Name = "Low Tier", Robux = 1159, DuplicateMedals = 600 },
+	Mid = { Name = "Mid Tier", Robux = 3899, DuplicateMedals = 2000 },
+	High = { Name = "High Tier", Robux = 5999, DuplicateMedals = 3500 },
 } :: { [string]: SkinTier }
 
--- Paid skins sold directly, by SkinConfig id. The tier of each skin is an assumption until confirmed.
+-- Paid skins sold directly (only to accounts that can't open crates), by SkinConfig id. The tier of each skin is an
+-- assumption until confirmed.
 PremiumShopConfig.SkinProducts = {
 	Pirate = { Product = "SkinPirate", Tier = "Low", Name = "Pirate", Order = 1 },
 	Balloon = { Product = "SkinBalloon", Tier = "Low", Name = "Balloon", Order = 2 },
@@ -85,23 +86,23 @@ PremiumShopConfig.MedalBundles = {
 	MedalBundleExotic = { Product = "MedalBundleExotic", Name = "Exotic Medal Bundle", Robux = 3749, Medals = 11000, Order = 5 },
 } :: { [string]: MedalBundle }
 
--- War weapons sold directly, by WeaponConfig id, priced by rarity (Epic 999, Legendary 1,499, Mythic 1,999).
+-- War weapons sold directly, by WeaponConfig id, priced by rarity (Epic 3,999, Legendary 5,999, Mythic 7,999).
 -- Robux is shown until the Marketplace price loads; a receipt for one already owned pays Robux as Medals.
 PremiumShopConfig.WeaponProducts = {
-	SteelStampede = { Product = "WeaponSteelStampede", Robux = 999 },
-	WarthogRun = { Product = "WeaponWarthogRun", Robux = 999 },
-	BunkerBuster = { Product = "WeaponBunkerBuster", Robux = 1499 },
-	Doomsday = { Product = "WeaponDoomsday", Robux = 1499 },
-	Skybreaker = { Product = "WeaponSkybreaker", Robux = 1999 },
+	SteelStampede = { Product = "WeaponSteelStampede", Robux = 3999 },
+	WarthogRun = { Product = "WeaponWarthogRun", Robux = 3999 },
+	BunkerBuster = { Product = "WeaponBunkerBuster", Robux = 5999 },
+	Doomsday = { Product = "WeaponDoomsday", Robux = 5999 },
+	Skybreaker = { Product = "WeaponSkybreaker", Robux = 7999 },
 } :: { [string]: WeaponProduct }
 
 -- Paid explosions sold directly, by ExplosionConfig id, priced by how rare they are in the Premium Blast Crate.
 -- Same shape and duplicate rule as WeaponProducts.
 PremiumShopConfig.ExplosionProducts = {
-	GalaxyGulp = { Product = "ExplosionGalaxyGulp", Robux = 199 },
-	DragonHiccup = { Product = "ExplosionDragonHiccup", Robux = 299 },
-	JackpotJamboree = { Product = "ExplosionJackpotJamboree", Robux = 499 },
-	RoyalCatastrophe = { Product = "ExplosionRoyalCatastrophe", Robux = 799 },
+	GalaxyGulp = { Product = "ExplosionGalaxyGulp", Robux = 799 },
+	DragonHiccup = { Product = "ExplosionDragonHiccup", Robux = 1199 },
+	JackpotJamboree = { Product = "ExplosionJackpotJamboree", Robux = 1999 },
+	RoyalCatastrophe = { Product = "ExplosionRoyalCatastrophe", Robux = 3199 },
 } :: { [string]: WeaponProduct }
 
 return PremiumShopConfig

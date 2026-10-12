@@ -8,7 +8,7 @@ export type Kind = string
 
 export type Spec = {
 	name: string,
-	-- No spawn before this round; the weight is the relative pick among eligible kinds.
+	-- No spawn before this round; the weight is the relative pick among eligible kinds (0: never spawns).
 	earliest: number,
 	weight: number,
 	color: Color3,
@@ -106,7 +106,7 @@ FieldConfig.Objects = {
 	WindTunnel = {
 		name = "Wind Tunnel",
 		earliest = 3,
-		weight = 10,
+		weight = 0,
 		color = rgb(200, 240, 255),
 		collectible = false,
 		halfWidth = 8,
@@ -134,7 +134,7 @@ FieldConfig.Objects = {
 	RepairOrb = {
 		name = "Repair Orb",
 		earliest = 2,
-		weight = 7,
+		weight = 0,
 		color = rgb(90, 230, 120),
 		collectible = true,
 		radius = 4,

@@ -46,6 +46,10 @@ return {
 	ClaimedLevelRewards = {},
 	-- VIP track rewards claimed, by tostring(level) -> true (the gold row on the level road; VIP owners only).
 	ClaimedVipRewards = {},
+	-- Best stars per Campaign stage id (StageConfig), and "Chest:<chapter id>" = 1 once that chapter's chest is paid.
+	CampaignStars = {},
+	-- Today's Daily Challenge board: Day (os.time() // 86400), Cleared = { [stage id] = true }, Chest once all paid.
+	DailyChallenge = { Day = 0, Cleared = {}, Chest = false },
 	-- Premium currency (bought with Robux or earned from rewards) and keys (open reward crates).
 	Medals = 0,
 	TotalMedals = 0,

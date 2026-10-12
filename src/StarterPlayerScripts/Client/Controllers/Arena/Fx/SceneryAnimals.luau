@@ -109,7 +109,8 @@ end
 
 local function spawn(template: Model, folder: Folder, x: number, random: Random)
 	local model = template:Clone()
-	model:ScaleTo(ANIMALS.Scale * random:NextNumber(ANIMALS.ScaleJitterMin, ANIMALS.ScaleJitterMax))
+	local kindScale = ANIMALS.KindScale[template.Name] or 1
+	model:ScaleTo(ANIMALS.Scale * kindScale * random:NextNumber(ANIMALS.ScaleJitterMin, ANIMALS.ScaleJitterMax))
 	local pivot = model:GetPivot()
 	local pieces: { Piece } = {}
 	for _, part in model:GetDescendants() do

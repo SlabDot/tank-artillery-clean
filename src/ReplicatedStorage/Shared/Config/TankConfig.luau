@@ -16,8 +16,8 @@ TankConfig.MuzzleClearance = 1.5 * TankConfig.Scale
 TankConfig.PivotLift = 1.5 * TankConfig.Scale
 TankConfig.PivotBack = 1 * TankConfig.Scale
 
-TankConfig.Fuel = 70
--- Extra maximum fuel once the account reaches each level; the bonuses add up (70 -> 100 at level 100).
+TankConfig.Fuel = 90
+-- Extra maximum fuel once the account reaches each level; the bonuses add up (90 -> 120 at level 100).
 TankConfig.FuelBonuses = {
 	{ level = 30, fuel = 10 },
 	{ level = 65, fuel = 10 },
@@ -26,8 +26,9 @@ TankConfig.FuelBonuses = {
 TankConfig.MoveSpeed = 10
 -- One fuel moves the tank 0.05 tank lengths, so 100 fuel is 5 tank lengths.
 TankConfig.StudsPerFuel = 0.05 * TankConfig.BodySize.X
--- Steepest rise over run a tank can climb; anything steeper blocks movement.
-TankConfig.MaxSlope = 1.1
+-- Steepest rise over run a tank can climb; anything steeper blocks movement. Set so every hill can be driven: only
+-- a near-vertical crater wall stops a tank.
+TankConfig.MaxSlope = 6
 -- Seconds of full-rate fuel a tank can hold; keeps the server from trusting a long held-key packet.
 TankConfig.MoveIntentTimeout = 0.5
 

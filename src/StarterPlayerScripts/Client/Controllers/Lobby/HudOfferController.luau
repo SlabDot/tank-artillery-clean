@@ -124,7 +124,7 @@ local function starterOffer(endsAt: number): Offer
 		title = "STARTER PACK",
 		style = "TitleGreen",
 		tag = "LIMITED!",
-		info = `ENDS IN {Format.Clock(endsAt - os.time())}`,
+		info = Format.Clock(endsAt - os.time()),
 		icon = attribute("Icon_Starter"),
 		backdrop = attribute("Backdrop_Starter"),
 		tint = Color3.new(1, 1, 1),
@@ -148,7 +148,7 @@ local function crateOffers(): { Offer }
 			title = string.upper(crate.name),
 			style = "TitleGold",
 			tag = "FEATURED",
-			info = `{#crate.drops} PRIZES INSIDE`,
+			info = `{#crate.drops} PRIZES`,
 			icon = attribute(`Icon_{id}`),
 			backdrop = attribute(`Backdrop_{id}`),
 			tint = Color3.new(1, 1, 1),
@@ -234,7 +234,7 @@ local function clubOffer(): Offer
 		title = "TANK CLUB",
 		style = "Epic",
 		tag = "MONTHLY",
-		info = `x{SubscriptionConfig.LevelRewardTimes} REWARDS + CRATES`,
+		info = `x{SubscriptionConfig.LevelRewardTimes} + CRATES`,
 		icon = attribute("Icon_Club"),
 		backdrop = attribute("Backdrop_Club"),
 		tint = Color3.new(1, 1, 1),
@@ -393,7 +393,10 @@ local function onTap()
 	end
 	Sfx.Play("UI_Pop")
 	if not offer.kind then
-		PromptProduct:Fire({ key = STARTER_KEY })
+		local panel = Loader.StarterPackPanelController
+		if not panel or not panel:Show() then
+			PromptProduct:Fire({ key = STARTER_KEY })
+		end
 		return
 	end
 	if offer.kind == CLUB_KIND then

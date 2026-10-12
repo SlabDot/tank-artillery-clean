@@ -27,7 +27,34 @@ FirstMatchConfig.Bot = {
 	MissDistance = 45,
 	Health = 60,
 	Armor = 0,
+	-- In the rematch, the first shot that hurts the bot leaves it at least this share of its health, so it lives to
+	-- shoot back: it aims RematchMissDistance short, close enough to hit, but never takes the player below
+	-- RematchPlayerFloor of theirs.
+	RematchFloor = 0.2,
+	RematchMissDistance = 4,
+	RematchPlayerFloor = 0.5,
 }
+
+-- The first match's drawn ground (studs from the left edge; the arena is 480 wide). The player spawns at about 139
+-- in a dip behind a steep hill, so the DRIVE step sends them up it to the flag at DriveSpot (the top, about 56 fuel
+-- of 90 away) with a clear shot down at the bot across the valley (spawns at about 341).
+FirstMatchConfig.Ground = {
+	{ x = 0, height = 46 },
+	{ x = 126, height = 40 },
+	{ x = 150, height = 40 },
+	{ x = 168, height = 92 },
+	{ x = 192, height = 92 },
+	{ x = 230, height = 50 },
+	{ x = 268, height = 30 },
+	{ x = 300, height = 34 },
+	{ x = 326, height = 44 },
+	{ x = 356, height = 44 },
+	{ x = 400, height = 56 },
+	{ x = 480, height = 70 },
+} :: { { x: number, height: number } }
+FirstMatchConfig.DriveSpot = 179
+-- Within this many studs of the flag counts as there; the tank is stopped on it for the aiming lesson.
+FirstMatchConfig.DriveSpotReach = 4
 
 -- The player's turns in their first match last this long, so reading the hints never runs their clock out.
 FirstMatchConfig.TurnSeconds = 60
@@ -43,13 +70,12 @@ FirstMatchConfig.ResultSeconds = 1.6
 -- finishes the aim hint instead.
 FirstMatchConfig.AimChange = 3
 
--- The lobby guide, step by step: open the level-up crate, equip its skin, see the level road, open the victory
+-- The lobby guide, step by step: claim the level-up crate on the level road, equip its skin, open the victory
 -- crate, upgrade the weapon it held, beat the Rookie Bot again with it, open the medal bag, spend it on a crate,
 -- then PLAY. FirstMatchService moves a player along it.
 FirstMatchConfig.LobbyFlow = {
 	"Crate",
 	"Tanks",
-	"Levels",
 	"WeaponCrate",
 	"Weapons",
 	"Rematch",
@@ -82,18 +108,17 @@ FirstMatchConfig.RevealTiers = { MedalBag = "Legendary" } :: { [string]: string 
 -- Off: nobody sees the lobby guide. Forced: everyone sees it on
 -- every join, whatever they have played, handing out its crates (testing only: it has no effect outside Studio).
 FirstMatchConfig.LobbyGuideEnabled = true
-FirstMatchConfig.ForceLobbyGuide = true
+FirstMatchConfig.ForceLobbyGuide = false
 -- Otherwise it runs for a player back from their first match, only while they have played at most this many matches.
 FirstMatchConfig.LobbyGuideMaxMatches = 4
 -- The lobby guide waits this long after the lobby is clear (no reveal, no panel) before its first step.
 FirstMatchConfig.LobbyGuideDelay = 1.5
 
 FirstMatchConfig.LobbyHints = {
-	Crate = { title = "LEVEL UP!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
+	Crate = { title = "LEVEL UP!", keys = "Click your level", touch = "Tap your level", pad = "Press A on your level" },
+	Claim = { title = "CLAIM IT!", keys = "Click CLAIM", touch = "Tap CLAIM", pad = "Press A on CLAIM" },
 	Tanks = { title = "NEW SKIN!", keys = "Click TANKS", touch = "Tap TANKS", pad = "Press A on TANKS" },
 	Equip = { title = "EQUIP IT!", keys = "Click EQUIP", touch = "Tap EQUIP", pad = "Press A on EQUIP" },
-	Levels = { title = "LEVEL ROAD", keys = "Click your level", touch = "Tap your level", pad = "Press A on your level" },
-	LevelRoad = { title = "EVERY LEVEL = A REWARD", keys = "Close it to carry on", pad = "Press B to carry on" },
 	Rematch = { title = "TRY IT OUT!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
 	WeaponCrate = { title = "VICTORY!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
 	Weapons = { title = "NEW WEAPON!", keys = "Click WEAPONS", touch = "Tap WEAPONS", pad = "Press A on WEAPONS" },
@@ -110,7 +135,12 @@ FirstMatchConfig.LobbyHints = {
 FirstMatchConfig.Hints = {
 	Goal = { title = "BEAT THE BOT!", keys = "Last tank standing wins" },
 	Rematch = { title = "NEW WEAPON!", keys = "Popcorn Party: 5 shots at once" },
-	Move = { title = "DRIVE!", keys = "Hold an arrow or A / D", touch = "Hold an arrow", pad = "Left stick" },
+	Move = {
+		title = "DRIVE UP THE HILL!",
+		keys = "Hold D to reach the flag",
+		touch = "Hold the arrow to the flag",
+		pad = "Left stick to the flag",
+	},
 	Pick = { title = "PICK POPCORN PARTY", keys = "Click it, or Q / E", touch = "Tap it", pad = "LB / RB" },
 	Aim = {
 		title = "AIM AT THE RING",

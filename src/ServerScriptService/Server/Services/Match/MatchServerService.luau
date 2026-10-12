@@ -49,6 +49,8 @@ local MatchServerService = {}
 local log = Log.new("MatchServerService")
 local mode: RoundConfig.ModeId = RoundConfig.DefaultMode
 local kind: string? = nil
+-- The StageConfig stage a "Stage" match server was reserved for.
+local stage: string? = nil
 -- The one match this server plays, once it has started.
 local roundMatchId: number? = nil
 local seats: { Seat } = {}
@@ -267,9 +269,9 @@ local function runWaitingRoom()
 	task.wait(GLOBAL.ReadySeconds)
 
 	local RoundService = Loader.RoundService
-	local practice = if kind == "Solo" or kind == "Bot" or kind == "First" then kind else nil
+	local practice = if kind == "Solo" or kind == "Bot" or kind == "First" or kind == "Stage" then kind else nil
 	for _ = 1, 20 do
-		local started, matchId = RoundService:StartMatch(mode, roundSeats() :: any, practice :: any)
+		local started, matchId = RoundService:StartMatch(mode, roundSeats() :: any, practice :: any, stage)
 		if started then
 			roundMatchId = matchId
 			phase = "Playing"
@@ -297,9 +299,7 @@ end
 -- Back to a lobby once the round is over. A party goes in one teleport (so it lands in one lobby) with its member
 -- list, so the lobby can put it back together; its leader's Play Again decides for the whole party. Everyone else
 -- goes in groups by their own Play Again request.
-local function sendEveryoneHome()
-	phase = "Leaving"
-	broadcast()
+local function sendGroupsHome(players: { Player })
 	local groups: { [string]: { players: { Player }, data: { [string]: any }? } } = {}
 	local function join(key: string, player: Player, data: { [string]: any }?)
 		local group = groups[key]
@@ -311,17 +311,18 @@ local function sendEveryoneHome()
 	end
 	local function againOf(player: Player?): { [string]: any }?
 		local request = if player then Loader.MatchmakingService:AgainRequest(player) else nil
-		return if request then { mode = request.mode, practice = request.practice } else nil
+		return if request then { mode = request.mode, practice = request.practice, stage = request.stage } else nil
 	end
 	local parties: { [number]: { Player } } = {}
-	for _, player in Players:GetPlayers() do
+	for _, player in players do
 		local leader = partyOf(player)
 		if leader then
 			parties[leader] = parties[leader] or {}
 			table.insert(parties[leader], player)
 		else
 			local again = againOf(player)
-			join(if again then `{again.practice or ""}:{again.mode}` else "", player, if again then { again = again } else nil)
+			local key = if again then `{again.practice or ""}:{again.stage or ""}:{again.mode}` else ""
+			join(key, player, if again then { again = again } else nil)
 		end
 	end
 	for leader, members in parties do
@@ -338,6 +339,17 @@ local function sendEveryoneHome()
 	for _, group in groups do
 		sendHome(group.players, group.data)
 	end
+end
+
+local function sendEveryoneHome()
+	phase = "Leaving"
+	broadcast()
+	sendGroupsHome(Players:GetPlayers())
+end
+
+-- Players who chose LOBBY or PLAY AGAIN on the result screen go at once, rather than when the round closes.
+function MatchServerService:SendHome(players: { Player })
+	sendGroupsHome(players)
 end
 
 function MatchServerService:Init() end
@@ -366,6 +378,7 @@ function MatchServerService:Start()
 		end
 		mode = GameModes.Parse(roster.mode) or RoundConfig.DefaultMode
 		kind = roster.kind
+		stage = if type(roster.stage) == "string" then roster.stage else nil
 		seats = seatsOf(roster)
 		Players.PlayerAdded:Connect(function(player)
 			if ServerRole.CanTeleport() and not inRoster(player) then

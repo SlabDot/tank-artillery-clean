@@ -23,9 +23,9 @@ local CAMERA_OPEN_ZOOM = 1
 -- gives way to keep a living tank inside it (and TANK_ROOM studs around it) on screen.
 local CAMERA_EDGE_MARGIN = 0.05
 local TANK_ROOM = 12
--- Following a tank, the view rises this share of its half-height above it: the shots and the sky they fly
--- through get the screen, not the ground under the tanks.
-local CAMERA_SKY_BIAS = 0.35
+-- Following a tank, the view's height leans this share of the way from it toward the other tanks, so standing on a
+-- hill never pushes a rival in the valley below off screen.
+local CAMERA_RIVAL_PULL = 0.5
 
 local ArenaCamera = {}
 
@@ -114,6 +114,18 @@ local function clampFocus(focus: Vector2, halfWidth: number, halfHeight: number,
 	return Vector2.new(x, y)
 end
 
+-- The mean height of the alive tanks other than the one at `followed`, or nil when there are none.
+local function rivalHeight(followed: Vector2): number?
+	local sum, count = 0, 0
+	for _, tank in ArenaContext.tankOrder do
+		if tank.alive and math.abs(tank.displayX - followed.X) > 0.5 then
+			sum += tank.displayY + TankConfig.BodySize.Y
+			count += 1
+		end
+	end
+	return if count > 0 then sum / count else nil
+end
+
 function ArenaCamera.WheelZoom(delta: number)
 	setViewWidth(ArenaContext.zoomGoal * CAMERA_WHEEL_ZOOM ^ -delta)
 end
@@ -154,7 +166,10 @@ function ArenaCamera.Update(dt: number)
 	local floorFraction = floorScreenFraction()
 	local followed = focusTarget()
 	if followed then
-		followed += Vector2.new(0, halfHeight * CAMERA_SKY_BIAS)
+		local rivals = rivalHeight(followed)
+		if rivals then
+			followed = Vector2.new(followed.X, followed.Y + (rivals - followed.Y) * CAMERA_RIVAL_PULL)
+		end
 	end
 	local target = framedAt or followed or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
 	target = clampFocus(target, halfWidth, halfHeight, floorFraction)

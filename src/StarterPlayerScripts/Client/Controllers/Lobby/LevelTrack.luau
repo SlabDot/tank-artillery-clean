@@ -896,6 +896,17 @@ function LevelTrack.Refresh(xp: number)
 	paintRoad(xp, false)
 end
 
+-- The CLAIM button on `level`'s free reward while it is showing, so the lobby guide can point at it.
+function LevelTrack.ClaimButton(level: number): GuiObject?
+	for _, slot in slots do
+		local claim = slot.claim
+		if slot.shown == level and claim and claim.Visible then
+			return claim
+		end
+	end
+	return nil
+end
+
 -- Scrolls the road a few levels left (-1) or right (1), for the arrows and a gamepad's bumpers. False at either end.
 function LevelTrack.Page(direction: number): boolean
 	local view = road

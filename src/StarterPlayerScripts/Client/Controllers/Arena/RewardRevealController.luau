@@ -985,7 +985,8 @@ claim = function()
 	else
 		FunnelStep:Fire({ funnel = "Crate", step = "RewardClaimed" })
 	end
-	play("Chaching")
+	play("Collect")
+	play("CoinPickup")
 	UiFocus.Unfocus(FOCUS_KEY)
 	local longest = 0.3
 	for index, entry in shownCards do

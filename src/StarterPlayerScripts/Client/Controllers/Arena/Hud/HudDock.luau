@@ -13,7 +13,9 @@ local HudWeapons = require(script.Parent.HudWeapons)
 local HudWidgets = require(script.Parent.HudWidgets)
 local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("InputMode"))
 
-local FUEL_GAUGE = "fuel_gauge"
+local FUEL_BAR = "fuel_bar"
+-- Width of the soft step at the fill's edge, as a share of the bar.
+local FUEL_EDGE = 0.002
 local DIAL_PANELS = { "power_panel", "angle_panel" }
 -- Touch has no A/D keys: these drive the tank while held, and show with the touch dials.
 local DRIVE_BUTTONS: { [string]: number } = { drive_left = -1, drive_right = 1 }
@@ -21,9 +23,6 @@ local DIAL_LIMITS = {
 	power = { min = TankConfig.PowerMin, max = TankConfig.PowerMax },
 	angle = { min = TankConfig.AngleMin, max = TankConfig.AngleMax },
 }
--- The two masks meet at the top of the arc; the right one turns this far past centre once it should be fully
--- grey, so no sliver of red shows along the seam.
-local FUEL_SEAM_DEGREES = 2
 
 local Palette = HudStyle.Palette
 local Motion = HudStyle.Motion
@@ -40,8 +39,7 @@ local HudDock = {}
 local ui: {
 	health: HudTypes.Meter?,
 	armor: HudTypes.Meter?,
-	fuelLeft: UIGradient?,
-	fuelRight: UIGradient?,
+	fuelCut: UIGradient?,
 	fuelLevel: NumberValue?,
 	fuelText: TextLabel?,
 	fuelTextColor: Color3?,
@@ -65,41 +63,46 @@ local chipTokens: { [UIGradient]: number } = {}
 local lowTweens: { [string]: Tween } = {}
 local lockedIn = false
 
-local function arcMask(gauge: Instance, half: string): UIGradient?
-	local arc = HudWidgets.Find(gauge, `{half}/arc`)
-	return arc and arc:FindFirstChildOfClass("UIGradient")
-end
-
--- Each half of the used-up (grey) arc is masked by a hard-edged gradient pivoting on the gauge centre: Rotation
--- (level - 180) keeps the side clockwise of the level, so the dark covers from the fuel level to the F end.
-local function setFuelArc(fraction: number)
-	local left, right = ui.fuelLeft, ui.fuelRight
-	if not left or not right then
+-- The fill's `level` gradient is fully see-through past the fuel level, so the bar drains from the right without
+-- squashing its art.
+local function setFuelLevel(fraction: number)
+	local cut = ui.fuelCut
+	if not cut then
 		return
 	end
-	local arc = HudStyle.FuelArc
-	local level = arc.From + (arc.To - arc.From) * math.clamp(fraction, 0, 1)
-	left.Rotation = math.min(level, 0) - 180
-	right.Rotation = math.max(level, -FUEL_SEAM_DEGREES) - 180
+	local level = math.clamp(fraction, 0, 1)
+	local edge = math.clamp(level, FUEL_EDGE, 1 - FUEL_EDGE)
+	cut.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, if level <= 0 then 1 else 0),
+		NumberSequenceKeypoint.new(edge - FUEL_EDGE, if level <= 0 then 1 else 0),
+		NumberSequenceKeypoint.new(edge, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 end
 
 local function bindFuel(battle: Instance)
-	ui.fuelText = HudWidgets.Find(battle, "fuel_number")
-	ui.fuelTextColor = ui.fuelText and ui.fuelText.TextColor3
-	local gauge = HudWidgets.Find(battle, FUEL_GAUGE)
-	if not gauge then
-		warn(`[ArenaHudController] MatchHud is missing the fuel gauge {FUEL_GAUGE}`)
+	local bar = HudWidgets.Find(battle, FUEL_BAR)
+	if not bar then
 		return
 	end
-	ui.fuelGauge = gauge
-	ui.fuelPulse = HudFx.Factor(gauge, "LowFuel")
-	ui.fuelLeft = arcMask(gauge, "empty_left")
-	ui.fuelRight = arcMask(gauge, "empty_right")
+	local text = HudWidgets.Find(bar, "fuel_number")
+	ui.fuelText = text
+	ui.fuelTextColor = text and text.TextColor3
+	local shadow = bar:FindFirstChild("fuel_number_shadow")
+	if text and shadow and shadow:IsA("TextLabel") then
+		text:GetPropertyChangedSignal("Text"):Connect(function()
+			shadow.Text = text.Text
+		end)
+	end
+	ui.fuelGauge = bar
+	ui.fuelPulse = HudFx.Factor(bar, "LowFuel")
+	local fill = HudWidgets.Find(bar, "fill/level")
+	ui.fuelCut = if fill and fill:IsA("UIGradient") then fill else nil
 	local level = Instance.new("NumberValue")
 	level.Value = 1
-	level.Changed:Connect(setFuelArc)
+	level.Changed:Connect(setFuelLevel)
 	ui.fuelLevel = level
-	setFuelArc(1)
+	setFuelLevel(1)
 end
 
 local function bindDial(panel: Instance?, key: string, leftStep: number): TextLabel?
@@ -339,12 +342,12 @@ local function setLowFuelPulse(on: boolean)
 	end
 end
 
--- The number turns yellow below half a tank and red when low, and the gauge throbs while fuel is nearly gone.
+-- The number turns red when fuel is low, and the bar throbs while it is nearly gone.
 local function paintFuelWarning(fraction: number)
 	local low = fraction <= Fuel.Low
 	local text = ui.fuelText
 	if text then
-		local color = if low then Palette.HealthLow elseif fraction <= Fuel.Warn then Fuel.WarnColor else ui.fuelTextColor
+		local color = if low then Palette.HealthLow else ui.fuelTextColor
 		UiTheme.Tween(text, Timing.FillSeconds, { TextColor3 = color or Palette.White })
 	end
 	setLowFuelPulse(low and fraction > 0)

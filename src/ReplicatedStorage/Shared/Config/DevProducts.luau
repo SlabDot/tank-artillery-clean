@@ -17,6 +17,7 @@ DevProducts.Pending = {
 	StreakSave49 = 3718060732,
 	StreakSave79 = 3718060733,
 	StreakSave149 = 3718060735,
+	DailySkip = 3718109952,
 	CurrencyBoost2x = 3717822857,
 	CurrencyBoost4x = 3717822860,
 	CurrencyBoost6x = 3717822861,

@@ -28,7 +28,10 @@ RoundConfig.DefaultMode = "FFA" :: ModeId
 
 RoundConfig.Phases = {
 	Countdown = 7,
-	Ending = 15,
+	Ending = 5,
+	-- After Ending the result screen offers LOBBY and PLAY AGAIN and waits this much longer for a choice; the round
+	-- closes as soon as everyone has chosen.
+	EndingChoice = 25,
 	LobbyCooldown = 10,
 }
 

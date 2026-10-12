@@ -10,9 +10,8 @@
 
 	Every user must require this module before calling Packet("<Name>").
 --]]
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Packet = require(ReplicatedStorage.Packages.Packet)
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 
 Packet("Notify", Packet.Any) -- server -> client { text, kind }
 Packet("PlayEffect", Packet.Any) -- server -> client { id, pos }
@@ -159,5 +158,6 @@ Packet("MasteryState", Packet.Any) -- server -> client { weapons = { [weaponId] 
 Packet("ClaimMastery", Packet.Any) -- client -> server { weaponId }
 Packet("CollectionState", Packet.Any) -- server -> client { points, level, claimed }
 Packet("ClaimCollection", Packet.Any) -- client -> server {}
+Packet("ClientError", Packet.Any) -- client -> server { message, trace } (a client script error, for ErrorReportService)
 
 return {}

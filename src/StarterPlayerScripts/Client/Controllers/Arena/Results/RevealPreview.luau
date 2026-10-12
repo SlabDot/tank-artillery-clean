@@ -1,11 +1,10 @@
 --!strict
 -- The reward reveal's PREVIEW: which new item a reveal can show off, and opening the garage on it.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local LobbyPanels = require(script.Parent.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
-local ArenaContext = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaContext"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local LobbyPanels = require("../../Lobby/LobbyPanels")
+local ArenaContext = require("../View/ArenaContext")
 
 export type Target = { kind: string, id: string }
 

@@ -2,11 +2,10 @@
 -- Custom analytics events for match health: how many matches carry bots, how often players abandon a match, and how
 -- long they wait in the queue and why they leave it. Each event's fields are bucketed (the dashboard caps custom
 -- field combinations), and its value is the number to average (bots in the match, seconds waited, turns played).
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 
 local CF1 = Enum.AnalyticsCustomFieldKeys.CustomField01.Name
 local CF2 = Enum.AnalyticsCustomFieldKeys.CustomField02.Name

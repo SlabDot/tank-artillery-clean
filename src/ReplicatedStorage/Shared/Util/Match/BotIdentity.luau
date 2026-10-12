@@ -1,13 +1,12 @@
 --!strict
 -- Who a bot appears to be: a username in the styles real players use, a display name, a level, an outfit, the skin
 -- and explosion it shows and the crate weapons it carries. The server makes them; clients turn a look into a HumanoidDescription to show the avatar.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local BotIdentityConfig = require(ReplicatedStorage.Shared.Config.Match.BotIdentityConfig)
-local ClassesConfig = require(ReplicatedStorage.Shared.Config.Progression.ClassesConfig)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local BotIdentityConfig = require("@game/ReplicatedStorage/Shared/Config/Match/BotIdentityConfig")
+local ClassesConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/ClassesConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local CONFIG = BotIdentityConfig
 

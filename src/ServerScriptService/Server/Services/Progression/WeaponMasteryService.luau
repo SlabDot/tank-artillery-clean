@@ -1,16 +1,14 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local MasteryConfig = require(ReplicatedStorage.Shared.Config.Progression.MasteryConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 
 local MasteryState = Packet("MasteryState")
 local ClaimMastery = Packet("ClaimMastery")
@@ -38,36 +36,42 @@ local function ensureEntry(player: Player, weaponId: string): boolean
 		end
 	end
 	if type(DataManager:GetValue(player, `WeaponMastery.{weaponId}`)) ~= "table" then
-		return DataManager:SetValue(player, `WeaponMastery.{weaponId}`, { Tier = 0, Damage = 0, Kills = 0 }) ~= nil
+		return DataManager:SetValue(player, `WeaponMastery.{weaponId}`, { Damage = 0, Kills = 0 }) ~= nil
 	end
 	return true
 end
 
--- { tier = tiers claimed, Uses, Damage, Kills } for one weapon.
+-- Stars a weapon has, saved in WeaponStars (ArenaService reads them for the shell trail).
+function WeaponMasteryService:Stars(player: Player, weaponId: string): number
+	local value = Loader.DataManager:GetValue(player, `WeaponStars.{weaponId}`)
+	return math.clamp(count(value), 0, #MasteryConfig.Stars)
+end
+
+-- Every weapon's stars, for the panels and the collection.
+function WeaponMasteryService:AllStars(player: Player): { [string]: number }
+	local saved = Loader.DataManager:GetValue(player, "WeaponStars")
+	local stars = {}
+	if type(saved) == "table" then
+		for id, value in saved do
+			if type(id) == "string" and WeaponConfig.Weapons[id] then
+				stars[id] = math.clamp(count(value), 0, #MasteryConfig.Stars)
+			end
+		end
+	end
+	return stars
+end
+
+-- { stars, Uses, Damage, Kills } for one weapon.
 function WeaponMasteryService:Progress(player: Player, weaponId: string): { [string]: number }
 	local DataManager = Loader.DataManager
 	local entry = DataManager:GetValue(player, `WeaponMastery.{weaponId}`)
 	local saved = if type(entry) == "table" then entry else {}
 	return {
-		tier = math.clamp(count(saved.Tier), 0, #MasteryConfig.Tiers),
+		stars = self:Stars(player, weaponId),
 		Uses = count(DataManager:GetValue(player, `WeaponUses.{weaponId}`)),
 		Damage = count(saved.Damage),
 		Kills = count(saved.Kills),
 	}
-end
-
--- Mastery tiers claimed across every weapon.
-function WeaponMasteryService:TiersClaimed(player: Player): number
-	local saved = Loader.DataManager:GetValue(player, "WeaponMastery")
-	local total = 0
-	if type(saved) == "table" then
-		for id, entry in saved do
-			if WeaponConfig.Weapons[id] and type(entry) == "table" then
-				total += math.clamp(count(entry.Tier), 0, #MasteryConfig.Tiers)
-			end
-		end
-	end
-	return total
 end
 
 function WeaponMasteryService:Send(player: Player)
@@ -102,22 +106,30 @@ function WeaponMasteryService:_claim(player: Player, weaponId: string): string?
 		return "You don't have that weapon"
 	end
 	local progress: { [string]: number } = self:Progress(player, weaponId)
-	local tier = MasteryConfig.Tiers[progress.tier + 1]
-	if not tier then
-		return "Mastery complete"
+	local earned = progress.stars + 1
+	local star = MasteryConfig.Stars[earned]
+	if not star then
+		return "Every star earned"
 	end
-	if progress[tier.stat] < tier.goal then
-		return "Not done yet"
+	if Loader.WeaponUpgradeService:Level(player, weaponId) < star.level then
+		return `Upgrade {weapon.name} to LV {star.level} first`
 	end
-	if not ensureEntry(player, weaponId) then
+	for _, task in star.tasks do
+		if progress[task.stat] < task.goal then
+			return "Not done yet"
+		end
+	end
+	local DataManager = Loader.DataManager
+	if type(DataManager:GetValue(player, "WeaponStars")) ~= "table" and DataManager:SetValue(player, "WeaponStars", {}) == nil then
 		return "Try again"
 	end
-	-- The tier is marked first so a failed grant can never be claimed twice; Grant never yields.
-	if Loader.DataManager:SetValue(player, `WeaponMastery.{weaponId}.Tier`, progress.tier + 1) == nil then
+	-- The star is saved first so a failed grant can never be claimed twice; Grant never yields.
+	if DataManager:SetValue(player, `WeaponStars.{weaponId}`, earned) == nil then
 		return "Try again"
 	end
-	Loader.InventoryService:Grant(player, tier.grants, `Mastery:{weaponId}:{progress.tier + 1}`)
+	Loader.InventoryService:Grant(player, star.grants, `Mastery:{weaponId}:{earned}`)
 	Loader.InventoryService:SendInventory(player)
+	GameEvents.WeaponAscended:Fire(player, weaponId, earned)
 	GameEvents.CollectionChanged:Fire(player)
 	return nil
 end

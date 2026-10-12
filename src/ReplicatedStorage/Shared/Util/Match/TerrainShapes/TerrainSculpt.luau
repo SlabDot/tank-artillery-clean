@@ -1,7 +1,6 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 
 export type Heights = { number }
 export type Span = { lo: number, hi: number }

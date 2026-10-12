@@ -1,9 +1,8 @@
 --!strict
 -- Pure physics of the special objects on a shell's flight. The server owns the objects; Ballistics
 -- steps each shell through them, so a shot plan already contains every pull, bounce and warp.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local FieldConfig = require(ReplicatedStorage.Shared.Config.Match.FieldConfig)
+local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
 
 export type Object = {
 	id: number,

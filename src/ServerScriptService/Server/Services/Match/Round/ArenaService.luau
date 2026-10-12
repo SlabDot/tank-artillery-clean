@@ -1,27 +1,25 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
-local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
-local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
-local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.Match.FirstMatchConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
+local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
 local ArenaState = Packet("ArenaState")
 local RequestArenaState = Packet("RequestArenaState")
@@ -80,7 +78,6 @@ export type Tank = {
 	ammoAdd: number,
 	moveDir: number,
 	moveUntil: number,
-	-- The match this tank plays in.
 	matchId: number,
 }
 

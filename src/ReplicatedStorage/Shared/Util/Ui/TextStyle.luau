@@ -1,7 +1,6 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local TextStyleConfig = require(ReplicatedStorage.Shared.Config.Ui.TextStyleConfig)
+local TextStyleConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TextStyleConfig")
 
 local STYLES = TextStyleConfig.Styles
 local FALLBACK = "White"

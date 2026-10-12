@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxBlasts = require(script.Parent:WaitForChild("FxBlasts"))
-local FxCamera = require(script.Parent:WaitForChild("FxCamera"))
-local FxLabels = require(script.Parent:WaitForChild("FxLabels"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local FxArena = require("./FxArena")
+local FxBlasts = require("./FxBlasts")
+local FxCamera = require("./FxCamera")
+local FxLabels = require("./FxLabels")
 
 local FX = SceneryConfig.Fx
 local HITS = FX.Hits

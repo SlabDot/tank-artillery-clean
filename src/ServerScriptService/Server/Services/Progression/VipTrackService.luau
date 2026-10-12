@@ -1,15 +1,13 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.Economy.PremiumShopConfig)
-local VipTrackConfig = require(ReplicatedStorage.Shared.Config.Progression.VipTrackConfig)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
+local VipTrackConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/VipTrackConfig")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
 local ClaimVipReward = Packet("ClaimVipReward")
 local ClaimAllVipRewards = Packet("ClaimAllVipRewards")

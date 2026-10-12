@@ -1,14 +1,13 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local HudFx = require(script.Parent:WaitForChild("HudFx"))
-local HudState = require(script.Parent:WaitForChild("HudState"))
-local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
-local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
-local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
-local AvatarPortrait = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local HudFx = require("./HudFx")
+local HudState = require("./HudState")
+local HudStyle = require("./HudStyle")
+local HudTypes = require("./HudTypes")
+local HudWidgets = require("./HudWidgets")
+local AvatarPortrait = require("../View/AvatarPortrait")
 
 local PER_SIDE = 5
 -- Up to this many a side every player gets a card; past it the header turns compact: just the player against the

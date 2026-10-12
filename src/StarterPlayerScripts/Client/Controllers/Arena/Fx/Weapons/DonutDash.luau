@@ -1,8 +1,8 @@
 --!strict
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local FxArena = require("../FxArena")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local FxSound = require("../FxSound")
 
 local FROSTING = Color3.fromRGB(255, 140, 200)
 local CRUMBS = { Color3.fromRGB(196, 140, 84), Color3.fromRGB(150, 98, 54), Color3.fromRGB(226, 180, 120) }

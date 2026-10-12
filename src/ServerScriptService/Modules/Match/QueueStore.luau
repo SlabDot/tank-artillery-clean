@@ -3,9 +3,8 @@
 -- matches each mode at a time, match assignments the lobbies pick up, and rosters the match servers read.
 -- Every call can fail (quota, outage), so each one is pcalled and reports success.
 local MemoryStoreService = game:GetService("MemoryStoreService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 
 local GLOBAL = MatchmakingConfig.Global
 local RANGE_LIMIT = 100

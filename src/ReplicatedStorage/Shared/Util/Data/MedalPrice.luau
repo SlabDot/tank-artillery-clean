@@ -2,14 +2,13 @@
 -- The medal price of a crate drop for accounts that can't buy crates (MedalPriceConfig). Anything no enabled crate
 -- drops has no price (those come from levels and rewards), and neither has anything sold for Robux: premium items
 -- stay Robux-only.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local MedalPriceConfig = require(ReplicatedStorage.Shared.Config.Economy.MedalPriceConfig)
-local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.Economy.PremiumShopConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local MedalPriceConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MedalPriceConfig")
+local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 export type Kind = "Weapon" | "Explosion" | "Skin"
 

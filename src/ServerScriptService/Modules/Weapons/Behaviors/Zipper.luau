@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local GroundMotion = require(script.Parent.Parent.GroundMotion)
-local PlanCore = require(script.Parent.Parent.PlanCore)
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local GroundMotion = require("@game/ServerScriptService/Modules/Weapons/GroundMotion")
+local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
 
 type Ctx = PlanCore.Ctx
 type Shot = Ballistics.Shot

@@ -1,9 +1,9 @@
 --!strict
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local FxArena = require("../FxArena")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local FxKitArt = require("../FxKitArt")
+local FxSound = require("../FxSound")
 
 local POPCORN = { Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 246, 220), Color3.fromRGB(255, 255, 250) }
 local HULLS = { Color3.fromRGB(240, 190, 70), Color3.fromRGB(214, 150, 50) }

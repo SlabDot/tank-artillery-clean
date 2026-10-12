@@ -1,10 +1,9 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 
 local VIEW_NAME = "PlayerAvatarView"
 -- Roblox's stock R15 animations; an avatar's own animation packs are package ids the client cannot load.

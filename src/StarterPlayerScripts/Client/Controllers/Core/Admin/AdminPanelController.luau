@@ -1,14 +1,13 @@
 --!strict
 local GuiService = game:GetService("GuiService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
 

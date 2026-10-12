@@ -1,14 +1,13 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local TankModel = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local TankModel = require("../../Arena/View/TankModel")
 
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local SKIN_ATTRIBUTE = "SkinId"

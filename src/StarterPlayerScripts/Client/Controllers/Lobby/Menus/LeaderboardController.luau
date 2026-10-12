@@ -1,15 +1,14 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local WinStreakConfig = require(ReplicatedStorage.Shared.Config.Progression.WinStreakConfig)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
+local LobbyPanels = require("../LobbyPanels")
+local UiMotion = require("../../Core/Ui/UiMotion")
 
 local WinStreakBoard = Packet("WinStreakBoard")
 local RequestWinStreaks = Packet("RequestWinStreaks")

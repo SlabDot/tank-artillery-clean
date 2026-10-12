@@ -1,7 +1,6 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 
 local GameModes = {}
 

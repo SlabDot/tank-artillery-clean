@@ -2,17 +2,16 @@
 -- The match server's waiting room (the authored MatchWaiting screen): who is coming, who has joined, and the
 -- countdown to the round; then, once the round is over, the cover while everyone is sent back to a lobby.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local AvatarPortrait = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local AvatarPortrait = require("../View/AvatarPortrait")
 
 local MatchWaiting = Packet("MatchWaiting")
 

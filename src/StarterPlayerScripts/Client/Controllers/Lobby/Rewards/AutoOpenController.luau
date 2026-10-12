@@ -5,15 +5,14 @@
 -- lobby guide (which opens its own crates at its own steps). Opening goes through the same OpenCrate request as
 -- ever, so the server still checks every item is owned.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local UiFocus = require("../../Core/Ui/UiFocus")
+local ArenaContext = require("../../Arena/View/ArenaContext")
 
 local OpenCrate = Packet("OpenCrate")
 local InventoryUpdate = Packet("InventoryUpdate")

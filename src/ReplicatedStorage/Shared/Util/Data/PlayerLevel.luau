@@ -1,7 +1,6 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
+local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
 
 local PlayerLevel = {}
 

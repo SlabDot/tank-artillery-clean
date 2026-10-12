@@ -1,19 +1,18 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
-local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.Economy.SubscriptionConfig)
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local VipTrackConfig = require(ReplicatedStorage.Shared.Config.Progression.VipTrackConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local LevelUnlocks = require(ReplicatedStorage.Shared.Util.Data.LevelUnlocks)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local RewardFly = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("RewardFly"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
+local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local VipTrackConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/VipTrackConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local RewardFly = require("../../Core/Ui/RewardFly")
+local UiMotion = require("../../Core/Ui/UiMotion")
 
 -- The road, Pass Royale style: one `column` per level in a sideways `road`, each a gold VIP card over a numbered
 -- `node` on the track over the free card. The track fills to the player's level and on towards the next.
@@ -138,7 +137,6 @@ local vipAsked: { [number]: number } = {}
 local nextCard: NextCard? = nil
 local pulses: { Tween } = {}
 local pulseToken = 0
-local shownXp = 0
 local claimed: Instance? = nil
 local onClaim: ((level: number) -> ())? = nil
 local asked: { [number]: number } = {}
@@ -914,7 +912,6 @@ function LevelTrack.Paint(xp: number, animate: boolean)
 	if #columns == 0 then
 		return
 	end
-	shownXp = xp
 	local current = PlayerLevel.FromXp(xp)
 	paintNext(xp, current, animate)
 	paintRoad(xp, animate)
@@ -928,7 +925,6 @@ function LevelTrack.Refresh(xp: number)
 	if #columns == 0 then
 		return
 	end
-	shownXp = xp
 	paintRoad(xp, false)
 end
 

@@ -1,16 +1,15 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 
-local EffectRegistry = require(ReplicatedStorage.Shared.EffectRegistry)
-local ClientSettings = require(ReplicatedStorage.Shared.Util.Data.ClientSettings)
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local EffectRegistry = require("@game/ReplicatedStorage/Shared/EffectRegistry")
+local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 
 type Params = { [string]: any }
 

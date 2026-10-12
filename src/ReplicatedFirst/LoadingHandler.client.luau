@@ -1,14 +1,6 @@
--- LoadingHandler (ReplicatedFirst)
--- Holds the loading screen until the join is genuinely usable, then reveals.
---
--- Milestones, each awaited event-driven (parked threads, no polling):
---   1. game.Loaded                          — instances replicated
---   2. ReplicatedStorage "ServerFrameworkReady" — services ignited (ServerLoader)
---   3. Player "DataLoaded"                  — profile + PlayerData mirror (DataManager)
---   4. The lobby HUD's art preloaded (capped), so it never pops in after the reveal
--- A slow save fails CLOSED: it shows a status line rather than revealing a
--- dataless session. The only fail-open is the 45s failsafe, so a silently
--- unresolved milestone can never trap a player on the screen.
+-- Holds the loading screen until the join is usable: game loaded, server framework ready, profile loaded and
+-- the lobby HUD art preloaded. A slow save fails closed with a status line rather than a dataless reveal; the only
+-- fail-open is the 45s failsafe, so an unresolved milestone can never trap a player on the screen.
 
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -261,7 +253,6 @@ end
 -- Set once the reveal starts, so a tip swap mid-fade cannot bring the text back.
 local leaving = false
 
--- The old tip fades out, the new one fades in rising into place.
 local function swapTip()
 	if leaving or not tipsLabel or not tipsLabel:IsA("TextLabel") or not tipHome then return end
 	tween(tipsLabel, TIP_FADE_SECONDS, { TextTransparency = 1 })
@@ -418,7 +409,6 @@ local tankY = if tank and tank:IsA("GuiObject") then tank.Position.Y else UDim.n
 
 local function placeTank(progress: number)
 	if not tank or not tank:IsA("GuiObject") then return end
-	-- A little hop each time the stage changes, as if the tank went over a bump.
 	local t = (os.clock() - hopAt) / TANK_HOP_SECONDS
 	local hop = if t < 1 then math.sin(t * math.pi) * TANK_HOP else 0
 	tank.Position = UDim2.new(progress, 0, tankY.Scale - hop, tankY.Offset)
@@ -506,7 +496,6 @@ local function reveal()
 	finishProgressBar()
 	task.wait(READY_HOLD_SECONDS)
 
-	-- The bar, logo and tip pop away, then the doors slide apart on the lobby.
 	if content and content:IsA("GuiObject") then
 		-- A UIScale grows from the AnchorPoint, so centre it (keeping the frame in place) to grow outward evenly.
 		local anchor, size = content.AnchorPoint, content.Size
@@ -552,7 +541,6 @@ local function reveal()
 	tween(blur, DOORS_OPEN_SECONDS, { Size = 0 })
 	if leftDoor then tween(leftDoor, DOORS_OPEN_SECONDS, { Position = LEFT_OPEN }) end
 	if rightDoor then tween(rightDoor, DOORS_OPEN_SECONDS, { Position = RIGHT_OPEN }) end
-	-- A template without doors fades away instead.
 	if not (leftDoor and rightDoor) then
 		fadeOut(loadingGui, DOORS_OPEN_SECONDS)
 	end

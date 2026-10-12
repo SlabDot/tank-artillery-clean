@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 export type Shape = "Circle" | "Ring" | "Cone" | "Single"
 export type Effect = "Carve" | "Mound" | "None"

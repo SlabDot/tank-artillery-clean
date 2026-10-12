@@ -1,8 +1,7 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 -- Polled rather than written per change: leaderstats replicate to every client, so a tick
 -- coalesces bursts into at most one broadcast.

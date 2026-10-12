@@ -1,15 +1,14 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local SubscriptionConfig = require(ReplicatedStorage.Shared.Config.Economy.SubscriptionConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local RewardFly = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("RewardFly"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local ShopKit = require(script.Parent:WaitForChild("ShopKit"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local RewardFly = require("../../Core/Ui/RewardFly")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local ShopKit = require("./ShopKit")
 
 local ClaimDailyReward = Packet("ClaimDailyReward")
 

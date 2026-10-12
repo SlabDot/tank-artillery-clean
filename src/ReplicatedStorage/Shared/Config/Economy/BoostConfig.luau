@@ -5,8 +5,7 @@
 -- never reordered or removed. Price is display only: the real charge is the dev product's
 -- dashboard price. DevProductId 0 = no product yet.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local P = require(ReplicatedStorage.Shared.Config.Economy.DevProducts).Pending
+local P = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts").Pending
 
 export type Tier = { DevProductId: number, Multiplier: number, Price: number }
 

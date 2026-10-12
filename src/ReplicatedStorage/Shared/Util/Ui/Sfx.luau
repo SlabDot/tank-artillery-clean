@@ -1,23 +1,8 @@
 --!strict
---[[
-	Sfx.luau — the one nil-safe wrapper around SFXController:Play.
+-- Nil-safe wrapper around SFXController, which comes through ModuleLoader and can be nil early in a session.
+-- A sound must never break the thing that asked for it, so every call is pcall'd and failures are swallowed.
 
-	TEN controllers had each grown their own private `local function sfx(name)`,
-	in three slightly different shapes (some took a volume, some didn't, one was
-	hardcoded to a single sound name). They all existed for the same reason:
-	SFXController is resolved through ModuleLoader, so it can legitimately be nil
-	for the first moments of a session, and every caller has to guard for that.
-
-	Guard it once, here.
-
-	Playing a sound must never be able to break the thing that asked for it —
-	a missing sound id or a controller that hasn't ignited yet is a cosmetic
-	problem, not a reason to abort a purchase — so every call is pcall'd and
-	failures are swallowed deliberately.
---]]
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 local Sfx = {}
 

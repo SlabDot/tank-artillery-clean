@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local HudState = require(script.Parent:WaitForChild("HudState"))
-local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
-local HudFx = require(script.Parent:WaitForChild("HudFx"))
-local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local HudState = require("./HudState")
+local HudStyle = require("./HudStyle")
+local HudFx = require("./HudFx")
+local HudTypes = require("./HudTypes")
 
 local Palette = HudStyle.Palette
 local Timing = HudStyle.Timing

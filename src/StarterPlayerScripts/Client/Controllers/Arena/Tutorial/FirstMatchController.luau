@@ -6,24 +6,25 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.Match.FirstMatchConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local GuideHand = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuideHand"))
-local GuideSkip = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuideSkip"))
-local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("System"):WaitForChild("InputMode"))
-local GuidePointer = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuidePointer"))
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local AimCoach = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AimCoach"))
-local AimGuide = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AimGuide"))
-local ArenaContext = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaContext"))
-local HudWeapons = require(script.Parent.Parent:WaitForChild("Hud"):WaitForChild("HudWeapons"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local GuideHand = require("../../Core/Guide/GuideHand")
+local GuideSkip = require("../../Core/Guide/GuideSkip")
+local InputMode = require("../../Core/System/InputMode")
+local GuidePointer = require("../../Core/Guide/GuidePointer")
+local UiFocus = require("../../Core/Ui/UiFocus")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local AimCoach = require("../View/AimCoach")
+local AimGuide = require("../View/AimGuide")
+local ArenaContext = require("../View/ArenaContext")
+local HudWeapons = require("../Hud/HudWeapons")
 
 local RoundState = Packet("RoundState")
 local TutorialStep = Packet("TutorialStep")
@@ -87,6 +88,8 @@ type Parts = {
 }
 
 local FirstMatchController = {}
+
+local log = Log.new("FirstMatchController")
 
 local parts: Parts? = nil
 local pointer: GuidePointer.Pointer? = nil
@@ -364,7 +367,11 @@ local function placeFlag()
 	local arena = ArenaContext.folder
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local template = assets and assets:FindFirstChild(FLAG_ASSET)
-	if flag or not arena or not template or not template:IsA("Model") then
+	if flag or not arena then
+		return
+	end
+	if not template or not template:IsA("Model") then
+		log:WarnOnce(FLAG_ASSET, "ReplicatedStorage.Assets.%s is missing: the drive step has no flag", FLAG_ASSET)
 		return
 	end
 	local x = FirstMatchConfig.DriveSpot
@@ -389,6 +396,7 @@ end
 
 -- Moves on to the next hint; a taught control gets its PERFECT! first. The lesson's end starts the coaching.
 local function advance()
+	removeFlag()
 	local name = steps[step]
 	local report = if name then REPORTED[name] else nil
 	if report then

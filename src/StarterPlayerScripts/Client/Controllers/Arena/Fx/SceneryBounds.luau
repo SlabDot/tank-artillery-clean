@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local SceneryContext = require("./SceneryContext")
+local SceneryParts = require("./SceneryParts")
 
 local EDGES = SceneryConfig.Scenery.Edges
 local LAMP_DIAMETER = 5

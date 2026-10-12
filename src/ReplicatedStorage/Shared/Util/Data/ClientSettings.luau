@@ -2,11 +2,10 @@
 -- Reads the settings out of the PlayerData mirror. Until it replicates, Get answers with the
 -- configured default so nothing has to wait on the profile just to draw itself.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 
 local ClientSettings = {}
 

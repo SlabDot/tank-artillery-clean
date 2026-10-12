@@ -1,11 +1,10 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local PullRetry = require(ReplicatedStorage.Shared.Util.Core.PullRetry)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 
 local SeenState = Packet("SeenState")
 local MarkSeen = Packet("MarkSeen")

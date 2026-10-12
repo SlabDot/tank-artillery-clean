@@ -1,23 +1,23 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local RoundView = require(ReplicatedStorage.Shared.Util.Match.RoundView)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local Badge = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("Badge"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local HudMenuMotion = require(script.Parent:WaitForChild("HudMenuMotion"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local UiFocus = require("../../Core/Ui/UiFocus")
+local Badge = require("../../Core/Ui/Badge")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local HudMenuMotion = require("./HudMenuMotion")
 
 local RoundState = Packet("RoundState")
 local ClaimQuest = Packet("ClaimQuest")
@@ -69,6 +69,8 @@ type TaskRow = {
 }
 
 local LobbyHudController = {}
+
+local log = Log.new("LobbyHudController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
@@ -369,6 +371,8 @@ local function bindBadges(hud: Instance)
 		local badge = findBadge(hud:FindFirstChild(buttonName, true))
 		if badge then
 			table.insert(checks, { badge = badge, count = count, toast = toast })
+		else
+			log:WarnOnce(buttonName, "LobbyHud has no %s with a `badge` inside: its count never shows", buttonName)
 		end
 	end
 	add("rewards_button", "A free gift is ready! Open REWARDS", function()
@@ -385,7 +389,10 @@ local function bindBadges(hud: Instance)
 	end)
 	add("weapons_button", "Something new in WEAPONS!", function()
 		local weapons, seen = Loader.WeaponLevelsController, Loader.SeenController
+		local mastery, collection = Loader.MasteryController, Loader.CollectionController
 		local ready = if weapons then weapons:ReadyCount() else 0
+		ready += if mastery then mastery:ClaimableCount() else 0
+		ready += if collection then collection:Claimable() else 0
 		return ready + (if seen then seen:Count("Weapon") + seen:Count("Explosion") else 0)
 	end)
 	add("customize_button", "A new skin is waiting in TANKS!", function()
@@ -406,7 +413,7 @@ local function bindBadges(hud: Instance)
 			local inLobby = Players.LocalPlayer:GetAttribute("InMatch") ~= true
 			for _, check in checks do
 				local count = check.count()
-				if Badge.Set(check.badge, count) then
+				if Badge.Set(check.badge, count) and inLobby and os.clock() >= quietUntil then
 					Sfx.Play("UI_Pop")
 				end
 				local notifications = Loader.NotificationController

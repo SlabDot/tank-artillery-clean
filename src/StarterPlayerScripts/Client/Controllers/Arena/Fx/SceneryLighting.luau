@@ -1,10 +1,9 @@
 --!strict
 local Lighting = game:GetService("Lighting")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local FxQuality = require("./FxQuality")
 
 local LIGHTING = SceneryConfig.Scenery.Lighting
 local ART = LIGHTING.Art

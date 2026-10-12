@@ -1,32 +1,30 @@
 --!strict
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local ResultsConfig = require(ReplicatedStorage.Shared.Config.Ui.ResultsConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local TransitionConfig = require(ReplicatedStorage.Shared.Config.Ui.TransitionConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local HudFolder = script.Parent.Parent:WaitForChild("Hud")
-local HudFx = require(HudFolder:WaitForChild("HudFx"))
-local HudWidgets = require(HudFolder:WaitForChild("HudWidgets"))
-local ResultSplash = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ResultSplash"))
-local VictoryBanner = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("VictoryBanner"))
-local VictoryStage = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("VictoryStage"))
-local AvatarPortrait = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("AvatarPortrait"))
-local XpPop = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("XpPop"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local HudFx = require("../Hud/HudFx")
+local HudWidgets = require("../Hud/HudWidgets")
+local ResultSplash = require("../View/ResultSplash")
+local VictoryBanner = require("../View/VictoryBanner")
+local VictoryStage = require("../View/VictoryStage")
+local AvatarPortrait = require("../View/AvatarPortrait")
+local XpPop = require("../../Core/Ui/XpPop")
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
@@ -240,11 +238,22 @@ local function leaveBehindDoors(send: () -> ())
 	end
 	leaving = true
 	local doors = Loader.TransitionController
-	if doors then
-		doors:Cover(send)
-	else
+	if not doors then
 		send()
+		return
 	end
+	doors:Cover(function()
+		send()
+		-- Refused, or too slow to land before the doors give up: the card is still here, so its buttons work again.
+		doors:WhenOpening(function()
+			local current = screen
+			if current and current.root.Visible then
+				leaving = false
+				queue.again = false
+				paintPlayAgain()
+			end
+		end)
+	end)
 end
 
 local function paintTimer()
@@ -737,6 +746,8 @@ local function bindScreen(gui: Instance)
 	end
 	if current.lobby then
 		bindLobby(current.lobby)
+	else
+		warn(`[ResultsController] {RESULTS_GUI}/{RESULTS_ROOT}/footer/lobby_button is missing: no early LOBBY`)
 	end
 	paintPlayAgain()
 end
@@ -775,6 +786,13 @@ function ResultsController:Start()
 			return
 		end
 		endingTimer = nil
+		-- Sent to the lobby by someone else's choice (the party leader's PLAY AGAIN): the doors close over the switch,
+		-- as they do for one's own.
+		local doors = Loader.TransitionController
+		local current = screen
+		if current and current.root.Visible and not leaving and doors and doors:IsOpen() then
+			doors:Cover()
+		end
 		hide()
 	end), "Disconnect")
 

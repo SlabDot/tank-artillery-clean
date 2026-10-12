@@ -1,22 +1,6 @@
 --!strict
---[[
-	Wallet — "how many Medals (the only currency) does this client have, right now?"
-
-	One reader for the replicated currency mirror, because it has two traps every
-	caller would otherwise have to know about:
-
-	  1. IT IS NOT THERE ON JOIN. `player.PlayerData.Medals` is a ValueBase created
-	     by DataManager's mirror (MIRROR_KEYS) and lands some frames after the player
-	     does. `Get` reads a missing mirror as 0, which makes everything look
-	     unaffordable: the safe way to be wrong, and it corrects itself the moment
-	     the value arrives.
-
-	  2. IT CHANGES WHENEVER A ROUND SETTLES. `OnChanged` is a plain hook — callers
-	     are expected to be cheap and to no-op when their panel is closed.
-
-	Client-only by construction: it reads the LocalPlayer's own mirror. A server
-	require finds no LocalPlayer and `Get` answers 0.
---]]
+-- The client's Medals, from the PlayerData mirror. The mirror lands some frames after the player, and Get reads it
+-- as 0 until then: everything looks unaffordable, the safe way to be wrong. Client-only: a server require gets 0.
 
 local Players = game:GetService("Players")
 
@@ -31,7 +15,7 @@ local function currencyValue(): ValueBase?
 	return (value and value:IsA("ValueBase")) and value or nil
 end
 
--- The player's currency. 0 when the mirror has not arrived yet (see trap 1).
+-- The player's currency. 0 when the mirror has not arrived yet.
 function Wallet.Get(): number
 	local value = currencyValue()
 	return value and (tonumber((value :: any).Value) or 0) or 0

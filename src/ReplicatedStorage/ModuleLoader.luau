@@ -9,7 +9,6 @@ local CachedModules = {}
 -- A genuine typo still surfaces once. Cleared as soon as the name resolves.
 local warnedMissing = {}
 
--- This allows us to do `ModuleLoader.DataManager` anywhere in our code
 setmetatable(ModuleLoader, {
 	__index = function(_, moduleName)
 		local module = CachedModules[moduleName]
@@ -44,7 +43,6 @@ local function isNoLoad(instance: Instance, root: Instance): boolean
 end
 
 function ModuleLoader.Ignite(foldersToScan: {Folder})
-	-- Step 1: Auto-Discover and Require EVERYTHING
 	for _, folder in foldersToScan do
 		for _, instance in folder:GetDescendants() do
 			if instance:IsA("ModuleScript") and not isNoLoad(instance, folder) then
@@ -58,12 +56,8 @@ function ModuleLoader.Ignite(foldersToScan: {Folder})
 		end
 	end
 
-	-- Deterministic Init/Start order. Iterating the hash map directly made phase
-	-- order a per-boot coin flip, which is why CharacterAutoLoads=false had to be
-	-- hoisted to module-require scope in a service and why controllers carry
-	-- `X = X or Loader.X` re-fetch shims. Modules that genuinely need to go first
-	-- declare `LoadPriority = <number>` (higher = earlier, default 0); ties break
-	-- alphabetically so the order is stable run-to-run either way.
+	-- Sorted so the Init/Start order is stable run-to-run (iterating the hash map made it a per-boot coin flip):
+	-- higher `LoadPriority` first (default 0), then alphabetical.
 	local ordered: { { name: string, module: any } } = {}
 	for name, module in CachedModules do
 		table.insert(ordered, { name = name, module = module })
@@ -75,9 +69,8 @@ function ModuleLoader.Ignite(foldersToScan: {Folder})
 		return a.name < b.name
 	end)
 
-	-- Step 2: Init Phase (Setup only, no talking to other modules yet).
-	-- Runs sequentially in ONE thread — an Init that yields stalls every module
-	-- after it, so Inits must never wait on the network/character/etc.
+	-- Inits run one after another in one thread: an Init that yields stalls every module after it,
+	-- so Inits must never wait on the network, the character, etc.
 	for _, entry in ipairs(ordered) do
 		local module = entry.module
 		if module.Init then
@@ -88,7 +81,6 @@ function ModuleLoader.Ignite(foldersToScan: {Folder})
 		end
 	end
 
-	-- Step 3: Start Phase (Everything is ready, modules can talk to each other)
 	for _, entry in ipairs(ordered) do
 		local module = entry.module
 		if module.Start then

@@ -2,21 +2,19 @@
 -- Runs every match in this server side by side: a lobby holds up to MatchmakingConfig.MaxLocalMatches at once, a match
 -- server holds one. Each match is its own record (phase, timer, mode, seats) and talks only to its own players.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local StageConfig = require(ReplicatedStorage.Shared.Config.Match.StageConfig)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 
 local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
@@ -232,7 +230,6 @@ function RoundService:Matches(): { Match }
 	return list
 end
 
--- Sends `packet` to the players of match `matchId`.
 function RoundService:Fire(matchId: number, packet: any, data: any)
 	local match = matches[matchId]
 	if match then

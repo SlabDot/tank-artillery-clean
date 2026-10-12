@@ -1,15 +1,13 @@
 --!strict
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local WalletKit = require(ServerScriptService.Modules.Economy.WalletKit)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local WalletKit = require("@game/ServerScriptService/Modules/Economy/WalletKit")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 
 local CurrencyUpdate = Packet("CurrencyUpdate", Packet.Any)
 

@@ -1,13 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local FxMover = require(script.Parent:WaitForChild("FxMover"))
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
-local FxSound = require(script.Parent:WaitForChild("FxSound"))
-local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local FxMover = require("./FxMover")
+local FxQuality = require("./FxQuality")
+local FxSound = require("./FxSound")
+local SceneryContext = require("./SceneryContext")
+local SceneryParts = require("./SceneryParts")
 
 local ANIMALS = SceneryConfig.Scenery.Animals
 local PLACE_TRIES_PER_ANIMAL = 6

@@ -2,17 +2,17 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxBits = require(script.Parent:WaitForChild("FxBits"))
-local FxBursts = require(script.Parent:WaitForChild("FxBursts"))
-local FxDraw = require(script.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent:WaitForChild("FxKitTypes"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local FxArena = require("./FxArena")
+local FxBits = require("./FxBits")
+local FxBursts = require("./FxBursts")
+local FxDraw = require("./FxDraw")
+local FxKitTypes = require("./FxKitTypes")
+local SceneryParts = require("./SceneryParts")
 
 export type Streak = {
 	color: Color3,
@@ -300,7 +300,6 @@ function FxKitArt.Billow(from: Vector3, to: Vector3, sizes: Vector2, hot: Color3
 	task.delay(seconds + 0.1, ball.Destroy, ball)
 end
 
--- Fades every part of a model out over `seconds`.
 function FxKitArt.FadeModel(model: Model, seconds: number)
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then

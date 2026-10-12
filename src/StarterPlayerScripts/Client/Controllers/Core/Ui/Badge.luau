@@ -22,7 +22,8 @@ type State = { scale: UIScale, count: number, phase: number, rest: number, tween
 
 local Badge = {}
 
-local states: { [GuiObject]: State } = setmetatable({}, { __mode = "k" }) :: any
+-- Strong, so a badge's rest rotation is never re-read mid-wiggle; entries go once the badge leaves the game.
+local states: { [GuiObject]: State } = {}
 local stepper: RBXScriptConnection? = nil
 
 local function stateOf(badge: GuiObject): State
@@ -47,10 +48,17 @@ local function step()
 	local now = os.clock()
 	local any = false
 	for badge, state in states do
-		if not badge.Parent or not badge.Visible or state.tween then
+		if not badge.Parent then
+			states[badge] = nil
+			continue
+		end
+		if not badge.Visible then
 			continue
 		end
 		any = true
+		if state.tween then
+			continue
+		end
 		state.scale.Scale = 1 + BREATHE_AMOUNT * math.sin((now + state.phase) * BREATHE_SPEED)
 		local cycle = (now + state.phase) % WIGGLE_EVERY
 		local wiggle = if cycle < WIGGLE_SECONDS

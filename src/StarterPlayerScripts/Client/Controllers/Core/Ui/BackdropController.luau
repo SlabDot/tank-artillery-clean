@@ -2,7 +2,7 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
-local OnScreen = require(script.Parent:WaitForChild("OnScreen"))
+local OnScreen = require("./OnScreen")
 
 local LocalPlayer = Players.LocalPlayer
 

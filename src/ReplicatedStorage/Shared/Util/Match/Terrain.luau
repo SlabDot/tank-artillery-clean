@@ -1,9 +1,8 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local TerrainProfiles = require(ReplicatedStorage.Shared.Util.Match.TerrainShapes.TerrainProfiles)
-local TerrainSculpt = require(ReplicatedStorage.Shared.Util.Match.TerrainShapes.TerrainSculpt)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local TerrainProfiles = require("@game/ReplicatedStorage/Shared/Util/Match/TerrainShapes/TerrainProfiles")
+local TerrainSculpt = require("@game/ReplicatedStorage/Shared/Util/Match/TerrainShapes/TerrainSculpt")
 
 export type Heights = { number }
 

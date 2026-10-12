@@ -4,24 +4,22 @@
 -- and sends everyone back to a lobby when it ends, carrying a Play Again request with them.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 local UserService = game:GetService("UserService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Matchmaker = require(ServerScriptService.Modules.Match.Matchmaker)
-local QueueStore = require(ServerScriptService.Modules.Match.QueueStore)
-local Teleporter = require(ServerScriptService.Modules.Match.Teleporter)
-local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local StudioConfig = require(ReplicatedStorage.Shared.Config.Core.StudioConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Matchmaker = require("@game/ServerScriptService/Modules/Match/Matchmaker")
+local QueueStore = require("@game/ServerScriptService/Modules/Match/QueueStore")
+local Teleporter = require("@game/ServerScriptService/Modules/Match/Teleporter")
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local StudioConfig = require("@game/ReplicatedStorage/Shared/Config/Core/StudioConfig")
 
 local MatchWaiting = Packet("MatchWaiting")
 
@@ -57,6 +55,8 @@ local seats: { Seat } = {}
 local phase: Phase = "Waiting"
 local startsAt = 0
 local sentHome: { [Player]: boolean } = {}
+-- Players who chose LOBBY or PLAY AGAIN on the result screen (SendHome).
+local chosen: { [Player]: boolean } = {}
 
 local function inRoster(player: Player): boolean
 	for _, seat in seats do
@@ -119,7 +119,14 @@ local function sendHome(players: { Player }, data: { [string]: any }?)
 	if #leaving == 0 or not ServerRole.CanTeleport() then
 		return
 	end
-	task.spawn(Teleporter.ToLobby, leaving, data)
+	task.spawn(function()
+		-- A failed teleport must not strand them here: the round's close sends them again.
+		if not Teleporter.ToLobby(leaving, data) then
+			for _, player in leaving do
+				sentHome[player] = nil
+			end
+		end
+	end)
 end
 
 -- Display names for the players still on their way, so the waiting room can show who is coming.
@@ -347,9 +354,35 @@ local function sendEveryoneHome()
 	sendGroupsHome(Players:GetPlayers())
 end
 
--- Players who chose LOBBY or PLAY AGAIN on the result screen go at once, rather than when the round closes.
+-- Players who chose LOBBY or PLAY AGAIN on the result screen go at once, rather than when the round closes. A party
+-- only travels together (one teleport lands it in one lobby), so a member who chose waits for the rest of the party
+-- here, and the round's close takes whoever never chose.
 function MatchServerService:SendHome(players: { Player })
-	sendGroupsHome(players)
+	local ready: { Player } = {}
+	local parties: { [number]: boolean } = {}
+	for _, player in players do
+		chosen[player] = true
+		local leader = partyOf(player)
+		if leader then
+			parties[leader] = true
+		else
+			table.insert(ready, player)
+		end
+	end
+	for leader in parties do
+		local members: { Player } = {}
+		local allChose = true
+		for _, other in Players:GetPlayers() do
+			if partyOf(other) == leader then
+				table.insert(members, other)
+				allChose = allChose and chosen[other] == true
+			end
+		end
+		if allChose then
+			table.move(members, 1, #members, #ready + 1, ready)
+		end
+	end
+	sendGroupsHome(ready)
 end
 
 function MatchServerService:Init() end
@@ -415,6 +448,7 @@ function MatchServerService:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		sentHome[player] = nil
+		chosen[player] = nil
 	end)
 end
 

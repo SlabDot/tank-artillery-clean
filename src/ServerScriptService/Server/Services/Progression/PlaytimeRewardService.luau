@@ -1,15 +1,13 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
 local ClaimPlaytimeReward = Packet("ClaimPlaytimeReward")
@@ -19,6 +17,8 @@ local Notify = Packet("Notify")
 local CLAIM_GAP = 0.5
 local INDEX_PATH = "PlaytimeRewards.CurrentRewardIndex"
 local SESSION_PATH = "PlaytimeRewards.TimePlayedThisSession"
+local RESUME_SECONDS = 300
+local SAVE_EVERY_SECONDS = 30
 
 local PlaytimeRewardService = {}
 
@@ -99,10 +99,21 @@ function PlaytimeRewardService:ClaimReward(player: Player): boolean
 	return true
 end
 
+-- Every match on a live server is a teleport to a match server and back, so a player who returns within
+-- RESUME_SECONDS carries on the same session (gifts claimed and time played, the trip included) instead of starting
+-- over at the first gift.
 function PlaytimeRewardService:_beginSession(player: Player)
-	joinedAt[player] = os.clock()
-	Loader.DataManager:SetValue(player, INDEX_PATH, 1)
-	Loader.DataManager:SetValue(player, SESSION_PATH, 0)
+	local data = Loader.DataManager
+	local leftAt = tonumber(data:GetValue(player, "LastTimeLeaved")) or 0
+	local saved = tonumber(data:GetValue(player, SESSION_PATH)) or 0
+	local away = os.time() - leftAt
+	if leftAt > 0 and saved > 0 and away >= 0 and away <= RESUME_SECONDS then
+		joinedAt[player] = os.clock() - saved - away
+	else
+		joinedAt[player] = os.clock()
+		data:SetValue(player, INDEX_PATH, 1)
+		data:SetValue(player, SESSION_PATH, 0)
+	end
 	self:SendUpdate(player)
 	self:_armReadyNotice(player)
 end
@@ -123,6 +134,17 @@ function PlaytimeRewardService:Start()
 	end)
 	PlayerProfile.OnLoaded(function(player)
 		self:_beginSession(player)
+	end)
+	-- Saved as it goes, not only on leaving: the leave handler can run after the profile has already been released.
+	task.spawn(function()
+		while true do
+			task.wait(SAVE_EVERY_SECONDS)
+			for player in joinedAt do
+				if PlayerProfile.IsLoaded(player) then
+					Loader.DataManager:SetValue(player, SESSION_PATH, elapsed(player))
+				end
+			end
+		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		if joinedAt[player] then

@@ -1,17 +1,15 @@
 --!strict
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local PartyConfig = require(ReplicatedStorage.Shared.Config.Core.PartyConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local PartyConfig = require("@game/ReplicatedStorage/Shared/Config/Core/PartyConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 
 local PartyState = Packet("PartyState")
 local PartyInvite = Packet("PartyInvite")
@@ -697,9 +695,9 @@ local function joinFromInvite(player: Player)
 	-- the server is never let into their party.
 	local friends = false
 	pcall(function()
-		friends = player:IsFriendsWith(inviter.UserId)
+		friends = player:IsFriendsWithAsync(inviter.UserId)
 	end)
-	if not friends then
+	if not friends or not PlayerProfile.IsLoaded(inviter) then
 		return
 	end
 	local why = whyNotInvite(inviter, player)

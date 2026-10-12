@@ -5,7 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 
 local SCREEN_NAME = "TeleportScreen"
 local TO_MATCH_TEXT = "JOINING YOUR MATCH..."

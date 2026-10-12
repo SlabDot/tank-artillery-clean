@@ -1,22 +1,18 @@
 --!strict
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
 local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
@@ -53,7 +49,7 @@ end
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
-	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect"
+	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -455,6 +451,23 @@ end
 
 handlers["reset"] = doReset
 handlers["wipe"] = doReset
+
+-- Script errors this server has seen, its own and its players' clients' (ErrorReportService): the list goes to the
+-- server log (F9, Server tab), a count to the admin.
+handlers["errors"] = function(player, args)
+	local reports = Loader.ErrorReportService
+	if args[1] == "clear" then
+		reports:Clear()
+		reply(player, "Error list cleared", "success")
+		return
+	end
+	local server, client = reports:Counts()
+	print(`[CommandService] errors seen on this server ({server} server, {client} client), most frequent first:`)
+	for _, line in reports:Summary() do
+		print("  " .. line)
+	end
+	reply(player, `{server + client} distinct errors ({server} server, {client} client): see F9 > Server`, "info")
+end
 
 -- A command can arrive twice (the AdminCommand packet and Player.Chatted both fire in some chat setups), so the
 -- same text from the same player inside this window runs once.

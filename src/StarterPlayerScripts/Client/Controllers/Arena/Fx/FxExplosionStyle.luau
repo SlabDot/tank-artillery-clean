@@ -1,10 +1,9 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local ScreenFit = require(ReplicatedStorage.Shared.Util.Ui.ScreenFit)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local FxArena = require("./FxArena")
 
 export type Look = {
 	color: Color3,

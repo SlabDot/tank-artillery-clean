@@ -1,11 +1,10 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local HudFx = require(script.Parent:WaitForChild("HudFx"))
-local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
-local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local HudFx = require("./HudFx")
+local HudStyle = require("./HudStyle")
+local HudWidgets = require("./HudWidgets")
 
 local ROOT_NAME = "Confirm"
 

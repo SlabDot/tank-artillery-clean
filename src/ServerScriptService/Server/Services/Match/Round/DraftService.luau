@@ -1,13 +1,12 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local DraftConfig = require(ReplicatedStorage.Shared.Config.Match.DraftConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local DraftOffer = Packet("DraftOffer")
 local DraftPick = Packet("DraftPick")

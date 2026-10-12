@@ -2,13 +2,12 @@
 -- Pcall-guarded wrapper over Roblox AnalyticsService: onboarding and join funnels, economy events and an
 -- anonymous per-leave log. Every call no-ops where the engine service is unavailable.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local Funnel = require(ReplicatedStorage.Shared.Config.Core.OnboardingFunnel)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local Funnel = require("@game/ReplicatedStorage/Shared/Config/Core/OnboardingFunnel")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 
 local JoinTelemetryPacket = Packet("JoinTelemetry")
 
@@ -421,7 +420,6 @@ local function logLeave(player: Player)
 	if leaveTotal % TALLY_EVERY == 0 then dumpTally("rolling") end
 end
 
--- Logs `level` of `path` as cleared.
 function AnalyticsService:LogProgressionComplete(player: Player, path: string, level: number)
 	if not RobloxAnalytics or not player or not player.Parent or level < 1 then return end
 	safeLog(function()

@@ -1,7 +1,6 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 
 -- Saved player schema. Nothing about an arena or an in-progress match is saved: matches are
 -- round-based and their state dies with the round. Add keys only through the schema owner.
@@ -73,9 +72,9 @@ return {
 	WeaponLevels = {},
 	-- { [weaponId] = XP }: 1 per point of damage the weapon dealt to an enemy player. Gates upgrades.
 	WeaponXp = {},
-	-- { [weaponId] = 1..3 } ascension stars on max-level weapons (WeaponUpgradeConfig.Stars); missing = 0.
+	-- { [weaponId] = 1..3 } mastery stars (MasteryConfig.Stars); missing = 0.
 	WeaponStars = {},
-	-- { [weaponId] = { Tier = tiers claimed, Damage = n, Kills = n } } (MasteryConfig); shots come from WeaponUses.
+	-- { [weaponId] = { Damage = n, Kills = n } } toward mastery stars (MasteryConfig); shots come from WeaponUses.
 	WeaponMastery = {},
 	-- { [crateId] = duplicates toward a free pick } (CrateConfig.DupeMeter).
 	CrateDupeMeter = {},

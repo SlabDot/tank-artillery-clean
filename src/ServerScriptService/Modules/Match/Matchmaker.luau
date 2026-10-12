@@ -1,9 +1,8 @@
 --!strict
 -- Forms matches from queue tickets. Pure, so the same rules run on one server's own queue and on the shared
 -- cross-server queue.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 
 -- A party (or a lone player) queued together; `members` are user ids, leader first.
 export type Ticket = { id: string, members: { number }, queuedAt: number }

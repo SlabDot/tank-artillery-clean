@@ -1,15 +1,14 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local TextStyle = require(ReplicatedStorage.Shared.Util.Ui.TextStyle)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 
 local StreakSaveOffer = Packet("StreakSaveOffer")
 local PromptProduct = Packet("PromptProduct")

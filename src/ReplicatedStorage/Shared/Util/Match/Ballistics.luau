@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local Field = require(ReplicatedStorage.Shared.Util.Match.Field)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
 export type Target = { id: number, x: number, y: number }
 

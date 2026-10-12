@@ -1,8 +1,8 @@
 --!strict
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxDraw = require(script.Parent:WaitForChild("FxDraw"))
-local FxFlame = require(script.Parent:WaitForChild("FxFlame"))
-local FxWeaponKits = require(script.Parent:WaitForChild("FxWeaponKits"))
+local FxArena = require("./FxArena")
+local FxDraw = require("./FxDraw")
+local FxFlame = require("./FxFlame")
+local FxWeaponKits = require("./FxWeaponKits")
 
 local FxWeapons = {}
 
@@ -32,7 +32,7 @@ function FxWeapons.Blast(data: { [string]: any }, style: FxArena.Style)
 	end
 end
 
--- Nothing waits at launch any more; kept because ProjectileFxController still calls it.
+-- Nothing waits at launch; kept because ProjectileFxController still calls it.
 function FxWeapons.Launch(_weaponId: any, _samples: { { number } }, _style: FxArena.Style) end
 
 return FxWeapons

@@ -3,8 +3,8 @@
 -- set its texts and its action button, and show a blast's glyphs or a skin's tank.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 
 export type Janitor = { Add: (self: any, item: any, method: any?) -> any }
 export type CosmeticKind = "Skin" | "Explosion"
@@ -138,8 +138,6 @@ function CardKit.BlastGlyphs(id: string): (string, Color3?)
 	return table.concat(shown, " "), blast.glyphColors[1]
 end
 
--- Puts the skin's tank model in `view`, framed from `distance` model lengths away. A view that already shows the
--- skin is left alone, so repainting a card never rebuilds its model.
 -- Puts `image` on `icon` (an authored ImageLabel) and returns true; hides the icon and returns false when the card
 -- has no icon or there is no image, so the caller falls back to its 3D view.
 function CardKit.Picture(icon: Instance?, image: string): boolean
@@ -157,6 +155,7 @@ function CardKit.SkinIcon(icon: Instance?, skinId: string?): boolean
 	return CardKit.Picture(icon, if skinId then ImagesConfig.Skin(skinId) else "")
 end
 
+-- A view that already shows the skin is left alone, so repainting a card never rebuilds its model.
 function CardKit.ShowTank(view: ViewportFrame, skinId: string, distance: number): boolean
 	if view:GetAttribute(SHOWN_ATTRIBUTE) == skinId then
 		return true

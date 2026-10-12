@@ -1,10 +1,10 @@
 --!strict
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxCamera = require(script.Parent.Parent:WaitForChild("FxCamera"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local FxArena = require("../FxArena")
+local FxCamera = require("../FxCamera")
+local FxDraw = require("../FxDraw")
+local FxKitArt = require("../FxKitArt")
+local FxKitTypes = require("../FxKitTypes")
+local FxSound = require("../FxSound")
 
 local WEAPON_ID = "Doomsday"
 local HOT = Color3.fromRGB(255, 236, 170)

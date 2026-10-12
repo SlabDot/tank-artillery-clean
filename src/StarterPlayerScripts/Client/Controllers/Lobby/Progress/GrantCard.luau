@@ -1,9 +1,7 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 
 -- Reward labels and art for a list of grants, as the mastery and collection cards show them.
 local GrantCard = {}
@@ -30,12 +28,26 @@ function GrantCard.Label(grants: { RewardsConfig.Grant }): string
 	return table.concat(parts, " + ")
 end
 
--- The first grant's art, from the `Icon_<key>` attributes authored on `holder`.
-function GrantCard.Icon(holder: Instance, grants: { RewardsConfig.Grant }): string
-	local grant = grants[1]
+-- One grant's art, from the `Icon_<key>` attributes authored on `holder`.
+function GrantCard.IconOf(holder: Instance, grant: RewardsConfig.Grant?): string
 	local key = if not grant then "Default" elseif grant.kind == "Item" and grant.id then grant.id else grant.kind
 	local art = holder:GetAttribute(`Icon_{key}`) or holder:GetAttribute("Icon_Default")
 	return if type(art) == "string" then art else ""
+end
+
+-- The first grant's art.
+function GrantCard.Icon(holder: Instance, grants: { RewardsConfig.Grant }): string
+	return GrantCard.IconOf(holder, grants[1])
+end
+
+-- The amount a reward chip shows under its art: 25 Medals, 15M of a boost, x1 of anything else.
+function GrantCard.Short(grant: RewardsConfig.Grant): string
+	if grant.kind == "Medals" then
+		return Format.Short(grant.amount)
+	elseif grant.kind == "CoinBoost" then
+		return `{math.floor(grant.amount / 60)}M`
+	end
+	return `x{grant.amount}`
 end
 
 return GrantCard

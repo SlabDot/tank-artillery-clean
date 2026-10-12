@@ -1,9 +1,8 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local SceneryContext = require("./SceneryContext")
+local SceneryParts = require("./SceneryParts")
 
 local SCENERY = SceneryConfig.Scenery
 local RIDGES = SCENERY.Ridges

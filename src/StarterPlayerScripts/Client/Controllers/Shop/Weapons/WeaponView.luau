@@ -5,9 +5,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 
 export type Stat = { label: string, value: string, fraction: number }
 export type Strip = { scroller: ScrollingFrame, card: GuiObject }

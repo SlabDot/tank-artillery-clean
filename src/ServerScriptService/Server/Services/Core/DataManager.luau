@@ -1,20 +1,18 @@
 --!strict
 
-local ServerScriptService = game:GetService("ServerScriptService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 
-local ProfileService = require(ServerScriptService.Packages.ProfileService)
-local ProfileTemplate = require(ServerScriptService.Modules.Core.ProfileTemplate)
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
+local ProfileService = require("@game/ServerScriptService/Packages/ProfileService")
+local ProfileTemplate = require("@game/ServerScriptService/Modules/Core/ProfileTemplate")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 
 -- PremiumShopConfig is optional; used to sync gamepass ownership on join.
 local PremiumConfig: any = nil
 pcall(function()
-	PremiumConfig = require(ReplicatedStorage.Shared.Config.Economy.PremiumShopConfig)
+	PremiumConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 end)
 
 local STORE_NAME = (GameConfig.Data and GameConfig.Data.StoreName) or "PlayerData_v2"

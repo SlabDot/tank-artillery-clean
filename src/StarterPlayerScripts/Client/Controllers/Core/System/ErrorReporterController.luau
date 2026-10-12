@@ -1,0 +1,33 @@
+--!strict
+local ScriptContext = game:GetService("ScriptContext")
+
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+
+local ClientError = Packet("ClientError")
+
+-- Each distinct error goes to the server once, and a session sends at most this many: an error in a loop must not
+-- turn into a flood of reports.
+local MAX_REPORTS = 25
+
+-- Sends this client's script errors to ErrorReportService, so bugs that only happen on a player's device (a phone,
+-- a console) show up for admins instead of only in that player's own console.
+local ErrorReporterController = {}
+
+local sent: { [string]: boolean } = {}
+local reports = 0
+
+function ErrorReporterController:Init() end
+
+function ErrorReporterController:Start()
+	ScriptContext.Error:Connect(function(message: string, trace: string)
+		if reports >= MAX_REPORTS or sent[message] then
+			return
+		end
+		sent[message] = true
+		reports += 1
+		ClientError:Fire({ message = message, trace = trace })
+	end)
+end
+
+return ErrorReporterController

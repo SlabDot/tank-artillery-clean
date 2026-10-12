@@ -1,13 +1,12 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local PremiumShopConfig = require(ReplicatedStorage.Shared.Config.Economy.PremiumShopConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local ShopText = require(script.Parent:WaitForChild("ShopText"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ShopText = require("./ShopText")
 
 local PromptProduct = Packet("PromptProduct")
 local OpenCrate = Packet("OpenCrate")

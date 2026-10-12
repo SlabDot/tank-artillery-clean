@@ -10,24 +10,24 @@ local UserInputService = game:GetService("UserInputService")
 local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local StickerConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.StickerConfig)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local WeaponRangeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponRangeConfig)
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
-local RoundView = require(ReplicatedStorage.Shared.Util.Match.RoundView)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local TankModel = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("TankModel"))
-local RangeGround = require(script.Parent:WaitForChild("RangeGround"))
-local FxArena = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("Fx"):WaitForChild("FxArena"))
-local FxCamera = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("Fx"):WaitForChild("FxCamera"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponRangeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponRangeConfig")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TankModel = require("../../Arena/View/TankModel")
+local RangeGround = require("./RangeGround")
+local FxArena = require("../../Arena/Fx/FxArena")
+local FxCamera = require("../../Arena/Fx/FxCamera")
 
 local RequestWeaponPreview = Packet("RequestWeaponPreview")
 local WeaponPreview = Packet("WeaponPreview")
@@ -365,7 +365,6 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 	)
 end
 
--- How high the swapping tank is lifted and how far it is turned: up and out, then the new skin drops in and hops.
 -- Where the swapping tank is along the strip and which way it faces: turning side-on as it pulls away to the right
 -- (speeding up), then the new skin driving in from the left and braking to a stop. TankModel turns the tracks and
 -- leans the hull from this motion. Nil yaw means the showcase's own angle.
@@ -649,7 +648,6 @@ local function fit(
 	return CFrame.lookAt(position, position + look), center
 end
 
--- The showcased tank's own box, barrel included, whichever way it is turned.
 -- The posed tank's widest reach from its middle (so it fits whichever way it is turned) and its lowest and highest
 -- points, in its own frame.
 local function extentsOf(model: TankModel.Model, offset: Vector3): (number, number, number)

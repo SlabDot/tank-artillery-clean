@@ -1,11 +1,10 @@
 --!strict
 -- Keeps one authored lobby panel open at a time. Each panel controller registers how it opens and
 -- closes; the lobby HUD buttons and the panels themselves go through Open/Close here.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local UiFocus = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local UiMotion = require(script.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local UiFocus = require("../Core/Ui/UiFocus")
+local UiMotion = require("../Core/Ui/UiMotion")
 
 -- `root` returns the panel's frame, which then pops in and out and gets button feedback; a full-screen panel gives
 -- `slides` instead, and its parts slide in and out from their edges. A `sharp` panel leaves the world unblurred, for

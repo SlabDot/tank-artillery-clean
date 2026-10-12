@@ -2,13 +2,12 @@
 -- The lobby weapon range's strip of ground, in the colours of an arena vector ground: layered dirt under a grass lip
 -- with scallops and tufts. Blasts redraw it, dug ground loses its grass for a scorched crust, and it refills between
 -- shots.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local WeaponRangeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponRangeConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local WeaponRangeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponRangeConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
 local RANGE = WeaponRangeConfig
 local STYLE = assert(SceneryConfig.VectorGrounds[RANGE.GroundStyle], "[RangeGround] unknown GroundStyle")

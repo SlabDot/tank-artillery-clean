@@ -1,10 +1,9 @@
 --!strict
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 
 local GUI_NAME = "Notifications"
 local NOTICE_PATH = { "Toasts", "streaming" }

@@ -2,11 +2,10 @@
 -- What this server is for. Lobby servers are public and share one cross-server queue; each match is played in a
 -- reserved (private, ownerless) match server. Studio has no teleports, so it queues and plays in the one server,
 -- unless StudioConfig.FakeMatchServer asks it to act out the match-server side.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local StudioConfig = require(ReplicatedStorage.Shared.Config.Core.StudioConfig)
+local StudioConfig = require("@game/ReplicatedStorage/Shared/Config/Core/StudioConfig")
 
 -- Set by the server so clients can tell too.
 local MATCH_SERVER_ATTRIBUTE = "MatchServer"

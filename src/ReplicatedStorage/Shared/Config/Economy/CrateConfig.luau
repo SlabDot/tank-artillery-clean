@@ -3,8 +3,7 @@
 -- Weights need not sum to 100: every roll and every odds label uses weight / total, so the
 -- shown odds are always the odds the server rolls. See docs/ECONOMY.md for the rules.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local P = require(ReplicatedStorage.Shared.Config.Economy.DevProducts).Pending
+local P = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts").Pending
 
 -- "WeaponXp" goes to one random weapon the player has; "Weapon" is any weapon, owned from then on whatever the level.
 export type DropKind = "Skin" | "Explosion" | "Weapon" | "WeaponXp" | "Medals" | "Keys" | "Unknown"

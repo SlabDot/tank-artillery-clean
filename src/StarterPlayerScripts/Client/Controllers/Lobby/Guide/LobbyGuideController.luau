@@ -7,24 +7,23 @@
 -- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.Match.FirstMatchConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local GuideHand = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuideHand"))
-local GuideSkip = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuideSkip"))
-local InputMode = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("System"):WaitForChild("InputMode"))
-local GuidePointer = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Guide"):WaitForChild("GuidePointer"))
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local GuideHand = require("../../Core/Guide/GuideHand")
+local GuideSkip = require("../../Core/Guide/GuideSkip")
+local InputMode = require("../../Core/System/InputMode")
+local GuidePointer = require("../../Core/Guide/GuidePointer")
+local UiFocus = require("../../Core/Ui/UiFocus")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local LobbyPanels = require("../LobbyPanels")
+local ArenaContext = require("../../Arena/View/ArenaContext")
 
 local TutorialStep = Packet("TutorialStep")
 local CrateResult = Packet("CrateResult")
@@ -45,7 +44,6 @@ local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
 local STARTER_PANEL = "StarterPack"
 local PARTY_GUI = "LobbyParty"
-local LEVELS_GUI = "LobbyLevelRewards"
 local CLOSE_BUTTON = "close"
 -- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]), and the mirrored
 -- folder of claimed level rewards.

@@ -1,10 +1,9 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 
 local JoinTelemetryPacket = Packet("JoinTelemetry")
 

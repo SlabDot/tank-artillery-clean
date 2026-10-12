@@ -1,13 +1,11 @@
 --!strict
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 
 local FriendBoostUpdate = Packet("FriendBoostUpdate")
 local RequestFriendBoostData = Packet("RequestFriendBoostData")

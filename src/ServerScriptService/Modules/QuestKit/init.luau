@@ -2,7 +2,7 @@
 -- Game-agnostic quest boards: an ordered chain or a parallel set, progressed by counted events or read values.
 local Players = game:GetService("Players")
 
-local Types = require(script.Types)
+local Types = require("@game/ServerScriptService/Modules/QuestKit/Types")
 
 local DEFAULT_CHANGED_DELAY = 0.2
 

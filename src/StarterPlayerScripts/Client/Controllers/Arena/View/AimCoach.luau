@@ -1,13 +1,12 @@
 --!strict
 -- An aim that lands on the opponent this turn, found by flying the same shot the server will (wind and ground
 -- included), and whether the player's own aim lands there yet. The first match shows it as a ring to drag to.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local AimGuide = require(script.Parent:WaitForChild("AimGuide"))
-local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local AimGuide = require("./AimGuide")
+local ArenaContext = require("./ArenaContext")
 
 -- Tried in order, as degrees above the ground toward the opponent: a comfortable lob first.
 local LEANS = { 50, 45, 55, 40, 60, 35, 65, 30, 70 }
@@ -86,7 +85,8 @@ function AimCoach.Solve(weaponId: string): Aim?
 	if key == cachedKey then
 		return cachedAim
 	end
-	local rolling = ArenaContext.held.move ~= 0 or math.abs(mine.displayX - mine.x) > SETTLE_STUDS
+	local driving = ArenaContext.held.move ~= 0 and not ArenaContext.moveLock
+	local rolling = driving or math.abs(mine.displayX - mine.x) > SETTLE_STUDS
 	if rolling and cachedKey ~= nil then
 		return cachedAim
 	end

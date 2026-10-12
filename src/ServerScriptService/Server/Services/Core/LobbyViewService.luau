@@ -1,8 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 
 local LobbyViewService = {}
 

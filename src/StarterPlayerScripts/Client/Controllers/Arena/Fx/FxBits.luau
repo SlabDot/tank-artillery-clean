@@ -1,11 +1,10 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxMover = require(script.Parent:WaitForChild("FxMover"))
-local FxPartPool = require(script.Parent:WaitForChild("FxPartPool"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local FxArena = require("./FxArena")
+local FxMover = require("./FxMover")
+local FxPartPool = require("./FxPartPool")
 
 local FX = SceneryConfig.Fx
 local FADE_SECONDS = 0.35

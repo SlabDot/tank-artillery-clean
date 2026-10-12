@@ -4,30 +4,29 @@
 -- and teleports a party to its reserved match server once its ticket is matched. Practice rounds get a match
 -- server of their own too, so a lobby never runs a round.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Matchmaker = require(ServerScriptService.Modules.Match.Matchmaker)
-local QueueStore = require(ServerScriptService.Modules.Match.QueueStore)
-local Teleporter = require(ServerScriptService.Modules.Match.Teleporter)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local BotConfig = require(ReplicatedStorage.Shared.Config.Match.BotConfig)
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local StageConfig = require(ReplicatedStorage.Shared.Config.Match.StageConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Matchmaker = require("@game/ServerScriptService/Modules/Match/Matchmaker")
+local QueueStore = require("@game/ServerScriptService/Modules/Match/QueueStore")
+local Teleporter = require("@game/ServerScriptService/Modules/Match/Teleporter")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local BotConfig = require("@game/ReplicatedStorage/Shared/Config/Match/BotConfig")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 
 local Notify = Packet("Notify")
 
 local GLOBAL = MatchmakingConfig.Global
 -- Queue-fill bots take user ids from here down; BotConfig.UserId (-1) stays the practice duel's.
 local FILL_BOT_FIRST_ID = -100
+local LAUNCH_HOLD_SECONDS = 30
 
 type Ticket = { id: string, mode: RoundConfig.ModeId, group: { Player }, levels: { number }, queuedAt: number }
 
@@ -243,21 +242,35 @@ end
 
 -- Training Camp and Practice Duels get a match server of their own, like any match.
 -- One server reservation in flight per player: each launch spends the experience-wide MemoryStore and ReserveServer
--- budget, so a flood of start requests must not turn into a flood of reservations. Cleared once the teleport is under
--- way (the player leaves) or has failed.
+-- budget, so a flood of start requests must not turn into a flood of reservations. A failure clears it at once; a
+-- teleport under way keeps it until the player has gone, or LAUNCH_HOLD_SECONDS in case the teleport never lands.
 local launching: { [Player]: boolean } = {}
 
-local function launch(player: Player, roster: QueueStore.Roster, reserveFailed: string, teleportFailed: string): boolean
+local function launchOwn(
+	player: Player,
+	roster: QueueStore.Roster,
+	reserveFailed: string,
+	teleportFailed: string
+): boolean
 	if launching[player] then
 		return false
 	end
 	launching[player] = true
 	task.spawn(function()
-		local accessCode, serverId = Teleporter.Reserve()
-		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
-			notify(player, reserveFailed)
-		elseif not Teleporter.ToMatch({ player }, accessCode) then
-			notify(player, teleportFailed)
+		local ok, sent = pcall(function(): boolean
+			local accessCode, serverId = Teleporter.Reserve()
+			if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
+				notify(player, reserveFailed)
+				return false
+			end
+			if not Teleporter.ToMatch({ player }, accessCode) then
+				notify(player, teleportFailed)
+				return false
+			end
+			return true
+		end)
+		if ok and sent then
+			task.wait(LAUNCH_HOLD_SECONDS)
 		end
 		launching[player] = nil
 	end)
@@ -283,7 +296,7 @@ function GlobalQueueService:StartPractice(player: Player, kind: string): boolean
 	else
 		return false
 	end
-	return launch(player, roster, "Couldn't start practice right now - please try again",
+	return launchOwn(player, roster, "Couldn't start practice right now - please try again",
 		"Couldn't reach your practice round - please try again")
 end
 
@@ -294,7 +307,7 @@ function GlobalQueueService:StartStage(player: Player, stage: StageConfig.Stage)
 		table.insert(seats, if seat.bot then { team = seat.team, bot = seat.bot } else { userId = player.UserId, team = seat.team })
 	end
 	local roster: QueueStore.Roster = { mode = stage.mode, kind = "Stage", stage = stage.id, seats = seats }
-	return launch(player, roster, "Couldn't start the stage right now - please try again",
+	return launchOwn(player, roster, "Couldn't start the stage right now - please try again",
 		"Couldn't reach your stage - please try again")
 end
 

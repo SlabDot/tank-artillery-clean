@@ -1,14 +1,13 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
-local Field = require(ReplicatedStorage.Shared.Util.Match.Field)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local BlastOps = require(script.Parent.BlastOps)
-local GroundMotion = require(script.Parent.GroundMotion)
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local BlastOps = require("@game/ServerScriptService/Modules/Weapons/BlastOps")
+local GroundMotion = require("@game/ServerScriptService/Modules/Weapons/GroundMotion")
 
 local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4

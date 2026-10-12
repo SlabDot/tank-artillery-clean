@@ -2,11 +2,10 @@
 -- Shared motion for authored UI: panels pop in and out, buttons give hover and press feedback,
 -- and lists stagger in. Scale is used rather than Size or Position on list items, because
 -- UIListLayout and UIAspectRatioConstraint own those.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 
 local OPEN_SECONDS = 0.32
 local CLOSE_SECONDS = 0.2

@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 
 local Colors = UiTheme.Colors
 

@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local FxArena = require("../FxArena")
+local FxBlasts = require("../FxBlasts")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local FxSound = require("../FxSound")
 
 local PURPLE = Color3.fromRGB(170, 96, 240)
 local PURPLE_LIGHT = Color3.fromRGB(220, 180, 255)

@@ -1,9 +1,8 @@
 --!strict
 -- Server access to a player's loaded profile data, plus a hook that runs once each player's data is ready.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 local PlayerProfile = {}
 

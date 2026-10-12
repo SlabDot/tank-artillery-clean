@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
-local SceneryBuried = require(script.Parent:WaitForChild("SceneryBuried"))
-local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
-local SceneryView = require(script.Parent:WaitForChild("SceneryView"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local FxQuality = require("./FxQuality")
+local SceneryBuried = require("./SceneryBuried")
+local SceneryContext = require("./SceneryContext")
+local SceneryParts = require("./SceneryParts")
+local SceneryView = require("./SceneryView")
 
 local UNDER = SceneryConfig.Scenery.Underground
 local TAU = math.pi * 2

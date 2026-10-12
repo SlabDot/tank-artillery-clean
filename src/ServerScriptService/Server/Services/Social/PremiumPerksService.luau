@@ -1,8 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 
 -- Roblox Premium members get a little more Medals (Roblox also pays the game for their playtime). The membership is
 -- mirrored to the `PremiumMember` attribute for the client, and follows a subscription made mid-session.

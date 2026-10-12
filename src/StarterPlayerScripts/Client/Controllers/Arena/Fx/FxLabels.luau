@@ -1,11 +1,11 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local ScreenFit = require(ReplicatedStorage.Shared.Util.Ui.ScreenFit)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxBits = require(script.Parent:WaitForChild("FxBits"))
-local FxPartPool = require(script.Parent:WaitForChild("FxPartPool"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local FxArena = require("./FxArena")
+local FxBits = require("./FxBits")
+local FxPartPool = require("./FxPartPool")
 
 local FX = SceneryConfig.Fx
 local DAMAGE = FX.Damage

@@ -1,16 +1,15 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local RewardFly = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("RewardFly"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local LobbyPanels = require("../LobbyPanels")
+local RewardFly = require("../../Core/Ui/RewardFly")
+local UiMotion = require("../../Core/Ui/UiMotion")
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
 local ClaimPlaytimeReward = Packet("ClaimPlaytimeReward")
@@ -39,6 +38,9 @@ local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
 local READY_MANY_TEXT = "%d GIFTS READY!"
 local DONE_TEXT = "ALL GIFTS CLAIMED!"
+-- After a press, further presses wait for the server's reply (or this long, if it never comes), so a double tap
+-- can't fly two rewards or open the gift after the one claimed.
+local CLAIM_LOCK_SECONDS = 2
 local NEXT_TEXT = 'NEXT GIFT IN <font color="#FFD640">%s</font>'
 -- More than one medal shows the stack art; the boost gets the `boost_badge` over its medal pile.
 local MEDAL_KEY = "Medal"
@@ -77,6 +79,7 @@ local scroll: ScrollingFrame? = nil
 local nextText: TextLabel? = nil
 local gifts: { Gift } = {}
 local status: { [string]: any }? = nil
+local claimLockedUntil = 0
 local statusAt = os.clock()
 local asked = false
 
@@ -374,7 +377,11 @@ local function bindGift(background: Instance, index: number): Gift?
 	}
 	local function claim()
 		-- Only the next gift in line opens; the ones after it wait their turn.
+		if os.clock() < claimLockedUntil then
+			return
+		end
 		if index == currentIndex() and reached(index) then
+			claimLockedUntil = os.clock() + CLAIM_LOCK_SECONDS
 			RewardFly.Claimed(gift.root)
 			ClaimPlaytimeReward:Fire({})
 		end
@@ -427,6 +434,7 @@ function GiftsController:Start()
 		end
 		local previous = if status then tonumber(status.index) else nil
 		status = data
+		claimLockedUntil = 0
 		statusAt = os.clock()
 		asked = false
 		paint()

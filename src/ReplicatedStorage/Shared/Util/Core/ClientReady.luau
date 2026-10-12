@@ -1,23 +1,6 @@
---[[
-	ClientReady (Shared/Util) — the ONE place client code asks "is the game ready yet?"
-
-	The join flow publishes two server-side signals, in order:
-
-	  1. Player attribute "DataLoaded"  (DataManager — true after the profile +
-	     PlayerData mirror exist; FALSE means the load failed and a kick is coming)
-	  2. Player "PlayerData" Folder     (DataManager mirror — replicates with #1)
-
-	plus one client-side one:
-
-	  3. Player attribute "LoadingScreenDone" (LoadingHandler in ReplicatedFirst —
-	     the loading screen has fully faded out)
-
-	Everything here is event-driven (parked threads, zero CPU while waiting) and the
-	Bind* variants never give up: late data binds late instead of never.
-
-	Server-safe: ModuleLoader ignites Shared on both sides, so requiring this on
-	the server is harmless — every function just errors if called there.
-]]
+-- The one place client code asks "is the game ready yet?": DataLoaded and the PlayerData mirror (DataManager),
+-- then LoadingScreenDone (LoadingHandler). Every wait parks on events, and the Bind* variants never give up, so
+-- late data binds late instead of never. Requiring it on the server is harmless; calling it there errors.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -96,9 +79,7 @@ end
 
 -- Calls `callback(playerDataFolder)` as soon as the mirror is available —
 -- immediately if it already is, later if the load is slow. NEVER gives up:
--- this is the fix for the old `WaitForChild("PlayerData", 30)` pattern where
--- a >30s load meant a permanently blank HUD. The parked thread costs nothing,
--- and on a genuinely failed load the player is kicked anyway.
+-- the parked thread costs nothing, and on a failed load the player is kicked anyway.
 function ClientReady.BindPlayerData(callback: (Folder) -> ())
 	localPlayer()
 	task.spawn(function()
@@ -109,17 +90,10 @@ function ClientReady.BindPlayerData(callback: (Folder) -> ())
 	end)
 end
 
--- Waits for a top-level PlayerGui child (HUD, ConfettiGui, ...) by name.
--- Players never spawn a character, so ClientLoader copies StarterGui into PlayerGui
--- itself, a moment into the join — so Start-time FindFirstChild
--- lookups always miss and per-controller `WaitForChild(x, 60)` deadlines are
--- arbitrary. This parks on PlayerGui.ChildAdded instead: event-driven, NO
--- deadline (late UI binds late, never never), and no "Infinite yield possible"
--- console spam. If it's taking suspiciously long it warns ONCE and keeps
--- waiting, so a gui genuinely missing from StarterGui is still diagnosable.
---
--- Once the gui arrives, its whole subtree arrived with it (local clone, not
--- streaming) — descendant lookups under it are immediately safe.
+-- Waits for a top-level PlayerGui child (HUD, ConfettiGui, ...) by name, with no deadline.
+-- ClientLoader copies StarterGui into PlayerGui itself a moment into the join (players never spawn a character),
+-- so Start-time lookups miss. Warns once if it takes suspiciously long, so a gui missing from StarterGui still
+-- shows up. The gui is a local clone, so its whole subtree is there once it arrives.
 function ClientReady.WaitForGui(name: string, warnAfter: number?): Instance
 	local player = localPlayer()
 	local playerGui = player:WaitForChild("PlayerGui")

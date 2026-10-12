@@ -1,11 +1,12 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local FieldConfig = require(ReplicatedStorage.Shared.Config.Match.FieldConfig)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local ArenaContext = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaContext"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ArenaContext = require("../View/ArenaContext")
 
 local FieldState = Packet("FieldState")
 
@@ -46,6 +47,8 @@ type Tag = { label: TextLabel, prefix: string }
 type View = { kind: string, folder: Folder, tags: { Tag }, effects: { BasePart } }
 
 local FieldController = {}
+
+local log = Log.new("FieldController")
 
 local latest: { [string]: any }? = nil
 local fieldFolder: Folder? = nil
@@ -95,7 +98,11 @@ local function template(name: string): BasePart?
 	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
 	local folder = assets and assets:FindFirstChild(FX_FOLDER)
 	local found = folder and folder:FindFirstChild(name)
-	return if found and found:IsA("BasePart") then found else nil
+	if found and found:IsA("BasePart") then
+		return found
+	end
+	log:WarnOnce(name, "Assets.%s.%s is missing or not a Part: drawn as a plain ball", FX_FOLDER, name)
+	return nil
 end
 
 local function isOneShot(emitter: ParticleEmitter): boolean
@@ -149,7 +156,13 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 		then math.clamp(radius / authored, MIN_SCALE, MAX_SCALE)
 		else 1
 	local effect = source:Clone()
-	effect.Anchored = true
+	local parts: { Instance } = effect:GetDescendants()
+	table.insert(parts, effect)
+	for _, part in parts do
+		if part:IsA("BasePart") then
+			part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
+		end
+	end
 	effect.CFrame = CFrame.new(ArenaContext.WorldPosition(x, y))
 	for _, emitter in effect:GetDescendants() do
 		if emitter:IsA("ParticleEmitter") then

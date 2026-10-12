@@ -1,9 +1,8 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local ClientSettings = require(ReplicatedStorage.Shared.Util.Data.ClientSettings)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 
 local QUALITY = SceneryConfig.Quality
 

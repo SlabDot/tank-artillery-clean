@@ -6,18 +6,17 @@
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local InputMode = require(script.Parent:WaitForChild("InputMode"))
-local UiFocus = require(script.Parent.Parent:WaitForChild("Ui"):WaitForChild("UiFocus"))
-local LobbyPanels = require(script.Parent.Parent.Parent:WaitForChild("Lobby"):WaitForChild("LobbyPanels"))
-local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
-local HudConfirm = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("Hud"):WaitForChild("HudConfirm"))
-local HudWeapons = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("Hud"):WaitForChild("HudWeapons"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local InputMode = require("./InputMode")
+local UiFocus = require("../Ui/UiFocus")
+local LobbyPanels = require("../../Lobby/LobbyPanels")
+local ArenaContext = require("../../Arena/View/ArenaContext")
+local HudConfirm = require("../../Arena/Hud/HudConfirm")
+local HudWeapons = require("../../Arena/Hud/HudWeapons")
 
 local BACK_ACTION = "GamepadBack"
 -- The bumpers flip an open panel's tabs; bound only while one is open, so in battle they still switch weapons.

@@ -11,6 +11,7 @@ export type Logger = {
 	Info: (self: Logger, message: string, ...any) -> (),
 	Warn: (self: Logger, message: string, ...any) -> (),
 	Error: (self: Logger, message: string, ...any) -> (),
+	WarnOnce: (self: Logger, key: string, message: string, ...any) -> (),
 	IsEnabled: (self: Logger, level: Level) -> boolean,
 }
 
@@ -35,6 +36,8 @@ local Log = {}
 local sideRank = RANK[DEFAULT_LEVEL]
 local tagRanks: { [string]: number } = {}
 local warnedBadValue: { [string]: boolean } = {}
+-- "<tag>|<key>" already warned by WarnOnce.
+local warnedOnce: { [string]: boolean } = {}
 
 local recent: { string } = {}
 local recentNext = 1
@@ -123,6 +126,17 @@ end
 
 function LoggerMethods.Error(self: Logger, message: string, ...: any)
 	emit(self.tag, "Error", message, ...)
+end
+
+-- For something missing that a test should notice once (an authored UI part, an asset), not on every frame it is
+-- looked for.
+function LoggerMethods.WarnOnce(self: Logger, key: string, message: string, ...: any)
+	local id = `{self.tag}|{key}`
+	if warnedOnce[id] then
+		return
+	end
+	warnedOnce[id] = true
+	emit(self.tag, "Warning", message, ...)
 end
 
 function LoggerMethods.IsEnabled(self: Logger, level: Level): boolean

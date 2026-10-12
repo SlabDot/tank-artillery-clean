@@ -1,14 +1,12 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 
 local ToggleSettingPacket = Packet("ToggleSetting", Packet.Any)
 local SetSettingValuePacket = Packet("SetSettingValue", Packet.Any)

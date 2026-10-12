@@ -2,10 +2,9 @@
 -- The only module that knows literal Workspace paths. Everything else asks Maps.
 -- Names come from docs/WORLD.md; changing one there changes it here and nowhere else.
 local CollectionService = game:GetService("CollectionService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 export type OriginName = "Lobby" | "Arena"
 

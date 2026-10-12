@@ -1,11 +1,10 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Maps = require(ReplicatedStorage.Shared.Util.Match.Maps)
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 
 local GLIDE = TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 

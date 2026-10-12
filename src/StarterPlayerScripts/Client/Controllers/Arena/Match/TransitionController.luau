@@ -1,16 +1,15 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local RoundView = require(ReplicatedStorage.Shared.Util.Match.RoundView)
-local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
-local TransitionConfig = require(ReplicatedStorage.Shared.Config.Ui.TransitionConfig)
-local ScreenWipe = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ScreenWipe"))
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
+local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
+local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
+local ScreenWipe = require("../View/ScreenWipe")
 
 local RoundState = Packet("RoundState")
 

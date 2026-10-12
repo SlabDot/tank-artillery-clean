@@ -1,10 +1,10 @@
 --!strict
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxBursts = require(script.Parent.Parent:WaitForChild("FxBursts"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
-local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
+local FxArena = require("../FxArena")
+local FxBursts = require("../FxBursts")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local FxSound = require("../FxSound")
+local SceneryParts = require("../SceneryParts")
 
 local CORAL = Color3.fromRGB(255, 120, 150)
 local PINKS = { CORAL, Color3.fromRGB(255, 160, 200), Color3.fromRGB(240, 90, 170), Color3.fromRGB(255, 200, 220) }

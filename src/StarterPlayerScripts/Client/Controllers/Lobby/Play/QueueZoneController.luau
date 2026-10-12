@@ -1,11 +1,10 @@
 --!strict
 local CollectionService = game:GetService("CollectionService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local WorldLabel = require(ReplicatedStorage.Shared.Util.Ui.WorldLabel)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local WorldLabel = require("@game/ReplicatedStorage/Shared/Util/Ui/WorldLabel")
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")

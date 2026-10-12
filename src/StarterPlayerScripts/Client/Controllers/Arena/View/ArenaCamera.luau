@@ -1,13 +1,12 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
-local FxCamera = require(script.Parent.Parent:WaitForChild("Fx"):WaitForChild("FxCamera"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaContext = require("./ArenaContext")
+local FxCamera = require("../Fx/FxCamera")
 
 local CAMERA_FOV = 20
 local CAMERA_MIN_WIDTH = 80

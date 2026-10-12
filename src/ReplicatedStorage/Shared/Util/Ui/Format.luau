@@ -1,5 +1,4 @@
 --!strict
--- Format.luau — number/string formatting helpers for UI.
 
 local Format = {}
 
@@ -13,7 +12,6 @@ function Format.Short(n: number): string
 	local sign = n < 0 and "-" or ""
 	n = math.abs(n)
 	if n < 1000 then
-		-- whole numbers under 1k show plainly
 		if n == math.floor(n) then
 			return sign .. tostring(math.floor(n))
 		end
@@ -22,7 +20,6 @@ function Format.Short(n: number): string
 	local idx = math.floor(math.log(n, 1000))
 	idx = math.clamp(idx, 1, #SUFFIXES - 1)
 	local scaled = n / (1000 ^ idx)
-	-- 2 sig-figs after the point, trimmed
 	local s = string.format("%.2f", scaled):gsub("%.?0+$", "")
 	return sign .. s .. SUFFIXES[idx + 1]
 end
@@ -57,14 +54,11 @@ function Format.Comma(n: number): string
 	return (out:gsub("^,", ""))
 end
 
--- The Robux icon glyph — Roblox put it in ITS OWN UI fonts at codepoint U+E002. This
--- kit sets every label to FredokaOne, which has no glyph there, so a price rendered
--- with it came out as blank/tofu followed by the number ("[] 9"). Kept for any label
--- that genuinely uses a Roblox font; nothing does today.
+-- The Robux icon glyph (U+E002) exists only in Roblox's own UI fonts; FredokaOne, which every label here uses,
+-- has none, so it shows as tofu.
 Format.RobuxGlyph = utf8.char(0xE002)
 
--- 79 -> "R$ 79". Font-safe on purpose — see RobuxGlyph above: every price label in
--- this game is FredokaOne, so the glyph form is unreadable in all of them.
+-- 79 -> "R$ 79". Plain text on purpose: RobuxGlyph is unreadable in FredokaOne.
 function Format.Robux(n: number): string
 	return "R$ " .. Format.Comma(n)
 end

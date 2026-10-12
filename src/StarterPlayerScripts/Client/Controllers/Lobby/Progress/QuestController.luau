@@ -1,21 +1,19 @@
 --!strict
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local PullRetry = require(ReplicatedStorage.Shared.Util.Core.PullRetry)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local Badge = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("Badge"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local LobbyPanels = require("../LobbyPanels")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local Badge = require("../../Core/Ui/Badge")
 
 local QuestStatePacket = Packet("QuestState")
 local RequestQuests = Packet("RequestQuests")
@@ -567,7 +565,6 @@ function QuestController:GetState(): QuestState?
 	return latest
 end
 
--- A finished quest is waiting to be claimed on any board (the lobby HUD shows a dot on TASKS).
 -- Quests finished and not yet claimed, on every board (the count on the QUESTS badge).
 function QuestController:ClaimableCount(): number
 	local state = self:GetState()

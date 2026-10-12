@@ -1,6 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
-local ModuleLoader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
+local ModuleLoader = require("@game/ReplicatedStorage/ModuleLoader")
 
 ModuleLoader.Ignite({
 	ReplicatedStorage:WaitForChild("Shared"),

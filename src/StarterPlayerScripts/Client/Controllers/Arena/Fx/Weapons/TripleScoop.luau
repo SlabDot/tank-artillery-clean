@@ -1,12 +1,12 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
-local FxKitArt = require(script.Parent.Parent:WaitForChild("FxKitArt"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
+local FxArena = require("../FxArena")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local SceneryParts = require("../SceneryParts")
+local FxKitArt = require("../FxKitArt")
+local FxSound = require("../FxSound")
 
 type Flavour = { part: string, cream: Color3, streak: Color3 }
 

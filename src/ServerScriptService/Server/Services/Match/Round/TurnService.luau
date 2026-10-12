@@ -1,25 +1,23 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local BlastOps = require(ServerScriptService.Modules.Weapons.BlastOps)
-local PlanCore = require(ServerScriptService.Modules.Weapons.PlanCore)
-local ShotPlan = require(ServerScriptService.Modules.Weapons.ShotPlan)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local DraftConfig = require(ReplicatedStorage.Shared.Config.Match.DraftConfig)
-local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.Match.FirstMatchConfig)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local TimerKit = require(ReplicatedStorage.Shared.Util.Core.TimerKit)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local BlastOps = require("@game/ServerScriptService/Modules/Weapons/BlastOps")
+local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
+local ShotPlan = require("@game/ServerScriptService/Modules/Weapons/ShotPlan")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local TurnState = Packet("TurnState")
 local FireShot = Packet("FireShot")
@@ -313,7 +311,7 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 	for _, hit in hits do
 		local tank = hit.tank :: any
 		local before = guarded[tank]
-		if before then
+		if before and tank.health < before then
 			rookieGuardShot[tank] = shot
 			local floor = math.min(before, math.ceil(tank.maxHealth * FirstMatchConfig.Bot.RematchFloor))
 			if tank.health < floor then

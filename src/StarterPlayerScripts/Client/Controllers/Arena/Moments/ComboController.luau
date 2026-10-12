@@ -1,13 +1,12 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local ScreenFit = require(ReplicatedStorage.Shared.Util.Ui.ScreenFit)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 
 local RoundState = Packet("RoundState")
 

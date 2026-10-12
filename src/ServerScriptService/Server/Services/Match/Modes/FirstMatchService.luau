@@ -1,20 +1,18 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local RandomItemPolicy = require(ServerScriptService.Modules.Economy.RandomItemPolicy)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local FirstMatchConfig = require(ReplicatedStorage.Shared.Config.Match.FirstMatchConfig)
-local Funnel = require(ReplicatedStorage.Shared.Config.Core.OnboardingFunnel)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local Funnel = require("@game/ReplicatedStorage/Shared/Config/Core/OnboardingFunnel")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 
 local StarterClaimed = Packet("StarterClaimed")
 local TutorialStep = Packet("TutorialStep")
@@ -26,6 +24,7 @@ local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
 local ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_GAP = 10
 local REMATCH_TRIES = 3
+local REMATCH_CHECK_SECONDS = 30
 local HINT_STEPS: { [string]: number } = {
 	Aim = Funnel.HintAim,
 	Weapon = Funnel.HintWeapon,
@@ -65,8 +64,11 @@ local SKIP_STEP = "Skip"
 -- Guide changes held until their match closes, so no guide step (or its crate reveal) starts on the result screen.
 local afterMatch: { [number]: { () -> () } } = {}
 
+-- A skipped tutorial is over for good, even for a player who quit their first match before finishing it.
 local function isNew(player: Player): boolean
-	return FirstMatchConfig.Enabled and Loader.DataManager:GetValue(player, "Stats.MatchesPlayed") == 0
+	return FirstMatchConfig.Enabled
+		and Loader.DataManager:GetValue(player, "Stats.MatchesPlayed") == 0
+		and Loader.AnalyticsService:GetOnboardingStep(player) < Funnel.Final
 end
 
 -- Forcing the guide hands out its crates on every join, so it only ever works in Studio.
@@ -205,15 +207,29 @@ local function rematch(player: Player)
 		return
 	end
 	lastRematch[player] = now
-	if Loader.MatchmakingService:StartFirstMatch(player) then
+	local function failed()
+		log:Warn("%s's rematch against the Rookie Bot did not start", player.Name)
+		rematchFailures[player] = (rematchFailures[player] or 0) + 1
+		-- Rather than a TRY IT OUT! that never works: the guide carries on without the rematch.
+		if rematchFailures[player] >= REMATCH_TRIES then
+			advanceGuide(player)
+		end
+	end
+	if not Loader.MatchmakingService:StartFirstMatch(player) then
+		failed()
 		return
 	end
-	log:Warn("%s's rematch against the Rookie Bot did not start", player.Name)
-	rematchFailures[player] = (rematchFailures[player] or 0) + 1
-	-- Rather than a TRY IT OUT! that never works: the guide carries on without the rematch.
-	if rematchFailures[player] >= REMATCH_TRIES then
-		advanceGuide(player)
-	end
+	-- A live lobby only starts the server reservation and teleport here; if the player is still in this lobby and
+	-- out of any match a while later, it did not work.
+	task.delay(REMATCH_CHECK_SECONDS, function()
+		local stillWaiting = player.Parent ~= nil
+			and lastRematch[player] == now
+			and player:GetAttribute("InMatch") ~= true
+			and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == "Rematch"
+		if stillWaiting then
+			failed()
+		end
+	end)
 end
 
 local function finishGuideStep(player: Player, step: string)
@@ -253,7 +269,8 @@ end
 
 -- True once the lobby guide has given `player` the victory weapon, so a first match is the rematch that teaches it.
 function FirstMatchService:IsRematch(player: Player): boolean
-	return Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.GuideWeapons
+	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	return played >= 1 and Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.GuideWeapons
 end
 
 -- The weapon a player's hand must hold in their rematch, so its hint has something to pick; nil anywhere else.
@@ -367,7 +384,8 @@ local function onRealRoundEnded(matchId: number)
 		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
 		if reached >= Funnel.QueueEntered and reached < Funnel.Final then
 			whenClosed(matchId, function()
-				if player.Parent then
+				-- Someone who left the results early may already be in their next match: that one's end refreshes it.
+				if player.Parent and not Loader.RoundService:MatchOf(player) then
 					refreshGuide(player)
 				end
 			end)
@@ -402,7 +420,7 @@ local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, w
 		-- A draw or a loss can leave them short of the level whose road reward the guide's first step claims.
 		Loader.RewardService:RaiseToLevel(player, GUIDE_LEVEL)
 		whenClosed(matchId, function()
-			if player.Parent then
+			if player.Parent and not Loader.RoundService:MatchOf(player) then
 				refreshGuide(player)
 			end
 		end)

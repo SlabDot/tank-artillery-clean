@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local FxArena = require("./FxArena")
+local FxQuality = require("./FxQuality")
 
 local CAMERA = SceneryConfig.Fx.Camera
 local SHAKE_BIND = "ArenaFxShake"

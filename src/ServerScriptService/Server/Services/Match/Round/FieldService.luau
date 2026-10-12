@@ -1,17 +1,16 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local Ballistics = require(ReplicatedStorage.Shared.Util.Match.Ballistics)
-local Field = require(ReplicatedStorage.Shared.Util.Match.Field)
-local FieldConfig = require(ReplicatedStorage.Shared.Config.Match.FieldConfig)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
+local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
 local FieldState = Packet("FieldState")
 

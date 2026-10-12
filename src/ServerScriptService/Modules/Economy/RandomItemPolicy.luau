@@ -6,9 +6,8 @@
 
 local Players = game:GetService("Players")
 local PolicyService = game:GetService("PolicyService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Signal = require(ReplicatedStorage.Packages.Signal)
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
 
 local ATTRIBUTE = "PaidRandomAllowed"
 

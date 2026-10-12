@@ -1,10 +1,9 @@
 --!strict
 -- Sends players to a reserved match server or back to a public lobby, retrying a failed teleport. Teleport data
 -- passes through the client, so it only ever carries requests (which mode to queue again), never anything trusted.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 
 local GLOBAL = MatchmakingConfig.Global
 

@@ -5,13 +5,12 @@
 -- weapon or an explosion (paid as DuplicateMedals when already owned). VIP is bought with Robux, so the items (all
 -- random) count as paid random items: an account that may not buy those gets NoRandomMedals instead.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 export type Reward = {
 	-- "Medals", "Item" (CrateConfig.Items id in `id`), "Skin" (SkinConfig id), "Weapon" (WeaponConfig id) or
@@ -30,9 +29,8 @@ VipTrackConfig.Medals = { Base = 10, PerStep = 5, StepLevels = 5 }
 VipTrackConfig.ItemEvery = 5
 VipTrackConfig.ItemCycle = { "PickCard", "WheelSpin", "CoinGacha", "SkinTicket" }
 
--- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux), effects and two War weapons. Garden and
--- Bumper left the free row for these spots, and so did Burger, the Skin Tickets, Petal Pop, Party Poof and two of the
--- Robux effects (Galaxy Gulp, Jackpot Jamboree); the free row keeps its weapons, fuel and Weapon Crates.
+-- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux), effects and two War weapons.
+-- Rewards placed here are taken off the free row.
 VipTrackConfig.Milestones = {
 	[8] = { kind = "Skin", id = "Wooden", amount = 1 },
 	[18] = { kind = "Skin", id = "Pencil", amount = 1 },

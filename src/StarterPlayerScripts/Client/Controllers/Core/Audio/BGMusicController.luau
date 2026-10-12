@@ -1,18 +1,18 @@
 --!strict
 local SoundService = game:GetService("SoundService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
-local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
+local ArenaContext = require("../../Arena/View/ArenaContext")
 
 -- Each Sound in SoundService.Bgmusic names its playlist in this attribute; one without it plays in the lobby.
 local SCENE_ATTRIBUTE = "Scene"
 local LOBBY_SCENE = "Lobby"
 local BATTLE_SCENE = "Battle"
 local SCENE_POLL_SECONDS = 0.25
+local LOAD_TIMEOUT = 10
 local SWITCH_FADE = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local BGMusicController = {}
@@ -161,8 +161,14 @@ function BGMusicController:Start()
 		local connection = song.Ended:Connect(function()
 			ended = true
 		end)
+		local started = os.clock()
 		while not ended and currentScene() == scene do
 			task.wait(SCENE_POLL_SECONDS)
+			-- A song that never loads never ends either: skip it rather than sit in silence.
+			if os.clock() - started > LOAD_TIMEOUT and (not song.IsLoaded or song.TimeLength == 0) then
+				warn(`[BGMusicController] {song.Name} ({song.SoundId}) did not load; skipping it`)
+				ended = true
+			end
 		end
 		connection:Disconnect()
 		if not ended then

@@ -1,12 +1,11 @@
 --!strict
 local MarketplaceService = game:GetService("MarketplaceService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local DevProducts = require(ReplicatedStorage.Shared.Config.Economy.DevProducts)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local DevProducts = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 
 local REASONS: { [string]: string } = {
 	ComingSoon = "Coming soon!",

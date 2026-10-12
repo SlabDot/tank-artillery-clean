@@ -1,9 +1,8 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 
 local IN_MATCH_ATTRIBUTE = "InMatch"
 -- TopbarPlus turns the player list back on when a right-side icon closes, so it is set again now and then.

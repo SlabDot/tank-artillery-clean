@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local HudStyle = require("./HudStyle")
 
 local View = HudStyle.View
 local EDGE = HudStyle.Edge

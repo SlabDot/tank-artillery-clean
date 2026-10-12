@@ -1,10 +1,8 @@
 --!strict
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local EffectRegistry = require(ReplicatedStorage.Shared.EffectRegistry)
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local EffectRegistry = require("@game/ReplicatedStorage/Shared/EffectRegistry")
 
 local PlayEffectPacket = Packet("PlayEffect", Packet.Any)
 

@@ -1,13 +1,12 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local UiFocus = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiFocus"))
-local ArenaContext = require(script.Parent.Parent.Parent:WaitForChild("Arena"):WaitForChild("View"):WaitForChild("ArenaContext"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local LobbyPanels = require("../LobbyPanels")
+local UiFocus = require("../../Core/Ui/UiFocus")
+local ArenaContext = require("../../Arena/View/ArenaContext")
 
 local PANEL_NAME = "LevelRewards"
 local GUIDE_ATTRIBUTE = "LobbyGuide"

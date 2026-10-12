@@ -1,16 +1,16 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ArenaConfig = require(ReplicatedStorage.Shared.Config.Match.ArenaConfig)
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxGhosts = require(script.Parent:WaitForChild("FxGhosts"))
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
-local FxVfx = require(script.Parent:WaitForChild("FxVfx"))
-local FxWeaponKits = require(script.Parent:WaitForChild("FxWeaponKits"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
+local FxArena = require("./FxArena")
+local FxGhosts = require("./FxGhosts")
+local FxQuality = require("./FxQuality")
+local FxVfx = require("./FxVfx")
+local FxWeaponKits = require("./FxWeaponKits")
+local SceneryParts = require("./SceneryParts")
 
 local FX = SceneryConfig.Fx
 local SHELL = FX.Shell
@@ -101,9 +101,9 @@ local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	trail.Parent = tracer
 end
 
--- An ascended weapon's shells leave a wider streak in its star's colours, over whatever trail the weapon has.
+-- A mastered weapon's shells leave a wider streak in its star's colours, over whatever trail the weapon has.
 local function addStarTrail(tracer: Part, width: number, stars: number)
-	local star = WeaponUpgradeConfig.Stars[math.min(stars, #WeaponUpgradeConfig.Stars)]
+	local star = MasteryConfig.Stars[math.min(stars, #MasteryConfig.Stars)]
 	if not star or #star.trail == 0 then
 		return
 	end

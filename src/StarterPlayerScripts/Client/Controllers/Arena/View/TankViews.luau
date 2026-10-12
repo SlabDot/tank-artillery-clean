@@ -3,14 +3,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local Terrain = require(ReplicatedStorage.Shared.Util.Match.Terrain)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local ArenaContext = require(script.Parent:WaitForChild("ArenaContext"))
-local TankModel = require(script.Parent:WaitForChild("TankModel"))
-local TankPaint = require(script.Parent:WaitForChild("TankPaint"))
-local FxArena = require(script.Parent.Parent:WaitForChild("Fx"):WaitForChild("FxArena"))
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ArenaContext = require("./ArenaContext")
+local TankModel = require("./TankModel")
+local TankPaint = require("./TankPaint")
+local FxArena = require("../Fx/FxArena")
 
 type TankView = ArenaContext.TankView
 type TagBar = ArenaContext.TagBar

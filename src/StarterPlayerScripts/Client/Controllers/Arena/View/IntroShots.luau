@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 
 -- Each skin's own shot in the Versus intro. A ViewportFrame draws no particles, trails or beams, so the weapons' own
 -- effects come in two ways that do draw: their models (Assets/WeaponModels) fly as projectiles, and their particle

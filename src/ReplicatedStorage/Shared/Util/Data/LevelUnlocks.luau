@@ -1,14 +1,13 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local ExplosionConfig = require(ReplicatedStorage.Shared.Config.Weapons.ExplosionConfig)
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
-local LevelConfig = require(ReplicatedStorage.Shared.Config.Progression.LevelConfig)
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
-local SkinConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinConfig)
-local TankConfig = require(ReplicatedStorage.Shared.Config.Match.TankConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
+local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 -- One thing a level gives, shaped like a crate's reward so the reveal can show it.
 export type Unlock = { kind: string, id: string?, amount: number? }

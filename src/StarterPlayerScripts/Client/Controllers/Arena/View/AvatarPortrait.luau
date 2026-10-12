@@ -2,9 +2,8 @@
 -- Fills an avatar slot for anyone in a match. A player shows their headshot thumbnail; a bot has no account to
 -- thumbnail, so its outfit is built into the slot's authored `AvatarView` ViewportFrame and framed the same way.
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
 
 local THUMBNAIL = "rbxthumb://type=%s&id=%d&w=150&h=150"
 -- A slot can ask for another thumbnail type in its `Thumbnail` attribute: the Versus cards take AvatarBust, whose

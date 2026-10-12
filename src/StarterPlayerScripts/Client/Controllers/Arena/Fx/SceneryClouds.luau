@@ -1,12 +1,11 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local FxMover = require(script.Parent:WaitForChild("FxMover"))
-local FxQuality = require(script.Parent:WaitForChild("FxQuality"))
-local SceneryContext = require(script.Parent:WaitForChild("SceneryContext"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
-local SceneryView = require(script.Parent:WaitForChild("SceneryView"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local FxMover = require("./FxMover")
+local FxQuality = require("./FxQuality")
+local SceneryContext = require("./SceneryContext")
+local SceneryParts = require("./SceneryParts")
+local SceneryView = require("./SceneryView")
 
 local CLOUDS = SceneryConfig.Scenery.Clouds
 local PUFFS = {

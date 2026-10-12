@@ -1,5 +1,5 @@
 --!strict
-local FxKitTypes = require(script.Parent:WaitForChild("FxKitTypes"))
+local FxKitTypes = require("./FxKitTypes")
 
 export type ShellInfo = FxKitTypes.ShellInfo
 export type Look = FxKitTypes.Look

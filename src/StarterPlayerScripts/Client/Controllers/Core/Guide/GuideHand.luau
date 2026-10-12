@@ -5,8 +5,8 @@
 -- each one's tip sits in `MouseTip` and `TouchTip`) and `hand_ripple` (the ring a tap leaves). This only moves them.
 local RunService = game:GetService("RunService")
 
-local GuidePointer = require(script.Parent:WaitForChild("GuidePointer"))
-local InputMode = require(script.Parent.Parent:WaitForChild("System"):WaitForChild("InputMode"))
+local GuidePointer = require("./GuidePointer")
+local InputMode = require("../System/InputMode")
 
 -- One tap: glide in, press, let go, rest, fade, and again.
 local TAP_SECONDS = 1.8

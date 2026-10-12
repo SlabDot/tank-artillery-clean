@@ -4,8 +4,7 @@
 -- so never rename a DataKey once a pass is selling.
 -- Keys follow the candidate tables in docs/MONETIZATION.md.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local DevProducts = require(ReplicatedStorage.Shared.Config.Economy.DevProducts)
+local DevProducts = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts")
 local P = DevProducts.Pending
 
 local PremiumShopConfig = {}

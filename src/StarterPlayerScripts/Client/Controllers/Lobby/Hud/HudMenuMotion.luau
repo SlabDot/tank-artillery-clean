@@ -1,7 +1,7 @@
 --!strict
 local TweenService = game:GetService("TweenService")
 
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+local UiMotion = require("../../Core/Ui/UiMotion")
 
 local MENUS = { "buttons_1_frame", "buttons_2_frame" }
 -- The bottom row's buttons, each with the child that moves like a menu icon. They sit by the tank in the middle of

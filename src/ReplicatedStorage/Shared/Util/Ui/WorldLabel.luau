@@ -1,37 +1,7 @@
 --!strict
---[[
-	WorldLabel.luau — the house style for text drawn IN THE WORLD from code.
-	Every panel in this game is authored in the place and only filled by a controller,
-	so the HUD looks like one game. The world does NOT get that: prompts, objective
-	markers and nameplates are built by scripts at runtime, and each one otherwise grows
-	its own look — bare `GothamBold` TextLabels, TextScaled, a TextStrokeTransparency of
-	0.4 and nothing else.
-
-	This module is the one place that decides what world text looks like, so those
-	three stop drifting apart. It matches the authored kit rather than inventing a
-	fourth style:
-
-	  FONT     FredokaOne — the kit's face, and what TapToEarnController already uses.
-	  OUTLINE  a real UIStroke, NOT TextStrokeTransparency. The kit's heavy black
-	           outlines come from strokes; TextStroke renders thin and blurry at
-	           distance and cannot be sized independently of the text.
-	  DEPTH    two layers — a dark copy offset down behind a light face — which is
-	           exactly how the kit builds its own labels (see UIKit.SetText, which
-	           walks a label and its child face).
-	  PLATE    rounded (0.28 scale), dark ink fill, light stroke, and a soft drop
-	           shadow behind it, so text over a bright surface still reads. Pass
-	           `plate = false` for text that is a SHOUT rather than something you walk
-	           up to and read — the quest marker at the end of the beam is the one
-	           caller that does, and it fills the letters with a gradient instead.
-	  FILL     `gradient` on a line replaces its flat colour with a ColorSequence over
-	           the face. Needed when there is no plate: a flat fill has nothing behind
-	           it to give the text depth.
-
-	NOTHING HERE REPLACES AN AUTHORED TEMPLATE. Callers that have one
-	(ReplicatedStorage.Assets.GUI.NpcBillboard, …) must still prefer
-	it — this is what they fall back to, and what the pieces with no template at all
-	are built from.
---]]
+-- The house style for text drawn in the world from code (signs, markers, nameplates): FredokaOne, a dark shadow
+-- layer under a light face, and UIStroke outlines, because TextStroke renders thin and blurry at distance.
+-- Prefer an authored template wherever one exists; this is the fallback.
 
 local WorldLabel = {}
 
@@ -48,14 +18,8 @@ local SHADOW_DROP = 0.075
 -- heavy, and a fixed pixel stroke goes spindly as a billboard shrinks with distance.
 local STROKE_RATIO = 0.09
 
---[[
-	A two-layer text label: a dark copy behind a light face, both stroked.
-
-	Returns the FACE label — that is what a caller recolours. Set text through
-	UIKit.SetText (or `WorldLabel.SetText` below), which writes both layers; writing
-	`.Text` on one of them alone leaves the shadow reading the previous string, which
-	at this size looks like a double exposure rather than a shadow.
-]]
+-- A two-layer text label: a dark copy behind a light face, both stroked. Returns the FACE label. Set text through
+-- `WorldLabel.SetText`: writing `.Text` on one layer alone leaves the shadow on the previous string.
 function WorldLabel.Text(parent: GuiObject, opts: {
 	text: string?,
 	color: Color3?,

@@ -1,5 +1,5 @@
 --!strict
-local PlanCore = require(script.Parent.Parent.PlanCore)
+local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
 
 type Ctx = PlanCore.Ctx
 

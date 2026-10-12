@@ -4,13 +4,12 @@
 -- `LobbyCoinFly.coin`.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local UiFocus = require(script.Parent:WaitForChild("UiFocus"))
-local UiMotion = require(script.Parent:WaitForChild("UiMotion"))
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local UiFocus = require("./UiFocus")
+local UiMotion = require("./UiMotion")
 
 local FLY_GUI = "LobbyCoinFly"
 local COIN_NAME = "coin"

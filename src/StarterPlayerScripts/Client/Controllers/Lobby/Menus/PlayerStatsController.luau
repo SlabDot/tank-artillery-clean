@@ -1,17 +1,18 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local LobbyPanels = require("../LobbyPanels")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local Badge = require("../../Core/Ui/Badge")
 
 local PlayerStats = Packet("PlayerStats")
 local RequestPlayerStats = Packet("RequestPlayerStats")
@@ -84,6 +85,7 @@ local levelText: TextLabel? = nil
 local xpMask: UIGradient? = nil
 local xpText: TextLabel? = nil
 local timeNumber: TextLabel? = nil
+local collectionButton: GuiButton? = nil
 local statCells: { StatCell } = {}
 local weaponSlots: { WeaponSlot } = {}
 local latest: { [string]: any }? = nil
@@ -224,7 +226,19 @@ local function paintWeapons(data: { [string]: any }, animate: boolean)
 	end
 end
 
+local function paintCollection()
+	local button = collectionButton
+	local collection = Loader.CollectionController
+	if not button or not collection then
+		return
+	end
+	setText(label(button, "button_text"), `COLLECTION LV {collection:Level()}`)
+	local badge = button:FindFirstChild("badge")
+	Badge.Set(if badge and badge:IsA("GuiObject") then badge else nil, collection:Claimable())
+end
+
 local function paint()
+	paintCollection()
 	local data = latest
 	if not data then
 		return
@@ -337,6 +351,14 @@ local function bind(): boolean
 	bindRows(background)
 	bindWeapons(background)
 
+	local collection = header and header:FindFirstChild("collection_button")
+	if collection and collection:IsA("GuiButton") then
+		collectionButton = collection
+		janitor:Add(collection.Activated:Connect(function()
+			Loader.CollectionController:Open()
+		end), "Disconnect")
+	end
+
 	local close = background:FindFirstChild("close")
 	if close and close:IsA("GuiButton") then
 		janitor:Add(close.Activated:Connect(function()
@@ -372,6 +394,8 @@ function PlayerStatsController:Start()
 			paint()
 		end
 	end), "Disconnect")
+	janitor:Add(Loader.CollectionController.Changed:Connect(paintCollection) :: any, "Disconnect")
+	paintCollection()
 end
 
 return PlayerStatsController

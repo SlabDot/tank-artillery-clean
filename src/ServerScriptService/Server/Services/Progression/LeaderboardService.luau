@@ -1,15 +1,13 @@
 --!strict
 local DataStoreService = game:GetService("DataStoreService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 
 local LeaderboardSnapshot = Packet("LeaderboardSnapshot")
 local RequestLeaderboard = Packet("RequestLeaderboard")

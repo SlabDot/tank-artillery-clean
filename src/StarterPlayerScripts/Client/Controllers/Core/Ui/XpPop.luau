@@ -4,8 +4,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Format = require(ReplicatedStorage.Shared.Util.Ui.Format)
-local ScreenFit = require(ReplicatedStorage.Shared.Util.Ui.ScreenFit)
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 
 local TEMPLATE = "XpGain"
 local POP_FROM = 0.4

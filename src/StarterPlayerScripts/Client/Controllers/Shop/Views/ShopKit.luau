@@ -1,9 +1,8 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Janitor = require(ReplicatedStorage.Packages.Janitor)
-local CrateConfig = require(ReplicatedStorage.Shared.Config.Economy.CrateConfig)
-local WeaponView = require(script.Parent.Parent:WaitForChild("Weapons"):WaitForChild("WeaponView"))
+local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local WeaponView = require("../Weapons/WeaponView")
 
 local DIM = 0.45
 -- Two buy buttons on one card share its button row, each this share of the authored button's width.

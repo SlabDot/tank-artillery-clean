@@ -1,17 +1,14 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local RewardsConfig = require(ReplicatedStorage.Shared.Config.Progression.RewardsConfig)
+local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 
 local CollectionConfig = {}
 
--- Collection points for everything a player has: each weapon, each weapon level past 1, each star, each mastery tier
--- claimed, each skin and each explosion.
+-- Collection points for everything a player has: each weapon, each weapon level past 1, each mastery star, each skin
+-- and each explosion.
 CollectionConfig.Points = {
 	Weapon = 1,
 	WeaponLevel = 1,
-	WeaponStar = 2,
-	MasteryTier = 1,
+	WeaponStar = 3,
 	Skin = 2,
 	Explosion = 2,
 }

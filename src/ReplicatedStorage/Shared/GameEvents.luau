@@ -1,8 +1,7 @@
 --!strict
 -- Server-side gameplay signal bus: systems fire, quests/progression/stats/analytics connect.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Signal = require(ReplicatedStorage.Packages.Signal)
+local Signal = require("@game/ReplicatedStorage/Packages/Signal")
 
 export type RoundPhase = "Lobby" | "Countdown" | "Active" | "Ending"
 export type RoundOutcome = "Won" | "Draw" | "Abandoned"
@@ -39,9 +38,9 @@ export type GameEvents = {
 	CrateOpened: Event<(Player, string)>,
 	-- A weapon reached a new level, with XP or Robux: player, weapon id, level.
 	WeaponUpgraded: Event<(Player, string, number)>,
-	-- A max-level weapon gained a star: player, weapon id, stars.
+	-- A weapon earned a mastery star: player, weapon id, stars.
 	WeaponAscended: Event<(Player, string, number)>,
-	-- Anything that counts toward the collection level changed (an item won, a star, a mastery tier): player.
+	-- Anything that counts toward the collection level changed (an item won, a weapon level, a star): player.
 	CollectionChanged: Event<(Player)>,
 	-- A quest's reward was claimed: player, quest id.
 	QuestClaimed: Event<(Player, string)>,

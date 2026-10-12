@@ -1,20 +1,19 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local ImagesConfig = require(ReplicatedStorage.Shared.Config.Ui.ImagesConfig)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local UiTheme = require(ReplicatedStorage.Shared.Util.Ui.UiTheme)
-local ArenaArsenal = require(script.Parent.Parent:WaitForChild("View"):WaitForChild("ArenaArsenal"))
-local HudFx = require(script.Parent:WaitForChild("HudFx"))
-local HudState = require(script.Parent:WaitForChild("HudState"))
-local HudStyle = require(script.Parent:WaitForChild("HudStyle"))
-local HudTypes = require(script.Parent:WaitForChild("HudTypes"))
-local HudWidgets = require(script.Parent:WaitForChild("HudWidgets"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ArenaArsenal = require("../View/ArenaArsenal")
+local HudFx = require("./HudFx")
+local HudState = require("./HudState")
+local HudStyle = require("./HudStyle")
+local HudTypes = require("./HudTypes")
+local HudWidgets = require("./HudWidgets")
 
 local SHINE_NAME = "shine"
 -- The stats card is authored as a share of the WEAPONS button, which leaves its text unreadable on a phone. It opens
@@ -24,7 +23,6 @@ local STATS_MIN_HEIGHT = 170
 local STATS_MAX_HEIGHT = 260
 local STATS_EDGE = 8
 
-local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
 local Inventory = HudStyle.Inventory
 local Motion = HudStyle.Motion
@@ -431,10 +429,12 @@ local function fitStats(stats: GuiObject)
 	local grow = height / authored
 	local size = home.size
 	stats.Size = UDim2.new(size.X.Scale * grow, size.X.Offset * grow, size.Y.Scale * grow, size.Y.Offset * grow)
-	stats.Position = home.position
-	-- A bigger card over a button near the screen's side would hang off it: slide it back in.
-	local left = stats.AbsolutePosition.X
-	local right = left + stats.AbsoluteSize.X
+	-- A bigger card over a button near the screen's side would hang off it: slide it back in. Worked out from the
+	-- button, since the card's own absolute box is not laid out again until the next frame.
+	local width = (button.AbsoluteSize.X * size.X.Scale + size.X.Offset) * grow
+	local anchorX = button.AbsolutePosition.X + button.AbsoluteSize.X * home.position.X.Scale + home.position.X.Offset
+	local left = anchorX - width * stats.AnchorPoint.X
+	local right = left + width
 	local shift = math.max(0, STATS_EDGE - left) - math.max(0, right - (screen.X - STATS_EDGE))
 	stats.Position = home.position + UDim2.fromOffset(shift, 0)
 end

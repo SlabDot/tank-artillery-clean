@@ -1,14 +1,12 @@
 --!strict
 -- The paid skins' extras on a built TankModel (SkinFlairConfig): parts that sway, flap, wobble or open their jaw,
 -- parts that glow, and the burst a shot throws from the barrel, made with the weapons' own effect kits.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SkinFlairConfig = require(ReplicatedStorage.Shared.Config.Cosmetics.SkinFlairConfig)
-local Fx = script.Parent.Parent:WaitForChild("Fx")
-local FxArena = require(Fx:WaitForChild("FxArena"))
-local FxBits = require(Fx:WaitForChild("FxBits"))
-local FxBursts = require(Fx:WaitForChild("FxBursts"))
-local FxLabels = require(Fx:WaitForChild("FxLabels"))
+local SkinFlairConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinFlairConfig")
+local FxArena = require("../Fx/FxArena")
+local FxBits = require("../Fx/FxBits")
+local FxBursts = require("../Fx/FxBursts")
+local FxLabels = require("../Fx/FxLabels")
 
 local MUZZLE = SkinFlairConfig.Muzzle
 local AXES = { X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis }
@@ -144,7 +142,6 @@ local function jawOpen(state: State, firedAt: number?, now: number): number
 	return open * SkinFlairConfig.SneezeOpen
 end
 
--- True when the skin has jaws to play it with.
 function SkinFlair.HasJaw(state: State): boolean
 	for _, mover in state.movers do
 		if mover.move.motion == "Jaw" then

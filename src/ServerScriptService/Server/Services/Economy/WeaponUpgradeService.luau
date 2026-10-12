@@ -1,17 +1,15 @@
 --!strict
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local PlayerProfile = require(ServerScriptService.Modules.Core.PlayerProfile)
-local Arsenal = require(ServerScriptService.Modules.Weapons.Arsenal)
-local WeaponConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponConfig)
-local WeaponUpgradeConfig = require(ReplicatedStorage.Shared.Config.Weapons.WeaponUpgradeConfig)
-local WeaponLevel = require(ReplicatedStorage.Shared.Util.Data.WeaponLevel)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 
 local WeaponLevels = Packet("WeaponLevels")
 local UpgradeWeapon = Packet("UpgradeWeapon")
@@ -51,19 +49,6 @@ function WeaponUpgradeService:Level(player: Player, weaponId: string): number
 	return clampLevel(Loader.DataManager:GetValue(player, `WeaponLevels.{weaponId}`))
 end
 
-function WeaponUpgradeService:Stars(player: Player): { [string]: number }
-	local saved = Loader.DataManager:GetValue(player, "WeaponStars")
-	local stars = {}
-	if type(saved) == "table" then
-		for id, value in saved do
-			if type(id) == "string" and WeaponConfig.Weapons[id] and type(value) == "number" and value == value then
-				stars[id] = math.clamp(math.floor(value), 0, #WeaponUpgradeConfig.Stars)
-			end
-		end
-	end
-	return stars
-end
-
 function WeaponUpgradeService:Xp(player: Player, weaponId: string): number
 	local value = Loader.DataManager:GetValue(player, `WeaponXp.{weaponId}`)
 	return if type(value) == "number" and value == value then math.max(0, value) else 0
@@ -87,7 +72,7 @@ function WeaponUpgradeService:SendLevels(player: Player)
 		return
 	end
 	xpChanged[player] = nil
-	WeaponLevels:FireClient(player, { levels = self:Levels(player), xp = self:AllXp(player), stars = self:Stars(player) })
+	WeaponLevels:FireClient(player, { levels = self:Levels(player), xp = self:AllXp(player) })
 end
 
 local function writeEntry(player: Player, root: string, weaponId: string, value: number): boolean
@@ -147,34 +132,6 @@ function WeaponUpgradeService:_upgrade(player: Player, weaponId: string): (numbe
 	return level, nil
 end
 
--- The next star of a max-level weapon: needs the star's total XP, then costs its medals.
-function WeaponUpgradeService:_ascend(player: Player, weaponId: string): (number?, string?)
-	if not PlayerProfile.IsLoaded(player) then
-		return nil, "Your data is still loading"
-	end
-	if self:Level(player, weaponId) < WeaponUpgradeConfig.MaxLevel then
-		return nil, `Reach level {WeaponUpgradeConfig.MaxLevel} first`
-	end
-	local current = self:Stars(player)[weaponId] or 0
-	local star = WeaponUpgradeConfig.Stars[current + 1]
-	if not star then
-		return nil, "Already at max stars"
-	end
-	local xp = self:Xp(player, weaponId)
-	if xp < star.xp then
-		return nil, `Needs {star.xp - xp} more weapon XP`
-	end
-	if not Loader.InventoryService:TakeMedals(player, star.medals, `WeaponStar:{weaponId}`) then
-		return nil, `Needs {star.medals} Medals`
-	end
-	if not writeEntry(player, "WeaponStars", weaponId, current + 1) then
-		Loader.InventoryService:AddMedals(player, star.medals, "UpgradeRefund")
-		return nil, "Ascend failed, try again"
-	end
-	GameEvents.WeaponAscended:Fire(player, weaponId, current + 1)
-	return current + 1, nil
-end
-
 -- A Robux upgrade: the next level without the XP. Never yields, so it is safe inside a receipt grant.
 function WeaponUpgradeService:GrantPaidLevel(player: Player, weaponId: string): number?
 	local level = self:NextLevel(player, weaponId)
@@ -203,12 +160,6 @@ function WeaponUpgradeService:_onUpgrade(player: Player, payload: any)
 	end
 	lastUpgradeAt[player] = now
 
-	if payload.ascend == true then
-		local stars, reason = self:_ascend(player, weaponId)
-		self:SendLevels(player)
-		UpgradeResult:FireClient(player, { ok = stars ~= nil, weaponId = weaponId, stars = stars, reason = reason })
-		return
-	end
 	local level, reason = self:_upgrade(player, weaponId)
 	self:SendLevels(player)
 	UpgradeResult:FireClient(player, { ok = level ~= nil, weaponId = weaponId, level = level, reason = reason })

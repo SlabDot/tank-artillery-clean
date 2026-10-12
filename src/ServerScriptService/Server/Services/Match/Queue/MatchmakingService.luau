@@ -1,24 +1,22 @@
 --!strict
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerScriptService = game:GetService("ServerScriptService")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-require(ReplicatedStorage.Shared.PacketSync)
-local Packet = require(ReplicatedStorage.Packages.Packet)
-local PacketGuard = require(ServerScriptService.Modules.Core.PacketGuard)
-local Matchmaker = require(ServerScriptService.Modules.Match.Matchmaker)
-local GameEvents = require(ReplicatedStorage.Shared.GameEvents)
-local BotIdentity = require(ReplicatedStorage.Shared.Util.Match.BotIdentity)
-local GameModes = require(ReplicatedStorage.Shared.Util.Match.GameModes)
-local Log = require(ReplicatedStorage.Shared.Util.Core.Log)
-local PlayerLevel = require(ReplicatedStorage.Shared.Util.Data.PlayerLevel)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local MatchmakingConfig = require(ReplicatedStorage.Shared.Config.Match.MatchmakingConfig)
-local RoundConfig = require(ReplicatedStorage.Shared.Config.Match.RoundConfig)
-local StageConfig = require(ReplicatedStorage.Shared.Config.Match.StageConfig)
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local Matchmaker = require("@game/ServerScriptService/Modules/Match/Matchmaker")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
@@ -391,7 +389,6 @@ function MatchmakingService:Remove(player: Player, reason: string?): boolean
 	return true
 end
 
--- Drops any queued party whose membership changed since it queued.
 -- A party that changes while queued is no longer the group that queued: everyone whose group changed leaves
 -- the queue (the one who left and the ones who stayed), and is told why.
 function MatchmakingService:_checkParties()
@@ -535,6 +532,8 @@ function MatchmakingService:PlayAgain(player: Player)
 	local match = if RoundService then RoundService:MatchOf(player) else nil
 	-- The first match and its rematch go back to the lobby guide instead.
 	if group[1] ~= player or queueMode[player] or not match or match.practice == "First" then
+		-- The result screen shows READY! the moment it is pressed; tell it how things really stand.
+		QueueState:FireClient(player, snapshotFor(player))
 		return
 	end
 	GameEvents.PlayAgainPressed:Fire(player)

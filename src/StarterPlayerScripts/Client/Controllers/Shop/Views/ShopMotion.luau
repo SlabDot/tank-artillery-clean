@@ -1,13 +1,12 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
-local Sfx = require(ReplicatedStorage.Shared.Util.Ui.Sfx)
-local UiMotion = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("UiMotion"))
-local OnScreen = require(script.Parent.Parent.Parent:WaitForChild("Core"):WaitForChild("Ui"):WaitForChild("OnScreen"))
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local UiMotion = require("../../Core/Ui/UiMotion")
+local OnScreen = require("../../Core/Ui/OnScreen")
 
 local GLOW_DEGREES_PER_SECOND = 20
 local CRATE_SWAY_DEGREES = 4

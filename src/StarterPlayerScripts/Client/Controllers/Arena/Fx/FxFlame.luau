@@ -1,13 +1,12 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local SceneryConfig = require(ReplicatedStorage.Shared.Config.Ui.SceneryConfig)
-local FxArena = require(script.Parent:WaitForChild("FxArena"))
-local FxBits = require(script.Parent:WaitForChild("FxBits"))
-local FxBlasts = require(script.Parent:WaitForChild("FxBlasts"))
-local FxBursts = require(script.Parent:WaitForChild("FxBursts"))
-local FxVfx = require(script.Parent:WaitForChild("FxVfx"))
-local SceneryParts = require(script.Parent:WaitForChild("SceneryParts"))
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local FxArena = require("./FxArena")
+local FxBits = require("./FxBits")
+local FxBlasts = require("./FxBlasts")
+local FxBursts = require("./FxBursts")
+local FxVfx = require("./FxVfx")
+local SceneryParts = require("./SceneryParts")
 
 local FLAME = SceneryConfig.Fx.Flame
 local WHITE = Color3.new(1, 1, 1)

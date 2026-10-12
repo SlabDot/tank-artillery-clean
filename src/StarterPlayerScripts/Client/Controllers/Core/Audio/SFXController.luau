@@ -6,14 +6,13 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local GameConfig = require(ReplicatedStorage.Shared.Config.Core.GameConfig)
-local ClientReady = require(ReplicatedStorage.Shared.Util.Core.ClientReady)
-local SettingsConfig = require(ReplicatedStorage.Shared.Config.Core.SettingsConfig)
-local SfxDebugOverlay = require(script.Parent:WaitForChild("SfxDebugOverlay"))
-local SfxThrottle = require(script.Parent:WaitForChild("SfxThrottle"))
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
+local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
+local SfxDebugOverlay = require("./SfxDebugOverlay")
+local SfxThrottle = require("./SfxThrottle")
 
 type ActiveEntry = SfxDebugOverlay.ActiveEntry
 type PlayProps = { Volume: number?, VolumeScale: number?, PlaybackSpeed: number?, MaxDistance: number? }

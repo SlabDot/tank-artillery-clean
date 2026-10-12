@@ -1,10 +1,10 @@
 --!strict
-local FxArena = require(script.Parent.Parent:WaitForChild("FxArena"))
-local FxBlasts = require(script.Parent.Parent:WaitForChild("FxBlasts"))
-local FxDraw = require(script.Parent.Parent:WaitForChild("FxDraw"))
-local FxKitTypes = require(script.Parent.Parent:WaitForChild("FxKitTypes"))
-local FxSound = require(script.Parent.Parent:WaitForChild("FxSound"))
-local SceneryParts = require(script.Parent.Parent:WaitForChild("SceneryParts"))
+local FxArena = require("../FxArena")
+local FxBlasts = require("../FxBlasts")
+local FxDraw = require("../FxDraw")
+local FxKitTypes = require("../FxKitTypes")
+local FxSound = require("../FxSound")
+local SceneryParts = require("../SceneryParts")
 
 local ORANGE = Color3.fromRGB(255, 150, 50)
 local BLUE = Color3.fromRGB(40, 70, 170)

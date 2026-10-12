@@ -35,7 +35,6 @@ if not ReplicatedStorage:GetAttribute("ServerFrameworkReady") then
 	ReplicatedStorage:GetAttributeChangedSignal("ServerFrameworkReady"):Wait()
 end
 
--- Once the wait is over, ignite the client!
 local PlayerScripts = Players.LocalPlayer:WaitForChild("PlayerScripts")
 ModuleLoader.Ignite({
 	ReplicatedStorage:WaitForChild("Shared"),

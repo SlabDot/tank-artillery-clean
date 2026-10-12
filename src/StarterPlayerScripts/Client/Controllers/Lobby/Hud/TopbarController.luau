@@ -1,10 +1,9 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Loader = require(ReplicatedStorage:WaitForChild("ModuleLoader"))
-local Icon = require(ReplicatedStorage.Packages.TopbarPlus)
-local ServerRole = require(ReplicatedStorage.Shared.Util.Match.ServerRole)
-local LobbyPanels = require(script.Parent.Parent:WaitForChild("LobbyPanels"))
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local Icon = require("@game/ReplicatedStorage/Packages/TopbarPlus")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local LobbyPanels = require("../LobbyPanels")
 
 local SETTINGS_IMAGE = "rbxassetid://109868242251283"
 local DAILY_IMAGE = "rbxassetid://87230805366854"

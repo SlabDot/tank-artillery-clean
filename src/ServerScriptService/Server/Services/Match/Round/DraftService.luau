@@ -95,8 +95,11 @@ local function finishedTurns(tank: Tank): number
 	return if Loader.TurnService:CurrentTank(tank.matchId) == tank then taken - 1 else taken
 end
 
+-- Never in a new player's first match, which sells nothing.
 local function allOpen(tank: Tank, hand: Hand): boolean
-	return not hand.allUsed and finishedTurns(tank) >= DraftConfig.AllAfterTurns
+	return not hand.allUsed
+		and finishedTurns(tank) >= DraftConfig.AllAfterTurns
+		and Loader.RoundService:PracticeKind(tank.matchId) ~= "First"
 end
 
 local function rerollPrice(tank: Tank): number
@@ -107,6 +110,11 @@ end
 local function freeRerolls(player: Player?): number
 	local Club = Loader.SubscriptionService
 	return if player and Club then Club:FreeRerollsLeft(player) else 0
+end
+
+-- A new player's first match teaches the draft without selling rerolls.
+local function isIntro(tank: Tank): boolean
+	return Loader.RoundService:PracticeKind(tank.matchId) == "First"
 end
 
 local function isOpen(hand: Hand): boolean
@@ -120,11 +128,13 @@ local function send(tank: Tank, hand: Hand)
 	end
 	local open = isOpen(hand)
 	local free = freeRerolls(player)
+	local intro = isIntro(tank)
 	DraftOffer:FireClient(player, {
 		choices = if open then hand.cards else {},
 		rerollCost = if free > 0 then 0 else rerollPrice(tank),
 		freeRerolls = free,
-		canReroll = open and untouched(tank, hand) and (free > 0 or RandomItemPolicy.IsAllowed(player)),
+		canReroll = not intro and open and untouched(tank, hand) and (free > 0 or RandomItemPolicy.IsAllowed(player)),
+		intro = intro,
 		allOpen = open and allOpen(tank, hand),
 		endsAt = hand.endsAt,
 		picked = hand.picked,
@@ -244,7 +254,7 @@ function DraftService:Reroll(player: Player): boolean
 	if not tank or not hand then
 		return false
 	end
-	if not isOpen(hand) or not untouched(tank, hand) then
+	if isIntro(tank) or not isOpen(hand) or not untouched(tank, hand) then
 		send(tank, hand)
 		return false
 	end
@@ -271,7 +281,7 @@ function DraftService:CanBuy(player: Player, action: string): boolean
 		return false
 	end
 	if action == "reroll" then
-		return untouched(tank, hand) and RandomItemPolicy.IsAllowed(player)
+		return not isIntro(tank) and untouched(tank, hand) and RandomItemPolicy.IsAllowed(player)
 	end
 	return allOpen(tank, hand)
 end

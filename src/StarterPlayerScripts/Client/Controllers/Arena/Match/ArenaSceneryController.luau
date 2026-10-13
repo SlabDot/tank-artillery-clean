@@ -163,13 +163,16 @@ local function build(data: { [string]: any })
 	root.Name = "ArenaScenery"
 	janitor:Add(root, "Destroy")
 
+	local width = Terrain.Width(heights)
+	local _, depthScale = SceneryContext.Lens(width)
 	local context: SceneryContext.Context = {
 		origin = origin,
-		width = Terrain.Width(heights),
+		width = width,
 		theme = theme,
 		rng = Random.new(seed),
 		quality = FxQuality.Read(),
 		root = root,
+		depthScale = depthScale,
 	}
 	SceneryLighting.Apply(theme, context.quality, janitor)
 	ScenerySky.Build(context)

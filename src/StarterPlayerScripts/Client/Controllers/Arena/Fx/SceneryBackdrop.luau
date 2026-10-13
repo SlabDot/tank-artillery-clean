@@ -56,6 +56,7 @@ local cutouts: { Cutout } = {}
 local drifters: { Drifter } = {}
 local props: { Prop } = {}
 local origin = Vector3.zero
+local oceanZ = 0
 local wrapLow = 0
 local wrapHigh = 0
 
@@ -80,7 +81,7 @@ local function buildPlanet(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local diameter = PLANET.Diameter
 	local x = context.width * rng:NextNumber(0.25, 0.75)
-	local center = SceneryContext.World(context, x, PLANET.Height, -PLANET.Depth)
+	local center = SceneryContext.World(context, x, PLANET.Height, -PLANET.Depth * context.depthScale)
 	disc("Halo", diameter * 1.18, theme.accentLight, center - Vector3.new(0, 0, 2), folder, {
 		material = NEON,
 		transparency = 0.82,
@@ -107,7 +108,8 @@ local function buildSea(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local span = context.width + SCENERY.Overhang * 2
 	local height = OCEAN.Horizon - RIDGE_BOTTOM
-	local seaAt = SceneryContext.World(context, context.width / 2, RIDGE_BOTTOM + height / 2, -OCEAN.Depth)
+	oceanZ = -OCEAN.Depth * context.depthScale
+	local seaAt = SceneryContext.World(context, context.width / 2, RIDGE_BOTTOM + height / 2, oceanZ)
 	local sea = SceneryParts.Part("Sea", Vector3.new(span, height, SHEET), theme.accent, CFrame.new(seaAt), folder)
 	SceneryParts.Gradient(sea, Enum.NormalId.Back, {
 		ColorSequenceKeypoint.new(0, theme.accentLight),
@@ -115,14 +117,14 @@ local function buildSea(context: SceneryContext.Context, folder: Folder)
 		ColorSequenceKeypoint.new(0.35, theme.accent),
 		ColorSequenceKeypoint.new(1, theme.accent:Lerp(BLACK, 0.25)),
 	})
-	local lineAt = SceneryContext.World(context, context.width / 2, OCEAN.Horizon, -OCEAN.Depth + 0.8)
+	local lineAt = SceneryContext.World(context, context.width / 2, OCEAN.Horizon, oceanZ + 0.8)
 	SceneryParts.Part("Horizon", Vector3.new(span, 0.8, 0.2), theme.accentLight, CFrame.new(lineAt), folder, {
 		transparency = 0.2,
 	})
 	for _ = 1, OCEAN.Glints do
 		local x = rng:NextNumber(0, context.width)
 		local y = OCEAN.Horizon - rng:NextNumber(2, 22)
-		local at = SceneryContext.World(context, x, y, -OCEAN.Depth + 1)
+		local at = SceneryContext.World(context, x, y, oceanZ + 1)
 		local size = Vector3.new(rng:NextNumber(3, 7), 0.4, 0.2)
 		local look: SceneryParts.Look = { material = NEON, transparency = 0.4 }
 		local part = SceneryParts.Part("Glint", size, WHITE, CFrame.new(at), folder, look)
@@ -134,7 +136,7 @@ local function buildIsle(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local x = rng:NextNumber(0, context.width)
 	local scale = rng:NextNumber(0.8, 1.4)
-	local z = -OCEAN.Depth - 2
+	local z = -OCEAN.Depth * context.depthScale - 2
 	local shade = theme.ridges[#theme.ridges]:Lerp(theme.skyBottom, 0.35)
 	local at = SceneryContext.World(context, x, OCEAN.Horizon, z)
 	SceneryParts.Blob("Isle", Vector3.new(34, 12, SHEET) * scale, shade, CFrame.new(at), folder)
@@ -161,7 +163,7 @@ local function buildBoat(context: SceneryContext.Context, folder: Folder)
 		rig = {},
 		x = rng:NextNumber(0, context.width),
 		y = OCEAN.Horizon - 6,
-		z = -OCEAN.Depth + 1.5,
+		z = -OCEAN.Depth * context.depthScale + 1.5,
 		phase = rng:NextNumber(0, TAU),
 		speed = OCEAN.BoatSpeed * (if rng:NextNumber() < 0.5 then -1 else 1),
 		reach = BOAT_REACH,
@@ -181,7 +183,7 @@ local function buildFloatingIsland(context: SceneryContext.Context, folder: Fold
 		rig = {},
 		x = rng:NextNumber(-SCENERY.Overhang / 2, context.width + SCENERY.Overhang / 2),
 		y = rng:NextNumber(ISLANDS.HeightMin, ISLANDS.HeightMax),
-		z = -rng:NextNumber(ISLANDS.DepthMin, ISLANDS.DepthMax),
+		z = -rng:NextNumber(ISLANDS.DepthMin, ISLANDS.DepthMax) * context.depthScale,
 		phase = rng:NextNumber(0, TAU),
 		speed = 0,
 		reach = ISLAND_REACH * s,
@@ -223,7 +225,7 @@ local function buildTile(
 	local size = Vector2.new((x1 - x0) / source.X * width, (y1 - y0) / source.Y * height)
 	local x = left + (x0 + x1) / 2 / source.X * width
 	local y = top - (y0 + y1) / 2 / source.Y * height
-	local at = CFrame.new(SceneryContext.World(context, x, y, -depth))
+	local at = CFrame.new(SceneryContext.World(context, x, y, -depth * context.depthScale))
 	return SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder)
 end
 
@@ -246,7 +248,8 @@ local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
 	-- Plain sea of the image's own edge colour fills everything the image does not reach.
 	local span = context.width + SCENERY.Overhang * 2
 	local fill = sea.Horizon - sea.Bottom
-	local fillAt = SceneryContext.World(context, context.width / 2, sea.Bottom + fill / 2, -sea.Depth - 1)
+	local fillZ = -sea.Depth * context.depthScale - 1
+	local fillAt = SceneryContext.World(context, context.width / 2, sea.Bottom + fill / 2, fillZ)
 	local color = context.theme.accent
 	local plain = SceneryParts.Part("Sea", Vector3.new(span, fill, SHEET), color, CFrame.new(fillAt), folder)
 	SceneryParts.Gradient(plain, Enum.NormalId.Back, {
@@ -275,7 +278,8 @@ end
 
 local function buildHaze(context: SceneryContext.Context, folder: Folder)
 	local size = SCENERY.Sky.Size
-	local at = CFrame.new(SceneryContext.World(context, context.width / 2, LAYERED.PivotY, -HAZE.Depth))
+	local hazeZ = -HAZE.Depth * context.depthScale
+	local at = CFrame.new(SceneryContext.World(context, context.width / 2, LAYERED.PivotY, hazeZ))
 	local part = SceneryParts.Part("Haze", Vector3.new(size.X, size.Y, 0.2), WHITE, at, folder, { transparency = 1 })
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Back
@@ -400,7 +404,7 @@ local function buildDrifters(context: SceneryContext.Context, folder: Folder, sp
 			part = part,
 			x = rng:NextNumber(-spread, context.width + spread),
 			y = LAYERED.PivotY + (rng:NextNumber(spec.HeightMin, spec.HeightMax) - LAYERED.PivotY) * scale,
-			depth = depth,
+			depth = depth * context.depthScale,
 			speed = rng:NextNumber(spec.SpeedMin, spec.SpeedMax),
 			reach = width / 2,
 			low = -spread,
@@ -492,7 +496,7 @@ function SceneryBackdrop.Step(clock: number, dt: number, drift: number)
 		end
 	end
 	for _, glint in glints do
-		if SceneryView.Sees(glint.x, -OCEAN.Depth, 0) then
+		if SceneryView.Sees(glint.x, oceanZ, 0) then
 			glint.part.Transparency = 0.35 + 0.6 * (0.5 + 0.5 * math.sin(clock * 1.7 + glint.phase))
 		end
 	end

@@ -17,6 +17,9 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 
 local SELF_HIT_PENALTY = 1000
 local PLAN_BUDGET_SECONDS = 0.003
+-- A hinted aim must land a blast this close (studs) to the opponent's middle, so it reads as a hit.
+local COACH_REACH = 5
+local COACH_PASSES = 5
 local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_ROUND = 2
 -- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
@@ -29,10 +32,6 @@ local TRAINING_BOT = {
 	explosionId = ExplosionConfig.Default,
 	classId = "Standard",
 }
-local ROOKIE_BOT = table.clone(TRAINING_BOT)
-ROOKIE_BOT.name = FirstMatchConfig.Bot.Name
-ROOKIE_BOT.displayName = FirstMatchConfig.Bot.Name
-ROOKIE_BOT.level = FirstMatchConfig.Bot.Level
 
 -- ArenaService.Tank; the bot's own tank has `bot = true` and no player.
 type Tank = any
@@ -264,8 +263,9 @@ local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angl
 	return if selfHit then best + SELF_HIT_PENALTY else best
 end
 
--- The best angle and power to land `weapon` on `target`, and how far from it that lands (studs).
-local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (number, number, number)
+-- The best angle and power to land `weapon` on `target`, and how far from it that lands (studs). `passes` refines
+-- further than a bot needs, for the first match's hint.
+local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, passes: number?): (number, number, number)
 	local toward = function(elevation: number): number
 		return if target.x >= tank.x then elevation else 180 - elevation
 	end
@@ -290,7 +290,7 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 			end
 		end
 	end
-	for _ = 1, BotConfig.RefinePasses do
+	for _ = 1, passes or BotConfig.RefinePasses do
 		if bestScore <= BotConfig.GoodEnough then
 			break
 		end
@@ -305,6 +305,32 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 		end
 	end
 	return toward(bestElevation), bestPower, bestScore
+end
+
+-- The first match's aim hint: the whole-number angle and power that land `weaponId` on the player's opponent this
+-- turn, planned like a real shot (every weapon's own flight, wind and ground), or nil when none lands close enough.
+function BotService:CoachAim(player: Player, weaponId: string): (number?, number?)
+	local tank = Loader.ArenaService:TankOf(player)
+	local weapon = WeaponConfig.Weapons[weaponId]
+	if not tank or not tank.alive or not weapon or not tank.unlocked[weaponId] then
+		return nil, nil
+	end
+	local target: Tank? = nil
+	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
+		if other ~= tank and other.alive and not teammates(tank, other) then
+			target = other
+			break
+		end
+	end
+	if not target then
+		return nil, nil
+	end
+	local angle, power = aim(tank, target, weapon, COACH_PASSES)
+	angle, power = math.round(angle), math.round(power)
+	if score(tank, target, weapon, angle, power) > COACH_REACH then
+		return nil, nil
+	end
+	return angle, power
 end
 
 -- A planned miss: the ground `studs` to one side of `target`, so the shot lands near it.
@@ -357,9 +383,13 @@ function BotService:TrainingBot(): { [string]: any }
 	return table.clone(TRAINING_BOT)
 end
 
--- The first match's opponent: the training bot under another name, at a lower level, playing an easier hand.
+-- The first match's opponent: dressed and named like a queue-fill bot (a player-like identity), at a low level,
+-- playing the rookie's easier hand.
 function BotService:RookieBot(): { [string]: any }
-	return table.clone(ROOKIE_BOT)
+	local bot: { [string]: any } = BotIdentity.Make(1, FirstMatchConfig.Bot.Level, TRAINING_BOT.userId)[1] :: any
+	-- It plays the starter arsenal only, so the new player meets nothing they haven't got.
+	bot.weapons = nil
+	return bot
 end
 
 -- A stage bot: the training bot under its spec's name, level, skill and health, dressed like a queue bot of its level
@@ -416,7 +446,7 @@ function BotService:StartFirstMatch(player: Player): boolean
 	if player.Parent == nil then
 		return false
 	end
-	local seats: { any } = { { player = player, team = 0 }, { bot = ROOKIE_BOT, team = 0 } }
+	local seats: { any } = { { player = player, team = 0 }, { bot = self:RookieBot(), team = 0 } }
 	local started = Loader.RoundService:StartMatch(BotConfig.Mode :: any, seats, "First")
 	if started then
 		log:Info("first match for %s", player.Name)

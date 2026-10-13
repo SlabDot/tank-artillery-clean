@@ -287,6 +287,10 @@ local function beginTurn(turns: Turns)
 		seconds = if tank.player then BotConfig.TestRange.TurnSeconds else 0
 	end
 	turns.timer = TimerKit.Start(seconds)
+	-- Every turn starts from the default aim, still facing the side the cannon already points to.
+	tank.angle = if tank.angle > 90 then TankConfig.AngleMax - TankConfig.AngleStart else TankConfig.AngleStart
+	tank.power = TankConfig.PowerStart
+	Loader.ArenaService:SendTank(tank)
 	Loader.ArenaService:SetActive(turns.matchId, tank)
 	fire(turns, TurnState, {
 		userId = tank.userId,

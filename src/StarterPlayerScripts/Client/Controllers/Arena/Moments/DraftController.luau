@@ -147,9 +147,11 @@ type View = {
 	cards: { Card },
 	rays: GuiObject?,
 	reroll: GuiObject?,
+	rerollHolder: GuiObject?,
 	rerollCost: TextLabel?,
 	-- The same reroll for Robux, offered beside the Medal one.
 	rerollRobux: GuiObject?,
+	rerollRobuxHolder: GuiObject?,
 	rerollRobuxCost: TextLabel?,
 	all: GuiObject?,
 	allHolder: GuiObject?,
@@ -166,6 +168,8 @@ type Offer = {
 	canReroll: boolean,
 	allOpen: boolean,
 	endsAt: number,
+	-- The new player's first match: no rerolls offered at all.
+	intro: boolean,
 }
 
 local DraftController = {}
@@ -601,6 +605,12 @@ local function paint()
 	paintCosts(current, v)
 	if v.allHolder then
 		v.allHolder.Visible = current.allOpen
+	end
+	if v.rerollHolder then
+		v.rerollHolder.Visible = not current.intro
+	end
+	if v.rerollRobuxHolder then
+		v.rerollRobuxHolder.Visible = not current.intro
 	end
 	shownSeconds = -1
 	paintTimer()
@@ -1063,8 +1073,10 @@ local function bind(gui: Instance)
 		cards = cards,
 		rays = guiAt(root:FindFirstChild("Background"), "Bk_icon"),
 		reroll = rerollButton,
+		rerollHolder = rerollHolder,
 		rerollCost = textAt(rerollHolder, "cost_text"),
 		rerollRobux = rerollRobuxButton,
+		rerollRobuxHolder = rerollRobuxHolder,
 		rerollRobuxCost = textAt(rerollRobuxHolder, "cost_text"),
 		all = allButton,
 		allHolder = allHolder,
@@ -1097,6 +1109,7 @@ local function parseOffer(data: { [string]: any }): Offer?
 		canReroll = data.canReroll == true,
 		allOpen = data.allOpen == true,
 		endsAt = data.endsAt,
+		intro = data.intro == true,
 	}
 end
 

@@ -42,7 +42,7 @@ local function buildCloud(context: SceneryContext.Context, folder: Folder, shade
 		puffs = {},
 		x = rng:NextNumber(wrapLow, wrapHigh),
 		y = rng:NextNumber(CLOUDS.HeightMin, CLOUDS.HeightMax),
-		z = -rng:NextNumber(CLOUDS.DepthMin, CLOUDS.DepthMax),
+		z = -rng:NextNumber(CLOUDS.DepthMin, CLOUDS.DepthMax) * context.depthScale,
 		speed = rng:NextNumber(CLOUDS.DriftMin, CLOUDS.DriftMax),
 		reach = HALF_WIDEST_PUFF * scale,
 		drawnX = 0,

@@ -8,6 +8,7 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -267,6 +268,26 @@ local function pressButton(name: string, button: string, panel: string, number: 
 	return running and LobbyPanels.Current() == panel
 end
 
+local TAP_INPUTS: { [Enum.UserInputType]: boolean } = {
+	[Enum.UserInputType.MouseButton1] = true,
+	[Enum.UserInputType.Touch] = true,
+}
+
+-- Holds a hint up for `seconds`, or until the player taps (or presses A) to move on at once, or `still` turns false.
+local function holdOrTap(seconds: number, still: (() -> boolean)?)
+	local tapped = false
+	local connection = UserInputService.InputBegan:Connect(function(input: InputObject)
+		if TAP_INPUTS[input.UserInputType] or input.KeyCode == Enum.KeyCode.ButtonA then
+			tapped = true
+		end
+	end)
+	local giveUp = os.clock() + seconds
+	while running and not tapped and os.clock() < giveUp and (still == nil or still()) do
+		task.wait(POLL_SECONDS)
+	end
+	connection:Disconnect()
+end
+
 -- Waits out a crate reveal that is about to take the screen, until it is claimed.
 local function awaitReveal()
 	if waitUntil(UiFocus.IsFocused, REVEAL_WAIT) then
@@ -280,10 +301,7 @@ end
 local function openCrate(step: string, number: number): boolean
 	show(step, nil, number)
 	-- A panel opened over it (the level road, say) takes the screen; the hint steps aside rather than sit on top.
-	local giveUp = os.clock() + FirstMatchConfig.CrateHintSeconds
-	while running and clear() and os.clock() < giveUp do
-		task.wait(POLL_SECONDS)
-	end
+	holdOrTap(FirstMatchConfig.CrateHintSeconds, clear)
 	show(nil)
 	report(step)
 	awaitReveal()
@@ -434,7 +452,7 @@ end
 -- TRAINING COMPLETE!, then the server opens the Training Chest into a jackpot reveal.
 local function complete(number: number): boolean
 	show("Complete", nil, number)
-	task.wait(FirstMatchConfig.CompleteSeconds)
+	holdOrTap(FirstMatchConfig.CompleteSeconds)
 	show(nil)
 	report("Complete")
 	awaitReveal()

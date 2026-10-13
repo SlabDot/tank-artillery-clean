@@ -7,6 +7,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
@@ -41,6 +42,9 @@ local SHELL_LEAD_SECONDS = 0.5
 local SHELL_LEAD_SHARE = 0.5
 local CAMERA_BIND = "ArenaCamera"
 local SCENERY_FOLDER = "ArenaScenery"
+-- Read by the loading screen: on joining a match server it stays up until the arena behind it is drawn.
+local ARENA_DRAWN_ATTRIBUTE = "ArenaDrawn"
+local DRAWN_WAIT_SECONDS = 20
 
 type Flight = { samples: { { number } }, delay: number, seconds: number }
 
@@ -49,6 +53,7 @@ local ArenaController = {}
 local context = ArenaContext
 local player = context.player
 local arsenalReceived = false
+local aimResetTurn: number? = nil
 
 local function bannerText(): (string, number)
 	if context.roundPhase == "Countdown" then
@@ -62,6 +67,10 @@ local function bannerText(): (string, number)
 		return `Starting in {math.ceil(TimerKit.Remaining(current.timer))}`, 0
 	end
 	local shooter = context.tanks[current.userId]
+	-- A tank destroyed on its own turn, or the shot that ended the round, leaves no turn to name.
+	if context.roundPhase == "Ending" or (shooter and not shooter.alive) then
+		return "", 0
+	end
 	local who = if current.userId == context.MyId() then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
 	-- Once the shot is fired the clock stops showing until the next turn, so the shooter's callout never pops again.
 	if context.shotActive or context.turnSpent then
@@ -128,6 +137,7 @@ local function clearArena()
 	-- Before Clear: TankViews.Reset walks the tank list that Clear empties, to drop each tank's FX hooks (and its model).
 	TankViews.Reset()
 	context.Clear()
+	aimResetTurn = nil
 	GroundView.Reset()
 	AimGuide.Reset()
 	ArenaCamera.Reset()
@@ -344,6 +354,12 @@ local function onTurn(data: any)
 	}
 	local mine = context.MyTank()
 	if data.userId == context.MyId() and mine then
+		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
+		if data.pregame ~= true and data.turnNumber ~= aimResetTurn then
+			aimResetTurn = data.turnNumber
+			mine.angle = if mine.angle > 90 then TankConfig.AngleMax - TankConfig.AngleStart else TankConfig.AngleStart
+			mine.power = TankConfig.PowerStart
+		end
 		context.angle, context.power = mine.angle, mine.power
 	end
 end
@@ -406,13 +422,28 @@ function ArenaController:Start()
 			local sceneryLoaded = false
 			task.spawn(function()
 				local scenery = Workspace:WaitForChild(SCENERY_FOLDER, TransitionConfig.MaxLoadSeconds)
+				local arena = context.folder
+				local loading: { Instance } = {}
+				for _, folder in { scenery, arena } do
+					if folder then
+						table.insert(loading, folder)
+					end
+				end
 				pcall(function()
-					ContentProvider:PreloadAsync(if scenery then { scenery } else {})
+					ContentProvider:PreloadAsync(loading)
 				end)
 				sceneryLoaded = true
 			end)
-			doors:UncoverWhenDrawn(function(): boolean
+			local function drawn(): boolean
 				return sceneryLoaded and GroundView.IsDrawn()
+			end
+			doors:UncoverWhenDrawn(drawn)
+			task.spawn(function()
+				local deadline = os.clock() + DRAWN_WAIT_SECONDS
+				while not drawn() and os.clock() < deadline do
+					task.wait(0.1)
+				end
+				player:SetAttribute(ARENA_DRAWN_ATTRIBUTE, true)
 			end)
 		end)
 	end)

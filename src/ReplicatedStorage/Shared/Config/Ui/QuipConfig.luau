@@ -22,7 +22,7 @@ QuipConfig.Bubble = {
 }
 
 QuipConfig.Feed = {
-	HoldSeconds = 3.2,
+	HoldSeconds = 1.8,
 	FadeSeconds = 0.35,
 	MaxVisible = 3,
 }

@@ -46,6 +46,8 @@ local CAMERA_FOV_ATTRIBUTE = "CameraFov"
 local CAMERA_BIND = "WeaponRangeCamera"
 local VIEW_NAME = "WeaponRangeView"
 local HALF_BODY = TankConfig.BodySize.X / 2
+-- The Explosions preview fires this weapon's shot at the dummy, then sets off the explosion in place of its blast.
+local EXPLOSION_WEAPON = WeaponConfig.Default
 local CORNERS: { Vector3 } = {}
 for _, x in { -1, 1 } do
 	for _, y in { -1, 1 } do
@@ -1039,15 +1041,40 @@ local function emoteLoop(id: string, token: number)
 	end
 end
 
+local function explosionTimeline(token: number): Timeline?
+	for _ = 1, RANGE.RequestTries do
+		if cached(EXPLOSION_WEAPON) or loopToken ~= token or not stage then
+			break
+		end
+		RequestWeaponPreview:Fire({ weaponId = EXPLOSION_WEAPON })
+		task.wait(RANGE.RetrySeconds)
+	end
+	return cached(EXPLOSION_WEAPON)
+end
+
+local function landingOf(timeline: Timeline): number?
+	for _, event in timeline.events do
+		if type(event) == "table" and type(event.at) == "number" and event.blast then
+			return event.at
+		end
+	end
+	return nil
+end
+
+-- The shot flies as usual, but where it lands only the previewed explosion goes off and the dummy is destroyed: the
+-- shot's own blast would be a second explosion on top of it.
 local function explosionLoop(token: number)
 	local current = stage
 	if not current then
 		return
 	end
-	if lastTimeline then
-		resetStage(current, lastTimeline)
-	end
 	clearExtras(current)
+	local timeline = explosionTimeline(token)
+	local landing = if timeline and type(timeline.shot) == "table" then landingOf(timeline) else nil
+	if not timeline or not landing or loopToken ~= token or stage ~= current then
+		return
+	end
+	resetStage(current, timeline)
 	current.shooter.angle = RANGE.RestAngle
 	local target = current.target
 	local bounds = { math.huge, -math.huge, math.huge, -math.huge }
@@ -1060,11 +1087,31 @@ local function explosionLoop(token: number)
 	local started = os.clock()
 	preloadWithin(if effect then { effect } else {}, RANGE.PreloadSeconds)
 	task.wait(math.max(RANGE.FitSeconds - (os.clock() - started), 0))
+	local fx = Loader.ProjectileFxController
+	local rest = 0
 	while loopToken == token and stage == current do
-		local fx = Loader.ProjectileFxController
-		fx:UpdateTank(current.fxId, { userId = RANGE.TargetId, x = target.x, y = target.y, alive = true })
-		fx:PlayStyleBurst(current.fxId, RANGE.TargetId, RANGE.ShooterId)
-		task.wait(RANGE.ExplosionHoldSeconds + RANGE.RestSeconds)
+		resetStage(current, timeline)
+		local fxId = current.fxId
+		current.shooter.angle = RANGE.RestAngle
+		task.wait(RANGE.FadeSeconds + rest)
+		rest = RANGE.RestSeconds
+		aim(current.shooter, tonumber(timeline.shot.angle) or TankConfig.AngleStart, RANGE.AimSeconds, token)
+		if loopToken ~= token then
+			return
+		end
+		current.shooter.recoilAt = os.clock()
+		fx:PlayShot(fxId, timeline.shot)
+		task.wait(landing / RANGE.TimeScale)
+		if loopToken ~= token or stage ~= current or current.fxId ~= fxId then
+			return
+		end
+		target.alive = false
+		target.knock = RANGE.KnockMax
+		target.knockAt = os.clock()
+		flash(target)
+		fx:UpdateTank(fxId, { userId = RANGE.TargetId, x = target.x, y = target.y, alive = false })
+		fx:PlayStyleBurst(fxId, RANGE.TargetId, RANGE.ShooterId)
+		task.wait(RANGE.ExplosionHoldSeconds)
 	end
 end
 
@@ -1201,7 +1248,7 @@ function WeaponRangeController:Show(who: string, weaponId: string, frame: GuiObj
 	play(weaponId, fromShowcase)
 end
 
--- Sets off explosion `explosionId`'s style over the dummy on a loop: only the effect, with no shot or blast before it.
+-- Shoots the dummy on a loop and blows it up in explosion `explosionId`'s style.
 function WeaponRangeController:ShowExplosion(who: string, explosionId: string, frame: GuiObject?)
 	if FxArena.explosionFor[RANGE.ShooterId] == explosionId and not showcase and stage then
 		return

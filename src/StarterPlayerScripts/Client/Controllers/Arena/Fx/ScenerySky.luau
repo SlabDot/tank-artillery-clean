@@ -38,7 +38,7 @@ end
 
 local function buildBackdrop(context: SceneryContext.Context, folder: Folder)
 	local theme = context.theme
-	local position = SceneryContext.World(context, context.width / 2, 0, -SKY.Depth)
+	local position = SceneryContext.World(context, context.width / 2, 0, -SKY.Depth * context.depthScale)
 	local part = SceneryParts.Part("Backdrop", SKY.Size, theme.skyMid, CFrame.new(position), folder)
 	SceneryParts.Gradient(part, Enum.NormalId.Back, {
 		ColorSequenceKeypoint.new(0, theme.skyTop),
@@ -85,7 +85,7 @@ local function buildSun(context: SceneryContext.Context)
 	local moon = theme.orb == "moon"
 	local folder = SceneryParts.Folder(if moon then "Moon" else "Sun", context.root)
 	sunX = context.width * rng:NextNumber(0.15, 0.85)
-	sunZ = -SUN.Depth
+	sunZ = -SUN.Depth * context.depthScale
 	local center = SceneryContext.World(context, sunX, SUN.Height + rng:NextNumber(-12, 25), sunZ)
 	SceneryParts.Ball("Disc", SUN.Size, theme.sun, center, folder, { material = NEON })
 
@@ -106,7 +106,7 @@ end
 
 local function buildStars(context: SceneryContext.Context, folder: Folder)
 	local rng = context.rng
-	local z = -SUN.Depth - 4
+	local z = -SUN.Depth * context.depthScale - 4
 	for _ = 1, FxQuality.Count(context.quality, STARS.Count) do
 		local size = rng:NextNumber(0.8, 2.4)
 		local x = rng:NextNumber(-220, context.width + 220)

@@ -18,7 +18,6 @@ FirstMatchConfig.ClaimWaitSeconds = 45
 -- An opponent the new player always beats: it aims MissDistance studs short of them (the server also never lets its
 -- blasts hurt them), and has little health and no armour, so a few hits finish it.
 FirstMatchConfig.Bot = {
-	Name = "Rookie Bot",
 	Level = 1,
 	ThinkSeconds = 3,
 	AngleJitter = 2,
@@ -73,26 +72,25 @@ FirstMatchConfig.ResultSeconds = 1.6
 FirstMatchConfig.AimChange = 3
 
 -- The lobby guide, step by step: claim the level-up crate on the level road, equip its skin, open the victory
--- crate, upgrade the weapon it held, beat the Rookie Bot again with it, open the medal bag, spend it on a crate,
--- then PLAY. FirstMatchService moves a player along it.
+-- crate, upgrade the weapon it held, open the medal bag, spend it on a crate, then PLAY. There is no second tutorial
+-- match: the player stays in the lobby collecting their rewards, then goes to play on their own. FirstMatchService
+-- moves a player along it.
 FirstMatchConfig.LobbyFlow = {
 	"Crate",
 	"Tanks",
 	"WeaponCrate",
 	"Weapons",
-	"Rematch",
 	"Complete",
 	"BuyCrate",
 	"Play",
 	"Invite",
 }
 -- Invite is no numbered step: it waits until the player is back from their first real match (this many matches
--- played in all, the two against the Rookie Bot included).
-FirstMatchConfig.InviteAfterMatches = 3
+-- played in all, the tutorial match included).
+FirstMatchConfig.InviteAfterMatches = 2
 -- The crates the guide opens, and what they hold (CrateConfig.Items). The first win pays the victory crate, whose
--- weapon is topped up to its first upgrade so the guide can show upgrading it, and the rematch teaches firing it;
--- winning the rematch pays the medal bag (the Training Chest), revealed at a fixed tier so it lands as a jackpot.
--- CrateWeapon flies like a shell, so the aim ring can show a shot that hits.
+-- weapon is topped up to its first upgrade so the guide can show upgrading it; TRAINING DONE! then pays the medal bag
+-- (the Training Chest), revealed at a fixed tier so it lands as a jackpot.
 FirstMatchConfig.LevelCrate = "LevelUpCrate"
 FirstMatchConfig.VictoryCrate = "VictoryCrate"
 FirstMatchConfig.MedalBag = "MedalBag"
@@ -100,9 +98,9 @@ FirstMatchConfig.CrateSkin = "Scrapyard"
 FirstMatchConfig.CrateWeapon = "PopcornParty"
 -- The crate the guide has them buy with the medal bag (its 1-crate Medal pack).
 FirstMatchConfig.BuyCrate = "FreeSkin"
--- How long a crate hint is up before the crate opens.
+-- How long a crate hint is up before the crate opens by itself; a tap opens it at once.
 FirstMatchConfig.CrateHintSeconds = 1.6
--- How long TRAINING COMPLETE! is up before its chest opens.
+-- How long TRAINING DONE! is up before its chest opens by itself; a tap opens it at once.
 FirstMatchConfig.CompleteSeconds = 2.4
 -- Guide crates that always reveal at this tier (RewardRevealController), whatever their odds say.
 FirstMatchConfig.RevealTiers = { MedalBag = "Legendary" } :: { [string]: string }
@@ -114,7 +112,7 @@ FirstMatchConfig.ForceLobbyGuide = false
 -- Otherwise it runs for a player back from their first match, only while they have played at most this many matches.
 FirstMatchConfig.LobbyGuideMaxMatches = 4
 -- The lobby guide waits this long after the lobby is clear (no reveal, no panel) before its first step.
-FirstMatchConfig.LobbyGuideDelay = 1.5
+FirstMatchConfig.LobbyGuideDelay = 0.5
 
 FirstMatchConfig.LobbyHints = {
 	Crate = { title = "LEVEL UP!", keys = "Click your level", touch = "Tap your level", pad = "Press A on your level" },
@@ -125,7 +123,12 @@ FirstMatchConfig.LobbyHints = {
 	WeaponCrate = { title = "VICTORY!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
 	Weapons = { title = "NEW WEAPON!", keys = "Click WEAPONS", touch = "Tap WEAPONS", pad = "Press A on WEAPONS" },
 	Upgrade = { title = "UPGRADE IT!", keys = "Click UPGRADE", touch = "Tap UPGRADE", pad = "Press A on UPGRADE" },
-	Complete = { title = "TRAINING DONE!", keys = "Here's your prize" },
+	Complete = {
+		title = "TRAINING DONE!",
+		keys = "Click to open your prize",
+		touch = "Tap to open your prize",
+		pad = "Press A to open your prize",
+	},
 	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
 	Buy = { title = "GET A SKIN!", keys = "Click 150", touch = "Tap 150", pad = "Press A on 150" },
 	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
@@ -135,7 +138,7 @@ FirstMatchConfig.LobbyHints = {
 } :: { [string]: Hint }
 
 FirstMatchConfig.Hints = {
-	Goal = { title = "BEAT THE BOT!", keys = "Last tank standing wins" },
+	Goal = { title = "BEAT YOUR RIVAL!", keys = "Last tank standing wins" },
 	Rematch = { title = "NEW WEAPON!", keys = "Popcorn Party: 5 shots at once" },
 	Move = {
 		title = "DRIVE UP THE HILL!",
@@ -156,9 +159,9 @@ FirstMatchConfig.Hints = {
 	Miss = { title = "SO CLOSE!", keys = "Wind changes every turn" },
 	YourTurn = {
 		title = "YOUR TURN",
-		keys = "Aim at the ring, then Space",
-		touch = "{power} · {angle}°, then FIRE",
-		pad = "Aim at the ring, then A",
+		keys = "Aim, mind the wind, then Space",
+		touch = "Aim, mind the wind, then FIRE",
+		pad = "Aim, mind the wind, then A",
 	},
 } :: { [string]: Hint }
 

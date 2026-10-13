@@ -1,25 +1,32 @@
 --!strict
--- An aim that lands on the opponent this turn, found by flying the same shot the server will (wind and ground
--- included), and whether the player's own aim lands there yet. The first match shows it as a ring to drag to.
+-- An aim that lands on the opponent this turn, and whether the player's own aim matches it yet. The server plans it
+-- like a real shot (BotService:CoachAim), so every weapon's own flight counts; the first match shows it as a ring.
 
-local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
-local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
-local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local AimGuide = require("./AimGuide")
 local ArenaContext = require("./ArenaContext")
 
--- Tried in order, as degrees above the ground toward the opponent: a comfortable lob first.
-local LEANS = { 50, 45, 55, 40, 60, 35, 65, 30, 70 }
-local POWER_STEP = 2
--- A search flies hundreds of shots, so it waits until the tank has stopped: while it rolls the last answer stands.
+local AimHint = Packet("AimHint")
+
+-- A search flies dozens of shots on the server, so it waits until the tank has stopped: while it rolls the last
+-- answer stands.
 local SETTLE_STUDS = 0.25
+-- An unanswered ask (dropped by the rate limit) is asked again after this long.
+local ASK_AGAIN_SECONDS = 1
+-- How close the player's aim must be to the hinted one to count as on target.
+local ANGLE_SLACK = 1
+local POWER_SLACK = 1
 
 export type Aim = { angle: number, power: number }
 
 local AimCoach = {}
 
-local cachedKey: string? = nil
-local cachedAim: Aim? = nil
+local listening = false
+local answeredKey: string? = nil
+local answeredAim: Aim? = nil
+local askedKey: string? = nil
+local askedAt = 0
 
 local function opponent(): ArenaContext.TankView?
 	local mine = ArenaContext.MyTank()
@@ -31,85 +38,68 @@ local function opponent(): ArenaContext.TankView?
 	return nil
 end
 
-local function targets(): { Ballistics.Target }
-	local list = {}
-	for _, tank in ArenaContext.tankOrder do
-		if tank.alive then
-			table.insert(list, { id = tank.userId, x = tank.x, y = tank.y })
-		end
+local function listen()
+	if listening then
+		return
 	end
-	return list
-end
-
-local function lands(mine: ArenaContext.TankView, enemy: ArenaContext.TankView, weaponId: string, angle: number, power: number): boolean
-	local weapon = WeaponConfig.Weapons[weaponId]
-	local turn = ArenaContext.turn
-	local shot = Ballistics.Simulate(
-		ArenaContext.heights,
-		mine.x,
-		mine.y + TankConfig.BodySize.Y,
-		angle,
-		power,
-		if weapon then weapon.speedMul else 1,
-		if turn then turn.wind else 0,
-		targets(),
-		mine.userId
-	)
-	return shot.hitId == enemy.userId
-end
-
--- The middle of the band of powers that hit at `angle`, so a slightly-off drag still lands.
-local function powerFor(mine: ArenaContext.TankView, enemy: ArenaContext.TankView, weaponId: string, angle: number): number?
-	for power = TankConfig.PowerMin, TankConfig.PowerMax, POWER_STEP do
-		if lands(mine, enemy, weaponId, angle, power) then
-			local low, high = power, power
-			while low > TankConfig.PowerMin and lands(mine, enemy, weaponId, angle, low - 1) do
-				low -= 1
-			end
-			while high < TankConfig.PowerMax and lands(mine, enemy, weaponId, angle, high + 1) do
-				high += 1
-			end
-			return math.floor((low + high) / 2 + 0.5)
+	listening = true
+	AimHint.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or data.key ~= askedKey then
+			return
 		end
-	end
-	return nil
+		answeredKey = askedKey
+		answeredAim = if type(data.angle) == "number" and type(data.power) == "number"
+			then { angle = data.angle, power = data.power }
+			else nil
+	end)
 end
 
--- An aim that hits the opponent with `weaponId` this turn, or nil when none does (a hill in the way).
-function AimCoach.Solve(weaponId: string): Aim?
+local function keyFor(weaponId: string): string?
 	local mine, enemy, turn = ArenaContext.MyTank(), opponent(), ArenaContext.turn
 	if not mine or not enemy or not turn then
 		return nil
 	end
-	local key = `{math.floor(mine.x * 2)}|{math.floor(enemy.x * 2)}|{turn.wind}|{weaponId}|{ArenaContext.shotId}`
-	if key == cachedKey then
-		return cachedAim
+	return `{math.floor(mine.x * 2)}|{math.floor(enemy.x * 2)}|{turn.wind}|{weaponId}|{ArenaContext.shotId}`
+end
+
+-- An aim that hits the opponent with `weaponId` this turn, or nil when none does (a hill in the way) or the answer
+-- is still on its way (see Known).
+function AimCoach.Solve(weaponId: string): Aim?
+	listen()
+	local mine = ArenaContext.MyTank()
+	local key = keyFor(weaponId)
+	if not mine or not key then
+		return nil
+	end
+	if key == answeredKey then
+		return answeredAim
 	end
 	local driving = ArenaContext.held.move ~= 0 and not ArenaContext.moveLock
 	local rolling = driving or math.abs(mine.displayX - mine.x) > SETTLE_STUDS
-	if rolling and cachedKey ~= nil then
-		return cachedAim
+	if rolling and answeredKey ~= nil then
+		return answeredAim
 	end
-	cachedKey, cachedAim = key, nil
-	local right = enemy.x >= mine.x
-	for _, lean in LEANS do
-		local angle = if right then lean else 180 - lean
-		local power = powerFor(mine, enemy, weaponId, angle)
-		if power then
-			cachedAim = { angle = angle, power = power }
-			break
-		end
+	if key ~= askedKey or os.clock() - askedAt >= ASK_AGAIN_SECONDS then
+		askedKey, askedAt = key, os.clock()
+		AimHint:Fire({ weaponId = weaponId, key = key })
 	end
-	return cachedAim
+	return nil
 end
 
--- True when the player's current aim, with the weapon they hold, would hit the opponent.
+-- Whether the server has answered for the current aim at least once, so a nil Solve means "no aim hits".
+function AimCoach.Known(weaponId: string): boolean
+	local key = keyFor(weaponId)
+	return key ~= nil and key == answeredKey
+end
+
+-- True when the player's current aim matches the hinted one for the weapon they hold.
 function AimCoach.OnTarget(): boolean
-	local mine, enemy = ArenaContext.MyTank(), opponent()
-	if not mine or not enemy or not ArenaContext.turn then
+	local aim = AimCoach.Solve(ArenaContext.weaponId)
+	if not aim then
 		return false
 	end
-	return lands(mine, enemy, ArenaContext.weaponId, ArenaContext.angle, ArenaContext.power)
+	return math.abs(ArenaContext.angle - aim.angle) <= ANGLE_SLACK
+		and math.abs(ArenaContext.power - aim.power) <= POWER_SLACK
 end
 
 -- Where on screen the aim's own point sits for `aim`; a drag moves it there.
@@ -124,7 +114,7 @@ function AimCoach.OpponentHealth(): number?
 end
 
 function AimCoach.Reset()
-	cachedKey, cachedAim = nil, nil
+	answeredKey, answeredAim, askedKey = nil, nil, nil
 end
 
 return AimCoach

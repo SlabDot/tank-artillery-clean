@@ -8,11 +8,10 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
 local FxCamera = require("../Fx/FxCamera")
+local SceneryContext = require("../Fx/SceneryContext")
 
 local CAMERA = SceneryConfig.Fx.Camera
-local CAMERA_FOV = 20
 local CAMERA_MIN_WIDTH = 80
-local CAMERA_MAX_HEIGHT = 400
 local CAMERA_FLOOR_SCREEN = 0.22
 local CAMERA_FLOOR_GAP = 0.03
 local CAMERA_FLOOR_MAX = 0.35
@@ -113,7 +112,7 @@ end
 -- raises the height cap with it, so the widest view still shows the whole map.
 local function maxViewWidth(aspect: number): number
 	local widthShare = arenaWidth() / (ArenaConfig.Columns * ArenaConfig.ColumnWidth)
-	return math.min(shownWidth(), CAMERA_MAX_HEIGHT * math.max(1, widthShare) * aspect)
+	return math.min(shownWidth(), CAMERA.MaxViewHeight * math.max(1, widthShare) * aspect)
 end
 
 local function clampViewWidth(width: number, aspect: number): number
@@ -198,10 +197,12 @@ function ArenaCamera.Update(dt: number)
 	if camera.CameraType ~= Enum.CameraType.Scriptable then
 		camera.CameraType = Enum.CameraType.Scriptable
 	end
-	if camera.FieldOfView ~= CAMERA_FOV then
-		camera.FieldOfView = CAMERA_FOV
-	end
 	local stageCamera = ArenaContext.stageCamera
+	-- The victory stage's shots are authored for the art lens.
+	local fov = if stageCamera then CAMERA.ArtFov else SceneryContext.Lens(arenaWidth())
+	if math.abs(camera.FieldOfView - fov) > 1e-3 then
+		camera.FieldOfView = fov
+	end
 	if stageCamera then
 		camera.CFrame = stageCamera
 		return
@@ -264,7 +265,7 @@ function ArenaCamera.Update(dt: number)
 	cameraFocus = clamped
 	focus = clamped
 
-	local distance = halfHeight / math.tan(math.rad(CAMERA_FOV / 2))
+	local distance = halfHeight / math.tan(math.rad(fov / 2))
 	local center = ArenaContext.WorldPosition(focus.X, focus.Y)
 	camera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, distance), center)
 end

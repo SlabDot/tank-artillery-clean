@@ -54,7 +54,7 @@ local RETURN_DELAY = 1.2
 -- the prize being filled and one pip per prize filled. A filled hero gets CLAIM! on it (breathing), or SKIP and a
 -- recharge clock while the recharge locks it. Gains animate: the gold fill rises, the count ticks up, a new pip pops;
 -- a new set deals in; the recharge starts with a jolt and ends with every card bouncing free. Back from a match on
--- another server, the drop shows where it stood and the match's Medals fly in, part to the counter, part into it.
+-- another server, the drop shows where it stood and the match's Medals fly into it.
 local SupplyDropController = {}
 
 type Prize = {
@@ -352,7 +352,7 @@ local function total(earned: number, points: number): number
 end
 
 -- Back from a match on another server: show the drop where it stood, then the match's Medals burst from the middle
--- of the screen, part into the Medal counter and part into the drop, which then fills up to now.
+-- of the screen into the drop, which then fills up to now (LobbyHudController flies the counter's share).
 local function replayGain()
 	local bound = card
 	local player = Players.LocalPlayer
@@ -374,7 +374,6 @@ local function replayGain()
 	task.wait(RETURN_DELAY)
 	local camera = Workspace.CurrentCamera
 	local centre = if camera then camera.ViewportSize / 2 else Vector2.new(400, 300)
-	RewardFly.Medals(centre, gained)
 	RewardFly.Coins(centre, gained, bound.hero.root, function()
 		replaying = false
 		lastEarned = from.earned

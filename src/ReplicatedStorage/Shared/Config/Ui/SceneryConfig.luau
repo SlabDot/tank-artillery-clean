@@ -913,7 +913,7 @@ SceneryConfig.VectorGrounds = {
 SceneryConfig.Quality = {
 	LowQualityLevel = 4,
 	LowCountScale = 0.5,
-	TouchCountScale = 0.75,
+	TouchCountScale = 0.6,
 	CullMargin = 1.25,
 }
 
@@ -1503,6 +1503,14 @@ SceneryConfig.Fx = {
 		StartTransparency = 0.35,
 	},
 	Camera = {
+		-- Roblox stops drawing far parts on low graphics levels (about 500 studs at level 1), so the match camera
+		-- uses a wide lens and sits close. Fov is the narrowest lens; a map whose widest view (MaxViewHeight studs
+		-- tall, more on a wider map) would put the camera past MaxEyeDistance gets a wider one. The backdrop's
+		-- depths are authored for an ArtFov lens and pulled in to match, so the picture stays the same.
+		Fov = 60,
+		ArtFov = 20,
+		MaxEyeDistance = 480,
+		MaxViewHeight = 400,
 		ShakePerRadius = 0.5,
 		ShakeSeconds = 0.6,
 		ShakeMax = 10,
@@ -1668,7 +1676,7 @@ SceneryConfig.Fx = {
 		Lists = {
 			Small = { "BONK!", "TINK!", "POW!", "OOF", "BOP!" },
 			Big = { "KABOOM!", "WHAM!", "KRAKOOM!", "SMASH!", "BLAMMO!" },
-			Kill = { "KO!", "TOAST!", "BYE BYE!", "SCRAP METAL!", "FLATTENED!", "SO LONG!" },
+			Kill = { "TOAST!", "BYE BYE!", "SCRAP METAL!", "FLATTENED!", "SO LONG!" },
 			Direct = { "BULLSEYE!", "DIRECT HIT!", "RIGHT IN THE HATCH!", "YOINK!" },
 			Close = { "CLOSE!", "WHEW!", "SO CLOSE!", "NOT TODAY!", "EEP!" },
 			Self = { "OOPS!", "MY BAD", "OOF", "WRONG WAY!" },

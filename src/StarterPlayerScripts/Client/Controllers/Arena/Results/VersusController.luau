@@ -83,6 +83,7 @@ local TANK_BACK_ROW = -0.06
 local TANK_FRONT_ROW = 0.04
 -- The side's leader (the player, on their own side) stands this much bigger than the rest of a crowd.
 local LEADER_SCALE = 1.15
+local FRONT_LAYER = 4
 -- On the fighter bars a crowd stands in a row across this share of the band, leader nearest its cards.
 local BAR_SPREAD = 0.26
 -- The tanks are the arena's own rig: each drives on, raises its cannon to aim across, and on firing the barrel
@@ -339,7 +340,10 @@ local function slot(side: Side, index: number, count: number, bars: boolean): (U
 	if index == 1 then
 		scale *= LEADER_SCALE
 	end
-	local zIndex = side.view.ZIndex + (if back then 0 else 2) + (if index == 1 then 1 else 0)
+	-- Overlapping ViewportFrames on the same ZIndex flicker as they swap draw order, so every tank gets its own layer:
+	-- the back row under the front row, nearer the leader on top within a row.
+	local rank = index // 2
+	local zIndex = side.view.ZIndex + (if back then 1 - rank else FRONT_LAYER - rank)
 	return UDim2.fromScale(x, y), UDim2.fromScale(size.X.Scale * scale, size.Y.Scale * scale), zIndex
 end
 

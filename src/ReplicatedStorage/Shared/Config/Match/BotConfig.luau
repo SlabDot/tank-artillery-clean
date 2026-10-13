@@ -57,10 +57,10 @@ export type Style = { id: string, weight: number, aim: number, special: number, 
 -- `target` who it goes after (Nearest, Weakest, Leader = the healthiest, Random) and `drive` its chance to drive
 -- before a shot.
 BotConfig.Styles = {
-	{ id = "Sniper", weight = 1, aim = 0.7, special = 0.25, target = "Nearest", drive = 0.1 },
-	{ id = "Bruiser", weight = 1, aim = 1, special = 0.75, target = "Weakest", drive = 0.2 },
-	{ id = "Scrapper", weight = 1, aim = 1, special = 0.45, target = "Leader", drive = 0.6 },
-	{ id = "Wildcard", weight = 1, aim = 1.4, special = 0.5, target = "Random", drive = 0.35 },
+	{ id = "Sniper", weight = 1, aim = 0.7, special = 0.25, target = "Nearest", drive = 0.4 },
+	{ id = "Bruiser", weight = 1, aim = 1, special = 0.75, target = "Weakest", drive = 0.55 },
+	{ id = "Scrapper", weight = 1, aim = 1, special = 0.45, target = "Leader", drive = 0.85 },
+	{ id = "Wildcard", weight = 1, aim = 1.4, special = 0.5, target = "Random", drive = 0.7 },
 } :: { Style }
 
 -- A miss is planned, not a wobble: the bot aims at the ground up to MissStuds to one side of its target (scaled by
@@ -85,6 +85,6 @@ BotConfig.MaxShareOnOne = 0.5
 
 -- A drive before the shot lasts between MinSeconds and MaxSeconds, then the bot settles before aiming. A target no aim
 -- can land within BlockedStuds of (a hill in the way) makes it drive toward the target and aim again.
-BotConfig.Drive = { MinSeconds = 0.6, MaxSeconds = 1.6, SettleSeconds = 0.35, BlockedStuds = 30 }
+BotConfig.Drive = { MinSeconds = 1, MaxSeconds = 2.4, SettleSeconds = 0.35, BlockedStuds = 30 }
 
 return BotConfig

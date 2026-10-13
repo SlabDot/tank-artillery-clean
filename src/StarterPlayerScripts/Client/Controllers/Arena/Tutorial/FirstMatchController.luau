@@ -1,8 +1,9 @@
 --!strict
--- The first match's hints. Round 1 teaches aiming: a gold ring marks an aim that hits the Rookie Bot this turn
--- (wind included), the player drags to it and fires. Round 2 (the rematch the lobby guide sends them to) first has
--- them pick the weapon they just won. After the lesson every turn keeps the ring, and each shot gets a HIT! or a
--- SO CLOSE!. The battlefield is only dimmed for the HUD buttons, never while aiming.
+-- The first match's hints. Round 1 teaches aiming: a gold ring marks an aim that hits the opponent this turn (the
+-- server plans it with the weapon held, wind included), the player drags to it and fires. Round 2 (the rematch the
+-- lobby guide sends them to) first has them pick the weapon they just won. After the lesson the ring goes and the
+-- player aims on their own; each shot still gets a HIT! or a SO CLOSE!. The battlefield is only dimmed for the HUD
+-- buttons, never while aiming.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -50,7 +51,7 @@ local FIRE_BUTTON = "fire_plate/fire_button"
 local ANGLE_UP, ANGLE_DOWN = "angle_panel/left_button", "angle_panel/right_button"
 local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_button"
 -- Touch steps that point at a dial arrow rather than drag.
-local ARROW_STEPS: { [string]: boolean } = { Aim = true, YourTurn = true }
+local ARROW_STEPS: { [string]: boolean } = { Aim = true }
 local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
 local DIMMED: { [string]: boolean } = { Move = true, Pick = true, Fire = true }
@@ -272,7 +273,7 @@ local function targetOf(name: string?): GuiObject?
 		return hudButton(FIRE_BUTTON)
 	elseif name and ARROW_STEPS[name] and InputMode.IsTouch() then
 		-- Once the readout matches, the coaching moves on to FIRE.
-		return arrowTarget() or (if name == "YourTurn" and solution() then hudButton(FIRE_BUTTON) else nil)
+		return arrowTarget()
 	end
 	return nil
 end
@@ -472,7 +473,9 @@ local function lessonStep(name: string)
 		end
 	elseif name == "Aim" then
 		show(name)
-		if solution() == nil then
+		if not AimCoach.Known(ArenaContext.weaponId) then
+			return
+		elseif solution() == nil then
 			-- No aim hits this turn (a hill in the way): any aim counts, as long as they try it.
 			local from = aimFrom or { angle = ArenaContext.angle, power = ArenaContext.power }
 			aimFrom = from
@@ -511,7 +514,7 @@ local function update()
 	lastTick = now
 	watchShot(ArenaContext.waitingForShot or ArenaContext.shotActive)
 	checkOnTarget()
-	local aiming = ArenaContext.CanAim() and (coaching or name == "Aim" or name == "Fire")
+	local aiming = ArenaContext.CanAim() and not coaching and (name == "Aim" or name == "Fire")
 	-- On a touch screen the arrows teach aiming: their readout and the hint carry the numbers, so the drag ring
 	-- stays away. Any aim that comes near the one that hits locks onto it (ArenaInput).
 	local touch = InputMode.IsTouch()

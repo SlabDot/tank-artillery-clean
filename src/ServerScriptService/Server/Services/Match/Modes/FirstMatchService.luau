@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
@@ -19,8 +20,12 @@ local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLeve
 
 local StarterClaimed = Packet("StarterClaimed")
 local TutorialStep = Packet("TutorialStep")
+local AimHint = Packet("AimHint")
 
 local CLAIM_POLL_SECONDS = 0.25
+-- The client asks again only when its tank, the wind or the weapon changed; the key just matches answers to asks.
+local AIM_HINT_GAP = 0.3
+local AIM_HINT_KEY_MAX = 80
 -- The lobby guide step (one of FirstMatchConfig.LobbyFlow) a player back from their first match is on.
 local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
 -- 1 in a player's first match against the Rookie Bot, 2 in the rematch the lobby guide sends them to.
@@ -30,15 +35,13 @@ local REMATCH_TRIES = 3
 local REMATCH_CHECK_SECONDS = 30
 local HINT_STEPS: { [string]: number } = {
 	Aim = Funnel.HintAim,
-	Weapon = Funnel.HintWeapon,
 }
--- The funnel step that finishes each guide step. Rematch finishes by winning it, Play by joining a queue.
+-- The funnel step that finishes each guide step. Play finishes by joining a queue.
 local GUIDE_STEPS: { [string]: number } = {
 	Crate = Funnel.GuideCrate,
 	Tanks = Funnel.GuideTanks,
 	WeaponCrate = Funnel.GuideWeaponCrate,
 	Weapons = Funnel.GuideWeapons,
-	Rematch = Funnel.RematchWon,
 	Complete = Funnel.TrainingComplete,
 	BuyCrate = Funnel.GuideBuyCrate,
 	Play = Funnel.QueueEntered,
@@ -378,7 +381,6 @@ end
 
 -- A win in the rematch moves the lobby guide on to TRAINING COMPLETE!, once they are back in the lobby.
 local function onRematchWon(player: Player, matchId: number)
-	funnel(player, Funnel.RematchWon)
 	whenClosed(matchId, function()
 		if player.Parent and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == "Rematch" then
 			advanceGuide(player)
@@ -386,10 +388,15 @@ local function onRematchWon(player: Player, matchId: number)
 	end)
 end
 
--- After a real match the guide may have its invite step waiting.
-local function onRealRoundEnded(matchId: number)
+-- After a real match the funnel counts it as their first one finished (unless the match was abandoned), and the
+-- guide may have its invite step waiting.
+local function onRealRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome)
 	for _, player in Loader.RoundService:GetPlayers(matchId) do
 		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		if reached >= Funnel.QueueEntered and reached < Funnel.RealMatchFinished and outcome ~= "Abandoned" then
+			funnel(player, Funnel.RealMatchFinished)
+			reached = Funnel.RealMatchFinished
+		end
 		if reached >= Funnel.QueueEntered and reached < Funnel.Final then
 			whenClosed(matchId, function()
 				-- Someone who left the results early may already be in their next match: that one's end refreshes it.
@@ -403,7 +410,7 @@ end
 
 local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, winner: Player?)
 	if Loader.RoundService:PracticeKind(matchId) ~= "First" then
-		onRealRoundEnded(matchId)
+		onRealRoundEnded(matchId, outcome)
 		return
 	end
 	for _, player in Loader.RoundService:GetPlayers(matchId) do
@@ -488,6 +495,16 @@ function FirstMatchService:Start()
 			end
 		end
 	end)
+	PacketGuard.connect(AimHint, "AimHint", AIM_HINT_GAP, function(player: Player, data: any)
+		local weaponId = if type(data) == "table" then data.weaponId else nil
+		local key = if type(data) == "table" then data.key else nil
+		if type(weaponId) ~= "string" or type(key) ~= "string" or #key > AIM_HINT_KEY_MAX or not inFirstMatch(player) then
+			return
+		end
+		local BotService: any = Loader.BotService
+		local angle, power = BotService:CoachAim(player, weaponId)
+		AimHint:FireClient(player, { key = key, angle = angle, power = power })
+	end)
 	GameEvents.RoundStarted:Connect(function(matchId: number, players: { Player })
 		if Loader.RoundService:PracticeKind(matchId) ~= "First" then
 			return
@@ -495,7 +512,9 @@ function FirstMatchService:Start()
 		for _, player in players do
 			local rematchRound = FirstMatchService:IsRematch(player)
 			player:SetAttribute(ROUND_ATTRIBUTE, if rematchRound then 2 else 1)
-			funnel(player, if rematchRound then Funnel.RematchStarted else Funnel.MatchStarted)
+			if not rematchRound then
+				funnel(player, Funnel.MatchStarted)
+			end
 		end
 	end)
 	GameEvents.ShotFired:Connect(function(player: Player)

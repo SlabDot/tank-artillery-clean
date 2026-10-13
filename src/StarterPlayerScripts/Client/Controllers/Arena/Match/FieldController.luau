@@ -8,6 +8,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local ArenaContext = require("../View/ArenaContext")
 
 local FieldState = Packet("FieldState")
@@ -35,6 +36,8 @@ local END_ATTACHMENT = "ENd"
 local PULL_DISTANCE = 400
 local RESCALE_STEP = 0.02
 local PULL_BIND = "FieldFxPull"
+local LABEL_TEMPLATE = "FieldLabel"
+local LABEL_OUTLINE_DARKEN = 0.55
 
 type Emitter = { emitter: ParticleEmitter, size: NumberSequence, speed: NumberRange, acceleration: Vector3 }
 type Effect = {
@@ -42,9 +45,11 @@ type Effect = {
 	rest: Vector3,
 	emitters: { Emitter },
 	shown: number,
+	label: BillboardGui?,
+	lift: number,
 	dropStart: number?,
 }
-type View = { kind: string, folder: Folder, effects: { Effect } }
+type View = { kind: string, folder: Folder, effects: { Effect }, labels: { BillboardGui } }
 
 local FieldController = {}
 
@@ -124,6 +129,9 @@ local function rescale(effect: Effect, shown: number)
 		emitter.Speed = NumberRange.new(entry.speed.Min * shown, entry.speed.Max * shown)
 		emitter.Acceleration = entry.acceleration * shown
 	end
+	if effect.label then
+		effect.label.StudsOffsetWorldSpace = Vector3.new(0, effect.lift * shown, 0)
+	end
 end
 
 local function dropLift(effect: Effect, now: number): number
@@ -195,13 +203,47 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 			emitter.Enabled = not isOneShot(emitter)
 		end
 	end
-	local placed: Effect = { part = effect, rest = rest, emitters = emitters, shown = 1 }
+	local placed: Effect = { part = effect, rest = rest, emitters = emitters, shown = 1, lift = 0 }
 	rescale(placed, 1)
 	effect.Parent = view.folder
 	burst(effect, START_ATTACHMENT)
 	table.insert(view.effects, placed)
 	table.insert(pulled, placed)
 	return placed
+end
+
+-- The object's short name floating `lift` studs over the middle of `anchor`.
+local function addLabel(view: View, anchor: BasePart, spec: FieldConfig.Spec, lift: number): BillboardGui?
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local source = assets and assets:FindFirstChild(LABEL_TEMPLATE)
+	if not source or not source:IsA("BillboardGui") then
+		log:WarnOnce(LABEL_TEMPLATE, "Assets.%s (BillboardGui) is missing: field objects have no names", LABEL_TEMPLATE)
+		return nil
+	end
+	local label = source:Clone()
+	local fit = ScreenFit.Scale()
+	label.Size = UDim2.fromOffset(source.Size.X.Offset * fit, source.Size.Y.Offset * fit)
+	label.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
+	local text = label:FindFirstChild("name_text")
+	if text and text:IsA("TextLabel") then
+		text.Text = spec.short
+		local outline = text:FindFirstChildOfClass("UIStroke")
+		if outline then
+			outline.Color = spec.color:Lerp(Color3.new(0, 0, 0), LABEL_OUTLINE_DARKEN)
+		end
+	end
+	label.Adornee = anchor
+	label.Parent = anchor
+	table.insert(view.labels, label)
+	return label
+end
+
+local function labelEffect(view: View, effect: Effect?, spec: FieldConfig.Spec, radius: number)
+	if not effect then
+		return
+	end
+	effect.lift = radius * FieldConfig.DrawScale + FieldConfig.LabelGap
+	effect.label = addLabel(view, effect.part, spec, effect.lift * effect.shown)
 end
 
 -- The authored effect for this kind, or false when it has none and is drawn as before.
@@ -211,9 +253,10 @@ local function drawAuthored(view: View, object: { [string]: any }, spec: FieldCo
 	if not main then
 		return false
 	end
+	labelEffect(view, main, spec, radius)
 	if object.kind == "WarpGates" and type(object.x2) == "number" and type(object.y2) == "number" then
 		local exitName = if template(object.kind .. EXIT_SUFFIX) then object.kind .. EXIT_SUFFIX else object.kind
-		placeEffect(view, exitName, object.x2, object.y2, radius)
+		labelEffect(view, placeEffect(view, exitName, object.x2, object.y2, radius), spec, radius)
 	end
 	return true
 end
@@ -226,17 +269,19 @@ local function drawPlain(view: View, object: { [string]: any }, spec: FieldConfi
 		box.Material = Enum.Material.ForceField
 		box.Transparency = TUNNEL_TRANSPARENCY
 		box.Position = ArenaContext.WorldPosition(object.x, object.y)
+		addLabel(view, box, spec, (spec.halfHeight or 0) + FieldConfig.LabelGap)
 		return
 	end
 	local radius = spec.radius or 1
+	local lift = radius + FieldConfig.LabelGap
 	if object.kind == "GravityOrb" then
-		ball(folder, object.x, object.y, radius, spec.color, AURA_TRANSPARENCY)
+		addLabel(view, ball(folder, object.x, object.y, radius, spec.color, AURA_TRANSPARENCY), spec, lift)
 		ball(folder, object.x, object.y, (spec.core or 1) * 1.5, Color3.new(0.05, 0, 0.1), 0)
 		return
 	end
-	ball(folder, object.x, object.y, radius, spec.color, SHELL_TRANSPARENCY)
+	addLabel(view, ball(folder, object.x, object.y, radius, spec.color, SHELL_TRANSPARENCY), spec, lift)
 	if object.kind == "WarpGates" and type(object.x2) == "number" and type(object.y2) == "number" then
-		ball(folder, object.x2, object.y2, radius, spec.color, SHELL_TRANSPARENCY)
+		addLabel(view, ball(folder, object.x2, object.y2, radius, spec.color, SHELL_TRANSPARENCY), spec, lift)
 	end
 end
 
@@ -257,6 +302,7 @@ local function create(parent: Folder, object: { [string]: any }): View?
 		kind = object.kind,
 		folder = ArenaContext.MakeFolder(object.kind, parent),
 		effects = {},
+		labels = {},
 	}
 	if drawAuthored(view, object, spec) then
 		if FieldConfig.DropIn[object.kind] then
@@ -270,6 +316,9 @@ end
 
 -- Collected or expired: an authored effect stops looping, plays its end burst and is removed once it has faded.
 local function vanish(view: View)
+	for _, label in view.labels do
+		label.Enabled = false
+	end
 	if #view.effects == 0 then
 		view.folder:Destroy()
 		return

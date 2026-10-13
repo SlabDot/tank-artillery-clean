@@ -161,5 +161,6 @@ Packet("ClaimCollection", Packet.Any) -- client -> server {}
 Packet("ClientError", Packet.Any) -- client -> server { message, trace } (a client script error, for ErrorReportService)
 Packet("RematchState", Packet.Any) -- server -> client { ready, total, mine, votes, myVote, options } (match server results)
 Packet("MapVote", Packet.Any) -- client -> server { style } the map type for the rematch
+Packet("AimHint", Packet.Any) -- both ways: client asks { weaponId, key }; server answers { key, angle?, power? } (first match)
 
 return {}

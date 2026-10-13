@@ -3,6 +3,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
@@ -16,10 +17,12 @@ local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaContext = require("../View/ArenaContext")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local InputMode = require("../../Core/System/InputMode")
 
 local SendSticker = Packet("SendSticker")
 local StickerShown = Packet("StickerShown")
 local RoundState = Packet("RoundState")
+local TurnState = Packet("TurnState")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
 
@@ -48,6 +51,16 @@ local VFX_FOLDER = "Emojis"
 local VFX_EMOJI_STUDS = 3
 local VFX_EMOJI_EMITTER = "em"
 local POP = StickerConfig.Pop
+-- An emote the player owns but has never opened the panel for: on their first turn of a match the emote button
+-- breathes and a toast says how to send it, until they open the panel (which marks every new emote seen).
+local NUDGE_TEXT = {
+	Touch = "NEW EMOTE! Tap the emote button to send it",
+	Gamepad = "NEW EMOTE! Press D-pad down to send it",
+	Keyboard = "NEW EMOTE! Click the emote button to send it",
+}
+local SEEN_KIND = "Sticker"
+-- Set while the player is in the tutorial match, which has enough to teach already.
+local FIRST_MATCH_ATTRIBUTE = "FirstMatchRound"
 
 type Button = {
 	button: GuiButton,
@@ -71,6 +84,9 @@ local images: { [string]: string } = {}
 local sounds: { [string]: string? } = {}
 local effects: { [string]: string? } = {}
 local inMatch = false
+local hudButton: GuiButton? = nil
+local nudge: Tween? = nil
+local nudgedThisMatch = false
 local closing = false
 local readyAt = 0
 local dimmed = false
@@ -151,6 +167,17 @@ local function bounceIcon(entry: Button)
 	end
 end
 
+local function stopNudge()
+	if nudge then
+		nudge:Cancel()
+		nudge = nil
+		local scale = hudButton and hudButton:FindFirstChildOfClass("UIScale")
+		if scale then
+			scale.Scale = 1
+		end
+	end
+end
+
 function StickerController:IsOpen(): boolean
 	return root ~= nil and root.Visible
 end
@@ -173,6 +200,11 @@ function StickerController:Open()
 	end
 	closing = false
 	frame.Visible = true
+	stopNudge()
+	local seen = Loader.SeenController
+	if seen then
+		seen:MarkAll(SEEN_KIND)
+	end
 	if panelScale then
 		panelScale.Scale = 0.85
 		UiTheme.Tween(panelScale, PANEL_POP_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -369,9 +401,29 @@ local function bindHudButton()
 		warn("[StickerController] MatchHud sticker icon_button not found")
 		return
 	end
+	hudButton = found
 	janitor:Add(found.Activated:Connect(function()
 		StickerController:Toggle()
 	end), "Disconnect")
+end
+
+-- Once per match, on the player's own turn, if they have an emote they have never opened the panel for.
+local function maybeNudge()
+	local seen = Loader.SeenController
+	local button = hudButton
+	if nudgedThisMatch or not inMatch or not button or not ArenaContext.CanAim() then
+		return
+	end
+	if not seen or seen:Count(SEEN_KIND) == 0 or Players.LocalPlayer:GetAttribute(FIRST_MATCH_ATTRIBUTE) ~= nil then
+		return
+	end
+	nudgedThisMatch = true
+	nudge = UiMotion.Breathe(button)
+	local notifications = Loader.NotificationController
+	if notifications then
+		local mode = InputMode.Get()
+		notifications:Show(NUDGE_TEXT[mode] or NUDGE_TEXT.Keyboard, "info")
+	end
 end
 
 local function emojiVolume(): number
@@ -587,6 +639,8 @@ function StickerController:Start()
 		inMatch = active and status ~= nil and status ~= "Left"
 		if not inMatch then
 			self:Close()
+			stopNudge()
+			nudgedThisMatch = false
 		end
 		if not active then
 			pops:Cleanup()
@@ -594,6 +648,10 @@ function StickerController:Start()
 	end), "Disconnect")
 
 	task.spawn(bindHudButton)
+	janitor:Add(TurnState.OnClientEvent:Connect(function()
+		-- After the arena has applied the new turn, so CanAim reads it.
+		task.defer(maybeNudge)
+	end), "Disconnect")
 	task.spawn(preloadStickers)
 	bind()
 	RequestCosmetics:Fire({})

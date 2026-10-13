@@ -9,6 +9,7 @@ local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProf
 local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local SeenState = Packet("SeenState")
@@ -20,7 +21,8 @@ local SEEN_KEY = "SeenItems"
 local READY_MARK = "_"
 local MARK_GAP = 0.05
 -- Saves that can add to what a player owns: weapons unlock with level, skins and explosions are granted.
-local WATCHED: { [string]: boolean } = { Xp = true, OwnedWeapons = true, OwnedSkins = true, OwnedExplosions = true }
+local WATCHED: { [string]: boolean } =
+	{ Xp = true, OwnedWeapons = true, OwnedSkins = true, OwnedExplosions = true, OwnedStickers = true }
 
 -- Items owned but never looked at (their card never opened) carry a NEW badge on their tab and card. What a player
 -- has seen is saved (SeenItems, "<Kind>:<id>" = true), so the badge outlives rejoins and match servers.
@@ -28,7 +30,7 @@ local SeenService = {}
 
 local queued: { [Player]: boolean } = {}
 
--- `kind` is "Weapon", "Skin" or "Explosion".
+-- `kind` is "Weapon", "Skin", "Explosion" or "Sticker".
 local function owns(player: Player, kind: string, id: string): boolean
 	if kind == "Weapon" then
 		local weapon = WeaponConfig.Weapons[id]
@@ -46,14 +48,20 @@ local function catalogue(kind: string): { [string]: boolean }
 		end
 		return ids
 	end
-	local list: { any } = if kind == "Skin" then SkinConfig.Skins :: any else ExplosionConfig.Explosions :: any
+	local list: { any } = if kind == "Skin"
+		then SkinConfig.Skins :: any
+		elseif kind == "Sticker" then StickerConfig.List :: any
+		else ExplosionConfig.Explosions :: any
 	for _, entry in list do
 		ids[entry.id] = true
 	end
 	return ids
 end
 
-local KINDS = { "Weapon", "Skin", "Explosion" }
+local KINDS = { "Weapon", "Skin", "Explosion", "Sticker" }
+-- Emotes are left unseen even in a collection marked on first load, so every player is shown how to send one
+-- (the match's NEW EMOTE! nudge) until they open the emote panel.
+local UNMARKED: { [string]: boolean } = { Sticker = true }
 
 local function seenOf(player: Player): { [string]: boolean }?
 	local seen = Loader.DataManager:GetValue(player, SEEN_KEY)
@@ -67,6 +75,9 @@ end
 -- A profile's first load marks everything it already has, or a returning player's whole collection reads NEW.
 local function markCollection(player: Player)
 	for _, kind in KINDS do
+		if UNMARKED[kind] then
+			continue
+		end
 		for id in catalogue(kind) do
 			if owns(player, kind, id) then
 				mark(player, kind, id)

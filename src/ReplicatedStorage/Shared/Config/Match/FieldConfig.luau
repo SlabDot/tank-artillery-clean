@@ -8,6 +8,8 @@ export type Kind = string
 
 export type Spec = {
 	name: string,
+	-- The short word floating over the object in a match, so players can tell them apart.
+	short: string,
 	-- No spawn before this round; the weight is the relative pick among eligible kinds (0: never spawns).
 	earliest: number,
 	weight: number,
@@ -60,6 +62,7 @@ FieldConfig.Order = {
 FieldConfig.Objects = {
 	GravityOrb = {
 		name = "Gravity Orb",
+		short = "GRAVITY",
 		earliest = 4,
 		weight = 10,
 		color = rgb(120, 70, 220),
@@ -70,6 +73,7 @@ FieldConfig.Objects = {
 	},
 	ReboundBarrier = {
 		name = "Rebound Barrier",
+		short = "BOUNCE",
 		earliest = 2,
 		weight = 18,
 		color = rgb(90, 220, 255),
@@ -78,6 +82,7 @@ FieldConfig.Objects = {
 	},
 	WarpGates = {
 		name = "Warp Gates",
+		short = "WARP",
 		earliest = 3,
 		weight = 14,
 		color = rgb(255, 150, 40),
@@ -87,6 +92,7 @@ FieldConfig.Objects = {
 	},
 	PowerBubble2 = {
 		name = "x2 Power",
+		short = "2X DMG",
 		earliest = 2,
 		weight = 20,
 		color = rgb(255, 80, 80),
@@ -96,6 +102,7 @@ FieldConfig.Objects = {
 	},
 	PowerBubble3 = {
 		name = "x3 Power",
+		short = "3X DMG",
 		earliest = 5,
 		weight = 3,
 		color = rgb(255, 40, 160),
@@ -105,6 +112,7 @@ FieldConfig.Objects = {
 	},
 	WindTunnel = {
 		name = "Wind Tunnel",
+		short = "WIND",
 		earliest = 3,
 		weight = 0,
 		color = rgb(200, 240, 255),
@@ -115,6 +123,7 @@ FieldConfig.Objects = {
 	},
 	BlastBubble = {
 		name = "Blast Bubble",
+		short = "BIG BLAST",
 		earliest = 2,
 		weight = 10,
 		color = rgb(255, 200, 60),
@@ -124,6 +133,7 @@ FieldConfig.Objects = {
 	},
 	FrostBubble = {
 		name = "Frost Bubble",
+		short = "FREEZE",
 		earliest = 3,
 		weight = 8,
 		color = rgb(150, 220, 255),
@@ -133,6 +143,7 @@ FieldConfig.Objects = {
 	},
 	RepairOrb = {
 		name = "Repair Orb",
+		short = "HEAL",
 		earliest = 2,
 		weight = 7,
 		color = rgb(90, 230, 120),
@@ -144,6 +155,8 @@ FieldConfig.Objects = {
 
 -- Objects are drawn bigger than their authored effect's size, so they read from the battle camera (ShellShock-style).
 FieldConfig.DrawScale = 1.2
+-- Studs between the top of a drawn object and its name label.
+FieldConfig.LabelGap = 2
 -- Pickups that fall in from the sky when they appear, from this high, over this long.
 FieldConfig.DropIn = { RepairOrb = true } :: { [Kind]: boolean }
 FieldConfig.DropHeight = 45

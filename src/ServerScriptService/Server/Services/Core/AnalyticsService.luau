@@ -29,10 +29,11 @@ local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
 -- whose numbers mean other steps now: such a player is past onboarding if they have played, else starts over.
--- The numbering just before this one (base 2000) still maps step for step, through PREVIOUS_STEPS.
-local STORED_BASE = 3000
-local PREVIOUS_BASE = 2000
-local PREVIOUS_STEPS = { 1, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 11, 11, 12, 16, 17, 18, 19, 20 }
+-- The numbering just before this one (base 3000, which still had the tutorial rematch's three steps) maps step for
+-- step through PREVIOUS_STEPS: a player inside the rematch steps resumes at TRAINING DONE!.
+local STORED_BASE = 4000
+local PREVIOUS_BASE = 3000
+local PREVIOUS_STEPS = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 13, 13, 14, 15, 16, 18 }
 -- Progression paths: how long players take to clear each account level and each rank.
 local LEVEL_PATH = "AccountLevel"
 local RANK_PATH = "Rank"

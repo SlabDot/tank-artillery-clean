@@ -1,5 +1,5 @@
 -- Holds the loading screen until the join is usable: game loaded, server framework ready, profile loaded and
--- the lobby HUD art preloaded. A slow save fails closed with a status line rather than a dataless reveal; the only
+-- the lobby HUD art preloaded (on a match server: the arena drawn and the match screens' art). A slow save fails closed with a status line rather than a dataless reveal; the only
 -- fail-open is the 45s failsafe, so an unresolved milestone can never trap a player on the screen.
 
 local Players = game:GetService("Players")
@@ -41,6 +41,13 @@ local REVEAL_GUIS = { LobbyHud = true, LobbyParty = true }
 local COVER_GUIS = { MatchTransition = true, MatchVersus = true, MatchDeathmatch = true }
 -- The reveal waits this long at most for them.
 local ASSET_WAIT_SECONDS = 4
+-- Joining a match server, the screen stays up until ArenaController has drawn the arena (its ground, scenery and
+-- tanks loaded), at most this long, then loads the match screens' art: no bare sky or half-drawn HUD on arrival.
+local MATCH_SERVER_ATTRIBUTE = "MatchServer"
+local ARENA_DRAWN_ATTRIBUTE = "ArenaDrawn"
+local ARENA_WAIT_SECONDS = 20
+local ARENA_STUCK_SECONDS = 8
+local MATCH_GUIS = { MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true }
 local TIP_SECONDS = 4.5
 local TIP_FADE_SECONDS = 0.25
 local TIP_RISE = UDim2.fromScale(0, 0.012)
@@ -585,6 +592,15 @@ end
 -- Absolute failsafe: if some milestone silently never resolves, don't trap the
 -- player on the screen forever.
 local FAILSAFE_SECONDS = 45
+-- A stage that hangs this long says so instead of rotating tips over a frozen bar; past SLOW_SECONDS in all, the
+-- screen warns that a rejoin may help, before the failsafe opens it anyway.
+local STUCK_SECONDS = 15
+local SLOW_SECONDS = 30
+task.delay(SLOW_SECONDS, function()
+	if not revealed then
+		setStuck("This is taking longer than usual. If it doesn't load soon, try rejoining.")
+	end
+end)
 task.delay(FAILSAFE_SECONDS, function()
 	if not revealed then
 		warn(("[LoadingHandler] %ds failsafe hit — revealing without full readiness.")
@@ -595,14 +611,21 @@ end)
 
 task.spawn(function()
 	setStage(0, 0.2, "LOADING THE GAME")
+	sideThread(function()
+		task.wait(STUCK_SECONDS)
+		if not game:IsLoaded() then
+			setStuck("Still downloading the game. A slow connection can take a while...")
+		end
+	end)
 	if not game:IsLoaded() then
 		game.Loaded:Wait()
 	end
+	setStuck(nil)
 	-- ServerLoader sets this once every service has Init'd, so controllers and
 	-- their packets are live from here on.
 	setStage(0.2, 0.45, "WAKING THE SERVER")
 	sideThread(function()
-		task.wait(20)
+		task.wait(STUCK_SECONDS)
 		if not ReplicatedStorage:GetAttribute("ServerFrameworkReady") then
 			setStuck("Waking the server up — hang tight...")
 		end
@@ -617,7 +640,7 @@ task.spawn(function()
 	-- status line, never a dataless reveal.
 	setStage(0.45, 0.7, "LOADING YOUR SAVE")
 	sideThread(function()
-		task.wait(20)
+		task.wait(STUCK_SECONDS)
 		if player:GetAttribute("DataLoaded") == nil then
 			setStuck("Still loading your save — hang tight...")
 		end
@@ -630,11 +653,31 @@ task.spawn(function()
 	end
 	setStuck(nil)
 
-	-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
-	setStage(0.7, 1, "PREPARING THE LOBBY")
-	local giveUp = os.clock() + ASSET_WAIT_SECONDS
-	while not revealArtLoaded and os.clock() < giveUp do
-		task.wait(0.05)
+	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) == true then
+		setStage(0.7, 1, "BUILDING THE BATTLEFIELD")
+		local giveUp = os.clock() + ARENA_WAIT_SECONDS
+		local warnAt = os.clock() + ARENA_STUCK_SECONDS
+		while player:GetAttribute(ARENA_DRAWN_ATTRIBUTE) ~= true and os.clock() < giveUp do
+			if os.clock() >= warnAt then
+				setStuck("Building the battlefield. Almost there...")
+			end
+			task.wait(0.05)
+		end
+		setStuck(nil)
+		local matchGuis: { Instance } = {}
+		for _, gui in ipairs(hiddenGuis) do
+			if gui.Parent and MATCH_GUIS[gui.Name] then
+				table.insert(matchGuis, gui)
+			end
+		end
+		preloadWithin(matchGuis, ASSET_WAIT_SECONDS)
+	else
+		-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
+		setStage(0.7, 1, "PREPARING THE LOBBY")
+		local giveUp = os.clock() + ASSET_WAIT_SECONDS
+		while not revealArtLoaded and os.clock() < giveUp do
+			task.wait(0.05)
+		end
 	end
 
 	-- Everything's ready, but don't blink the screen away.

@@ -2,6 +2,7 @@
 local Lighting = game:GetService("Lighting")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local FxQuality = require("./FxQuality")
 
@@ -11,6 +12,32 @@ local WHITE = Color3.new(1, 1, 1)
 local NO_FOG = 100000
 
 local SceneryLighting = {}
+
+-- A skybox is never cut by draw distance: where a low graphics level stops drawing the far backdrop, the map's own
+-- sky art shows behind it instead of the place's sky.
+local function skybox(theme: SceneryConfig.Theme, janitor: typeof(Janitor.new()))
+	local set = SceneryConfig.LayerSets[theme.layers or ""]
+	local art = if set then ImagesConfig.Backdrop(set.Sky) else ""
+	if art == "" then
+		return
+	end
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Sky") then
+			child.Parent = nil
+			janitor:Add(function()
+				child.Parent = Lighting
+			end)
+		end
+	end
+	local sky = Instance.new("Sky")
+	sky.Name = "ArenaSky"
+	sky.SkyboxBk, sky.SkyboxDn, sky.SkyboxFt = art, art, art
+	sky.SkyboxLf, sky.SkyboxRt, sky.SkyboxUp = art, art, art
+	sky.CelestialBodiesShown = false
+	sky.StarCount = 0
+	sky.Parent = Lighting
+	janitor:Add(sky, "Destroy")
+end
 
 local function snapshot(): () -> ()
 	local ambient, outdoor = Lighting.Ambient, Lighting.OutdoorAmbient
@@ -40,6 +67,7 @@ end
 
 function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Profile, janitor: typeof(Janitor.new()))
 	janitor:Add(snapshot())
+	skybox(theme, janitor)
 
 	local art = theme.backdrop == "layers" or theme.backdrop == "sprites"
 	-- The place's own grade, bloom, sun rays and exposure would wash out the art's colours, and depth of field

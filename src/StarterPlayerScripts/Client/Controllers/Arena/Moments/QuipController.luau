@@ -7,9 +7,12 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local QuipConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/QuipConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local ArenaContext = require("../View/ArenaContext")
@@ -31,8 +34,29 @@ local ASSETS = "Assets"
 local BUBBLE_TEMPLATE = "QuipBubble"
 local FEED_GUI = "MatchKillFeed"
 local FEED_ROOT = "Feed"
-local FEED_BANNERS: { [string]: string } = { Kill = "banner_kill", SelfKill = "banner_self", TeamKill = "banner_team" }
-local FEED_BANNER = "Banner"
+local FEED_SPLASH = "ko"
+-- What each kind of kill shouts across the screen, and the TextStyle it shouts in.
+local FEED_TITLES: { [string]: { text: string, style: string } } = {
+	Kill = { text = "K.O.!", style = "Fire" },
+	SelfKill = { text = "OOPS!", style = "ComicPurple" },
+	TeamKill = { text = "FRIENDLY FIRE!", style = "Red" },
+}
+-- The splash waits for the wreck's boom so the two land together, then slams in from this many times its size,
+-- spinning onto its tilt; on impact the screen flashes, a ring and sparks burst out and the splash shakes.
+local SPLASH_DELAY = SceneryConfig.Fx.Kill.BoomDelay
+local SPLASH_PUNCH = 2.6
+local SPLASH_SPIN = 22
+local SPLASH_IN_SECONDS = 0.22
+local SPLASH_FLASH = 0.45
+local SPLASH_FLASH_SECONDS = 0.3
+local SPLASH_RING_FROM, SPLASH_RING_TO, SPLASH_RING_SECONDS = 0.3, 2.2, 0.5
+local SPLASH_SPARK_SECONDS, SPLASH_SPARK_FADE = 0.45, 0.4
+local SPLASH_SHAKE = { 14, -11, 8, -5, 2, 0 }
+local SPLASH_SHAKE_STEP = 0.035
+local SPLASH_LINE_DELAY = 0.18
+local SPLASH_LINE_SECONDS = 0.25
+local SPLASH_LINE_RISE = 24
+local SPLASH_OUT_RISE = -30
 local KILLER_COLOR = "#FFD34A"
 local VICTIM_COLOR = "#FF6A5C"
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
@@ -66,8 +90,25 @@ local QuipController = {}
 
 local janitor = Janitor.new()
 local rng = Random.new()
-local feed: { list: GuiObject?, templates: { [string]: GuiObject } } = { list = nil, templates = {} }
-local feedCount = 0
+-- `fades` holds each label's shown transparency, so the shadow fades back to its own.
+type Splash = {
+	root: GuiObject,
+	pop: UIScale,
+	title: TextLabel,
+	shadow: TextLabel?,
+	line: TextLabel?,
+	tilt: number,
+	share: number,
+	fades: { [TextLabel]: number },
+	home: UDim2,
+	lineHome: UDim2?,
+	ring: GuiObject?,
+	ringStroke: UIStroke?,
+	sparks: { { frame: GuiObject, home: UDim2 } },
+	flash: GuiObject?,
+}
+local splash: Splash? = nil
+local splashToken = 0
 
 local tanks: { [number]: TankInfo } = {}
 local stats: { [number]: Stats } = {}
@@ -268,83 +309,172 @@ local function richEscape(text: string): string
 	}))
 end
 
-local function fadeBanner(banner: GuiObject)
-	if not banner.Parent or banner:GetAttribute("Fading") then
-		return
-	end
-	banner:SetAttribute("Fading", true)
-	for _, item in banner:GetDescendants() do
-		if item:IsA("UIStroke") then
-			UiTheme.Tween(item, FEED.FadeSeconds, { Transparency = 1 })
-		elseif item:IsA("TextLabel") then
-			UiTheme.Tween(item, FEED.FadeSeconds, { TextTransparency = 1 })
-		elseif item:IsA("GuiObject") and item.BackgroundTransparency < 1 then
-			UiTheme.Tween(item, FEED.FadeSeconds, { BackgroundTransparency = 1 })
+local function fadeSplash(current: Splash, shown: boolean, seconds: number)
+	for label, base in current.fades do
+		local goal = if shown then base else 1
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if seconds <= 0 then
+			label.TextTransparency = goal
+			if stroke then
+				stroke.Transparency = goal
+			end
+		else
+			UiTheme.Tween(label, seconds, { TextTransparency = goal })
+			if stroke then
+				UiTheme.Tween(stroke, seconds, { Transparency = goal })
+			end
 		end
 	end
-	-- The banner is the HUD's stone plate, an image, so its art fades along with the rest.
-	local goal: { [string]: any } = { BackgroundTransparency = 1 }
-	if banner:IsA("ImageLabel") then
-		goal.ImageTransparency = 1
+end
+
+-- The splash is laid out in pixels (scaled text stops growing at 100 px), then sized to its share of the screen height.
+local function splashScale(current: Splash): number
+	local camera = Workspace.CurrentCamera
+	local height = current.root.Size.Y.Offset
+	if not camera or height <= 0 then
+		return 1
 	end
-	UiTheme.Tween(banner, FEED.FadeSeconds, goal)
-	task.delay(FEED.FadeSeconds + 0.05, function()
-		banner:Destroy()
+	return camera.ViewportSize.Y * current.share / height
+end
+
+local function hideSplash()
+	splashToken += 1
+	local current = splash
+	if current then
+		current.root.Visible = false
+		if current.flash then
+			current.flash.Visible = false
+		end
+	end
+end
+
+local function burst(current: Splash)
+	local flash = current.flash
+	if flash then
+		flash.BackgroundTransparency = SPLASH_FLASH
+		flash.Visible = true
+		UiTheme.Tween(flash, SPLASH_FLASH_SECONDS, { BackgroundTransparency = 1 })
+	end
+	local ring = current.ring
+	if ring then
+		ring.Size = UDim2.fromScale(SPLASH_RING_FROM, SPLASH_RING_FROM)
+		ring.Visible = true
+		local grown = UDim2.fromScale(SPLASH_RING_TO, SPLASH_RING_TO)
+		UiTheme.Tween(ring, SPLASH_RING_SECONDS, { Size = grown }, Enum.EasingStyle.Quart)
+		if current.ringStroke then
+			current.ringStroke.Transparency = 0
+			UiTheme.Tween(current.ringStroke, SPLASH_RING_SECONDS, { Transparency = 1 })
+		end
+	end
+	for _, spark in current.sparks do
+		spark.frame.Position = UDim2.fromScale(0.5, 0.5)
+		spark.frame.BackgroundTransparency = 0
+		spark.frame.Visible = true
+		UiTheme.Tween(spark.frame, SPLASH_SPARK_SECONDS, { Position = spark.home }, Enum.EasingStyle.Quart)
+		UiTheme.Tween(spark.frame, SPLASH_SPARK_FADE, { BackgroundTransparency = 1 })
+	end
+	for index, offset in SPLASH_SHAKE do
+		task.delay(index * SPLASH_SHAKE_STEP, function()
+			current.root.Position = current.home + UDim2.fromOffset(offset, -offset * 0.5)
+		end)
+	end
+end
+
+local function showLine(current: Splash, shown: boolean, seconds: number)
+	local line, lineHome = current.line, current.lineHome
+	if not line or not lineHome then
+		return
+	end
+	local goal = if shown then current.fades[line] or 0 else 1
+	local stroke = line:FindFirstChildOfClass("UIStroke")
+	if seconds <= 0 then
+		line.TextTransparency = goal
+		line.Position = lineHome + UDim2.fromOffset(0, SPLASH_LINE_RISE)
+		if stroke then
+			stroke.Transparency = goal
+		end
+		return
+	end
+	UiTheme.Tween(line, seconds, { Position = lineHome, TextTransparency = goal }, Enum.EasingStyle.Back)
+	if stroke then
+		UiTheme.Tween(stroke, seconds, { Transparency = goal })
+	end
+end
+
+local function slam(current: Splash, look: { text: string, style: string }, text: string, token: number)
+	current.title.Text = look.text
+	TextStyle.Apply(current.title, look.style)
+	local labels = { current.title }
+	if current.shadow then
+		current.shadow.Text = look.text
+		table.insert(labels, current.shadow)
+	end
+	if current.line then
+		current.line.RichText = true
+		current.line.Text = text
+	end
+	local rest = splashScale(current)
+	current.root.Position = current.home
+	current.pop.Scale = rest * SPLASH_PUNCH
+	for _, label in labels do
+		label.Rotation = current.tilt - SPLASH_SPIN
+		UiTheme.Tween(label, SPLASH_IN_SECONDS, { Rotation = current.tilt }, Enum.EasingStyle.Back)
+	end
+	fadeSplash(current, true, 0)
+	showLine(current, false, 0)
+	current.root.Visible = true
+	UiTheme.Tween(current.pop, SPLASH_IN_SECONDS, { Scale = rest }, Enum.EasingStyle.Quart)
+	task.delay(SPLASH_IN_SECONDS * 0.8, function()
+		if token == splashToken then
+			Sfx.Play("Transition_Slam")
+			burst(current)
+		end
+	end)
+	task.delay(SPLASH_IN_SECONDS + SPLASH_LINE_DELAY, function()
+		if token == splashToken then
+			showLine(current, true, SPLASH_LINE_SECONDS)
+		end
+	end)
+	task.delay(SPLASH_IN_SECONDS + FEED.HoldSeconds, function()
+		if token ~= splashToken then
+			return
+		end
+		fadeSplash(current, false, FEED.FadeSeconds)
+		UiTheme.Tween(current.root, FEED.FadeSeconds, { Position = current.home + UDim2.fromOffset(0, SPLASH_OUT_RISE) })
+		task.delay(FEED.FadeSeconds, function()
+			if token == splashToken then
+				current.root.Visible = false
+			end
+		end)
 	end)
 end
 
+-- A kill shouts K.O.! (or OOPS!, FRIENDLY FIRE!) across the screen as the wreck goes up, with who did it underneath;
+-- the next kill takes its place.
 local function announce(kind: string, a: string, b: string)
-	local list = feed.list
-	local template = feed.templates[FEED_BANNERS[kind] or ""]
+	local current = splash
+	local look = FEED_TITLES[kind]
 	local line = pick(FEED_LINES[kind])
-	if not list or not template or not line then
+	if not current or not look or not line then
 		return
 	end
-	local banners: { GuiObject } = {}
-	for _, child in list:GetChildren() do
-		if child.Name == FEED_BANNER and child:IsA("GuiObject") and not child:GetAttribute("Fading") then
-			table.insert(banners, child)
+	splashToken += 1
+	local token = splashToken
+	local killer = `<font color="{KILLER_COLOR}">{richEscape(a)}</font>`
+	local victim = `<font color="{VICTIM_COLOR}">{richEscape(b)}</font>`
+	local text = fill(richEscape(line), killer, victim)
+	task.delay(SPLASH_DELAY, function()
+		if token == splashToken then
+			slam(current, look, text, token)
 		end
-	end
-	table.sort(banners, function(left, right)
-		return left.LayoutOrder < right.LayoutOrder
 	end)
-	for index = 1, #banners - FEED.MaxVisible + 1 do
-		fadeBanner(banners[index])
-	end
-
-	feedCount += 1
-	local banner = template:Clone()
-	banner.Name = FEED_BANNER
-	banner.LayoutOrder = feedCount
-	local label = banner:FindFirstChild("text", true)
-	if label and label:IsA("TextLabel") then
-		local killer = `<font color="{KILLER_COLOR}">{richEscape(a)}</font>`
-		local victim = `<font color="{VICTIM_COLOR}">{richEscape(b)}</font>`
-		label.RichText = true
-		label.Text = fill(richEscape(line), killer, victim)
-	end
-	local fit = ScreenFit.Scale()
-	local pop = banner:FindFirstChildOfClass("UIScale") or UiTheme.New("UIScale", { Name = "Pop" }, banner)
-	pop.Scale = 0.4 * fit
-	banner.Visible = true
-	banner.Parent = list
-	UiTheme.Tween(pop, 0.3, { Scale = fit }, Enum.EasingStyle.Back)
-	task.delay(FEED.HoldSeconds, fadeBanner, banner)
 end
 
 local function clearAll()
 	for userId in bubbles do
 		dropBubble(userId)
 	end
-	local list = feed.list
-	if list then
-		for _, child in list:GetChildren() do
-			if child.Name == FEED_BANNER then
-				child:Destroy()
-			end
-		end
-	end
+	hideSplash()
 	pendingShooter = nil
 	shotHitFoe = false
 	activeUserId = nil
@@ -500,25 +630,60 @@ local function onArena(data: any)
 	readTanks(data.tanks)
 end
 
--- MatchKillFeed/Feed holds `list` (where banners stack) and hidden banner templates, one per kind of kill.
+-- MatchKillFeed/Feed/ko is the splash: `title` (tilted, with a `title_shadow` behind it) over the `line` naming who
+-- got whom, with a `Pop` UIScale and the share of the screen height it fills as its `ScreenShare` attribute.
 local function bindFeed(gui: Instance)
 	local root = gui:FindFirstChild(FEED_ROOT)
-	local list = root and root:FindFirstChild("list")
-	if not root or not root:IsA("GuiObject") or not list or not list:IsA("GuiObject") then
-		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/list is missing, so the kill feed is hidden`)
+	local ko = root and root:FindFirstChild(FEED_SPLASH)
+	local title = ko and ko:FindFirstChild("title")
+	local pop = ko and ko:FindFirstChild("Pop")
+	if not root or not root:IsA("GuiObject") or not ko or not ko:IsA("GuiObject") then
+		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH} is missing, so kills are not announced`)
 		return
 	end
-	for _, name in FEED_BANNERS do
-		local template = root:FindFirstChild(name)
-		if template and template:IsA("GuiObject") then
-			template.Visible = false
-			feed.templates[name] = template
+	if not title or not title:IsA("TextLabel") or not pop or not pop:IsA("UIScale") then
+		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH} needs a title and a Pop UIScale`)
+		return
+	end
+	local shadow = ko:FindFirstChild("title_shadow")
+	local line = ko:FindFirstChild("line")
+	local share = ko:GetAttribute("ScreenShare")
+	local ring = ko:FindFirstChild("shockwave")
+	local ringObject = if ring and ring:IsA("GuiObject") then ring else nil
+	if ringObject then
+		ringObject.Visible = false
+	end
+	local flash = root:FindFirstChild("flash")
+	local sparks = {}
+	local holder = ko:FindFirstChild("sparks")
+	local children: { Instance } = if holder then holder:GetChildren() else {}
+	for _, item in children do
+		if item:IsA("GuiObject") then
+			item.Visible = false
+			table.insert(sparks, { frame = item, home = item.Position })
 		end
 	end
-	if not list:FindFirstChild("ViewScale") then
-		UiTheme.BindScale(list)
+	local current: Splash = {
+		root = ko,
+		pop = pop,
+		title = title,
+		shadow = if shadow and shadow:IsA("TextLabel") then shadow else nil,
+		line = if line and line:IsA("TextLabel") then line else nil,
+		tilt = title.Rotation,
+		share = if type(share) == "number" then share else 0.3,
+		fades = {},
+		home = ko.Position,
+		lineHome = if line and line:IsA("GuiObject") then line.Position else nil,
+		ring = ringObject,
+		ringStroke = if ringObject then ringObject:FindFirstChildOfClass("UIStroke") else nil,
+		sparks = sparks,
+		flash = if flash and flash:IsA("GuiObject") then flash else nil,
+	}
+	for _, label in { current.title, current.shadow or current.title, current.line or current.title } do
+		current.fades[label] = label.TextTransparency
 	end
-	feed.list = list
+	ko.Visible = false
+	splash = current
 	root.Visible = true
 end
 

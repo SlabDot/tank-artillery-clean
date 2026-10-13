@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Icon = require("@game/ReplicatedStorage/Packages/TopbarPlus")
@@ -8,13 +9,15 @@ local LobbyPanels = require("../LobbyPanels")
 local SETTINGS_IMAGE = "rbxassetid://109868242251283"
 local DAILY_IMAGE = "rbxassetid://87230805366854"
 local DAILY_CHECK_SECONDS = 1
+local IN_MATCH_ATTRIBUTE = "InMatch"
 -- Kept small beside Roblox's own buttons: Settings is a bare gear (named by its hover caption), Daily a gift with a
 -- short label.
 local IMAGE_SCALE = 0.7
 local TEXT_SIZE = 15
 
 -- Settings and the daily reward live in Roblox's own top bar, on the right, so the lobby HUD keeps its space for
--- play and progress. A full-screen panel takes the top bar's band too, so they step aside while one is open.
+-- play and progress. Both hide during a match (a practice match runs on the lobby server too): the match HUD has its
+-- own settings button, and two gears read as a bug. Both step aside while a full-screen panel takes the band.
 local TopbarController = {}
 
 local function button(label: string, image: string, order: number, iconOnly: boolean, onClick: () -> ()): any
@@ -53,22 +56,29 @@ end
 
 function TopbarController:Init() end
 
-local function stepAside(icons: { any })
-	LobbyPanels.Changed:Connect(function(name: string?)
-		local shown = not LobbyPanels.IsFullScreen(name)
-		for _, icon in icons do
-			icon:setEnabled(shown)
+local function stepAside(settings: any, daily: any?)
+	local player = Players.LocalPlayer
+	local function refresh()
+		local open = not LobbyPanels.IsFullScreen(LobbyPanels.Current())
+		local inMatch = player:GetAttribute(IN_MATCH_ATTRIBUTE) == true
+		settings:setEnabled(open and not inMatch)
+		if daily then
+			daily:setEnabled(open and not inMatch)
 		end
-	end)
+	end
+	LobbyPanels.Changed:Connect(refresh)
+	player:GetAttributeChangedSignal(IN_MATCH_ATTRIBUTE):Connect(refresh)
+	refresh()
 end
 
 function TopbarController:Start()
-	local settings = button("Settings", SETTINGS_IMAGE, 2, true, function()
+	local onMatchServer = ServerRole.IsMatchServer()
+	local settings = button("Settings", SETTINGS_IMAGE, 2, not onMatchServer, function()
 		LobbyPanels.Toggle("Settings")
 	end)
 	-- The daily reward is claimed in the lobby shop, which a match server does not show.
-	if ServerRole.IsMatchServer() then
-		stepAside({ settings })
+	if onMatchServer then
+		stepAside(settings)
 		return
 	end
 	local daily = button("Daily", DAILY_IMAGE, 1, false, function()
@@ -78,7 +88,7 @@ function TopbarController:Start()
 		end
 	end)
 	watchDaily(daily)
-	stepAside({ settings, daily })
+	stepAside(settings, daily)
 end
 
 return TopbarController

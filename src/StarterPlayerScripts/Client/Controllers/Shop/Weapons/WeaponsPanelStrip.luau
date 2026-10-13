@@ -3,7 +3,6 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local CardKit = require("../../Lobby/CardKit")
-local Badge = require("../../Core/Ui/Badge")
 local InputMode = require("../../Core/System/InputMode")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local WeaponView = require("./WeaponView")
@@ -74,7 +73,7 @@ end
 
 local function paintCard(card: GuiObject, entry: Entry, context: Hooks)
 	local tab = context.tab()
-	Badge.Set(Kit.BadgeOf(card), if Kit.NeedsLook(tab, entry.id) then 1 else 0)
+	Kit.PaintCardBadge(card, tab, entry.id)
 	Kit.SetText(Kit.TextOf(card, "weapon_name"), string.upper(entry.name))
 	Kit.SetText(Kit.TextOf(card, "weapon_lvl"), entry.status)
 	local owned = tab == "Weapons" and entry.info.level ~= nil
@@ -207,7 +206,7 @@ end
 
 function WeaponsPanelStrip.PaintBadges(tab: string)
 	for id, card in cards do
-		Badge.Set(Kit.BadgeOf(card), if Kit.NeedsLook(tab, id) then 1 else 0)
+		Kit.PaintCardBadge(card, tab, id)
 	end
 end
 
@@ -229,7 +228,7 @@ end
 function WeaponsPanelStrip.ScrollHome()
 	local layout = strip
 	if layout then
-		layout.scroller.CanvasPosition = Vector2.zero
+		WeaponView.ScrollHome(layout.scroller)
 	end
 end
 

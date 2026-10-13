@@ -5,6 +5,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -229,6 +230,10 @@ local function rewardArt(level: number): string
 		return image
 	end
 	local key = if chosen and chosen.kind == "Item" and chosen.id then chosen.id elseif chosen then chosen.kind else "Default"
+	local own = ImagesConfig.Reward(key)
+	if own ~= "" then
+		return own
+	end
 	local art = hud.plate:GetAttribute(`Icon_{key}`) or hud.plate:GetAttribute("Icon_Default")
 	return if type(art) == "string" then art else ""
 end

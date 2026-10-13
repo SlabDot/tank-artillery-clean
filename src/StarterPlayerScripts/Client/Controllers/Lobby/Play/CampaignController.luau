@@ -8,6 +8,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
@@ -71,6 +72,8 @@ local resultToken = 0
 local resultShade: GuiObject? = nil
 -- The daily challenge the result's SKIP would buy.
 local skipFor: string? = nil
+-- The open result is a daily challenge's: closing it goes back to the Daily Challenges.
+local resultDaily = false
 
 local function find(parent: Instance?, name: string): any
 	return if parent then parent:FindFirstChild(name, true) else nil
@@ -345,7 +348,9 @@ local function paintDaily()
 	local prizeName = if showItem then `A {string.upper(item.name)}` else `{medals} MEDALS`
 	local chestIcon = find(page, "chest_icon")
 	local row = find(page, "chest_row")
-	local art = row and row:GetAttribute(if showItem then `Icon_{prize.id}` else "Icon_Medals")
+	local key = if showItem then tostring(prize.id) else "Medals"
+	local own = ImagesConfig.Reward(key)
+	local art = if own ~= "" then own else row and row:GetAttribute(`Icon_{key}`)
 	if chestIcon and chestIcon:IsA("ImageLabel") and type(art) == "string" then
 		chestIcon.Image = art
 	end
@@ -552,6 +557,7 @@ local function showResult(data: any)
 			skip.Visible = skippable
 		end
 		skipFor = if skippable then stage.id else nil
+		resultDaily = daily
 		-- A campaign stage shows its number; a daily challenge's id is internal, so just its name.
 		local label = if StageConfig.IsDaily(stage.id) then `DAILY: {string.upper(stage.name)}` else `{stage.id}  {string.upper(stage.name)}`
 		setText(view, "stage_text", label)
@@ -637,12 +643,18 @@ local function bindResult(gui: Instance)
 		resultShade = shade
 		shade.Visible = false
 	end
-	connect(find(view, "ok_button"), hideResult)
+	connect(find(view, "ok_button"), function()
+		local daily = resultDaily
+		hideResult()
+		if daily then
+			CampaignController:ShowDaily()
+		end
+	end)
+	-- The popup stays up through the purchase prompt; onState closes it once the skip has cleared the challenge.
 	connect(find(view, "skip_button"), function()
 		local stageId = skipFor
 		if stageId then
 			Sfx.Play("UI_Pop")
-			hideResult()
 			PromptProduct:Fire({ kind = "dailySkip", id = stageId })
 		end
 	end)
@@ -767,6 +779,11 @@ local function onState(data: any)
 		dailyChest = data.dailyChest == true,
 	}
 	paint()
+	local skipped = skipFor
+	if skipped and type(data.dailyCleared) == "table" and data.dailyCleared[skipped] then
+		hideResult()
+		CampaignController:ShowDaily()
+	end
 end
 
 function CampaignController:Init() end

@@ -35,7 +35,7 @@ RoundConfig.Phases = {
 	Ending = 5,
 	-- After Ending the result screen offers LOBBY and PLAY AGAIN and waits this much longer for a choice; the round
 	-- closes as soon as everyone has chosen.
-	EndingChoice = 25,
+	EndingChoice = 90,
 	LobbyCooldown = 10,
 }
 

@@ -58,7 +58,7 @@ local skins = { shown = {} :: { [number]: string }, checkedAt = 0 }
 local engine = { sound = nil :: Sound?, lastDriving = 0 }
 
 local function isMe(tank: TankView): boolean
-	return tank.userId == ArenaContext.player.UserId
+	return tank.userId == ArenaContext.MyId()
 end
 
 local function recoilOf(tank: TankView): number
@@ -463,7 +463,7 @@ function TankViews.Merge(data: any)
 	if not tank then
 		return
 	end
-	local fromOther = data.userId ~= ArenaContext.player.UserId
+	local fromOther = data.userId ~= ArenaContext.MyId()
 	for _, key in { "x", "y", "health", "maxHealth", "armor", "maxArmor", "fuel", "maxFuel" } do
 		if type(data[key]) == "number" then
 			(tank :: any)[key] = data[key]

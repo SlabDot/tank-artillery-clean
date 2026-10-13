@@ -4,6 +4,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Badge = require("../../Core/Ui/Badge")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local WeaponsPanelEntries = require("./WeaponsPanelEntries")
 
@@ -170,8 +171,21 @@ function WeaponsPanelKit.IsNew(tab: string, id: string): boolean
 	return kind ~= nil and Loader.SeenController:IsNew(kind, id)
 end
 
-function WeaponsPanelKit.NeedsLook(tab: string, id: string): boolean
-	return (tab == "Weapons" and WeaponsPanelKit.UpgradeReady(id)) or WeaponsPanelKit.IsNew(tab, id)
+local NEW_TEXT = "NEW"
+local UPGRADE_TEXT = "UP"
+
+-- What a card's or tab's badge says: NEW wins over an upgrade waiting, and nothing hides it.
+function WeaponsPanelKit.BadgeText(new: boolean, upgrade: boolean): string?
+	return if new then NEW_TEXT elseif upgrade then UPGRADE_TEXT else nil
+end
+
+function WeaponsPanelKit.PaintBadge(holder: Instance, new: boolean, upgrade: boolean)
+	local text = WeaponsPanelKit.BadgeText(new, upgrade)
+	Badge.Set(WeaponsPanelKit.BadgeOf(holder), if text then 1 else 0, text)
+end
+
+function WeaponsPanelKit.PaintCardBadge(card: Instance, tab: string, id: string)
+	WeaponsPanelKit.PaintBadge(card, WeaponsPanelKit.IsNew(tab, id), tab == "Weapons" and WeaponsPanelKit.UpgradeReady(id))
 end
 
 function WeaponsPanelKit.BadgeOf(holder: Instance): GuiObject?
@@ -179,7 +193,7 @@ function WeaponsPanelKit.BadgeOf(holder: Instance): GuiObject?
 	if badge and badge:IsA("GuiObject") then
 		return badge
 	end
-	log:WarnOnce(holder.Name, "%s has no `badge` frame: its upgrade/NEW count never shows", holder:GetFullName())
+	log:WarnOnce(holder.Name, "%s has no `badge` frame: its NEW/UP badge never shows", holder:GetFullName())
 	return nil
 end
 

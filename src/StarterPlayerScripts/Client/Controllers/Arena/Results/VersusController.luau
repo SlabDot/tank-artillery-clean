@@ -186,6 +186,10 @@ local countdownMatch: number? = nil
 local playToken = 0
 local shown: { Shown } = {}
 local stagedMatch: number? = nil
+-- The match whose splash is due but not playing yet (behind the doors or the loading screen). Whatever waits for
+-- the splash waits through this gap too, or it would open first and be cut off by the splash.
+local pendingMatch: number? = nil
+local PENDING_GIVE_UP = 10
 local showing = false
 local exiting = false
 local waiting: { () -> () } = {}
@@ -545,7 +549,25 @@ local function playSide(part: Shown, delay: number, volleyAt: number, token: num
 	end
 end
 
+local function runWaiting()
+	local ready = waiting
+	waiting = {}
+	for _, callback in ready do
+		task.spawn(callback)
+	end
+end
+
+-- The splash that was due will not play (the round moved on): whatever waited for it goes now.
+local function releasePending()
+	if pendingMatch == nil or showing then
+		return
+	end
+	pendingMatch = nil
+	runWaiting()
+end
+
 local function begin()
+	pendingMatch = nil
 	showing, exiting = true, false
 	UiFocus.Focus(FOCUS_KEY, nil, true)
 end
@@ -570,8 +592,9 @@ local function stage(data: { [string]: any })
 	stagedMatch = data.matchId
 	local allies, enemies = split(entries(data))
 	shown = { fillSide(view.sides[1], allies, true, view.bars), fillSide(view.sides[2], enemies, false, view.bars) }
-	local mode = RoundConfig.Modes[data.mode]
-	local modeName = if mode then string.upper(mode.name) else ""
+	local modeName = if RoundConfig.Modes[data.mode]
+		then string.upper(RoundView.ModeLabel(data, Players.LocalPlayer.UserId))
+		else ""
 	local map = mapName()
 	if view.mode then
 		setText(view.mode, modeName)
@@ -664,14 +687,11 @@ local function hide()
 		DeathmatchBanner.Hide(deathmatch)
 	end
 	if not showing then
+		releasePending()
 		return
 	end
 	showing, exiting = false, false
-	local ready = waiting
-	waiting = {}
-	for _, callback in ready do
-		task.spawn(callback)
-	end
+	runWaiting()
 	UiFocus.Unfocus(FOCUS_KEY)
 end
 
@@ -715,6 +735,7 @@ local function onRoundState(data: any)
 	local inMatch = RoundView.InMatch(data, Players.LocalPlayer.UserId)
 	countdownMatch = if data.phase == "Countdown" and inMatch then data.matchId else nil
 	if data.phase == "Active" and inMatch then
+		releasePending()
 		leave()
 		return
 	end
@@ -727,6 +748,7 @@ local function onRoundState(data: any)
 	end
 	shownMatch = data.matchId
 	local matchId = data.matchId
+	pendingMatch = matchId
 	local doors = Loader.TransitionController
 	-- The arena loads behind the transition doors. The splash is laid out behind them too, so they open straight
 	-- onto it instead of flashing the bare arena first, and it plays in as they slide apart.
@@ -740,6 +762,7 @@ local function onRoundState(data: any)
 	end
 	local function play()
 		if countdownMatch ~= matchId then
+			releasePending()
 			return
 		end
 		if banner then
@@ -894,11 +917,19 @@ end
 
 -- Runs `callback` now, or once the match-start splash has finished leaving.
 function VersusController:WhenClear(callback: () -> ())
-	if not showing then
+	if not showing and pendingMatch == nil then
 		callback()
 		return
 	end
 	table.insert(waiting, callback)
+	if not showing then
+		local due = pendingMatch
+		task.delay(PENDING_GIVE_UP, function()
+			if pendingMatch == due then
+				releasePending()
+			end
+		end)
+	end
 end
 
 function VersusController:IsShowing(): boolean

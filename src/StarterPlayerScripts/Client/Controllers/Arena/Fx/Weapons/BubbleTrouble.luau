@@ -32,7 +32,7 @@ local function smilingBubble(): Model
 	model.Name = "SmilingBubble"
 	local glass = { material = Enum.Material.Glass, transparency = 0.45 }
 	SceneryParts.Ball("Bubble", 4, CYAN, Vector3.zero, model, glass)
-	SceneryParts.Ball("Shine", 0.7, WHITE, Vector3.new(-1, 1, 1.3), model, { material = Enum.Material.Neon })
+	SceneryParts.Ball("Shine", 0.7, WHITE, Vector3.new(-1, 1, 1.3), model, { material = Enum.Material.SmoothPlastic })
 	for _, side in { -1, 1 } do
 		SceneryParts.Ball("Eye", 0.45, INK, Vector3.new(side * 0.6, 0.45, 1.8), model)
 	end
@@ -64,7 +64,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		CYAN,
 		CFrame.new(FxArena.World(spot[1], base + 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		folder,
-		{ material = Enum.Material.Neon, transparency = 0.35, shape = Enum.PartType.Cylinder }
+		{ material = Enum.Material.SmoothPlastic, transparency = 0.35, shape = Enum.PartType.Cylinder }
 	)
 	FxArena.Tween(ring, GROW_SECONDS, { Size = RING_SIZE })
 	local where = FxDraw.At(spot[1], spot[2])

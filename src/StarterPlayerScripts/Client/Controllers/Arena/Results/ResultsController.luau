@@ -1,7 +1,7 @@
 --!strict
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -11,12 +11,15 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
-local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local HudFx = require("../Hud/HudFx")
 local HudWidgets = require("../Hud/HudWidgets")
@@ -25,6 +28,7 @@ local VictoryBanner = require("../View/VictoryBanner")
 local VictoryStage = require("../View/VictoryStage")
 local AvatarPortrait = require("../View/AvatarPortrait")
 local XpPop = require("../../Core/Ui/XpPop")
+local MapVote = require("./MapVote")
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
@@ -34,25 +38,26 @@ local JoinQueue = Packet("JoinQueue")
 local LeaveMatch = Packet("LeaveMatch")
 local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
+local RematchState = Packet("RematchState")
 
 local RESULTS_GUI = "MatchResults"
 local RESULTS_ROOT = "Results"
+local VOTE_GUI = "MatchVote"
 local ROW_TEMPLATE = "player_row"
 -- Ribbon and team-row art are attributes on the authored banner and row, so swapping art stays a Studio edit.
 local WON_IMAGE = "WonImage"
 local LOST_IMAGE = "LostImage"
 local ENEMY_IMAGE = "EnemyImage"
 local REWARDS = {
-	{ key = "currency", tile = "reward_medals" },
+	{ key = "currency", tile = "reward_medals", boost = "medalBoost" },
 	{ key = "xp", tile = "reward_tank_xp" },
-	{ key = "accountXp", tile = "reward_player_xp" },
-}
+	{ key = "accountXp", tile = "reward_player_xp", boost = "xpBoost" },
+} :: { { key: string, tile: string, boost: string? } }
 local RESULT_SOUNDS: { [string]: string } = {
 	Won = "Match_Win",
 	Lost = "Match_Lose",
 }
 local QUEUED_TINT = Color3.fromRGB(150, 150, 150)
-local REPAINT_SECONDS = 0.25
 local POP_SECONDS = 0.35
 local COUNT_SECONDS = 0.9
 local BANNER_DROP = 0.25
@@ -60,13 +65,25 @@ local BANNER_SECONDS = 0.5
 local PANEL_DELAY = 0.15
 local PANEL_RISE = 0.08
 local PANEL_SECONDS = 0.45
+-- The VICTORY!/DEFEAT ribbon holds this long, then lifts away and the panel grows into its room (the panel's
+-- authored RaisedPosition / RaisedSize attributes).
+local BANNER_HOLD = 1.8
+local BANNER_LIFT = UDim2.fromScale(0, -0.35)
+local RAISE_SECONDS = 0.5
 local REWARD_DELAY = 0.4
 local REWARD_STAGGER = 0.12
 local ROW_DELAY = 0.55
 local ROW_STAGGER = 0.08
 local BUTTON_DELAY = 0.8
-local PULSE_SCALE = 1.05
+local PULSE_TILT = 3
 local PULSE_SECONDS = 0.7
+local CHOICE_STAGGER = 0.1
+local BOOST_SLAM = 2.6
+local BOOST_SECONDS = 0.4
+local BOOST_TILT_FROM = -18
+local BOOST_TILT = 8
+local BOOST_PUNCH = 1.3
+local BOOST_FLASH = Color3.fromRGB(120, 255, 120)
 -- A lost round has no splash of its own: the final blast and your tank's death play out while the world drains
 -- of colour, then the results card comes in over it.
 local DEFEAT_HOLD = 1.8
@@ -98,13 +115,12 @@ type Screen = {
 	bannerHome: UDim2,
 	panel: GuiObject?,
 	panelHome: UDim2,
-	rewards: { [string]: { tile: GuiObject, amount: TextLabel? } },
+	panelSize: UDim2,
+	rewards: { [string]: { tile: GuiObject, amount: TextLabel?, boost: TextLabel? } },
 	standings: Instance?,
 	template: ImageLabel?,
 	footer: TextLabel?,
 	actions: GuiObject?,
-	timer: TextLabel?,
-	timerFill: GuiObject?,
 	play: ImageButton?,
 	playText: TextLabel?,
 	lobby: ImageButton?,
@@ -137,8 +153,9 @@ local leaving = false
 local choiceToken = 0
 local pulse: Tween? = nil
 local defeatGrade: ColorCorrectionEffect? = nil
-
-local endingTimer: TimerKit.Timer? = nil
+-- RematchState on a match server: who is in for the rematch, and when the ready-up ends.
+local rematchState: { [string]: any }? = nil
+local readyTicks = 0
 -- The server's queue snapshot for this player: queued, a Play Again waiting for the lobby, and whether this
 -- player decides for their party.
 local queue = { queued = false, size = 0, again = false, leader = true }
@@ -167,26 +184,31 @@ local function textAt(parent: Instance?, path: string): TextLabel?
 	return if found and found:IsA("TextLabel") then found else nil
 end
 
+-- The live match's label ("1v3" for an uneven team match), kept from RoundState for the results footer.
+local matchLabel: string? = nil
+
 local function footerText(data: { [string]: any }): string
-	local name = string.upper(GameModes.Name(data.mode))
+	local name = string.upper(matchLabel or GameModes.Name(data.mode))
 	local quips = Loader.QuipController
 	local award = if quips then quips:GetAwards()[1] else nil
 	return if award then `{name}  ·  {string.upper(award.title)}: {award.name}` else name
 end
 
+-- PLAY AGAIN wiggles to invite the press. A turn, not a grow: the footer's list layout reads a UIScale as size and
+-- would push LOBBY back and forth with it.
 local function setPulse(button: GuiObject, on: boolean)
 	if (pulse ~= nil) == on then
 		return
 	end
-	local factor = HudFx.Factor(button, "Pulse")
 	if pulse then
 		pulse:Cancel()
 		pulse = nil
 	end
-	factor.Value = 1
+	button.Rotation = 0
 	if on then
+		button.Rotation = -PULSE_TILT
 		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local created = TweenService:Create(factor, info, { Value = PULSE_SCALE })
+		local created = TweenService:Create(button, info, { Rotation = PULSE_TILT })
 		created:Play()
 		pulse = created
 	end
@@ -200,17 +222,57 @@ local function paintPlayAgain()
 	current.play.Visible = not tutorialRound
 	local labels = ResultsConfig.PlayAgain
 	local lost = lastResult ~= nil and resultKey(lastResult) == "Lost"
-	local waiting = queue.queued or queue.again or not queue.leader
+	local rematch = rematchState
+	local leaderOnly = not queue.leader and not ServerRole.IsMatchServer()
+	local waiting = queue.queued or queue.again or leaderOnly
 	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
 	setPulse(current.play, not waiting and current.root.Visible)
 	if current.playText then
-		current.playText.Text = if queue.queued
-			then string.format(labels.Queued, queue.size)
+		current.playText.Text = if rematch and rematch.mine
+			then labels.Again
+			elseif queue.queued then string.format(labels.Queued, queue.size)
 			elseif queue.again then labels.Again
-			elseif not queue.leader then labels.Leader
+			elseif leaderOnly then labels.Leader
 			elseif stageRound and lost then labels.Retry
 			else labels.Label
 	end
+end
+
+-- The ready-up bar over the buttons once someone on a match server pressed PLAY AGAIN: READY 2/4 and a countdown.
+local function paintReady()
+	local current = screen
+	local bar = current and find(current.actions, "timer_bar")
+	if not current or not bar then
+		return
+	end
+	local rematch = rematchState
+	local endsAt = if rematch then tonumber(rematch.endsAt) else nil
+	bar.Visible = endsAt ~= nil and current.actions ~= nil and current.actions.Visible
+	if not endsAt or not rematch then
+		return
+	end
+	local left = math.max(0, endsAt - Workspace:GetServerTimeNow())
+	local text = textAt(bar, "timer_text")
+	if text then
+		local ready, total = tonumber(rematch.ready) or 0, tonumber(rematch.total) or 0
+		text.Text = string.format(ResultsConfig.PlayAgain.Rematch, ready, total, math.ceil(left))
+	end
+	local fill = find(bar, "fill")
+	if fill then
+		local fraction = math.clamp(left / MatchmakingConfig.Global.RematchWaitSeconds, 0, 1)
+		fill.Size = UDim2.fromScale(fraction, 1)
+	end
+end
+
+local function runReady()
+	readyTicks += 1
+	local token = readyTicks
+	task.spawn(function()
+		while token == readyTicks and screen and screen.root.Visible and rematchState do
+			paintReady()
+			task.wait(0.25)
+		end
+	end)
 end
 
 -- The result card shows on its own for RoundConfig.Phases.Ending, then LOBBY and PLAY AGAIN come up beside the
@@ -224,9 +286,16 @@ local function revealChoice(current: Screen)
 	end
 	actions.Visible = false
 	task.delay(RoundConfig.Phases.Ending, function()
-		if token == choiceToken and current.root.Visible then
-			actions.Visible = true
-			paintPlayAgain()
+		if token ~= choiceToken or not current.root.Visible then
+			return
+		end
+		actions.Visible = true
+		paintPlayAgain()
+		for index, button in { current.lobby, current.play } do
+			if button and button.Visible then
+				HudFx.Pop(button, 0, index * CHOICE_STAGGER)
+				task.delay(index * CHOICE_STAGGER, Sfx.Play, "UI_Pop")
+			end
 		end
 	end)
 end
@@ -256,27 +325,10 @@ local function leaveBehindDoors(send: () -> ())
 	end)
 end
 
-local function paintTimer()
-	local current = screen
-	if not current then
-		return
-	end
-	local timer = endingTimer
-	local remaining = if timer then TimerKit.Remaining(timer) else 0
-	local left = math.ceil(remaining)
-	if current.timer then
-		current.timer.Text = if left > 0 then string.format(ResultsConfig.Timer.Text, left) else ResultsConfig.Timer.Done
-	end
-	local fill = current.timerFill
-	if fill then
-		local fraction = if timer and timer.duration > 0 then math.clamp(remaining / timer.duration, 0, 1) else 0
-		UiTheme.Tween(fill, REPAINT_SECONDS, { Size = UDim2.fromScale(fraction, 1) }, Enum.EasingStyle.Linear)
-	end
-end
-
-local function countUp(label: TextLabel, target: number, delay: number)
+local function countUp(label: TextLabel, target: number, delay: number, from: number?)
 	local value = Instance.new("NumberValue")
-	label.Text = "+0"
+	value.Value = from or 0
+	label.Text = `+{Format.Comma(from or 0)}`
 	value.Changed:Connect(function(current: number)
 		label.Text = `+{Format.Comma(math.floor(current + 0.5))}`
 	end)
@@ -417,13 +469,30 @@ local function playEntrance(current: Screen)
 		current.shade.BackgroundTransparency = 1
 		UiTheme.Tween(current.shade, POP_SECONDS, { BackgroundTransparency = current.shadeRest })
 	end
-	if current.banner then
-		current.banner.Position = current.bannerHome - UDim2.fromScale(0, BANNER_DROP)
-		UiTheme.Tween(current.banner, BANNER_SECONDS, { Position = current.bannerHome }, Enum.EasingStyle.Back)
+	local banner = current.banner
+	if banner then
+		banner.Visible = true
+		banner.Position = current.bannerHome - UDim2.fromScale(0, BANNER_DROP)
+		UiTheme.Tween(banner, BANNER_SECONDS, { Position = current.bannerHome }, Enum.EasingStyle.Back)
 	end
 	local panel = current.panel
 	if panel then
+		panel.Size = current.panelSize
 		panel.Position = current.panelHome + UDim2.fromScale(0, PANEL_RISE)
+		local raisedPosition, raisedSize = panel:GetAttribute("RaisedPosition"), panel:GetAttribute("RaisedSize")
+		local token = choiceToken
+		task.delay(BANNER_HOLD, function()
+			if token ~= choiceToken or not current.root.Visible then
+				return
+			end
+			if banner then
+				local lift = TweenInfo.new(RAISE_SECONDS, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+				TweenService:Create(banner, lift, { Position = current.bannerHome + BANNER_LIFT }):Play()
+			end
+			if typeof(raisedPosition) == "UDim2" and typeof(raisedSize) == "UDim2" then
+				UiTheme.Tween(panel, RAISE_SECONDS, { Position = raisedPosition, Size = raisedSize }, Enum.EasingStyle.Quart)
+			end
+		end)
 		HudFx.Pop(panel, 0.85, PANEL_DELAY)
 		task.delay(PANEL_DELAY, function()
 			UiTheme.Tween(panel, PANEL_SECONDS, { Position = current.panelHome }, Enum.EasingStyle.Quart)
@@ -435,10 +504,41 @@ local function playEntrance(current: Screen)
 			HudFx.Pop(slot.tile, 0, REWARD_DELAY + (index - 1) * REWARD_STAGGER)
 		end
 	end
-	local actions = current.actions or current.play
-	if actions then
-		HudFx.Pop(actions, 0, BUTTON_DELAY)
+	if not current.actions and current.play then
+		HudFx.Pop(current.play, 0, BUTTON_DELAY)
 	end
+end
+
+local function boostOf(data: { [string]: any }, key: string?): number
+	local multiplier = if key then data[key] else nil
+	return if type(multiplier) == "number" and multiplier > 1 then multiplier else 1
+end
+
+local function boostText(multiplier: number): string
+	local rounded = math.floor(multiplier * 10 + 0.5) / 10
+	return `{if rounded % 1 == 0 then string.format("%d", rounded) else tostring(rounded)}X BOOST`
+end
+
+-- A boosted reward counts up to what the match paid, then "2X BOOST" slams onto the tile and the amount jumps to
+-- the boosted total.
+local function slamBoost(tag: TextLabel, amount: TextLabel, base: number, total: number, multiplier: number, delay: number)
+	tag.Visible = false
+	task.delay(delay, function()
+		if not tag.Parent then
+			return
+		end
+		tag.Text = boostText(multiplier)
+		tag.Visible = true
+		tag.Rotation = BOOST_TILT_FROM
+		HudFx.Pop(tag, BOOST_SLAM)
+		UiTheme.Tween(tag, BOOST_SECONDS, { Rotation = BOOST_TILT }, Enum.EasingStyle.Back)
+		Sfx.Play("Reveal_Chime")
+		countUp(amount, total, BOOST_SECONDS * 0.5, base)
+		task.delay(BOOST_SECONDS * 0.5 + COUNT_SECONDS, function()
+			HudFx.Punch(amount, BOOST_PUNCH)
+			HudFx.Flash(amount, BOOST_FLASH)
+		end)
+	end)
 end
 
 local function playResultSound(key: string)
@@ -467,14 +567,25 @@ local function show(data: { [string]: any }, withSound: boolean)
 	for index, reward in REWARDS do
 		local slot = current.rewards[reward.key]
 		local amount = amountOf(data, reward.key)
-		if slot and slot.amount and firstShow then
-			countUp(slot.amount, amount, REWARD_DELAY + POP_SECONDS + (index - 1) * REWARD_STAGGER)
+		local multiplier = boostOf(data, reward.boost)
+		local delay = REWARD_DELAY + POP_SECONDS + (index - 1) * REWARD_STAGGER
+		if slot and slot.amount and firstShow and slot.boost and multiplier > 1 then
+			local base = math.floor(amount / multiplier + 0.5)
+			countUp(slot.amount, base, delay)
+			slamBoost(slot.boost, slot.amount, base, amount, multiplier, delay + COUNT_SECONDS)
+		elseif slot and slot.amount and firstShow then
+			countUp(slot.amount, amount, delay)
 		elseif slot and slot.amount then
 			slot.amount.Text = `+{Format.Comma(amount)}`
 		end
+		if slot and slot.boost and not firstShow then
+			slot.boost.Visible = multiplier > 1
+			slot.boost.Text = boostText(multiplier)
+		elseif slot and slot.boost and multiplier <= 1 then
+			slot.boost.Visible = false
+		end
 	end
 	paintRows(data, firstShow)
-	paintTimer()
 	paintPlayAgain()
 
 	if firstShow then
@@ -509,6 +620,10 @@ end
 local function hide()
 	hideSplashes()
 	lastResult = nil
+	rematchState = nil
+	readyTicks += 1
+	queue.again = false
+	MapVote.Hide()
 	if screen then
 		screen.root.Visible = false
 		if screen.play then
@@ -676,6 +791,15 @@ end
 local function bindPlay(button: ImageButton)
 	HudWidgets.PressFeedback(button)
 	button.Activated:Connect(function()
+		-- On a match server PLAY AGAIN is a rematch right here: the card stays up until it starts.
+		if ServerRole.IsMatchServer() and not tutorialRound then
+			if not queue.again then
+				queue.again = true
+				paintPlayAgain()
+				JoinQueue:Fire({ again = true })
+			end
+			return
+		end
 		if queue.queued or queue.again or not queue.leader then
 			return
 		end
@@ -714,7 +838,12 @@ local function bindScreen(gui: Instance)
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
 		if tile and tile:IsA("GuiObject") then
-			rewards[reward.key] = { tile = tile, amount = textAt(tile, "amount") }
+			local boost = if reward.boost then textAt(tile, "boost_tag") else nil
+			if boost then
+				boost.Visible = false
+				TextStyle.Apply(boost, "Green")
+			end
+			rewards[reward.key] = { tile = tile, amount = textAt(tile, "amount"), boost = boost }
 		end
 	end
 	if template then
@@ -729,18 +858,21 @@ local function bindScreen(gui: Instance)
 		bannerHome = if banner then banner.Position else UDim2.new(),
 		panel = panel,
 		panelHome = if panel then panel.Position else UDim2.new(),
+		panelSize = if panel then panel.Size else UDim2.new(),
 		rewards = rewards,
 		standings = template and template.Parent,
 		template = if template and template:IsA("ImageLabel") then template else nil,
 		footer = textAt(panel, "mode_frame/info_text"),
 		actions = actions,
-		timer = textAt(actions, "timer_bar/timer_text"),
-		timerFill = find(actions, "timer_bar/fill"),
 		play = if play and play:IsA("ImageButton") then play else nil,
 		playText = textAt(play, "play_text"),
 		lobby = if lobby and lobby:IsA("ImageButton") then lobby else nil,
 	}
 	screen = current
+	local timerBar = find(actions, "timer_bar")
+	if timerBar then
+		timerBar.Visible = false
+	end
 	if current.play then
 		bindPlay(current.play)
 	end
@@ -760,6 +892,7 @@ function ResultsController:Init() end
 
 function ResultsController:Start()
 	bindScreen(ClientReady.WaitForGui(RESULTS_GUI))
+	MapVote.Bind(ClientReady.WaitForGui(VOTE_GUI))
 	for key, spec in SPLASHES do
 		bindSplash(key, spec)
 	end
@@ -778,22 +911,43 @@ function ResultsController:Start()
 		end
 		tutorialRound = data.practice == "First"
 		stageRound = data.practice == "Stage"
+		if data.phase == "Countdown" or data.phase == "Active" then
+			matchLabel = RoundView.ModeLabel(data, Players.LocalPlayer.UserId)
+		end
 		if data.phase == "Ending" then
-			if type(data.startedAt) == "number" and type(data.duration) == "number" then
-				endingTimer = { startedAt = data.startedAt, duration = data.duration }
-			end
-			paintTimer()
 			return
 		end
-		endingTimer = nil
 		-- Sent to the lobby by someone else's choice (the party leader's PLAY AGAIN): the doors close over the switch,
 		-- as they do for one's own.
 		local doors = Loader.TransitionController
 		local current = screen
-		if current and current.root.Visible and not leaving and doors and doors:IsOpen() then
+		local onScreen = (current and current.root.Visible) or MapVote.IsOpen()
+		if onScreen and not leaving and doors and doors:IsOpen() then
 			doors:Cover()
 		end
 		hide()
+	end), "Disconnect")
+
+	janitor:Add(RematchState.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or not (self:IsOpen() or MapVote.IsOpen()) then
+			return
+		end
+		if data.stage == "Vote" then
+			readyTicks += 1
+			if screen then
+				screen.root.Visible = false
+			end
+			MapVote.Show(data)
+			return
+		end
+		local starting = rematchState == nil
+		rematchState = data
+		queue.again = data.mine == true or queue.again
+		paintPlayAgain()
+		paintReady()
+		if starting then
+			runReady()
+		end
 	end), "Disconnect")
 
 	janitor:Add(QueueState.OnClientEvent:Connect(function(data: any)
@@ -807,18 +961,6 @@ function ResultsController:Start()
 		paintPlayAgain()
 	end), "Disconnect")
 
-	local nextTick = 0
-	janitor:Add(RunService.Heartbeat:Connect(function()
-		if not self:IsOpen() then
-			return
-		end
-		local now = os.clock()
-		if now < nextTick then
-			return
-		end
-		nextTick = now + REPAINT_SECONDS
-		paintTimer()
-	end))
 end
 
 return ResultsController

@@ -31,8 +31,10 @@ end
 -- Where ArenaService seats `count` tanks, left to right, before any shuffle.
 function Terrain.SpawnSlots(count: number): { number }
 	local width = Terrain.Width()
-	local inset = width * ArenaConfig.SpawnInset
-	local span = width - inset * 2
+	local usable = width * (1 - ArenaConfig.SpawnInset * 2)
+	local spawnSpan = ArenaConfig.SpawnSpan
+	local span = math.min(usable, spawnSpan.Duel + spawnSpan.PerExtraTank * math.max(0, count - 2))
+	local inset = (width - span) / 2
 	local slots = table.create(count, 0)
 	for index = 1, count do
 		slots[index] = inset + span * (index - 0.5) / count
@@ -70,39 +72,60 @@ local function buildPadsAndGaps(tankCount: number): Layout
 	return { pads = merged, gaps = found }
 end
 
-local function pickLandform(rng: Random): string
+local function styleOf(styleId: string?): ArenaConfig.MapStyle
+	for _, style in ArenaConfig.MapStyles do
+		if style.id == styleId then
+			return style
+		end
+	end
+	return ArenaConfig.MapStyles[1]
+end
+
+local function pickLandform(rng: Random, style: ArenaConfig.MapStyle?): string
+	local allowed = style and style.landforms
+	local pool = {}
 	local total = 0
 	for _, landform in ArenaConfig.Landforms do
-		total += landform.weight
+		if not allowed or table.find(allowed, landform.id) then
+			table.insert(pool, landform)
+			total += landform.weight
+		end
 	end
 	local roll = rng:NextNumber(0, total)
-	for _, landform in ArenaConfig.Landforms do
+	for _, landform in pool do
 		roll -= landform.weight
 		if roll <= 0 then
 			return landform.id
 		end
 	end
-	return ArenaConfig.Landforms[#ArenaConfig.Landforms].id
+	return pool[#pool].id
 end
 
 function Terrain.Landform(seed: number): string
-	return pickLandform(Random.new(seed))
+	return pickLandform(Random.new(seed), nil)
 end
 
-function Terrain.Generate(seed: number, tankCount: number): Heights
+-- `styleId` is one of ArenaConfig.MapStyles; nil or unknown is the default.
+function Terrain.Generate(seed: number, tankCount: number, styleId: string?): Heights
+	local style = styleOf(styleId)
 	local layout = layouts[tankCount]
 	if not layout then
 		layout = buildPadsAndGaps(tankCount)
 		layouts[tankCount] = layout
 	end
 	local rng = Random.new(seed)
-	local profile = TerrainProfiles[pickLandform(rng)]
+	local profile = TerrainProfiles[pickLandform(rng, style)]
 	local heights = profile({ rng = rng, width = Terrain.Width(), gaps = layout.gaps })
 	if rng:NextNumber() < 0.5 then
 		TerrainSculpt.Mirror(heights)
 	end
 	TerrainSculpt.SoftClamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling, ArenaConfig.TerrainKnee)
-	TerrainSculpt.Noise(heights, rng, ArenaConfig.Roughness, ArenaConfig.RoughnessSpacing)
+	TerrainSculpt.Noise(
+		heights,
+		rng,
+		style.roughness or ArenaConfig.Roughness,
+		style.roughnessSpacing or ArenaConfig.RoughnessSpacing
+	)
 	TerrainSculpt.FlattenPads(
 		heights,
 		layout.pads,
@@ -110,7 +133,7 @@ function Terrain.Generate(seed: number, tankCount: number): Heights
 		ArenaConfig.SpawnPadMaxTilt,
 		ArenaConfig.HillMaxSlope
 	)
-	TerrainSculpt.Smooth(heights, ArenaConfig.SurfaceSmoothing)
+	TerrainSculpt.Smooth(heights, style.smoothing or ArenaConfig.SurfaceSmoothing)
 	TerrainSculpt.Despike(heights, ArenaConfig.NeedleStep)
 	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
 	return heights

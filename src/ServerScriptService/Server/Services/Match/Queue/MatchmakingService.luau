@@ -526,11 +526,24 @@ end
 
 -- Training Camp (solo) and Practice Duels (against a bot) skip the queue when no round is running.
 -- Play Again on the end screen asks for the same kind of round once the lobby is back: the same queue, or the
--- same practice. In a party only the leader's press counts, and it brings the whole party.
+-- same practice. On a match server it is a rematch right there instead (MatchServerService:Rematch). In a party only the leader's press counts, and it brings the whole party.
 function MatchmakingService:PlayAgain(player: Player)
+	if ServerRole.IsMatchServer() and Loader.MatchServerService:Rematch(player) then
+		GameEvents.PlayAgainPressed:Fire(player)
+		return
+	end
+	self:QueueAgain(player)
+end
+
+-- Play Again through the lobby: the same queue or practice once there.
+function MatchmakingService:QueueAgain(player: Player)
 	local group = groupOf(player)
 	local RoundService = Loader.RoundService
 	local match = if RoundService then RoundService:MatchOf(player) else nil
+	if match and self:_againInPlace(player, match) then
+		GameEvents.PlayAgainPressed:Fire(player)
+		return
+	end
 	-- The first match and its rematch go back to the lobby guide instead.
 	if group[1] ~= player or queueMode[player] or not match or match.practice == "First" then
 		-- The result screen shows READY! the moment it is pressed; tell it how things really stand.
@@ -548,6 +561,29 @@ function MatchmakingService:PlayAgain(player: Player)
 	RoundService:LeaveEnding(group)
 	self:_playAgain()
 	broadcast()
+end
+
+-- On a lobby server a custom game or a practice starts again right away instead of through the lobby: the result
+-- screen's doors close over the switch, so the player never sees the lobby in between.
+function MatchmakingService:_againInPlace(player: Player, match: any): boolean
+	if ServerRole.IsMatchServer() or match.phase ~= "Ending" then
+		return false
+	end
+	if match.practice == "Custom" then
+		return Loader.RoomService:Rematch(match.id)
+	end
+	local practice = match.practice
+	if (practice ~= "Solo" and practice ~= "Bot" and practice ~= "Stage") or #groupOf(player) > 1 then
+		return false
+	end
+	Loader.RoundService:Close(match.id)
+	open = true
+	if practice == "Stage" then
+		self:_againStage(player, match.stage)
+	else
+		self:StartPractice(player, practice)
+	end
+	return true
 end
 
 -- What `player` asked Play Again for (a match server sends them to a lobby with it); nil if they did not.
@@ -584,13 +620,16 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 	if kind == "First" then
 		return false
 	end
-	if global() then
+	-- Practice against bots plays right here in the lobby: no teleport. Only a lobby already running all the matches
+	-- it may sends it to a match server instead.
+	local RoundService = Loader.RoundService
+	local roomHere = RoundService ~= nil and RoundService:CanStart()
+	if global() and not roomHere then
 		if queueMode[player] or #groupOf(player) > 1 or type(kind) ~= "string" then
 			return false
 		end
 		return Loader.GlobalQueueService:StartPractice(player, kind)
 	end
-	local RoundService = Loader.RoundService
 	if not open or queueMode[player] or #groupOf(player) > 1 or not RoundService or not RoundService:CanStart() then
 		return false
 	end
@@ -610,10 +649,11 @@ function MatchmakingService:StartStage(player: Player, stage: StageConfig.Stage)
 	if queueMode[player] or #groupOf(player) > 1 then
 		return false
 	end
-	if global() then
+	-- A stage is played against bots, so like practice it stays in the lobby unless the lobby is full of matches.
+	local RoundService = Loader.RoundService
+	if global() and not (RoundService and RoundService:CanStart()) then
 		return Loader.GlobalQueueService:StartStage(player, stage)
 	end
-	local RoundService = Loader.RoundService
 	if not open or not RoundService or not RoundService:CanStart() then
 		return false
 	end
@@ -630,10 +670,11 @@ end
 
 -- A new player's first match: a counted 1v1 against the rookie bot. Only the server starts it, never a request.
 function MatchmakingService:StartFirstMatch(player: Player): boolean
-	if global() then
+	-- A new player's first match is never a teleport: it plays here unless this lobby is full of matches.
+	local RoundService = Loader.RoundService
+	if global() and not (RoundService and RoundService:CanStart()) then
 		return not queueMode[player] and Loader.GlobalQueueService:StartPractice(player, "First")
 	end
-	local RoundService = Loader.RoundService
 	if not open or queueMode[player] or not RoundService or not RoundService:CanStart() then
 		return false
 	end

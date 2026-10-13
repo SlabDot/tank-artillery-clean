@@ -19,6 +19,8 @@ local UiMotion = require("../../Core/Ui/UiMotion")
 local SendSticker = Packet("SendSticker")
 local StickerShown = Packet("StickerShown")
 local RoundState = Packet("RoundState")
+local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
+local RequestCosmetics = Packet("RequestCosmetics")
 
 local GUI_NAME = "MatchStickers"
 local ROOT_NAME = "Stickers"
@@ -60,6 +62,7 @@ local StickerController = {}
 
 local janitor = Janitor.new()
 local pops = Janitor.new()
+local gridJanitor = Janitor.new()
 local root: GuiObject? = nil
 local panelScale: UIScale? = nil
 local buttons: { Button } = {}
@@ -70,6 +73,13 @@ local inMatch = false
 local closing = false
 local readyAt = 0
 local dimmed = false
+-- The panel lists only the stickers this player has: the free ones, then whatever CosmeticsSnapshot says they own.
+local owned: { [string]: boolean } = {}
+for _, sticker in StickerConfig.List do
+	owned[sticker.id] = sticker.free == true
+end
+type Templates = { scrolling: ScrollingFrame, row: GuiObject, button: GuiButton, perRow: number }
+local templates: Templates? = nil
 
 local function waitPath(start: Instance, path: { string }): Instance?
 	local node: Instance? = start
@@ -108,7 +118,7 @@ end
 
 local function bindFeedback(entry: Button)
 	local button = entry.button
-	janitor:Add(button.MouseEnter:Connect(function()
+	gridJanitor:Add(button.MouseEnter:Connect(function()
 		if dimmed then
 			return
 		end
@@ -116,17 +126,17 @@ local function bindFeedback(entry: Button)
 		Sfx.Play("UI_Hover")
 		settle(entry)
 	end), "Disconnect")
-	janitor:Add(button.MouseLeave:Connect(function()
+	gridJanitor:Add(button.MouseLeave:Connect(function()
 		entry.hovered, entry.pressed = false, false
 		settle(entry)
 	end), "Disconnect")
-	janitor:Add(button.MouseButton1Down:Connect(function()
+	gridJanitor:Add(button.MouseButton1Down:Connect(function()
 		if not dimmed then
 			entry.pressed = true
 			settle(entry)
 		end
 	end), "Disconnect")
-	janitor:Add(button.MouseButton1Up:Connect(function()
+	gridJanitor:Add(button.MouseButton1Up:Connect(function()
 		entry.pressed = false
 		settle(entry)
 	end), "Disconnect")
@@ -200,6 +210,62 @@ local function send(id: string, entry: Button)
 	end)
 end
 
+local function fillGrid()
+	local kit = templates
+	if not kit then
+		return
+	end
+	gridJanitor:Cleanup()
+	table.clear(buttons)
+	for _, child in kit.scrolling:GetChildren() do
+		if child.Name == ROW_NAME then
+			child:Destroy()
+		end
+	end
+	local row: GuiObject? = nil
+	local index = 0
+	for _, sticker in StickerConfig.List do
+		if not owned[sticker.id] then
+			continue
+		end
+		index += 1
+		local slot = (index - 1) % kit.perRow
+		if slot == 0 or not row then
+			local newRow = kit.row:Clone()
+			newRow.LayoutOrder = (index - 1) // kit.perRow + 1
+			newRow.Parent = kit.scrolling
+			row = newRow
+		end
+		local button = kit.button:Clone()
+		button.Name = sticker.id
+		button.LayoutOrder = slot + 1
+		local icon = button:FindFirstChild(ICON_NAME)
+		local iconLabel = if icon and icon:IsA("ImageLabel") then icon else nil
+		if iconLabel then
+			iconLabel.Image = sticker.image
+			iconLabel.ImageTransparency = if dimmed then POP.DimTransparency else 0
+		end
+		-- The authored button ships with Active off, which stops Activated from firing.
+		button.Active = not dimmed
+		button.AutoButtonColor = false
+		button.Parent = row
+		local entry: Button = {
+			button = button,
+			icon = iconLabel,
+			scale = UiTheme.New("UIScale", { Name = "Scale" }, button) :: UIScale,
+			iconScale = if iconLabel then UiTheme.New("UIScale", { Name = "Scale" }, iconLabel) :: UIScale else nil,
+			color = if button:IsA("ImageButton") then button.ImageColor3 else Color3.new(1, 1, 1),
+			hovered = false,
+			pressed = false,
+		}
+		table.insert(buttons, entry)
+		bindFeedback(entry)
+		gridJanitor:Add(button.Activated:Connect(function()
+			send(sticker.id, entry)
+		end), "Disconnect")
+	end
+end
+
 local function buildGrid(scrolling: ScrollingFrame): boolean
 	local rowTemplate = scrolling:FindFirstChild(ROW_NAME)
 	local buttonTemplate = rowTemplate and rowTemplate:FindFirstChild(STICKER_NAME)
@@ -224,51 +290,29 @@ local function buildGrid(scrolling: ScrollingFrame): boolean
 			child:Destroy()
 		end
 	end
-	for _, child in scrolling:GetChildren() do
-		if child.Name == ROW_NAME then
-			child:Destroy()
-		end
-	end
-
-	local row: GuiObject? = nil
-	for index, sticker in StickerConfig.List do
-		local slot = (index - 1) % perRow
-		if slot == 0 or not row then
-			local newRow = rowCopy:Clone()
-			newRow.LayoutOrder = (index - 1) // perRow + 1
-			newRow.Parent = scrolling
-			row = newRow
-		end
-		local button = buttonCopy:Clone()
-		button.Name = sticker.id
-		button.LayoutOrder = slot + 1
-		local icon = button:FindFirstChild(ICON_NAME)
-		local iconLabel = if icon and icon:IsA("ImageLabel") then icon else nil
-		if iconLabel then
-			iconLabel.Image = sticker.image
-		end
-		-- The authored button ships with Active off, which stops Activated from firing.
-		button.Active = true
-		button.AutoButtonColor = false
-		button.Parent = row
-		local entry: Button = {
-			button = button,
-			icon = iconLabel,
-			scale = UiTheme.New("UIScale", { Name = "Scale" }, button) :: UIScale,
-			iconScale = if iconLabel then UiTheme.New("UIScale", { Name = "Scale" }, iconLabel) :: UIScale else nil,
-			color = if button:IsA("ImageButton") then button.ImageColor3 else Color3.new(1, 1, 1),
-			hovered = false,
-			pressed = false,
-		}
-		table.insert(buttons, entry)
-		bindFeedback(entry)
-		janitor:Add(button.Activated:Connect(function()
-			send(sticker.id, entry)
-		end), "Disconnect")
-	end
-	rowCopy:Destroy()
-	buttonCopy:Destroy()
+	janitor:Add(rowCopy, "Destroy")
+	janitor:Add(buttonCopy, "Destroy")
+	templates = { scrolling = scrolling, row = rowCopy, button = buttonCopy, perRow = math.max(perRow, 1) }
+	fillGrid()
 	return true
+end
+
+local function onCosmetics(data: any)
+	local rows = if type(data) == "table" then data.stickers else nil
+	if type(rows) ~= "table" then
+		return
+	end
+	local changed = false
+	for _, entry in rows do
+		if type(entry) == "table" and type(entry.id) == "string" and owned[entry.id] ~= nil then
+			local has = entry.owned == true
+			changed = changed or owned[entry.id] ~= has
+			owned[entry.id] = has
+		end
+	end
+	if changed then
+		fillGrid()
+	end
 end
 
 -- AutomaticCanvasSize ignores rows sized by UIAspectRatioConstraint, so the canvas follows the layout instead.
@@ -530,7 +574,9 @@ end
 
 function StickerController:Start()
 	janitor:Add(pops, "Destroy")
+	janitor:Add(gridJanitor, "Destroy")
 	janitor:Add(StickerShown.OnClientEvent:Connect(showSticker), "Disconnect")
+	janitor:Add(CosmeticsSnapshot.OnClientEvent:Connect(onCosmetics), "Disconnect")
 	janitor:Add(RoundState.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
@@ -549,6 +595,7 @@ function StickerController:Start()
 	task.spawn(bindHudButton)
 	task.spawn(preloadStickers)
 	bind()
+	RequestCosmetics:Fire({})
 end
 
 return StickerController

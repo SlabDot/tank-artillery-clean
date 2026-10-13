@@ -366,16 +366,18 @@ end
 -- Shows on a button's authored `badge` how many things wait behind it (Core/Badge), and says so in a toast the moment
 -- something new is ready while the player is in the lobby (never for what was already waiting on join).
 local function bindBadges(hud: Instance)
-	local checks: { { badge: GuiObject, count: () -> number, toast: string, was: number? } } = {}
-	local function add(buttonName: string, toast: string, count: () -> number)
+	local checks: { { badge: GuiObject, count: () -> number, toast: string?, toastCount: (() -> number)?, was: number? } } =
+		{}
+	local function add(buttonName: string, toast: string?, count: () -> number, toastCount: (() -> number)?)
 		local badge = findBadge(hud:FindFirstChild(buttonName, true))
 		if badge then
-			table.insert(checks, { badge = badge, count = count, toast = toast })
+			table.insert(checks, { badge = badge, count = count, toast = toast, toastCount = toastCount })
 		else
 			log:WarnOnce(buttonName, "LobbyHud has no %s with a `badge` inside: its count never shows", buttonName)
 		end
 	end
-	add("rewards_button", "A free gift is ready! Open REWARDS", function()
+	-- Gifts, quests, weapon upgrades and stars already get a named toast of their own (server Notify, ProgressHint).
+	add("rewards_button", nil, function()
 		local gifts = Loader.GiftsController
 		return if gifts then gifts:ReadyCount() else 0
 	end)
@@ -383,17 +385,19 @@ local function bindBadges(hud: Instance)
 		local shop = Loader.LobbyShopController
 		return if shop and shop:DailyReady() then 1 else 0
 	end)
-	add("tasks_button", "Quest complete! Claim it in QUESTS", function()
+	add("tasks_button", nil, function()
 		local quests = Loader.QuestController
 		return if quests and quests.ClaimableCount then quests:ClaimableCount() else 0
 	end)
 	add("weapons_button", "Something new in WEAPONS!", function()
 		local weapons, seen = Loader.WeaponLevelsController, Loader.SeenController
-		local mastery, collection = Loader.MasteryController, Loader.CollectionController
+		local mastery = Loader.MasteryController
 		local ready = if weapons then weapons:ReadyCount() else 0
 		ready += if mastery then mastery:ClaimableCount() else 0
-		ready += if collection then collection:Claimable() else 0
 		return ready + (if seen then seen:Count("Weapon") + seen:Count("Explosion") else 0)
+	end, function()
+		local seen = Loader.SeenController
+		return if seen then seen:Count("Weapon") + seen:Count("Explosion") else 0
 	end)
 	add("customize_button", "A new skin is waiting in TANKS!", function()
 		local seen = Loader.SeenController
@@ -417,11 +421,12 @@ local function bindBadges(hud: Instance)
 					Sfx.Play("UI_Pop")
 				end
 				local notifications = Loader.NotificationController
-				local grew = check.was ~= nil and count > check.was
-				if grew and inLobby and notifications and os.clock() >= quietUntil then
+				local toastCount = if check.toastCount then check.toastCount() else count
+				local grew = check.was ~= nil and toastCount > check.was
+				if check.toast and grew and inLobby and notifications and os.clock() >= quietUntil then
 					notifications:Show(check.toast, "info")
 				end
-				check.was = count
+				check.was = toastCount
 			end
 			task.wait(BADGE_CHECK_SECONDS)
 		end

@@ -4,7 +4,6 @@ local TweenService = game:GetService("TweenService")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local LobbyPanels = require("../../Lobby/LobbyPanels")
-local Badge = require("../../Core/Ui/Badge")
 local Kit = require("./WeaponsPanelKit")
 
 -- Set on the tabs frame in Studio: the art the open tab and the other tabs swap to.
@@ -84,11 +83,9 @@ end
 function WeaponsPanelTabs.PaintBadges()
 	for _, tab in tabs do
 		local kind = Kit.SEEN_KINDS[tab.id]
-		local count = if kind then Loader.SeenController:Count(kind) else 0
-		if tab.id == "Weapons" then
-			count += Loader.WeaponLevelsController:ReadyCount()
-		end
-		Badge.Set(Kit.BadgeOf(tab.button), count)
+		local new = kind ~= nil and Loader.SeenController:Count(kind) > 0
+		local upgrade = tab.id == "Weapons" and Loader.WeaponLevelsController:ReadyCount() > 0
+		Kit.PaintBadge(tab.button, new, upgrade)
 	end
 end
 

@@ -4,10 +4,11 @@ local ArenaConfig = {}
 
 -- The arena is a strip of terrain columns in the X/Y plane at Z = 0. All positions in the
 -- simulation are arena-local studs: x runs 0 -> Width from the left edge, y is height above FloorY.
-ArenaConfig.Columns = 960
+ArenaConfig.Columns = 1200
 ArenaConfig.ColumnWidth = 0.5
 ArenaConfig.Depth = 10
-ArenaConfig.MinHeight = 6
+-- 0 lets blasts dig right through the map: below TankConfig.Fall.OutStuds is the void.
+ArenaConfig.MinHeight = 0
 ArenaConfig.MaxHeight = 220
 -- Generated ground stays inside this band: room below for craters, room above for mounds and the camera.
 ArenaConfig.TerrainFloor = 14
@@ -31,6 +32,40 @@ ArenaConfig.Landforms = {
 -- Every landform's hills, dips and waves are drawn this many times their designed size, so the shapes keep their
 -- look on the wider map while tanks stay the same size.
 ArenaConfig.LandformScale = 2
+
+export type MapStyle = {
+	id: string,
+	name: string,
+	-- One line on the vote screen saying how it plays.
+	blurb: string,
+	-- Landform ids this style draws from (their usual weights); nil means all of them.
+	landforms: { string }?,
+	roughness: number?,
+	roughnessSpacing: number?,
+	smoothing: number?,
+}
+
+-- Terrain types players vote between after a round on a match server (the map art stays random); the first is the
+-- default.
+ArenaConfig.MapStyles = {
+	{ id = "Classic", name = "CLASSIC", blurb = "Gentle rolling hills" },
+	{
+		id = "Mountains",
+		name = "HILLY",
+		blurb = "Big hills, deep valleys",
+		landforms = { "BigHill", "TwinHills", "Mountains" },
+		roughness = 2,
+	},
+	{
+		id = "Spiky",
+		name = "SPIKY",
+		blurb = "Sharp jagged ground",
+		landforms = { "RollingHills", "Dunes", "Mountains" },
+		roughness = 14,
+		roughnessSpacing = 9,
+		smoothing = 1,
+	},
+} :: { MapStyle }
 -- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.
 ArenaConfig.HillMaxSlope = 1.3
 ArenaConfig.Roughness = 0.8
@@ -43,6 +78,9 @@ ArenaConfig.SpawnPadMaxTilt = 0.25
 ArenaConfig.NeedleStep = 2
 -- Spawns are spread over this fraction of the width, in seat order, then shuffled per round.
 ArenaConfig.SpawnInset = 0.08
+-- Spawns sit on a centred span this long for a duel (the 480-stud map's spacing), growing per extra tank so bigger
+-- matches spread out, up to the whole map inside SpawnInset.
+ArenaConfig.SpawnSpan = { Duel = 403.2, PerExtraTank = 25 }
 -- Crater rims are smoothed over this many studs each side, this many times, so craters read as round bowls.
 ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2

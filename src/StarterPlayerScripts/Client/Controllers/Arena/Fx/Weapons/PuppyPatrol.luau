@@ -27,12 +27,12 @@ local function perkUp(position: Vector3): Perk?
 	if not folder then
 		return nil
 	end
-	local nose = SceneryParts.Ball("Nose", NOSE_SIZE, NOSE_BLUE, position, folder, { material = Enum.Material.Neon })
+	local nose = SceneryParts.Ball("Nose", NOSE_SIZE, NOSE_BLUE, position, folder, { material = Enum.Material.SmoothPlastic })
 	if not FxArena.quality.low then
 		local light = Instance.new("PointLight")
 		light.Color = NOSE_BLUE
 		light.Range = 10
-		light.Brightness = 3
+		light.Brightness = 1
 		light.Parent = nose
 	end
 	local ears = {}

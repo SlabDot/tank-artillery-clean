@@ -15,6 +15,7 @@ local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWidgets = require("./HudWidgets")
+local InputMode = require("../../Core/System/InputMode")
 
 local SHINE_NAME = "shine"
 -- The stats card is authored as a share of the WEAPONS button, which leaves its text unreadable on a phone. It opens
@@ -23,6 +24,8 @@ local STATS_SCREEN_SHARE = 0.3
 local STATS_MIN_HEIGHT = 170
 local STATS_MAX_HEIGHT = 260
 local STATS_EDGE = 8
+-- The blurb wraps at this share of the card's height: scaled to fit, a long one shrank past reading.
+local BLURB_TEXT_SHARE = 0.075
 
 local Palette = HudStyle.Palette
 local Inventory = HudStyle.Inventory
@@ -186,8 +189,13 @@ function HudWeapons.SetGridOpen(open: boolean)
 	if open and list then
 		list.CanvasPosition = Vector2.zero
 	end
-	if open then
-		hoveredId = nil
+	-- A tile picked with a click closes the grid before the mouse leaves it, so no tile keeps its hover light.
+	hoveredId = nil
+	for id, tile in tiles do
+		tile.root.ImageColor3 = restingColor(id)
+	end
+	if open and ui.stats then
+		ui.stats.Visible = false
 	end
 	HudState.bottomCover = if open then list else nil
 end
@@ -441,6 +449,12 @@ local function fitStats(stats: GuiObject)
 	local right = left + width
 	local shift = math.max(0, STATS_EDGE - left) - math.max(0, right - (screen.X - STATS_EDGE))
 	stats.Position = home.position + UDim2.fromOffset(shift, 0)
+	local blurb = stats:FindFirstChild("stats_blurb", true)
+	if blurb and blurb:IsA("TextLabel") then
+		blurb.TextScaled = false
+		blurb.TextWrapped = true
+		blurb.TextSize = math.max(12, math.floor(height * BLURB_TEXT_SHARE))
+	end
 end
 
 local function showStats(open: boolean)
@@ -501,9 +515,10 @@ local function bindStats(button: GuiButton)
 		tint(false)
 		showStats(false)
 	end)
+	-- A tap toggles the card (touch has no hover); with a mouse it follows the hover, and a click opens the grid instead.
 	button.Activated:Connect(function()
 		local stats = ui.stats
-		showStats(not (stats and stats.Visible))
+		showStats(InputMode.IsTouch() and not (stats and stats.Visible))
 	end)
 end
 

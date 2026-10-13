@@ -10,6 +10,8 @@ export type Target = { kind: string, id: string }
 
 local PREVIEWABLE: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true }
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+-- The garage is the Weapons panel: a reveal opened from inside it shows the new item there instead of reopening it.
+local GARAGE_PANEL = "Weapons"
 
 local RevealPreview = {}
 
@@ -27,6 +29,11 @@ end
 
 -- The garage only opens in the lobby, so a reveal over a match's results has no PREVIEW. The lobby guide walks a
 -- new player to the garage itself, so its reveals keep a plain collect.
+-- In a battle (or on its way to one): a reveal would cover the arena, so it waits for the lobby.
+function RevealPreview.InMatch(): boolean
+	return ArenaContext.inArena or player:GetAttribute("InMatch") == true
+end
+
 function RevealPreview.Available(): boolean
 	return not ArenaContext.inArena
 		and player:GetAttribute("InMatch") ~= true
@@ -40,7 +47,11 @@ function RevealPreview.Open(target: Target)
 		LobbyPanels.SetHidden(false)
 		return
 	end
-	if LobbyPanels.Current() then
+	-- Closing the garage and opening it again in the same moment left it hidden with nothing to click.
+	local current = LobbyPanels.Current()
+	if current == GARAGE_PANEL then
+		LobbyPanels.SetHidden(false)
+	elseif current then
 		LobbyPanels.Close()
 	end
 	if target.kind == "Skin" then

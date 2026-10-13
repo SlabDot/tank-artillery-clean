@@ -146,6 +146,9 @@ type View = {
 	rays: GuiObject?,
 	reroll: GuiObject?,
 	rerollCost: TextLabel?,
+	-- The same reroll for Robux, offered beside the Medal one.
+	rerollRobux: GuiObject?,
+	rerollRobuxCost: TextLabel?,
 	all: GuiObject?,
 	allHolder: GuiObject?,
 	allCost: TextLabel?,
@@ -302,9 +305,9 @@ local function setDimmed(target: GuiObject, on: boolean)
 	paintFade()
 end
 
--- Short of Medals, a reroll is offered for Robux instead; All Weapons is always a Robux buy.
-local function rerollForRobux(current: Offer): boolean
-	return medals() < current.rerollCost
+-- The Medal reroll can't be paid: no Tank Club free reroll left and too few Medals (the Robux one still can).
+local function shortOfMedals(current: Offer): boolean
+	return current.freeRerolls <= 0 and medals() < current.rerollCost
 end
 
 -- Writes a button's price: the amount and the matching currency icon beside it (the button holds both icons). A free
@@ -324,9 +327,8 @@ local function paintPrice(button: GuiObject?, label: TextLabel?, amount: number,
 end
 
 local function paintCosts(current: Offer, v: View)
-	local robux = rerollForRobux(current)
-	local free = if robux then 0 else current.freeRerolls
-	paintPrice(v.reroll, v.rerollCost, if robux then DraftConfig.RerollRobux else current.rerollCost, robux, free)
+	paintPrice(v.reroll, v.rerollCost, current.rerollCost, false, current.freeRerolls)
+	paintPrice(v.rerollRobux, v.rerollRobuxCost, DraftConfig.RerollRobux, true)
 	paintPrice(v.all, v.allCost, DraftConfig.AllRobux, true)
 end
 
@@ -571,7 +573,10 @@ local function paintTimer()
 		end
 	end
 	if v.reroll then
-		setDimmed(v.reroll, not current.canReroll)
+		setDimmed(v.reroll, not current.canReroll or shortOfMedals(current))
+	end
+	if v.rerollRobux then
+		setDimmed(v.rerollRobux, not current.canReroll)
 	end
 	if v.all then
 		setDimmed(v.all, not current.allOpen)
@@ -815,12 +820,29 @@ local function reroll()
 		end
 		return
 	end
-	if rerollForRobux(current) then
-		PromptProduct:Fire({ kind = "draft", action = "reroll" })
+	if shortOfMedals(current) then
+		if v.reroll then
+			refuse(v.reroll)
+		end
 		return
 	end
 	busy = true
 	DraftReroll:Fire({})
+end
+
+-- A Robux buy: the server delivers it on the receipt, so the roll stays usable while the prompt is up.
+local function rerollWithRobux()
+	local current, v = offer, view
+	if busy or not current or not v then
+		return
+	end
+	if not current.canReroll then
+		if v.rerollRobux then
+			refuse(v.rerollRobux)
+		end
+		return
+	end
+	PromptProduct:Fire({ kind = "draft", action = "reroll" })
 end
 
 local function takeAll()
@@ -981,11 +1003,16 @@ local function bind(gui: Instance)
 
 	local buttons = guiAt(root, "Buttons_Container")
 	local rerollHolder = guiAt(buttons, "reroll_background")
+	local rerollRobuxHolder = guiAt(buttons, "reroll_robux_background")
 	local allHolder = guiAt(buttons, "all_background")
 	local rerollButton = guiAt(rerollHolder, "reroll_button")
+	local rerollRobuxButton = guiAt(rerollRobuxHolder, "reroll_robux_button")
 	local allButton = guiAt(allHolder, "all_button")
 	if rerollButton then
 		bindButton(rerollButton, reroll)
+	end
+	if rerollRobuxButton then
+		bindButton(rerollRobuxButton, rerollWithRobux)
 	end
 	if allButton then
 		bindButton(allButton, takeAll)
@@ -1004,7 +1031,7 @@ local function bind(gui: Instance)
 	fade.Value = 1
 	guiJanitor:Add(fade.Changed:Connect(paintFade))
 	local groups = {}
-	for _, group in { rerollButton, allButton } do
+	for _, group in { rerollButton, rerollRobuxButton, allButton } do
 		if group then
 			table.insert(groups, group)
 		end
@@ -1033,6 +1060,8 @@ local function bind(gui: Instance)
 		rays = guiAt(root:FindFirstChild("Background"), "Bk_icon"),
 		reroll = rerollButton,
 		rerollCost = textAt(rerollHolder, "cost_text"),
+		rerollRobux = rerollRobuxButton,
+		rerollRobuxCost = textAt(rerollRobuxHolder, "cost_text"),
 		all = allButton,
 		allHolder = allHolder,
 		allCost = textAt(allHolder, "cost_text"),

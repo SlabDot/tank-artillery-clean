@@ -62,11 +62,15 @@ return {
 	-- { [explosionId] = true }, same rule as OwnedSkins (ExplosionConfig).
 	OwnedExplosions = {},
 	EquippedExplosion = "ClassicKaboom",
+	-- { [stickerId] = true } for stickers won from crates; free ones need no entry (StickerConfig).
+	OwnedStickers = {},
 	-- { ["<Kind>:<id>"] = true } for weapons, skins and explosions whose card has been opened (SeenService); "_" once
 	-- the collection owned before this key existed has been marked. Owned and unseen reads as NEW.
 	SeenItems = {},
 	-- os.time() until which match coin payouts are doubled by a playtime gift.
 	CoinBoostUntil = 0,
+	-- os.time() until which match account XP is doubled (a crate duplicate's XP boost).
+	XpBoostUntil = 0,
 
 	-- { [weaponId] = upgrade level }; a missing weapon is level 1 (WeaponUpgradeConfig).
 	WeaponLevels = {},

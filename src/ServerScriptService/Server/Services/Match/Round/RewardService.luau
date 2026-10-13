@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
@@ -26,6 +27,9 @@ export type Payout = {
 	accountXp: number,
 	damage: number,
 	kills: number,
+	-- The multipliers that were applied, for the results screen.
+	medalBoost: number?,
+	xpBoost: number?,
 }
 
 type Ledger = {
@@ -41,6 +45,8 @@ local RewardService = {}
 
 local log = Log.new("RewardService")
 local ledgers: { [Player]: Ledger } = {}
+-- Each player's last match payout, for the results screen's 2x MEDALS offer (MatchOffersConfig.DoubleMedals).
+local lastPayout: { [Player]: { medals: number, at: number, doubled: boolean } } = {}
 
 -- Boosts apply once, at banking. Only the biggest of the purchased tier, VIP and the timed gift boost counts,
 -- because multiplied together they reached 32x and made every medal price meaningless; Premium and friends add on top.
@@ -211,7 +217,8 @@ function RewardService:Settle(
 	local won = if teamWon ~= nil then teamWon else winner == player
 	local left = Loader.RoundService:GetStatus(player) == "Left"
 	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left, won)
-	currency = math.floor(currency * medalMultiplier(player))
+	local medalBoost = medalMultiplier(player)
+	currency = math.floor(currency * medalBoost)
 
 	local experience = GameConfig.Experience
 	local xp = if outcome == "Abandoned" then 0 else experience.PerRound
@@ -219,10 +226,13 @@ function RewardService:Settle(
 		+ (if won then experience.PerWin else 0)
 	xp = math.floor(xp * classXpMultiplier(player))
 	local accountXp = if outcome == "Abandoned" then 0 else accountXpFor(ledger, won, left)
+	local xpBoost = Loader.InventoryService:XpBoostMultiplier(player)
+	accountXp = math.floor(accountXp * xpBoost)
 
 	if currency > 0 then
 		Loader.CurrencyService:Grant(player, "Medals", currency, "Round")
 	end
+	lastPayout[player] = { medals = currency, at = os.clock(), doubled = false }
 	local ClassService = Loader.ClassService
 	if xp > 0 and ClassService then
 		ClassService:AddXP(player, xp)
@@ -251,7 +261,34 @@ function RewardService:Settle(
 		accountXp = accountXp,
 		damage = math.floor(ledger.damage),
 		kills = ledger.kills,
+		medalBoost = medalBoost,
+		xpBoost = xpBoost,
 	}
+end
+
+-- Whether the 2x MEDALS offer may be opened now: a big enough payout, recent, not yet doubled.
+function RewardService:CanDouble(player: Player): boolean
+	local payout = lastPayout[player]
+	local offer = MatchOffersConfig.DoubleMedals
+	return payout ~= nil
+		and not payout.doubled
+		and payout.medals >= offer.MinMedals
+		and os.clock() - payout.at <= offer.WindowSeconds
+end
+
+-- Pays the last match's Medals again; false when there is nothing left to double. No time check: a purchase
+-- whose prompt opened in time still pays.
+function RewardService:DoublePayout(player: Player): boolean
+	local payout = lastPayout[player]
+	if not payout or payout.doubled or payout.medals <= 0 then
+		return false
+	end
+	payout.doubled = true
+	if not Loader.CurrencyService:Grant(player, "Medals", payout.medals, "DoubleMedals") then
+		payout.doubled = false
+		return false
+	end
+	return true
 end
 
 function RewardService:Init() end
@@ -315,6 +352,7 @@ function RewardService:Start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		ledgers[player] = nil
+		lastPayout[player] = nil
 	end)
 end
 

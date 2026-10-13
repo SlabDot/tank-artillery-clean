@@ -62,7 +62,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local where = FxDraw.At(spot[1], spot[2] + 1)
 	FxSound.Cue(info.weaponId, "Land", where)
 	local light = SceneryParts.Ball("Blink", LIGHT_SIZE, AMBER, where, folder, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
 	})
 	local beeps = info.variant == BEEP_VARIANT
 	local flight = math.max(info.flight, 1e-3)

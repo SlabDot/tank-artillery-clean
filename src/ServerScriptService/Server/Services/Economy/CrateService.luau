@@ -23,7 +23,7 @@ local OPEN_GAP = 0.3
 -- There is no request packet, so the join-time push is repeated in case it lands before the client listens.
 local RESEND_DELAYS = { 3, 10 }
 local GRANTABLE: { [string]: boolean } =
-	{ Skin = true, Explosion = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
+	{ Skin = true, Explosion = true, Sticker = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
 
 type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 
@@ -89,13 +89,14 @@ local function applyDrop(
 	drop: CrateConfig.Drop,
 	rewards: { Reward },
 	source: string,
-	meterCrate: string?
+	meterCrate: string?,
+	owed: { medals: number }?
 ): boolean
 	local Inventory = Loader.InventoryService
 	if drop.kind == "WeaponXp" then
 		return grantWeaponXp(player, drop.amount or 0, rewards)
 	end
-	if drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Weapon" then
+	if drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Sticker" or drop.kind == "Weapon" then
 		local granted = if drop.kind == "Weapon"
 			then Inventory:GrantWeapon(player, drop.id)
 			else Inventory:GrantCosmetic(player, drop.kind, drop.id)
@@ -111,7 +112,18 @@ local function applyDrop(
 		end
 		local medals = drop.duplicateMedals or 0
 		fillMeter(player, meterCrate)
-		if medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
+		local boost = CrateConfig.DuplicateXpBoost
+		if medals > 0 and math.random() < boost.Chance then
+			local seconds = math.clamp(medals * boost.SecondsPerMedal, boost.MinSeconds, boost.MaxSeconds)
+			if Inventory:AddXpBoost(player, seconds) then
+				addReward(rewards, "XpBoost", drop.id, seconds, true)
+				return true
+			end
+		end
+		if medals > 0 and owed then
+			owed.medals += medals
+			addReward(rewards, "Medals", drop.id, medals, true)
+		elseif medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
 			addReward(rewards, "Medals", drop.id, medals, true)
 		end
 		return true
@@ -137,6 +149,25 @@ local function contentsDefined(drops: { CrateConfig.Drop }?): boolean
 	return true
 end
 
+-- A crate or item whose drops name a kind this service can't grant would quietly refuse to open ("Coming soon") for
+-- everyone, so it is reported loudly on start instead of being found by players.
+local function checkContents(where: string, id: string, drops: { CrateConfig.Drop }?)
+	if not drops then
+		return
+	end
+	if #drops == 0 or CrateConfig.TotalWeight(drops) <= 0 then
+		log:Error("%s %s has no weighted drops: it will never open", where, id)
+		return
+	end
+	local bad: { [string]: boolean } = {}
+	for _, drop in drops do
+		if not GRANTABLE[drop.kind] and not bad[drop.kind] then
+			bad[drop.kind] = true
+			log:Error("%s %s has a %s drop CrateService can't grant: it will never open", where, id, tostring(drop.kind))
+		end
+	end
+end
+
 local function rollDrops(
 	player: Player,
 	drops: { CrateConfig.Drop },
@@ -146,16 +177,21 @@ local function rollDrops(
 ): { Reward }
 	local rewards: { Reward } = {}
 	local rolls: { Reward } = {}
+	-- Duplicate Medals are paid as one grant, so a 10-crate open logs one economy event instead of one per duplicate.
+	local owed = { medals = 0 }
 	for _ = 1, count do
 		local drop = CrateRoller.Pick(drops, dropWeight)
 		if drop then
 			local one: { Reward } = {}
-			applyDrop(player, drop, one, source, meterCrate)
+			applyDrop(player, drop, one, source, meterCrate, owed)
 			for _, reward in one do
 				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
 				table.insert(rolls, table.clone(reward))
 			end
 		end
+	end
+	if owed.medals > 0 and not Loader.InventoryService:AddMedals(player, owed.medals, "CrateDuplicate") then
+		warn(`[CrateService] could not pay {player.Name} {owed.medals} duplicate Medals`)
 	end
 	lastRolls[player] = rolls
 	return rewards
@@ -190,18 +226,36 @@ local function rollCoins(rolls: { RewardsConfig.CoinRoll }): number
 	return if roll then roll.amount else 0
 end
 
+-- A whole Pick Any Card hand, shuffled: every card rolled from the table, with at least `big` of them rolled from its
+-- upper half.
+local function rollHand(card: { Cards: number, BigCards: number?, Amounts: { RewardsConfig.CoinRoll } }): { number }
+	local sorted = table.clone(card.Amounts)
+	table.sort(sorted, function(a, b)
+		return a.amount < b.amount
+	end)
+	local upper = table.move(sorted, math.floor(#sorted / 2) + 1, #sorted, 1, {})
+	local hand: { number } = {}
+	for index = 1, card.Cards do
+		local rolls = if index <= (card.BigCards or 0) then upper else card.Amounts
+		table.insert(hand, rollCoins(rolls))
+	end
+	for index = #hand, 2, -1 do
+		local swap = math.random(index)
+		hand[index], hand[swap] = hand[swap], hand[index]
+	end
+	return hand
+end
+
 local function openCoinRolls(player: Player, itemId: string, count: number): ({ Reward }, { number }?)
 	local rewards: { Reward } = {}
 	local unpicked: { number }? = nil
 	for _ = 1, count do
 		local amount: number
-		if itemId == "PickCard" then
-			amount = rollCoins(RewardsConfig.PickCard.Amounts)
-			local others = {}
-			for _ = 2, RewardsConfig.PickCard.Cards do
-				table.insert(others, rollCoins(RewardsConfig.PickCard.Amounts))
-			end
-			unpicked = others
+		local card = RewardsConfig.PickCards[itemId]
+		if card then
+			local hand = rollHand(card)
+			amount = table.remove(hand, 1) or 0
+			unpicked = hand
 		else
 			amount = rollCoins(RewardsConfig.CoinGacha)
 		end
@@ -325,9 +379,11 @@ end
 function CrateService:OpenItem(player: Player, itemId: string, count: number): (boolean, string?)
 	local item = CrateConfig.Items[itemId]
 	if not item then
+		log:Warn("%s asked to open unknown item %s", player.Name, tostring(itemId))
 		return false, "UnknownItem"
 	end
 	if not self:CanOpenItem(itemId) then
+		log:WarnOnce(itemId, "%s asked to open %s, which can't open yet (no opener or contents)", player.Name, itemId)
 		return false, "ComingSoon"
 	end
 	if item.opener == "PickCard" then
@@ -384,6 +440,14 @@ end
 function CrateService:Init() end
 
 function CrateService:Start()
+	for id, crate in CrateConfig.Crates do
+		checkContents("Crate", id, crate.drops)
+	end
+	for id, item in CrateConfig.Items do
+		if item.opener == "Drops" then
+			checkContents("Item", id, item.drops)
+		end
+	end
 	PlayerProfile.OnLoaded(function(player: Player)
 		self:SendMeters(player)
 		for _, delay in RESEND_DELAYS do

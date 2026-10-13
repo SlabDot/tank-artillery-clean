@@ -7,6 +7,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local Wallet = require("@game/ReplicatedStorage/Shared/Util/Data/Wallet")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local ShopPremiumView = require("./Views/ShopPremiumView")
 local ShopInventoryView = require("./Views/ShopInventoryView")
 local DailyRewardStrip = require("./Views/DailyRewardStrip")
@@ -118,8 +119,9 @@ end
 
 local function openItem(itemId: string)
 	local RewardReveal = Loader.RewardRevealController
-	if itemId == "PickCard" and RewardReveal then
-		RewardReveal:PickCard()
+	local item = CrateConfig.Items[itemId]
+	if item and item.opener == "PickCard" and RewardReveal then
+		RewardReveal:PickCard(itemId)
 		return
 	end
 	OpenCrate:Fire({ crateId = itemId, count = 1 })

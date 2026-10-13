@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local ContentProvider = game:GetService("ContentProvider")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -27,6 +28,9 @@ end
 
 -- Long enough to read a tip or two; failure paths and the failsafe ignore it.
 local MIN_SHOW_SECONDS = 7.0
+-- Arriving by teleport (to a match, or back to a lobby) the player already sat through the doors on the way, so the
+-- screen they teleported with stays up and the doors open as soon as the join is usable: no second loading show.
+local ARRIVE_MIN_SECONDS = 0.4
 -- The logo, bar and tip wait this long at most for their own images before animating in over the shut doors.
 local ART_WAIT_SECONDS = 3
 -- Only what shows as the doors open is preloaded (about 47 images). The other ScreenGuis load when first opened,
@@ -69,6 +73,15 @@ loadingGui.DisplayOrder = 1000
 loadingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 loadingGui.Parent = playerGui
 local shownAt = os.clock()
+local arrivingGui: ScreenGui? = nil
+pcall(function()
+	local gui = TeleportService:GetArrivingTeleportGui()
+	if gui and gui:IsA("ScreenGui") then
+		gui.DisplayOrder = loadingGui.DisplayOrder + 1
+		gui.Parent = playerGui
+		arrivingGui = gui
+	end
+end)
 
 local function find(name: string): Instance?
 	return loadingGui:FindFirstChild(name, true)
@@ -360,6 +373,9 @@ if content and content:IsA("GuiObject") then
 	content.Visible = false
 end
 task.spawn(function()
+	if arrivingGui then
+		return
+	end
 	preloadWithin({ loadingGui }, ART_WAIT_SECONDS)
 	enterContent()
 	while loadingGui.Parent and not leaving do
@@ -494,7 +510,13 @@ local function reveal()
 	end
 
 	finishProgressBar()
-	task.wait(READY_HOLD_SECONDS)
+	if arrivingGui then
+		-- The loading screen's own shut doors are under it: they open from here as usual.
+		arrivingGui:Destroy()
+		arrivingGui = nil
+	else
+		task.wait(READY_HOLD_SECONDS)
+	end
 
 	if content and content:IsA("GuiObject") then
 		-- A UIScale grows from the AnchorPoint, so centre it (keeping the frame in place) to grow outward evenly.
@@ -616,7 +638,7 @@ task.spawn(function()
 	end
 
 	-- Everything's ready, but don't blink the screen away.
-	local remaining = MIN_SHOW_SECONDS - (os.clock() - shownAt)
+	local remaining = (if arrivingGui then ARRIVE_MIN_SECONDS else MIN_SHOW_SECONDS) - (os.clock() - shownAt)
 	if remaining > 0 then
 		task.wait(remaining)
 	end

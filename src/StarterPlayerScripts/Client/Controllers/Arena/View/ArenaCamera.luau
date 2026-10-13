@@ -3,16 +3,16 @@ local Workspace = game:GetService("Workspace")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
 local FxCamera = require("../Fx/FxCamera")
 
+local CAMERA = SceneryConfig.Fx.Camera
 local CAMERA_FOV = 20
 local CAMERA_MIN_WIDTH = 80
 local CAMERA_MAX_HEIGHT = 400
-local CAMERA_FOLLOW = 5
-local CAMERA_ZOOM_RATE = 10
 local CAMERA_FLOOR_SCREEN = 0.22
 local CAMERA_FLOOR_GAP = 0.03
 local CAMERA_FLOOR_MAX = 0.35
@@ -29,7 +29,53 @@ local CAMERA_RIVAL_PULL = 0.5
 local ArenaCamera = {}
 
 local cameraFocus: Vector2? = nil
+local panVelocity = Vector2.zero
+local zoomVelocity = 0
+local lastTarget: Vector2? = nil
+local cinematicUntil = 0
 local pinchStartWidth = ArenaContext.BaseViewWidth
+
+-- A critically damped spring toward `target` that eases in and out and never moves faster than `maxSpeed`.
+local function springStep(
+	current: Vector2,
+	target: Vector2,
+	velocity: Vector2,
+	smoothTime: number,
+	maxSpeed: number,
+	dt: number
+): (Vector2, Vector2)
+	local omega = 2 / math.max(smoothTime, 1e-3)
+	local x = omega * dt
+	local decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+	local change = current - target
+	local maxChange = maxSpeed * smoothTime
+	if change.Magnitude > maxChange then
+		change = change.Unit * maxChange
+	end
+	local temp = (velocity + change * omega) * dt
+	local output = current - change + (change + temp) * decay
+	if (target - current):Dot(output - target) > 0 then
+		return target, Vector2.zero
+	end
+	return output, (velocity - temp * omega) * decay
+end
+
+local function springScalar(
+	current: number,
+	target: number,
+	velocity: number,
+	smoothTime: number,
+	maxSpeed: number,
+	dt: number
+): (number, number)
+	local output, nextVelocity =
+		springStep(Vector2.new(current, 0), Vector2.new(target, 0), Vector2.new(velocity, 0), smoothTime, maxSpeed, dt)
+	return output.X, nextVelocity.X
+end
+
+local function blendTo(normal: number, cinematic: number, blend: number): number
+	return normal + (cinematic - normal) * blend
+end
 
 local function viewAspect(): number
 	local camera = Workspace.CurrentCamera
@@ -153,12 +199,26 @@ function ArenaCamera.Update(dt: number)
 		camera.CFrame = stageCamera
 		return
 	end
+	local now = os.clock()
+	local settle = CAMERA.CinematicSettleSeconds
 	local aspect = viewAspect()
 	local framedAt, framedWidth = FxCamera.Framing()
+	if framedAt then
+		cinematicUntil = now + settle
+	end
+	local blend = math.clamp((cinematicUntil - now) / settle, 0, 1)
 	local zoomGoal = clampViewWidth(ArenaContext.zoomGoal, aspect)
 	local goal = if framedWidth then clampViewWidth(framedWidth, aspect) else zoomGoal
-	local viewWidth = ArenaContext.viewWidth
-	viewWidth = clampViewWidth(viewWidth + (goal - viewWidth) * (1 - math.exp(-CAMERA_ZOOM_RATE * dt)), aspect)
+	local logWidth
+	logWidth, zoomVelocity = springScalar(
+		math.log(math.max(ArenaContext.viewWidth, 1)),
+		math.log(goal),
+		zoomVelocity,
+		blendTo(CAMERA.ZoomSeconds, CAMERA.CinematicZoomSeconds, blend),
+		math.log(blendTo(CAMERA.ZoomMaxRate, CAMERA.CinematicZoomMaxRate, blend)),
+		dt
+	)
+	local viewWidth = clampViewWidth(math.exp(logWidth), aspect)
 	ArenaContext.zoomGoal, ArenaContext.viewWidth = zoomGoal, viewWidth
 	local halfWidth = viewWidth / 2
 	local halfHeight = halfWidth / aspect
@@ -172,10 +232,30 @@ function ArenaCamera.Update(dt: number)
 	end
 	local target = framedAt or followed or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
 	target = clampFocus(target, halfWidth, halfHeight, floorFraction)
+	if lastTarget and (target - lastTarget).Magnitude > CAMERA.JumpShare * viewWidth then
+		cinematicUntil = now + settle
+		blend = 1
+	end
+	lastTarget = target
 
-	local focus = if cameraFocus then cameraFocus:Lerp(target, 1 - math.exp(-CAMERA_FOLLOW * dt)) else target
-	focus = clampFocus(focus, halfWidth, halfHeight, floorFraction)
-	cameraFocus = focus
+	local focus = target
+	if cameraFocus then
+		focus, panVelocity = springStep(
+			cameraFocus,
+			target,
+			panVelocity,
+			blendTo(CAMERA.FollowSeconds, CAMERA.CinematicFollowSeconds, blend),
+			blendTo(CAMERA.FollowMaxSpeed, CAMERA.CinematicMaxSpeed, blend) * viewWidth,
+			dt
+		)
+	end
+	local clamped = clampFocus(focus, halfWidth, halfHeight, floorFraction)
+	panVelocity = Vector2.new(
+		if clamped.X ~= focus.X then 0 else panVelocity.X,
+		if clamped.Y ~= focus.Y then 0 else panVelocity.Y
+	)
+	cameraFocus = clamped
+	focus = clamped
 
 	local distance = halfHeight / math.tan(math.rad(CAMERA_FOV / 2))
 	local center = ArenaContext.WorldPosition(focus.X, focus.Y)
@@ -184,7 +264,8 @@ end
 
 -- Every match opens on the whole map; the wheel and pinch zoom in.
 function ArenaCamera.Reset()
-	cameraFocus = nil
+	cameraFocus, lastTarget = nil, nil
+	panVelocity, zoomVelocity, cinematicUntil = Vector2.zero, 0, 0
 	local aspect = viewAspect()
 	local opening = clampViewWidth(maxViewWidth(aspect) / CAMERA_OPEN_ZOOM, aspect)
 	ArenaContext.zoomGoal, ArenaContext.viewWidth = opening, opening

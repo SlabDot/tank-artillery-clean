@@ -35,24 +35,26 @@ FirstMatchConfig.Bot = {
 	RematchPlayerFloor = 0.5,
 }
 
--- The first match's drawn ground (studs from the left edge; the arena is 480 wide). The player spawns at about 139
+-- The first match's drawn ground (studs from the left edge; the arena is 600 wide). The player spawns at about 199
 -- in a dip behind a steep hill, so the DRIVE step sends them up it to the flag at DriveSpot (the top, about 56 fuel
--- of 90 away) with a clear shot down at the bot across the valley (spawns at about 341).
+-- of 90 away) with a clear shot down at the bot across the valley (spawns at about 401).
 FirstMatchConfig.Ground = {
 	{ x = 0, height = 46 },
-	{ x = 126, height = 40 },
-	{ x = 150, height = 40 },
-	{ x = 168, height = 92 },
-	{ x = 192, height = 92 },
-	{ x = 230, height = 50 },
-	{ x = 268, height = 30 },
-	{ x = 300, height = 34 },
-	{ x = 326, height = 44 },
-	{ x = 356, height = 44 },
-	{ x = 400, height = 56 },
-	{ x = 480, height = 70 },
+	{ x = 60, height = 46 },
+	{ x = 186, height = 40 },
+	{ x = 210, height = 40 },
+	{ x = 228, height = 92 },
+	{ x = 252, height = 92 },
+	{ x = 290, height = 50 },
+	{ x = 328, height = 30 },
+	{ x = 360, height = 34 },
+	{ x = 386, height = 44 },
+	{ x = 416, height = 44 },
+	{ x = 460, height = 56 },
+	{ x = 540, height = 70 },
+	{ x = 600, height = 70 },
 } :: { { x: number, height: number } }
-FirstMatchConfig.DriveSpot = 179
+FirstMatchConfig.DriveSpot = 239
 -- Within this many studs of the flag counts as there; the tank is stopped on it for the aiming lesson.
 FirstMatchConfig.DriveSpotReach = 4
 

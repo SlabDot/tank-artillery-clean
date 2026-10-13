@@ -16,6 +16,7 @@ local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/Fi
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
@@ -366,6 +367,10 @@ local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	if rise / SLOPE_LOOKAHEAD > TankConfig.MaxSlope then
 		return false
 	end
+	-- The void is a hole through the map: a tank stops at its lip rather than driving in.
+	if Terrain.HeightAt(heights, target) <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
+		return false
+	end
 
 	local moved = math.abs(target - tank.x)
 	if moved < 1e-4 then
@@ -475,7 +480,7 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 	-- Clients draw only their own match's arena, so every arena can share the one origin without meeting another.
 	local arena: Arena = {
 		matchId = matchId,
-		heights = if tutorial then Terrain.FromPoints(FirstMatchConfig.Ground) else Terrain.Generate(seed, tankCount),
+		heights = if tutorial then Terrain.FromPoints(FirstMatchConfig.Ground) else Terrain.Generate(seed, tankCount, Loader.RoundService:MapStyle(matchId)),
 		tanks = {},
 		origin = Maps.Origin("Arena") or DEFAULT_ORIGIN,
 		seed = seed,
@@ -566,6 +571,16 @@ function ArenaService:SetFreeMove(matchId: number, on: boolean)
 end
 
 function ArenaService:SendTank(tank: Tank)
+	sendView(tank)
+end
+
+-- Hands a bot's tank to `player` (a paid Bot Takeover): it keeps its id, place, health and weapons, but turns, aim
+-- and input are the player's from now on.
+function ArenaService:GiveControl(player: Player, tank: Tank)
+	tank.player = player
+	tank.bot = false
+	tank.name = player.DisplayName
+	tankOf[player] = tank
 	sendView(tank)
 end
 

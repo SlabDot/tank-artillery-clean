@@ -32,7 +32,7 @@ local function dome(): Model
 		material = Enum.Material.Glass,
 		transparency = 0.45,
 	})
-	SceneryParts.Ball("Shine", 0.9, WHITE, Vector3.new(-1.4, 1.6, 2.2), model, { material = Enum.Material.Neon })
+	SceneryParts.Ball("Shine", 0.9, WHITE, Vector3.new(-1.4, 1.6, 2.2), model, { material = Enum.Material.SmoothPlastic })
 	model.WorldPivot = CFrame.new()
 	return model
 end

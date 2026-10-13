@@ -298,8 +298,16 @@ function GamepadController:Offer(object: GuiObject?)
 	if not InputMode.IsGamepad() or not object then
 		return
 	end
-	local button = if object:IsA("GuiButton") then object else object:FindFirstChildWhichIsA("GuiButton", true)
-	choose(button or object)
+	local button: Instance? = if object:IsA("GuiButton") then object else nil
+	if not button then
+		for _, item in object:GetDescendants() do
+			if item:IsA("GuiButton") and not item:GetAttribute("ClickBlock") then
+				button = item
+				break
+			end
+		end
+	end
+	choose((button or object) :: any)
 end
 
 function GamepadController:Init() end

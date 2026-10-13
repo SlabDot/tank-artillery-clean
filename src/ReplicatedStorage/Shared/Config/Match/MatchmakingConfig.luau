@@ -10,7 +10,7 @@ MatchmakingConfig.BotFillSeconds = 30
 MatchmakingConfig.DefaultScope = "Global"
 -- Matches one server runs side by side, each in its own arena (clients only ever draw their own, so the cost is the
 -- server's simulation). A full lobby sends the next local match to a match server of its own instead.
-MatchmakingConfig.MaxLocalMatches = 12
+MatchmakingConfig.MaxLocalMatches = 30
 
 -- The cross-server queue (live lobbies) and the match servers it sends players to.
 MatchmakingConfig.Global = {
@@ -31,6 +31,16 @@ MatchmakingConfig.Global = {
 	ArriveSeconds = 25,
 	-- Once everyone has arrived, the round starts after this short beat.
 	ReadySeconds = 2,
+	-- After the first PLAY AGAIN on a match server, the others have this long to choose before the rematch starts
+	-- without them (they go to a lobby, bots take their seats).
+	RematchWaitSeconds = 15,
+	-- Then the players staying vote on the ground for this long (less once all have voted).
+	RematchVoteSeconds = 10,
+	-- A real match rematches on its server only with at least this many of its players; fewer go back through the
+	-- queue to meet new ones. Practice always rematches.
+	RematchMinPlayers = 2,
+	-- A VIP's terrain vote counts this many times.
+	VipVoteWeight = 2,
 	-- Retries for reserving a match server and for a teleport that failed.
 	Retries = 3,
 	RetrySeconds = 2,

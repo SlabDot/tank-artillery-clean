@@ -232,7 +232,7 @@ local function paintCollection()
 	if not button or not collection then
 		return
 	end
-	setText(label(button, "button_text"), `COLLECTION LV {collection:Level()}`)
+	setText(label(button:FindFirstChild("level_pill"), "level_text"), `LV {collection:Level()}`)
 	local badge = button:FindFirstChild("badge")
 	Badge.Set(if badge and badge:IsA("GuiObject") then badge else nil, collection:Claimable())
 end

@@ -150,6 +150,12 @@ local function peakFor(blast: Blast, tank: TankLike): number?
 	return blast.damage * (1 - (1 - WeaponConfig.EdgeDamageFraction) * (distance / blast.radius))
 end
 
+local function fallDamageFor(drop: number): number
+	local fall = TankConfig.Fall
+	local beyond = drop - fall.SafeStuds
+	return if beyond > 0 then math.min(fall.MaxDamage, math.floor(beyond * fall.DamagePerStud + 0.5)) else 0
+end
+
 local function reshape(heights: Terrain.Heights, blast: Blast): (number?, number?)
 	local first: number?, last: number?
 	for _, circle in blast.carves or {} do
@@ -163,7 +169,7 @@ local function reshape(heights: Terrain.Heights, blast: Blast): (number?, number
 	return first, last
 end
 
--- Reshapes the ground, settles tanks, then damages them. Used unchanged by the planner and at runtime,
+-- Reshapes the ground, settles tanks (a long drop hurts, TankConfig.Fall), then damages them. Used unchanged by the planner and at runtime,
 -- so the ground clients see after the last blast is exactly the ground the planner simulated.
 function BlastOps.Apply(
 	heights: Terrain.Heights,
@@ -175,14 +181,23 @@ function BlastOps.Apply(
 	if stuck then
 		blast.x, blast.y = stuck.x, stuck.y
 	end
+	local before: { [TankLike]: number } = {}
+	for _, tank in tanks do
+		before[tank] = tank.y
+	end
 	local first, last = reshape(heights, blast)
 	BlastOps.Settle(heights, tanks)
 
 	local hits: { Hit } = {}
 	for _, tank in tanks do
 		local peak = if tank.alive then peakFor(blast, tank) else nil
-		if peak and peak > 0 then
-			local amount = math.max(1, math.floor(peak * damageMul + 0.5))
+		local blastDamage = if peak and peak > 0 then math.max(1, math.floor(peak * damageMul + 0.5)) else 0
+		local fallDamage = if tank.alive then fallDamageFor((before[tank] or tank.y) - tank.y) else 0
+		if tank.alive and tank.y <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
+			fallDamage = tank.armor + tank.health
+		end
+		if blastDamage + fallDamage > 0 then
+			local amount = blastDamage + fallDamage
 			local absorbed = math.min(amount, tank.armor)
 			local wounds = math.min(amount - absorbed, tank.health)
 			tank.armor -= absorbed

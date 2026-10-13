@@ -9,6 +9,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local AvatarPortrait = require("../View/AvatarPortrait")
@@ -195,7 +196,8 @@ local function apply(data: any)
 	end
 	local mode = RoundConfig.Modes[data.mode]
 	if view.mode then
-		view.mode.Text = if mode then string.upper(mode.name) else ""
+		local roster = { players = if type(data.seats) == "table" then data.seats else {}, mode = data.mode }
+		view.mode.Text = if mode then string.upper(RoundView.ModeLabel(roster, Players.LocalPlayer.UserId)) else ""
 		view.mode.Visible = not leaving
 	end
 	for _, part in { view.seats, view.vs } do

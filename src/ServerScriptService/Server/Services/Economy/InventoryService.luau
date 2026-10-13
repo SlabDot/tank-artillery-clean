@@ -15,8 +15,8 @@ local InventoryUpdate = Packet("InventoryUpdate")
 local RequestInventory = Packet("RequestInventory")
 
 local PUSH_DELAY = 0.1
-local WATCHED_ROOTS = { Medals = true, Keys = true, Items = true, CoinBoostUntil = true }
-local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions" }
+local WATCHED_ROOTS = { Medals = true, Keys = true, Items = true, CoinBoostUntil = true, XpBoostUntil = true }
+local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions", Sticker = "OwnedStickers" }
 
 export type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 
@@ -117,6 +117,24 @@ function InventoryService:AddCoinBoost(player: Player, seconds: number): boolean
 	return Loader.DataManager:SetValue(player, "CoinBoostUntil", os.time() + left) ~= nil
 end
 
+function InventoryService:XpBoostSecondsLeft(player: Player): number
+	local profile = data(player)
+	local untilTime = profile and tonumber(profile.XpBoostUntil) or 0
+	return math.max(0, untilTime - os.time())
+end
+
+function InventoryService:XpBoostMultiplier(player: Player): number
+	return if self:XpBoostSecondsLeft(player) > 0 then RewardsConfig.XpBoost.Multiplier else 1
+end
+
+function InventoryService:AddXpBoost(player: Player, seconds: number): boolean
+	if seconds <= 0 or not data(player) then
+		return false
+	end
+	local left = math.min(self:XpBoostSecondsLeft(player) + seconds, RewardsConfig.XpBoost.MaxSeconds)
+	return Loader.DataManager:SetValue(player, "XpBoostUntil", os.time() + left) ~= nil
+end
+
 function InventoryService:AddMedals(player: Player, amount: number, source: string?): boolean
 	return amount > 0 and Loader.CurrencyService:Grant(player, "Medals", amount, source or "Reward")
 end
@@ -150,6 +168,8 @@ function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, s
 		return grant.id ~= nil and self:AddItem(player, grant.id, amount)
 	elseif grant.kind == "CoinBoost" then
 		return self:AddCoinBoost(player, amount)
+	elseif grant.kind == "XpBoost" then
+		return self:AddXpBoost(player, amount)
 	end
 	warn(`[InventoryService] unknown grant kind '{grant.kind}' from {source}`)
 	return false
@@ -188,6 +208,7 @@ function InventoryService:Snapshot(player: Player): { [string]: any }?
 		items = items,
 		coinBoostUntil = tonumber(profile.CoinBoostUntil) or 0,
 		coinBoostLeft = self:CoinBoostSecondsLeft(player),
+		xpBoostLeft = self:XpBoostSecondsLeft(player),
 	}
 end
 

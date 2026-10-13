@@ -24,7 +24,7 @@ MasteryConfig.Stars = {
 	{
 		level = 3,
 		tasks = { { stat = "Kills", goal = 8 }, { stat = "Damage", goal = 6000 } },
-		grants = { { kind = "Item", id = "WeaponCrate", amount = 1 }, { kind = "CoinBoost", amount = 900 } },
+		grants = { { kind = "Item", id = "RareCrate", amount = 1 }, { kind = "CoinBoost", amount = 900 } },
 		trail = {
 			Color3.fromRGB(255, 80, 80),
 			Color3.fromRGB(255, 220, 60),
@@ -37,7 +37,7 @@ MasteryConfig.Stars = {
 		level = 4,
 		tasks = { { stat = "Kills", goal = 25 }, { stat = "Damage", goal = 18000 } },
 		grants = {
-			{ kind = "Item", id = "PurplePack", amount = 1 },
+			{ kind = "Item", id = "EpicCrate", amount = 1 },
 			{ kind = "Keys", amount = 1 },
 			{ kind = "Item", id = "PickCard", amount = 1 },
 		},

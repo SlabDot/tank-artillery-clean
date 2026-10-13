@@ -40,10 +40,10 @@ end
 local function buildWheel(color: Color3): Model
 	local wheel = Instance.new("Model")
 	wheel.Name = "Wheel"
-	local neonDisc = { shape = Enum.PartType.Cylinder, material = Enum.Material.Neon }
+	local disc = { shape = Enum.PartType.Cylinder, material = Enum.Material.SmoothPlastic }
 	SceneryParts.Part("Tire", TIRE_SIZE, TIRE, FACE_TURN, wheel, { shape = Enum.PartType.Cylinder })
-	SceneryParts.Part("Rim", RIM_SIZE, color, FACE_TURN, wheel, neonDisc)
-	SceneryParts.Part("Spoke", SPOKE_SIZE, SPOKE, CFrame.new(SPOKE_LIFT), wheel, { material = Enum.Material.Neon })
+	SceneryParts.Part("Rim", RIM_SIZE, color, FACE_TURN, wheel, disc)
+	SceneryParts.Part("Spoke", SPOKE_SIZE, SPOKE, CFrame.new(SPOKE_LIFT), wheel, { material = Enum.Material.SmoothPlastic })
 	wheel.WorldPivot = CFrame.identity
 	return wheel
 end

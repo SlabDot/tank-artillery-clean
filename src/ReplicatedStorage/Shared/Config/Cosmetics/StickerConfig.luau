@@ -9,6 +9,10 @@ export type Sticker = {
 	sound: string?,
 	-- A template in ReplicatedStorage.Assets.Emojis; shown instead of the flat sticker when present.
 	vfx: string?,
+	-- Common, Rare, Epic or Legendary: sets its odds and duplicate Medals in the universal crates.
+	tier: string,
+	-- Everyone has it; every other sticker is owned through OwnedStickers, won from the universal crates.
+	free: boolean?,
 }
 
 local StickerConfig = {}
@@ -34,6 +38,7 @@ StickerConfig.Pop = {
 StickerConfig.List = {
 	{
 		id = "Sticker1",
+		tier = "Epic",
 		name = "Evil Grin",
 		blurb = "Mwahaha! Let them know you have a sneaky plan.",
 		image = "rbxassetid://123102584484633",
@@ -42,6 +47,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker2",
+		tier = "Rare",
 		name = "Fuming",
 		blurb = "Steam out of your ears. Save it for a cheap shot.",
 		image = "rbxassetid://96713847975417",
@@ -50,6 +56,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker3",
+		tier = "Common",
 		name = "Blown Kiss",
 		blurb = "Mwah! A little love before the shell lands.",
 		image = "rbxassetid://108547708609649",
@@ -58,6 +65,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker4",
+		tier = "Rare",
 		name = "Bruh",
 		blurb = "For a shot so bad it was dead on arrival.",
 		image = "rbxassetid://108921496459111",
@@ -66,6 +74,8 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker5",
+		tier = "Common",
+		free = true,
 		name = "Crying Laughing",
 		blurb = "Tears of joy after a perfect hit.",
 		image = "rbxassetid://92942361330627",
@@ -74,6 +84,8 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker6",
+		tier = "Common",
+		free = true,
 		name = "Too Cool",
 		blurb = "Deal with it. Nothing rattles you.",
 		image = "rbxassetid://105082890350262",
@@ -82,6 +94,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker7",
+		tier = "Common",
 		name = "Big Sob",
 		blurb = "Lost your tank? Let it all out.",
 		image = "rbxassetid://104927182463906",
@@ -90,6 +103,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker8",
+		tier = "Rare",
 		name = "Snooze",
 		blurb = "Wake me up when it's my turn.",
 		image = "rbxassetid://121576874124151",
@@ -98,6 +112,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker9",
+		tier = "Epic",
 		name = "Clown Shot",
 		blurb = "Honk honk! For a shot that missed by a mile.",
 		image = "rbxassetid://73261678279968",
@@ -106,6 +121,7 @@ StickerConfig.List = {
 	},
 	{
 		id = "Sticker10",
+		tier = "Legendary",
 		name = "Jaw Drop",
 		blurb = "Did that really just happen?!",
 		image = "rbxassetid://80061171672157",
@@ -113,5 +129,14 @@ StickerConfig.List = {
 		vfx = "SCREAM",
 	},
 } :: { Sticker }
+
+function StickerConfig.Get(id: string): Sticker?
+	for _, sticker in StickerConfig.List do
+		if sticker.id == id then
+			return sticker
+		end
+	end
+	return nil
+end
 
 return StickerConfig

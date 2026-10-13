@@ -14,6 +14,7 @@ local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/Fi
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -37,9 +38,11 @@ local ROOT_NAME = "Reveal"
 local FOCUS_KEY = "RewardReveal"
 -- Held from a PREVIEW press until the garage opens, so nothing auto-opens into the gap between them.
 local PREVIEW_FOCUS_KEY = "RewardRevealPreview"
-local PICK_CARD_ID = "PickCard"
+-- Which Pick Any Card item the cards on screen came from.
+local PICK = { current = "PickCard" }
 local GACHA_ID = "CoinGacha"
-local WHEEL_ID = "WheelSpin"
+-- Items opened on the wheel; `current` is the one on screen.
+local WHEEL = { Ids = { WheelSpin = true, LuckyWheel = true }, current = "WheelSpin" }
 -- Level-up unlocks reuse the reveal; this source has no crate, so it skips the tap-to-open and the drop odds.
 local LEVEL_UP_ID = "LevelUp"
 local MAX_QUEUED = 8
@@ -49,7 +52,7 @@ local TIERS = { "Common", "Rare", "Epic", "Legendary" }
 local RARE_CHANCE = 0.3
 local EPIC_CHANCE = 0.12
 local LEGENDARY_CHANCE = 0.05
-local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Fuel = true }
+local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Sticker = true, Fuel = true }
 -- The TextStyle each tier's name is written in, by TIERS index.
 local TIER_TEXT = { "ComicSilver", "ComicBlue", "ComicPurple", "Fire" }
 -- Cards of a tier above Common take its colour, a shade darker so their white text stays readable.
@@ -63,7 +66,7 @@ local TIER_STYLE: { [number]: TierStyle } = {
 	{ sparkles = 30, confetti = 90, flash = 0.05, shake = 16, sound = "Reveal_Jackpot", banner = "LEGENDARY!" },
 }
 
-local BACKDROP_TRANSPARENCY = 0.3
+local BACKDROP_TRANSPARENCY = 0.05
 local FADE_SECONDS = 0.25
 local RAYS_BACK_SPEED = 8
 local RAYS_FRONT_SPEED = -14
@@ -146,7 +149,7 @@ local ROLL = {
 	BOOST_DECAY = 0.88,
 	HOLD_SECONDS = 0.8,
 	FADE_SECONDS = 0.3,
-	BACKDROP = 0.15,
+	BACKDROP = 0.05,
 	SKIP_SECONDS = 0.25,
 	SETTLE_SECONDS = 0.3,
 	DIM = 0.6,
@@ -280,12 +283,20 @@ local function tierColor(tier: number): Color3
 	return if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
 end
 
+local function stickerArt(id: string): string
+	local sticker = StickerConfig.Get(id)
+	return if sticker then sticker.image else ""
+end
+
 local function iconFor(reward: { [string]: any }): string
 	local kind, id = tostring(reward.kind), tostring(reward.id)
 	local art = ""
-	-- A duplicate shows the skin or blast it was, not a pile of Medals: the player sees what they rolled.
-	if kind == "Medals" and reward.duplicate == true then
-		art = if SkinConfig.Exists(id) then ImagesConfig.Skin(id) else ImagesConfig.Explosion(id)
+	-- A duplicate shows the skin, blast or sticker it was, not a pile of Medals: the player sees what they rolled.
+	if (kind == "Medals" or kind == "XpBoost") and reward.duplicate == true then
+		art = if SkinConfig.Exists(id)
+			then ImagesConfig.Skin(id)
+			elseif StickerConfig.Get(id) then stickerArt(id)
+			else ImagesConfig.Explosion(id)
 		if art ~= "" then
 			return art
 		end
@@ -296,15 +307,44 @@ local function iconFor(reward: { [string]: any }): string
 		art = ImagesConfig.Skin(id)
 	elseif kind == "Explosion" then
 		art = ImagesConfig.Explosion(id)
+	elseif kind == "Sticker" then
+		art = stickerArt(id)
 	elseif kind == "Item" then
-		local item = attribute(`Icon_{id}`)
-		art = if type(item) == "string" then item else ""
+		local item = ImagesConfig.Reward(id)
+		art = if item ~= "" then item else tostring(attribute(`Icon_{id}`) or "")
 	end
 	if art ~= "" then
 		return art
 	end
+	if ImagesConfig.Reward(kind) ~= "" then
+		return ImagesConfig.Reward(kind)
+	end
 	local fallback = attribute(`Icon_{kind}`) or attribute("Icon_Default")
 	return if type(fallback) == "string" then fallback else ""
+end
+
+local Dupe = {
+	HOLD_SECONDS = 0.6,
+	SHRINK_SECONDS = 0.25,
+	STAMP_ROTATION = -12,
+	GREY = Color3.fromRGB(110, 110, 110),
+}
+
+-- What a duplicate turned into: the Medals or boost art, not the item's.
+function Dupe.payoutIcon(reward: { [string]: any }): string
+	local own = ImagesConfig.Reward(tostring(reward.kind))
+	if own ~= "" then
+		return own
+	end
+	local art = attribute(`Icon_{reward.kind}`) or attribute("Icon_Default")
+	return if type(art) == "string" then art else ""
+end
+
+function Dupe.hideStamp(face: Instance)
+	local stamp = find(face, "dupe_stamp")
+	if stamp and stamp:IsA("GuiObject") then
+		stamp.Visible = false
+	end
 end
 
 local function colorFor(kind: string): Color3
@@ -313,6 +353,10 @@ local function colorFor(kind: string): Color3
 end
 
 local function itemArt(sourceId: string): string
+	local own = if ImagesConfig.Reward(sourceId) ~= "" then ImagesConfig.Reward(sourceId) else ImagesConfig.Crate(sourceId)
+	if own ~= "" then
+		return own
+	end
 	local art = attribute(`Icon_{sourceId}`)
 		or (if CrateConfig.Crates[sourceId] then attribute("Icon_Crate") else nil)
 		or attribute("Icon_Default")
@@ -323,10 +367,9 @@ local function rewardLines(reward: { [string]: any }): (string, string)
 	local kind, id = tostring(reward.kind), tostring(reward.id)
 	local weapon = WeaponConfig.Weapons[id]
 	if kind == "Medals" then
-		if reward.duplicate == true then
-			return "", `DUPLICATE {string.upper(ShopText.DropName(id))} = MEDALS`
-		end
 		return "", "MEDALS"
+	elseif kind == "XpBoost" then
+		return `{math.floor((tonumber(reward.amount) or 0) / 60)} MIN`, `{RewardsConfig.XpBoost.Multiplier}X XP BOOST`
 	elseif kind == "Keys" then
 		return "", "KEYS"
 	elseif kind == "WeaponXp" then
@@ -335,6 +378,9 @@ local function rewardLines(reward: { [string]: any }): (string, string)
 		return "NEW!", string.upper(if weapon then weapon.name else id)
 	elseif kind == "Skin" or kind == "Explosion" then
 		return "NEW!", string.upper(ShopText.DropName(id))
+	elseif kind == "Sticker" then
+		local sticker = StickerConfig.Get(id)
+		return "NEW STICKER!", string.upper(if sticker then sticker.name else id)
 	elseif kind == "Item" then
 		local item = CrateConfig.Items[id]
 		return "", string.upper(if item then item.name else id)
@@ -373,8 +419,9 @@ end
 -- The reward's share of the roll it came from, so the tier always matches the odds the server rolled.
 local function rewardChance(sourceId: string, reward: { [string]: any }): number?
 	local amount = tonumber(reward.amount) or 0
-	if sourceId == PICK_CARD_ID then
-		return rollChance(RewardsConfig.PickCard.Amounts, amount)
+	local card = RewardsConfig.PickCards[sourceId]
+	if card then
+		return rollChance(card.Amounts, amount)
 	elseif sourceId == GACHA_ID then
 		return rollChance(RewardsConfig.CoinGacha, amount)
 	end
@@ -637,6 +684,54 @@ local function shineSweep(face: GuiObject)
 	tween(gradient, SHINE_SECONDS, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 end
 
+-- A duplicate first lands as the item it was; then it is stamped DUPLICATE, the item spins away and its payout pops
+-- in with the amount counting up.
+function Dupe.convert(face: GuiObject, reward: { [string]: any })
+	local icon = find(face, "icon") or find(face, "prize_icon")
+	local amountLabel = find(face, "amount_text")
+	local nameLabel = find(face, "name_text")
+	local stamp = find(face, "dupe_stamp")
+	local amount, name = rewardLines(reward)
+	after(if fast then 0.1 else Dupe.HOLD_SECONDS, function()
+		if stamp and stamp:IsA("TextLabel") then
+			TextStyle.Apply(stamp, "Red")
+			stamp.Visible = true
+			stamp.Rotation = Dupe.STAMP_ROTATION
+			UiMotion.Pop(stamp, 1.6)
+		end
+		play("Pop_Small", 0.7)
+		shake(4, 0.15)
+		if not (icon and icon:IsA("ImageLabel")) then
+			return
+		end
+		local iconScale = scaleOf(icon)
+		tween(icon, Dupe.SHRINK_SECONDS, { ImageColor3 = Dupe.GREY, Rotation = 180 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		tween(iconScale, Dupe.SHRINK_SECONDS, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		after(Dupe.SHRINK_SECONDS, function()
+			icon.Image = Dupe.payoutIcon(reward)
+			icon.ImageColor3 = Color3.new(1, 1, 1)
+			icon.Rotation = 0
+			tween(iconScale, Dupe.SHRINK_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
+			local center = centerOf(icon)
+			local color = colorFor(tostring(reward.kind))
+			shockwave(center, color, icon.AbsoluteSize.X * 2.2, 0.45)
+			sparkles(center, 8, color, icon.AbsoluteSize.X)
+			if nameLabel then
+				nameLabel.Text = name
+			end
+			if amountLabel then
+				if amount == "" then
+					countUp(amountLabel, tonumber(reward.amount) or 0, "MoneyLand")
+				else
+					amountLabel.Text = amount
+					play("Timer_Tick", 1.2)
+				end
+				UiMotion.Pop(amountLabel, 1.35)
+			end
+		end)
+	end)
+end
+
 local claim: () -> ()
 
 -- No button: once everything is shown, a tap anywhere (A on a gamepad) collects it.
@@ -709,9 +804,16 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 	local nameLabel = find(prize, "name_text") :: TextLabel
 	local amount, name = rewardLines(reward)
 	icon.Image = iconFor(reward)
+	icon.ImageColor3 = Color3.new(1, 1, 1)
+	scaleOf(icon).Scale = 1
 	glow.ImageColor3 = tierColor(tier)
 	amountLabel.Text = if amount ~= "" then amount else "+0"
 	nameLabel.Text = name
+	Dupe.hideStamp(prize)
+	if reward.duplicate == true then
+		amountLabel.Text = ""
+		nameLabel.Text = string.upper(ShopText.DropName(tostring(reward.id)))
+	end
 	tagTier(tag, tier)
 	-- The tier banner under the title already names it; a pill on the prize would only repeat it.
 	tag.Visible = false
@@ -743,11 +845,15 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 		if tag.Visible then
 			UiMotion.Pop(tag, 1.4)
 		end
-		if amount == "" then
-			local sound = if reward.kind == "Medals" then "MoneyLand" else "Timer_Tick"
-			countUp(amountLabel, tonumber(reward.amount) or 0, sound)
+		if reward.duplicate == true then
+			Dupe.convert(prize, reward)
+		else
+			if amount == "" then
+				local sound = if reward.kind == "Medals" then "MoneyLand" else "Timer_Tick"
+				countUp(amountLabel, tonumber(reward.amount) or 0, sound)
+			end
+			UiMotion.Pop(amountLabel, 1.35)
 		end
-		UiMotion.Pop(amountLabel, 1.35)
 		local glowSize = glow.Size
 		idle:Add(RunService.RenderStepped:Connect(function()
 			local t = os.clock() * 2
@@ -808,6 +914,13 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 			tag.Visible = false
 			tagTier(tag, tier)
 		end
+		Dupe.hideStamp(face)
+		if reward.duplicate == true then
+			amountLabel.Text = ""
+			if nameLabel and nameLabel:IsA("TextLabel") then
+				nameLabel.Text = string.upper(ShopText.DropName(tostring(reward.id)))
+			end
+		end
 		cell.Parent = view.rewards
 		flow:Add(cell, "Destroy")
 		table.insert(cells, { cell = cell, face = face, glow = glow, tier = tier, reward = reward, counted = amount == "" })
@@ -839,7 +952,9 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 				play(LAND_SOUND, 0.95 + index * 0.04)
 				textAlpha(face, 0, TEXT_FADE_SECONDS)
 				local reward = entry.reward
-				if entry.counted then
+				if reward.duplicate == true then
+					Dupe.convert(face, reward)
+				elseif entry.counted then
 					local sound = if reward.kind == "Medals" then "MoneyLand" else "Timer_Tick"
 					countUp(find(face, "amount_text") :: TextLabel, tonumber(reward.amount) or 0, sound)
 				end
@@ -1353,7 +1468,11 @@ function Rolls.itemColor(reward: any): Color3?
 	if kind == "Weapon" and WeaponConfig.Weapons[id] then
 		return Rolls.rarityColor(id)
 	end
-	local item: any = if kind == "Skin" then SkinConfig.Get(id) elseif kind == "Explosion" then ExplosionConfig.Get(id) else nil
+	local item: any = if kind == "Skin"
+		then SkinConfig.Get(id)
+		elseif kind == "Explosion" then ExplosionConfig.Get(id)
+		elseif kind == "Sticker" then StickerConfig.Get(id)
+		else nil
 	return if item then SkinConfig.TierColors[item.tier] else nil
 end
 
@@ -1386,6 +1505,10 @@ function Rolls.allOfKind(kind: string): { any }
 	elseif kind == "Explosion" then
 		for _, explosion in ExplosionConfig.Explosions do
 			table.insert(list, { kind = kind, id = explosion.id })
+		end
+	elseif kind == "Sticker" then
+		for _, sticker in StickerConfig.List do
+			table.insert(list, { kind = kind, id = sticker.id })
 		end
 	end
 	return list
@@ -1672,10 +1795,16 @@ local function rollFlow(rewards: { any }): boolean
 end
 
 local function sliceFor(reward: { [string]: any }): number
-	local item = CrateConfig.Items[WHEEL_ID]
+	local item = CrateConfig.Items[WHEEL.current]
 	local drops = item and item.drops
 	if not drops then
 		return 1
+	end
+	for index, drop in drops do
+		local same = drop.kind == reward.kind or reward.duplicate == true or drop.duplicateXp == tonumber(reward.amount)
+		if drop.id == reward.id and same then
+			return index
+		end
 	end
 	for index, drop in drops do
 		if drop.kind == reward.kind and (drop.amount or 1) == tonumber(reward.amount) then
@@ -1687,7 +1816,7 @@ end
 
 local function labelWheel()
 	local disc = (parts :: Parts).disc
-	local item = CrateConfig.Items[WHEEL_ID]
+	local item = CrateConfig.Items[WHEEL.current]
 	local drops = item and item.drops
 	if not drops then
 		return
@@ -1699,7 +1828,7 @@ local function labelWheel()
 		end
 		local label = find(slice, "amount_text")
 		if label and label:IsA("TextLabel") then
-			label.Text = Format.Comma(drop.amount or 1)
+			label.Text = if drop.amount then Format.Comma(drop.amount) else ""
 		end
 		local icon = find(slice, "icon")
 		if icon and icon:IsA("ImageLabel") then
@@ -1761,7 +1890,7 @@ local function wheelWin(rewards: { any }, tier: number, slice: number, sliceAngl
 		play("Transition_Close", 1.4, 0.25)
 		after(0.3, function()
 			view.wheel.Visible = false
-			revealCards(WHEEL_ID, rewards, top)
+			revealCards(WHEEL.current, rewards, top)
 		end)
 	end)
 end
@@ -1778,7 +1907,7 @@ local function spinWheel(rewards: { any }, tier: number)
 	view.hubLabel.Visible = false
 	view.hubScale.Scale = 0.85
 	tween(view.hubScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	local item = CrateConfig.Items[WHEEL_ID]
+	local item = CrateConfig.Items[WHEEL.current]
 	local slices = if item and item.drops then #item.drops else 8
 	local sliceAngle = 360 / math.max(slices, 1)
 	local jitter = (math.random() * 2 - 1) * math.min(SPIN_JITTER, sliceAngle / 3)
@@ -1817,7 +1946,7 @@ end
 
 local function wheelFlow(rewards: { any })
 	local view = parts :: Parts
-	local tier = topTier(WHEEL_ID, rewards)
+	local tier = topTier(WHEEL.current, rewards)
 	labelWheel()
 	view.wheel.Visible = true
 	view.wheelScale.Scale = 0
@@ -1885,38 +2014,34 @@ local function choosePick(index: number)
 	idle:Cleanup()
 	view.subtitle.Visible = false
 	local button = pickButtons[index]
+	-- The others settle back in place, a touch smaller, so the picked card stands out without anything sliding away.
 	for other, card in pickButtons do
 		card.Active = false
-		tween(scaleOf(card), 0.15, { Scale = if other == index then HOVER_SCALE else 1 })
 		if other ~= index then
-			tween(card, 0.3, { Position = homes[card] + UDim2.fromScale(0, 0.05), Rotation = PICK_FAN[other] or 0 })
+			tween(scaleOf(card), 0.25, { Scale = 0.9 })
+			tween(card, 0.25, { Position = homes[card], Rotation = PICK_FAN[other] or 0 })
 		end
 	end
 	tween(button, 0.3, { Position = homes[button] - UDim2.fromScale(0, PICK_LIFT), Rotation = 0 }, Enum.EasingStyle.Back)
+	-- An anticipation squash and pop while the server rolls, instead of a jitter.
+	local scale = scaleOf(button)
+	tween(scale, PICK_SHAKE_SECONDS * 0.4, { Scale = HOVER_SCALE * 0.94 }, Enum.EasingStyle.Quad)
+	after(PICK_SHAKE_SECONDS * 0.4, function()
+		tween(scale, PICK_SHAKE_SECONDS * 0.6, { Scale = HOVER_SCALE * 1.06 }, Enum.EasingStyle.Back)
+	end)
 	play("UI_Pop", 1.2)
 	pickReadyAt = os.clock() + PICK_SHAKE_SECONDS
-	local started = os.clock()
-	local connection
-	connection = RunService.RenderStepped:Connect(function()
-		local t = (os.clock() - started) / PICK_SHAKE_SECONDS
-		if t >= 1 then
-			button.Rotation = 0
-			connection:Disconnect()
-			return
-		end
-		button.Rotation = (math.random() * 2 - 1) * 4 * t
-	end)
-	flow:Add(connection, "Disconnect")
-	OpenCrate:Fire({ crateId = PICK_CARD_ID, count = 1 })
+	OpenCrate:Fire({ crateId = PICK.current, count = 1 })
 end
 
 -- Face-down cards. The server rolls every card; the pick only chooses which one is turned first.
-function RewardRevealController:PickCard()
+function RewardRevealController:PickCard(itemId: string?)
+	PICK.current = if itemId and RewardsConfig.PickCards[itemId] then itemId else "PickCard"
 	if not parts then
-		OpenCrate:Fire({ crateId = PICK_CARD_ID, count = 1 })
+		OpenCrate:Fire({ crateId = PICK.current, count = 1 })
 		return
 	end
-	open(ShopText.SourceName(PICK_CARD_ID))
+	open(ShopText.SourceName(PICK.current))
 	resetPicks()
 	pickedIndex = nil
 	choosing = false
@@ -1994,7 +2119,7 @@ local function revealPick(data: { [string]: any })
 	local reward = if type(data.rewards) == "table" then data.rewards[1] else nil
 	local amount = if type(reward) == "table" then tonumber(reward.amount) or 0 else 0
 	local others = if type(data.unpicked) == "table" then data.unpicked else {}
-	local tier = if type(reward) == "table" then tierOf(PICK_CARD_ID, reward) else 1
+	local tier = if type(reward) == "table" then tierOf(PICK.current, reward) else 1
 	local button = pickButtons[picked]
 	if not button then
 		return
@@ -2063,8 +2188,27 @@ onResult = function(data: any)
 		end)
 		return
 	end
+	-- In the first match the rolls arrive just after the round starts; they wait for the match-start splash to leave.
+	if sourceId == CrateConfig.Starter.id and data.waitedForSplash == nil and Loader.VersusController then
+		data.waitedForSplash = true
+		Loader.VersusController:WhenClear(function()
+			onResult(data)
+		end)
+		return
+	end
+	-- A reward granted mid-battle (a level-up, a quest, a gift) is shown back in the lobby, not over the match; only
+	-- the first match's starter rolls belong in it.
+	if data.ok == true and sourceId ~= CrateConfig.Starter.id and RevealPreview.InMatch() then
+		task.spawn(function()
+			repeat
+				task.wait(1)
+			until not RevealPreview.InMatch()
+			onResult(data)
+		end)
+		return
+	end
 	if data.ok ~= true then
-		if sourceId == PICK_CARD_ID and pickedIndex then
+		if RewardsConfig.PickCards[sourceId] ~= nil and pickedIndex then
 			close()
 		end
 		local notifications = Loader.NotificationController
@@ -2074,7 +2218,7 @@ onResult = function(data: any)
 		return
 	end
 	local rewards = if type(data.rewards) == "table" then data.rewards else {}
-	if sourceId == PICK_CARD_ID and pickedIndex then
+	if RewardsConfig.PickCards[sourceId] ~= nil and pickedIndex then
 		revealPick(data)
 		return
 	end
@@ -2109,7 +2253,8 @@ onResult = function(data: any)
 		return
 	end
 	open(if count > 1 then `{count} x {name}` else name)
-	if sourceId == WHEEL_ID then
+	if WHEEL.Ids[sourceId] then
+		WHEEL.current = sourceId
 		wheelFlow(rewards)
 	elseif sourceId == CrateConfig.Starter.id and rollFlow(rewards) then
 		return
@@ -2239,7 +2384,8 @@ local function bind()
 	UiMotion.Buttons(root)
 	resetParts()
 	janitor:Add(UiMotion.Breathe(built.collect), "Cancel")
-	janitor:Add(root.InputBegan:Connect(function(input: InputObject)
+	-- A `click_block` button behind the reveal keeps taps from reaching the lobby beneath, so it hears the screen taps.
+	janitor:Add(((root:FindFirstChild("click_block") or root) :: GuiObject).InputBegan:Connect(function(input: InputObject)
 		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 		local handler = tapHandler
 		if press and handler and not overPreview(input.Position) then

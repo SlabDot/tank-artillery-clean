@@ -27,11 +27,11 @@ local function fallSeconds(tune: { [string]: number }): number
 	return (-speed + math.sqrt(speed * speed + 2 * gravity * tune.height)) / gravity
 end
 
--- Shows where the drops will land, from the moment the marker settles until they get there; it hurts nothing.
-local function mark(ctx: Ctx, x: number, y: number, spots: { number }, seconds: number)
+-- Shows where the drops will land, from the moment the marker settles until each gets there; it hurts nothing.
+local function mark(ctx: Ctx, x: number, y: number, spots: { number }, releases: { number }, fall: number)
 	local marks = {}
-	for _, spot in spots do
-		table.insert(marks, { spot, seconds })
+	for index, spot in spots do
+		table.insert(marks, { spot, releases[index] + fall })
 	end
 	PlanCore.Blast(ctx, {
 		x = x,
@@ -55,11 +55,19 @@ return function(ctx: Ctx)
 				table.insert(spots, spot)
 			end
 		end
-		mark(inner, x, y, spots, tune.delay + fallSeconds(tune))
-		PlanCore.At(inner, tune.delay, function()
-			for index, spot in spots do
+		-- A `dropGap` tune releases the drops one after another in the direction the marker flew, like a strafing run.
+		local dir = PlanCore.Direction(shot, inner.input.angle)
+		local gap = tune.dropGap or 0
+		local releases = {}
+		for index in spots do
+			local order = if dir > 0 then index - 1 else #spots - index
+			releases[index] = tune.delay + order * gap
+		end
+		mark(inner, x, y, spots, releases, fallSeconds(tune))
+		for index, spot in spots do
+			PlanCore.At(inner, releases[index], function()
 				PlanCore.Fly(inner, dropOptions(inner, spot), "Drop", PlanCore.ImpactFn(tune.share), index)
-			end
-		end)
+			end)
+		end
 	end)
 end

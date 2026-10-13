@@ -72,7 +72,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	end
 	local radius = info.style.size * ROLL_RADIUS
 	local start = FxArena.SamplePosition(info.samples, 1)
-	local glow = SceneryParts.Ball("TickGlow", GLOW_SIZE, AMBER, start, folder, { material = Enum.Material.Neon })
+	local glow = SceneryParts.Ball("TickGlow", GLOW_SIZE, AMBER, start, folder, { material = Enum.Material.SmoothPlastic })
 	local lastX: number? = nil
 	local turned, phase, lastElapsed, nextTick = 0, 0, 0, 0
 	return {

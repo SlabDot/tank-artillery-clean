@@ -117,13 +117,22 @@ function ArenaContext.WorldPosition(x: number, y: number): Vector3
 	return ArenaContext.origin + Vector3.new(x, y, 0)
 end
 
+-- The tank this player drives: their own, or the bot teammate's after a paid Bot Takeover (ControlledTank).
+function ArenaContext.MyId(): number
+	local controlled = player:GetAttribute("ControlledTank")
+	return if type(controlled) == "number" then controlled else player.UserId
+end
+
 function ArenaContext.MyTank(): TankView?
-	return ArenaContext.tanks[player.UserId]
+	return ArenaContext.tanks[ArenaContext.MyId()]
 end
 
 function ArenaContext.IsMyTurn(): boolean
 	local turn = ArenaContext.turn
-	return turn ~= nil and turn.userId == player.UserId and not ArenaContext.shotActive and not ArenaContext.turnSpent
+	return turn ~= nil
+		and turn.userId == ArenaContext.MyId()
+		and not ArenaContext.shotActive
+		and not ArenaContext.turnSpent
 end
 
 -- Driving is also allowed for everyone during the pre-game; aiming and firing are not.

@@ -754,6 +754,8 @@ local function resetStage(current: Stage, timeline: Timeline)
 	if type(timeline.heights) == "table" then
 		RangeGround.Refill(current.ground, timeline.heights, RANGE.FadeSeconds)
 	end
+	-- A new stage clears every shooter's explosion, so the one being previewed is put back for this loop's blast.
+	local previewed = FxArena.explosionFor[RANGE.ShooterId]
 	current.fxId = Loader.ProjectileFxController:BeginStage({
 		timeScale = RANGE.TimeScale,
 		origin = current.origin,
@@ -761,6 +763,7 @@ local function resetStage(current: Stage, timeline: Timeline)
 		tanks = if type(timeline.tanks) == "table" then timeline.tanks else {},
 		parent = current.folder,
 	})
+	FxArena.explosionFor[RANGE.ShooterId] = previewed
 	syncExtras(current, timeline)
 	for _, tank in { current.shooter, current.target } do
 		tank.alive = true

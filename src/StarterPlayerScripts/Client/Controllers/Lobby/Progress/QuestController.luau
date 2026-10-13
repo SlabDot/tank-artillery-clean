@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
@@ -6,6 +7,9 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
+local QuestConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/QuestConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
@@ -54,6 +58,8 @@ local PLAY_PANEL = "GameModes"
 local FINITE_BOARD = "Beginner"
 local DONE_TINT = Color3.fromRGB(120, 120, 130)
 local REWARD_TEXT = "+%s"
+local POLICY_ATTRIBUTE = "PaidRandomAllowed"
+local MEDAL_IMAGE_ATTRIBUTE = "MedalImage"
 -- A claim throws medal coins from the row toward the medal counter at the top of the screen.
 local COIN_COUNT = 7
 local COIN_SECONDS = 0.6
@@ -77,7 +83,7 @@ export type QuestRow = {
 	claimed: boolean,
 	locked: boolean,
 	skipCost: number,
-	rewards: { medals: number },
+	rewards: { medals: number, item: string? },
 }
 
 export type BoardState = {
@@ -237,6 +243,34 @@ local function buildRow(key: string): Row
 	return row
 end
 
+-- A crate reward shows the crate; an account that may not get random items is paid Medals for it instead.
+local function paintReward(frame: Instance, rewards: { [string]: any })
+	local icon: ImageLabel? = child(frame, "reward_icon", "ImageLabel")
+	if icon and icon:GetAttribute(MEDAL_IMAGE_ATTRIBUTE) == nil then
+		icon:SetAttribute(MEDAL_IMAGE_ATTRIBUTE, icon.Image)
+	end
+	local itemId = if type(rewards.item) == "string" then rewards.item else nil
+	local item = itemId and CrateConfig.Items[itemId]
+	local allowed = Players.LocalPlayer:GetAttribute(POLICY_ATTRIBUTE) == true
+	local medals = tonumber(rewards.medals) or 0
+	if itemId and not allowed then
+		medals += QuestConfig.NoRandomMedals[itemId] or 0
+	end
+	local label = child(frame, "reward_text", "TextLabel")
+	if item and itemId and allowed then
+		setText(label, string.upper(item.name))
+		if icon then
+			icon.Image = ImagesConfig.Reward(itemId)
+		end
+		return
+	end
+	setText(label, string.format(REWARD_TEXT, Format.Comma(medals)))
+	local medalImage = icon and icon:GetAttribute(MEDAL_IMAGE_ATTRIBUTE)
+	if icon and type(medalImage) == "string" then
+		icon.Image = medalImage
+	end
+end
+
 local function paintRow(quest: QuestRow, order: number)
 	if not rowTemplate or not list then
 		return
@@ -265,8 +299,7 @@ local function paintRow(quest: QuestRow, order: number)
 	local fill = bar and bar:FindFirstChild("BarMoving")
 	setText(fill and child(fill, "progress_text", "TextLabel"), `{Format.Comma(progress)}/{Format.Comma(target)}`)
 
-	local medals = if type(quest.rewards) == "table" then tonumber(quest.rewards.medals) or 0 else 0
-	setText(child(frame, "reward_text", "TextLabel"), string.format(REWARD_TEXT, Format.Comma(medals)))
+	paintReward(frame, if type(quest.rewards) == "table" then quest.rewards else {})
 	local done = child(frame, "done_icon", "GuiObject")
 	if done then
 		done.Visible = quest.claimed

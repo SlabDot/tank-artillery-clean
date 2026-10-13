@@ -125,6 +125,13 @@ function ErrorReportService:Start()
 	ScriptContext.Error:Connect(function(message: string, trace: string)
 		record("server", clip(message, MAX_MESSAGE), clip(trace, MAX_TRACE), nil)
 	end)
+	Log.SetErrorHook(function(line: string)
+		-- This service logs each new error itself; collecting that line too would feed back forever.
+		if string.find(line, "^%[ErrorReport%]") then
+			return
+		end
+		record("server", clip(line, MAX_MESSAGE), clip(debug.traceback("", 3), MAX_TRACE), nil)
+	end)
 	ClientError.OnServerEvent:Connect(function(player: Player, data: any)
 		if type(data) ~= "table" or not PacketGuard.burst(player, "ClientError", REPORT_BURST, REPORT_REFILL) then
 			return

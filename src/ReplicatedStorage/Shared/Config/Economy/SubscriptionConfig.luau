@@ -2,7 +2,7 @@
 -- Tank Club, the monthly Roblox subscription ($4.99, priced on the Creator Dashboard, not here). `Id` is the
 -- dashboard's EXP-... id; empty until it is created, which keeps every Club perk off and the prompt a no-op.
 local SubscriptionConfig = {
-	Id = "",
+	Id = "EXP-8006737411222667741",
 	-- Medals added to every daily reward claimed while subscribed.
 	DailyMedals = 60,
 	-- Every free level-road reward claimed while subscribed pays this many times over.

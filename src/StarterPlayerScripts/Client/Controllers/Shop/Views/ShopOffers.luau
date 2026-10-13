@@ -97,7 +97,8 @@ local function fillOffer(
 		if not reward then
 			continue
 		end
-		local image = row:GetAttribute(`Icon_{reward.icon}`)
+		local own = ImagesConfig.Reward(reward.icon)
+		local image = if own ~= "" then own else row:GetAttribute(`Icon_{reward.icon}`)
 		CardKit.Picture(child(tile, "reward_icon"), if type(image) == "string" then image else reward.icon)
 		setText(child(tile, "reward_label"), reward.label)
 		for _, label in { "count_text", "count_shadow" } do

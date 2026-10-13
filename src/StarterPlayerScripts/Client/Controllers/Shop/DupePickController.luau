@@ -10,6 +10,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiMotion = require("../Core/Ui/UiMotion")
 local UiFocus = require("../Core/Ui/UiFocus")
+local PopupShade = require("../Core/Ui/PopupShade")
 
 local DupeMeters = Packet("DupeMeters")
 local ClaimDupeMeter = Packet("ClaimDupeMeter")
@@ -29,6 +30,7 @@ local cardJanitor = Janitor.new()
 local meters: { [string]: number } = {}
 local owned: { [string]: { [string]: boolean } } = { Skin = {}, Explosion = {} }
 local root: GuiObject? = nil
+local shade: PopupShade.Shade? = nil
 local holder: Instance? = nil
 local template: GuiObject? = nil
 local shownCrate: string? = nil
@@ -63,6 +65,9 @@ local function close()
 	local frame = root
 	shownCrate = nil
 	UiFocus.Unfocus(FOCUS_KEY)
+	if shade then
+		shade.hide()
+	end
 	if frame then
 		UiMotion.Close(frame, function()
 			frame.Visible = false
@@ -110,6 +115,9 @@ function DupePickController:Open(crateId: string)
 	setText(frame, "crate_name", `{string.upper(crate.name)} · {goal} DUPLICATES`)
 	fill(crate)
 	UiFocus.Focus(FOCUS_KEY, close)
+	if shade then
+		shade.show()
+	end
 	UiMotion.Open(frame)
 end
 
@@ -158,6 +166,7 @@ local function bind(gui: Instance)
 	end
 	root = frame
 	frame.Visible = false
+	shade = PopupShade.Bind(gui, close, janitor)
 	holder = find(frame, "items")
 	-- The authored sample cards stay in Studio; one is kept as the template for the real list.
 	local sample: GuiObject? = nil

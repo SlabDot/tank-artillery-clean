@@ -1,5 +1,6 @@
 --!strict
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -13,12 +14,14 @@ local RoundState = Packet("RoundState")
 local COMBO = SceneryConfig.Fx.Combo
 local GUI = "MatchCombo"
 local ROOT = "Combo"
+local CROSSHAIR = "PerfectShot"
+local ASSETS = "Assets"
 
 type Pop = { frame: GuiObject, scale: UIScale, token: number }
 
 local ComboController = {}
 
-local view: { combo: Pop?, perfect: Pop?, count: TextLabel? } = {}
+local view: { root: GuiObject?, combo: Pop?, perfect: Pop?, count: TextLabel? } = {}
 -- Each player's run of enemy hits across their shots; a shot that hits no enemy ends it.
 local streaks: { [number]: number } = {}
 local landed: { [number]: boolean } = {}
@@ -92,8 +95,33 @@ function ComboController:Reset(userId: number?)
 	end
 end
 
--- `enemyHits` is how many enemy tanks one blast of the current shot hurt; `perfect` is a direct hit on one.
-function ComboController:Add(enemyHits: number, perfect: boolean)
+local function crosshairHalf(): number
+	local assets = game:GetService("ReplicatedStorage"):FindFirstChild(ASSETS)
+	local template = assets and assets:FindFirstChild(CROSSHAIR)
+	return if template and template:IsA("BillboardGui") then template.Size.Y.Offset / 2 else 0
+end
+
+-- The banner sits just under the crosshair on the tank that took the perfect shot, kept on screen.
+local function placeUnder(frame: GuiObject, position: Vector3)
+	local camera = Workspace.CurrentCamera
+	local root = view.root
+	if not camera or not root then
+		return
+	end
+	local point, visible = camera:WorldToViewportPoint(position)
+	if not visible then
+		return
+	end
+	local origin, area = root.AbsolutePosition, root.AbsoluteSize
+	-- From the authored size, not AbsoluteSize: the pop's UIScale is mid-tween here.
+	local half = Vector2.new(area.X * frame.Size.X.Scale, area.Y * frame.Size.Y.Scale) / 2
+	local x = math.clamp(point.X - origin.X, half.X, area.X - half.X)
+	local y = math.clamp(point.Y - origin.Y + crosshairHalf() + COMBO.PerfectGap + half.Y, half.Y, area.Y - half.Y)
+	frame.Position = UDim2.fromOffset(x, y)
+end
+
+-- `enemyHits` is how many enemy tanks one blast of the current shot hurt; `perfectAt` is where a perfect shot landed.
+function ComboController:Add(enemyHits: number, perfectAt: Vector3?)
 	local userId = shooter
 	if enemyHits <= 0 or not userId then
 		return
@@ -102,9 +130,10 @@ function ComboController:Add(enemyHits: number, perfect: boolean)
 	local hits = (streaks[userId] or 0) + enemyHits
 	streaks[userId] = hits
 	local perfectPop = view.perfect
-	if perfect and not perfectShown and perfectPop then
+	if perfectAt and not perfectShown and perfectPop then
 		perfectShown = true
 		pop(perfectPop, COMBO.PerfectSeconds)
+		placeUnder(perfectPop.frame, perfectAt)
 		play(COMBO.PerfectSound, 1)
 	end
 	local comboPop, count = view.combo, view.count
@@ -136,6 +165,7 @@ function ComboController:Start()
 		local combo = popOf(root, "combo")
 		local count = combo and combo.frame:FindFirstChild("count")
 		view.combo, view.perfect = combo, popOf(root, "perfect")
+		view.root = if root:IsA("GuiObject") then root else nil
 		view.count = if count and count:IsA("TextLabel") then count else nil
 		if root:IsA("GuiObject") then
 			root.Visible = true

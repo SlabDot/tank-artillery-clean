@@ -7,7 +7,7 @@ local SceneryParts = require("./SceneryParts")
 local GHOST = SceneryConfig.Fx.Ghost
 local STEP_SECONDS = 0.1
 local TRANSPARENCY_STEP = 0.02
-local NEON: SceneryParts.Look = { material = Enum.Material.Neon }
+local DASH_LOOK: SceneryParts.Look = { material = Enum.Material.SmoothPlastic }
 
 type Ghost = { folder: Folder, dashes: { Part }, born: number, transparency: number }
 
@@ -37,7 +37,7 @@ local function dashAt(ghost: Ghost, index: number, a: Vector3, b: Vector3, color
 	local cframe = CFrame.lookAt((a + b) / 2, b)
 	local dash = ghost.dashes[index]
 	if not dash then
-		dash = SceneryParts.Part("Dash", size, color, cframe, ghost.folder, NEON)
+		dash = SceneryParts.Part("Dash", size, color, cframe, ghost.folder, DASH_LOOK)
 		ghost.dashes[index] = dash
 	end
 	dash.Size = size

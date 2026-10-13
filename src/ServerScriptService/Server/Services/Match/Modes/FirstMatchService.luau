@@ -292,11 +292,12 @@ function FirstMatchService:Send(player: Player)
 		self:_fallBack(player)
 		return
 	end
-	if ServerRole.IsMatchServer() or not ServerRole.CanTeleport() then
+	-- Usually it plays right here; only a lobby full of matches sends it off by teleport, which can fail.
+	if ServerRole.IsMatchServer() or not ServerRole.CanTeleport() or Loader.RoundService:MatchOf(player) ~= nil then
 		return
 	end
 	task.delay(FirstMatchConfig.TeleportGiveUpSeconds, function()
-		if player.Parent then
+		if player.Parent and Loader.RoundService:MatchOf(player) == nil then
 			self:_fallBack(player)
 		end
 	end)

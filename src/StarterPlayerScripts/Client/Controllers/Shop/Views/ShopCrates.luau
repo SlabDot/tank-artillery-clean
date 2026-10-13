@@ -208,6 +208,11 @@ local function paintCrate(state: State, row: GuiObject)
 	for _, label in { "title_text", "title_shadow" } do
 		setText(child(row, label), string.upper(crate.name))
 	end
+	local icon = child(row, "crate_icon")
+	local art = ImagesConfig.Crate(tostring(row:GetAttribute("CrateId")))
+	if icon and icon:IsA("ImageLabel") and art ~= "" then
+		icon.Image = art
+	end
 	paintDrops(state, row, crate)
 	paintMeter(state, row, crate)
 	local packs = crate.packs

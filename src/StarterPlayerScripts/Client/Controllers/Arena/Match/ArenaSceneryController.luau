@@ -11,6 +11,7 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 
 local FxMover = require("../Fx/FxMover")
 local FxQuality = require("../Fx/FxQuality")
@@ -52,7 +53,7 @@ local built = false
 local titledSeed: number? = nil
 local pendingTitle: SceneryConfig.Theme? = nil
 local active = false
-local matchMode: string? = nil
+local matchLabel: string? = nil
 
 local function animate(dt: number)
 	clock += dt
@@ -101,7 +102,7 @@ local function showTitle()
 		local theme = pendingTitle
 		if theme and built and active then
 			pendingTitle = nil
-			SceneryTitle.Show(theme, janitor, matchMode)
+			SceneryTitle.Show(theme, janitor, matchLabel)
 		end
 	end)
 end
@@ -258,7 +259,7 @@ function ArenaSceneryController:Start()
 		end
 		local wasActive = active
 		active = data.phase == "Active"
-		matchMode = if type(data.mode) == "string" then data.mode else nil
+		matchLabel = if type(data.mode) == "string" then RoundView.ModeLabel(data, Players.LocalPlayer.UserId) else nil
 		if active and not wasActive and pendingTitle then
 			showTitle()
 		end

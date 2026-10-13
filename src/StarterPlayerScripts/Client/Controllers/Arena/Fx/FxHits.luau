@@ -25,12 +25,28 @@ local function distanceToHull(spot: FxArena.TankSpot, x: number, y: number): num
 	return math.sqrt(dx * dx + dy * dy)
 end
 
-function FxHits.Read(hits: any, x: number, y: number): ({ HitRow }, { [number]: boolean }, boolean)
+-- Multi-blast weapons land several blasts per shot, so the perfect shot is claimed once per shot and then rests.
+local perfectTaken = false
+local perfectReadyAt = 0
+
+function FxHits.NewShot()
+	perfectTaken = false
+end
+
+-- The perfect-shot crosshair's spot on a tank.
+function FxHits.PerfectPosition(spot: FxArena.TankSpot): Vector3
+	return FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z + 1)
+end
+
+-- Also returns the enemy tank this blast landed a perfect shot on, if it is the shot's first and the cooldown is over.
+function FxHits.Read(hits: any, x: number, y: number): ({ HitRow }, { [number]: boolean }, boolean, FxArena.TankSpot?)
 	local rows: { HitRow } = {}
 	local hitIds: { [number]: boolean } = {}
 	local direct = false
+	local perfect: FxArena.TankSpot? = nil
+	local closest = HITS.PerfectStuds * TankConfig.Scale
 	if type(hits) ~= "table" then
-		return rows, hitIds, direct
+		return rows, hitIds, direct, perfect
 	end
 	for _, hit in hits do
 		local valid = type(hit) == "table" and type(hit.userId) == "number"
@@ -39,17 +55,27 @@ function FxHits.Read(hits: any, x: number, y: number): ({ HitRow }, { [number]: 
 			local lethal = type(hit.health) == "number" and hit.health <= 0
 			table.insert(rows, { userId = hit.userId, spot = spot, damage = hit.damage, lethal = lethal })
 			hitIds[hit.userId] = true
-			direct = direct or distanceToHull(spot, x, y) <= HITS.DirectStuds * TankConfig.Scale
+			local distance = distanceToHull(spot, x, y)
+			direct = direct or distance <= HITS.DirectStuds * TankConfig.Scale
+			if hit.userId ~= FxArena.lastShooter and hit.damage > 0 and distance <= closest then
+				perfect, closest = spot, distance
+			end
 		end
 	end
-	return rows, hitIds, direct
+	if perfect and (perfectTaken or os.clock() < perfectReadyAt) then
+		perfect = nil
+	elseif perfect then
+		perfectTaken = true
+		perfectReadyAt = os.clock() + HITS.PerfectCooldown
+	end
+	return rows, hitIds, direct, perfect
 end
 
 -- The perfect-shot moment on a tank, for previewing it (the admin /perfect command).
 function FxHits.PreviewPerfect(spot: FxArena.TankSpot)
 	FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT, LABEL_Z), "Direct", true)
 	FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
-	FxLabels.Perfect(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z + 1))
+	FxLabels.Perfect(FxHits.PerfectPosition(spot))
 end
 
 function FxHits.CloseCalls(x: number, y: number, radius: number, hitIds: { [number]: boolean }): { FxArena.TankSpot }
@@ -97,7 +123,8 @@ function FxHits.Feedback(
 	rows: { HitRow },
 	closeSpots: { FxArena.TankSpot },
 	direct: boolean,
-	radius: number
+	radius: number,
+	perfect: FxArena.TankSpot?
 )
 	if not FxArena.active then
 		return
@@ -125,8 +152,8 @@ function FxHits.Feedback(
 		if big then
 			FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
 		end
-		if direct then
-			FxLabels.Perfect(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z + 1))
+		if perfect then
+			FxLabels.Perfect(FxHits.PerfectPosition(perfect))
 		end
 		if kind == "Kill" then
 			FxCamera.Flash()

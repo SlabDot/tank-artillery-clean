@@ -168,7 +168,7 @@ function AimGuide.Build(screen: ScreenGui, container: Instance)
 	end
 	for index = 1, AIM_DOTS do
 		dots[index] = {
-			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.Neon),
+			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.SmoothPlastic),
 			ink = ball(`DotInk_{index}`, AIM_INK_COLOR, Enum.Material.SmoothPlastic),
 		}
 		dotShown[index] = false

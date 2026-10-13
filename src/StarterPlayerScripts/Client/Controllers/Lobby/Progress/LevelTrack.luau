@@ -233,6 +233,10 @@ function LevelTrack.SetVipClaims(folder: Instance, claim: (level: number) -> (),
 end
 
 local function iconAttribute(key: string): string
+	local own = ImagesConfig.Reward(key)
+	if own ~= "" then
+		return own
+	end
 	local art = road and (road:GetAttribute(`Icon_{key}`) or road:GetAttribute("Icon_Default"))
 	return if type(art) == "string" then art else ""
 end

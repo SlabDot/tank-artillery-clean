@@ -25,6 +25,9 @@ local MODEL_SIZE = 2.6
 local TUMBLE_SPEED = 2.5
 local WHITE = Color3.new(1, 1, 1)
 local STEP_SECONDS = ArenaConfig.SimStep * ArenaConfig.SampleEvery
+-- Trails stay on screen for a while, so they glow only a little; the bloom washes out anything brighter.
+local TRAIL_EMISSION = 0.3
+local SPARK_EMISSION = 0.6
 
 type KindLook = { scale: number, trail: boolean, whistle: boolean, emitters: boolean }
 
@@ -91,7 +94,7 @@ local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	trail.Attachment0 = top
 	trail.Attachment1 = bottom
 	trail.Lifetime = SHELL.TrailLifetime
-	trail.LightEmission = 1
+	trail.LightEmission = TRAIL_EMISSION
 	trail.FaceCamera = true
 	trail.MinLength = 0.1
 	local tint = color or style.color
@@ -125,7 +128,7 @@ local function addStarTrail(tracer: Part, width: number, stars: number)
 	trail.Attachment0 = top
 	trail.Attachment1 = bottom
 	trail.Lifetime = SHELL.TrailLifetime * 1.5
-	trail.LightEmission = 1
+	trail.LightEmission = TRAIL_EMISSION
 	trail.FaceCamera = true
 	trail.MinLength = 0.1
 	trail.Color = ColorSequence.new(keys)
@@ -156,7 +159,7 @@ local function addEmitters(tracer: Part, style: FxArena.Style): { ParticleEmitte
 	sparks.Texture = SPARK_TEXTURE
 	sparks.Rate = rate / 2
 	sparks.Color = ColorSequence.new(style.color)
-	sparks.LightEmission = 1
+	sparks.LightEmission = SPARK_EMISSION
 	sparks.Size = FxArena.Fade(style.size * 0.5, 0)
 	sparks.Transparency = FxArena.Fade(0, 1)
 	sparks.Lifetime = NumberRange.new(0.3, 0.6)
@@ -402,7 +405,7 @@ function FxShells.Launch(
 	local stretch = if trail then SHELL.Stretch else 1
 	local size = Vector3.new(width, width, width * stretch)
 	local start = CFrame.new(FxArena.SamplePosition(samples, 1))
-	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.Neon })
+	local tracer = SceneryParts.Blob("Shell", size, style.color, start, container, { material = Enum.Material.SmoothPlastic })
 	local kit = if trail and not hidden then FxVfx.ShellKit(weaponId, width * MODEL_SIZE, start, container) else nil
 	if trail and not kit and not hidden then
 		addTrail(tracer, style, custom.trailColor)

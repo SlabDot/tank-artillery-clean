@@ -93,6 +93,10 @@ local function remember(level: Level, line: string)
 	recentNext = recentNext % RECENT_LIMIT + 1
 end
 
+-- Set by the error reporters (ErrorReportService, ErrorReporterController): every logged Error is also collected, so a
+-- problem the code noticed (bad config, a refused purchase) shows in /errors like a script error does.
+local errorHook: ((line: string) -> ())? = nil
+
 local function emit(tag: string, level: Level, message: string, ...: any)
 	if RANK[level] < threshold(tag) then
 		return
@@ -106,6 +110,10 @@ local function emit(tag: string, level: Level, message: string, ...: any)
 		warn(line)
 	else
 		print(line)
+	end
+	local hook = errorHook
+	if level == "Error" and hook then
+		task.spawn(pcall, hook, line)
 	end
 end
 
@@ -149,6 +157,10 @@ end
 
 -- Writes the attribute rather than a private variable so the active level is visible, and
 -- editable, in the Properties panel. Pass a tag to raise or silence one module only.
+function Log.SetErrorHook(hook: ((line: string) -> ())?)
+	errorHook = hook
+end
+
 function Log.SetLevel(level: Level?, tag: string?)
 	if level ~= nil and not RANK[level] then
 		warn(`[Log] unknown level {tostring(level)}`)

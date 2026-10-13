@@ -44,6 +44,8 @@ local frameNumber = 0
 local budgetFrame = -1
 local plansThisFrame = 0
 local budgetStart = 0
+-- Shots each bot tank has fired this match; weak keys, so a finished match's tanks drop out.
+local shotsFired: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
 
@@ -56,9 +58,13 @@ local function tuning(tank: Tank): Tuning
 	return skill or BotConfig
 end
 
+-- A bot taken over by a player (RoundService:TakeOverBot) mid-think stops: the player drives it from then on.
 local function stillTurn(tank: Tank, turn: number): boolean
 	local TurnService = Loader.TurnService
-	return tank.alive and TurnService:CurrentTank(tank.matchId) == tank and TurnService:TurnNumber(tank.matchId) == turn
+	return tank.alive
+		and tank.bot
+		and TurnService:CurrentTank(tank.matchId) == tank
+		and TurnService:TurnNumber(tank.matchId) == turn
 end
 
 local function teammates(a: Tank, b: Tank): boolean
@@ -170,12 +176,23 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 	for angleIndex = 0, BotConfig.AngleSteps - 1 do
 		for powerIndex = 0, BotConfig.PowerSteps - 1 do
 			try(BotConfig.AngleLow + angleIndex * angleStep, TankConfig.PowerMin + powerIndex * powerStep)
+			if bestScore <= BotConfig.GoodEnough then
+				return toward(bestElevation), bestPower
+			end
 		end
 	end
-	local coarseElevation, coarsePower = bestElevation, bestPower
-	for dAngle = -1, 1 do
-		for dPower = -1, 1 do
-			try(coarseElevation + dAngle * angleStep / 2, coarsePower + dPower * powerStep / 2)
+	for _ = 1, BotConfig.RefinePasses do
+		if bestScore <= BotConfig.GoodEnough then
+			break
+		end
+		angleStep, powerStep = angleStep / 2, powerStep / 2
+		local centerElevation, centerPower = bestElevation, bestPower
+		for dAngle = -1, 1 do
+			for dPower = -1, 1 do
+				if dAngle ~= 0 or dPower ~= 0 then
+					try(centerElevation + dAngle * angleStep, centerPower + dPower * powerStep)
+				end
+			end
 		end
 	end
 	return toward(bestElevation), bestPower
@@ -267,6 +284,23 @@ function BotService:StartFirstMatch(player: Player): boolean
 	return started
 end
 
+function BotService:StartTestRange(player: Player): boolean
+	if player.Parent == nil then
+		return false
+	end
+	local dummy = table.clone(TRAINING_BOT)
+	dummy.name = BotConfig.TestRange.Name
+	dummy.displayName = BotConfig.TestRange.Name
+	dummy.health = BotConfig.TestRange.Health
+	local seats: { any } = { { player = player, team = 0 }, { bot = dummy, team = 0 } }
+	local started, matchId = Loader.RoundService:StartMatch(BotConfig.Mode :: any, seats, "Bot")
+	if started and matchId then
+		Loader.RoundService:SetTestRange(matchId)
+		log:Info("test range for %s", player.Name)
+	end
+	return started
+end
+
 function BotService:StartDuel(player: Player): boolean
 	if player.Parent == nil then
 		return false
@@ -310,14 +344,17 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 
 	local rookie = Loader.RoundService:PracticeKind(tank.matchId) == "First"
 	local angle, power = aim(tank, if rookie then shortOf(tank, target) else target, weapon)
+	local shots = shotsFired[tank] or 0
+	shotsFired[tank] = shots + 1
+	local spread = if rookie then 1 else math.max(BotConfig.ZeroInFloor, BotConfig.ZeroIn ^ shots)
 	if not stillTurn(tank, turn) then
 		return
 	end
 	sweep(
 		tank,
 		turn,
-		math.clamp(angle + jitter(hand.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(power + jitter(hand.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
+		math.clamp(angle + jitter(hand.AngleJitter * spread), TankConfig.AngleMin, TankConfig.AngleMax),
+		math.clamp(power + jitter(hand.PowerJitter * spread), TankConfig.PowerMin, TankConfig.PowerMax)
 	)
 	if not stillTurn(tank, turn) then
 		return

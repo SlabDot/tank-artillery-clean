@@ -50,4 +50,37 @@ BotConfig.TestRange = {
 	TurnSeconds = 120,
 }
 
+export type Style = { id: string, weight: number, aim: number, special: number, target: string, drive: number }
+
+-- The play styles queue and practice bots are dealt at random (stage bots and the first match's rookie keep their
+-- own tuning). `aim` scales how far its misses land, `special` is its chance per turn to fire a limited weapon,
+-- `target` who it goes after (Nearest, Weakest, Leader = the healthiest, Random) and `drive` its chance to drive
+-- before a shot.
+BotConfig.Styles = {
+	{ id = "Sniper", weight = 1, aim = 0.7, special = 0.25, target = "Nearest", drive = 0.1 },
+	{ id = "Bruiser", weight = 1, aim = 1, special = 0.75, target = "Weakest", drive = 0.2 },
+	{ id = "Scrapper", weight = 1, aim = 1, special = 0.45, target = "Leader", drive = 0.6 },
+	{ id = "Wildcard", weight = 1, aim = 1.4, special = 0.5, target = "Random", drive = 0.35 },
+} :: { Style }
+
+-- A miss is planned, not a wobble: the bot aims at the ground up to MissStuds to one side of its target (scaled by
+-- its style's aim, the zero-in spread and the comeback factor), so it lands near enough to read as a real try; inside
+-- the target's hit radius it is a hit. AimWobble of the old angle/power jitter is still added so the barrel never
+-- rests on a perfect number.
+BotConfig.MissStuds = 22
+BotConfig.AimWobble = 0.25
+
+-- Comeback, for shots at a player only: a factor on the miss distance that drifts each bot turn, by Smoothing of the
+-- gap, toward 1 + (the other side's average health share - the player's) * Strength, kept between Min and Max. A
+-- player far behind sees bots miss a little wider; one far ahead sees them tighten. Slow, so it never reads as a
+-- switch.
+BotConfig.Comeback = { Strength = 1.2, Smoothing = 0.3, Min = 0.5, Max = 1.8 }
+
+-- In free-for-all, at most this share of the other bots aim at the same player (rounded up, at least one).
+BotConfig.MaxShareOnOne = 0.5
+
+-- A drive before the shot lasts between MinSeconds and MaxSeconds, then the bot settles before aiming. A target no aim
+-- can land within BlockedStuds of (a hill in the way) makes it drive toward the target and aim again.
+BotConfig.Drive = { MinSeconds = 0.6, MaxSeconds = 1.6, SettleSeconds = 0.35, BlockedStuds = 30 }
+
 return BotConfig

@@ -18,8 +18,14 @@ StudioConfig.QueueOnJoin = false
 
 -- Acts out a match server: the waiting-for-players screen, then the round with you and bots in every other seat
 -- (there are no teleports in Studio, so a live match server is the only other way to see it).
+-- Also on with the Workspace attribute `StudioFakeMatchServer = true` (and `StudioFakeMatchMode` picks the mode), so
+-- it can be switched in Studio's Properties without editing code.
 StudioConfig.FakeMatchServer = false
 StudioConfig.FakeMatchMode = "Duel"
+-- Pretend players (real accounts that will never come) seated in the fake match: the waiting room shows them on their
+-- way, and when FakeArriveSeconds runs out a bot takes each of their seats, as on a live server.
+StudioConfig.FakeNoShowIds = { 156, 261 }
+StudioConfig.FakeArriveSeconds = 8
 
 -- Idle turns never drop a player, so a test round survives poking at the UI.
 StudioConfig.NeverDropIdle = true

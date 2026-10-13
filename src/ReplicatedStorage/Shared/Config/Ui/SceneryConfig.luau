@@ -1218,10 +1218,10 @@ SceneryConfig.Fx = {
 			smoke = Color3.fromRGB(190, 150, 120),
 		},
 		DragonSneeze = {
-			color = Color3.fromRGB(130, 230, 90),
+			color = Color3.fromRGB(255, 140, 40),
 			size = 1.8,
 			trailWidth = 1.2,
-			smoke = Color3.fromRGB(96, 130, 84),
+			smoke = Color3.fromRGB(90, 84, 80),
 		},
 		BubbleTrouble = {
 			color = Color3.fromRGB(90, 225, 255),
@@ -1438,10 +1438,11 @@ SceneryConfig.Fx = {
 		AuthoredFacing = 180,
 		AuthoredMinReach = 8,
 		Hot = { Color3.fromRGB(255, 196, 80), Color3.fromRGB(255, 140, 40) },
-		Mid = { Color3.fromRGB(170, 250, 120), Color3.fromRGB(110, 220, 90) },
-		Cool = { Color3.fromRGB(80, 170, 80), Color3.fromRGB(60, 120, 70) },
-		SmokeDark = Color3.fromRGB(110, 170, 100),
-		SmokeLight = Color3.fromRGB(200, 240, 180),
+		-- Dragon Sneeze breathes fire: orange tongues cooling to red, under grey smoke.
+		Mid = { Color3.fromRGB(255, 150, 50), Color3.fromRGB(255, 110, 30) },
+		Cool = { Color3.fromRGB(220, 60, 30), Color3.fromRGB(150, 40, 30) },
+		SmokeDark = Color3.fromRGB(90, 84, 80),
+		SmokeLight = Color3.fromRGB(170, 162, 156),
 	},
 	Limits = {
 		BitBudget = 110,

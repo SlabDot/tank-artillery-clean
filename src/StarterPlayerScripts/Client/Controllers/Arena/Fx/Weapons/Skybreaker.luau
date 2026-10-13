@@ -17,9 +17,9 @@ local DRONE_MODEL = "Skybreaker_Marker"
 local CYAN = Color3.fromRGB(90, 190, 255)
 local CORE = Color3.fromRGB(225, 245, 255)
 local SPARKS = { CYAN, CORE }
-local SATELLITE_STUDS = 42
+local SATELLITE_STUDS = 54
 -- The satellite hangs this far above where the strikes start falling.
-local SATELLITE_ABOVE = 4
+local SATELLITE_ABOVE = 8
 local ARRIVE_FROM = 70
 local ARRIVE_SECONDS = 0.4
 local UNFOLD_SECONDS = 0.25
@@ -30,8 +30,8 @@ local DRONE_HOVER = 2.5
 local PING_EVERY = 0.45
 local UPLINK_WIDTH = 0.25
 local RETICLE_FROM = 7
-local BEAM_WIDTH = 3
-local CORE_WIDTH = 1.1
+local BEAM_WIDTH = 5
+local CORE_WIDTH = 2
 local FLICKER = 0.18
 local FLICKER_SPEED = 40
 -- The laser leaves the satellite this long before the first strike lands, so it reaches the ground with the blast.
@@ -42,6 +42,10 @@ local BEAM_HOLD = 0.2
 local BEAM_FADE = 0.25
 local FLARE_SIZE = 4
 local FRAME_WIDTH = 230
+-- The laser's tip glides between strike spots at this speed (studs per second of shot time), so the strikes read as
+-- one continuous ray sweeping the ground rather than separate shots; the authored beam is drawn this much thicker.
+local SWEEP_SPEED = 80
+local BEAM_STRENGTH = 1.8
 -- While the satellite charges, rings close in on the marked area from this wide, one every CHARGE_EVERY seconds.
 local CHARGE_FROM = 26
 local CHARGE_EVERY = 0.3
@@ -207,7 +211,7 @@ end
 
 -- One shooter's laser: on from the first strike landing to the last, in shot time, aimed at each strike in turn.
 type Hit = { at: number, spot: Vector3 }
-type Firing = { first: number, last: number, hits: { Hit } }
+type Firing = { first: number, last: number, hits: { Hit }, tip: Vector3?, tipAt: number? }
 
 local firings: { [number]: Firing } = {}
 
@@ -221,6 +225,21 @@ local function aimOf(satellite: Satellite, firing: Firing, now: number): Vector3
 	end
 	local final = firing.hits[#firing.hits]
 	return if final then final.spot else satellite.target
+end
+
+-- Moves the laser's tip toward `aim` at SWEEP_SPEED instead of jumping, so it sweeps from one strike to the next.
+local function sweep(firing: Firing, aim: Vector3, now: number): Vector3
+	local tip, last = firing.tip, firing.tipAt
+	firing.tipAt = now
+	if not tip or not last then
+		firing.tip = aim
+		return aim
+	end
+	local gap = aim - tip
+	local step = SWEEP_SPEED * math.max(0, now - last)
+	local moved = if gap.Magnitude <= step then aim else tip + gap.Unit * step
+	firing.tip = moved
+	return moved
 end
 
 local function placeAt(part: Instance?, at: Vector3)
@@ -237,6 +256,15 @@ local function holdLaser(userId: number, satellite: Satellite, firing: Firing): 
 		return false
 	end
 	local origin, finish, column = laser:FindFirstChild("Origin"), laser:FindFirstChild("End"), laser:FindFirstChild("AreaBeam")
+	if column and column:IsA("BasePart") then
+		column.Size = Vector3.new(column.Size.X, column.Size.Y * BEAM_STRENGTH, column.Size.Z * BEAM_STRENGTH)
+	end
+	for _, part in laser:GetDescendants() do
+		if part:IsA("Beam") then
+			part.Width0 *= BEAM_STRENGTH
+			part.Width1 *= BEAM_STRENGTH
+		end
+	end
 	local connection: RBXScriptConnection? = nil
 	connection = RunService.Heartbeat:Connect(function()
 		local now = FxArena.Clock()
@@ -248,7 +276,7 @@ local function holdLaser(userId: number, satellite: Satellite, firing: Firing): 
 			end
 			return
 		end
-		local from, to = satellite.emitter(), aimOf(satellite, firing, now)
+		local from, to = satellite.emitter(), sweep(firing, aimOf(satellite, firing, now), now)
 		local tip = from:Lerp(to, math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1))
 		placeAt(origin, from)
 		placeAt(finish, tip)
@@ -295,7 +323,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 			end
 			return
 		end
-		local from, to = satellite.emitter(), aimOf(satellite, firing, now)
+		local from, to = satellite.emitter(), sweep(firing, aimOf(satellite, firing, now), now)
 		local reach = math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1)
 		local fade = math.clamp((now - endAt) / BEAM_FADE, 0, 1)
 		local flicker = 1 + math.sin(now * FLICKER_SPEED) * FLICKER

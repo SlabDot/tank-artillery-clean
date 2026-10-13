@@ -19,7 +19,7 @@ local BOMB_SMOKE = Color3.fromRGB(120, 116, 110)
 local FLARE_LENGTH = 1.6
 local FLARE_WIDTH = 0.6
 local PLANE_MODEL = "WarthogRun"
-local PLANE_STUDS = 28
+local PLANE_STUDS = 38
 -- The jet swoops in from this far before the first drop spot, slowing to its run speed as it gets there.
 local RUN_IN = 110
 local RUN_SPEED_FALLBACK = 60
@@ -33,7 +33,11 @@ local NOSE_UP = math.rad(22)
 local FLYBY_LEAD = 0.6
 local FRAME_WIDTH = 170
 local FRAME_PAD = 110
-local FRAME_LIFT = 24
+-- The framed view is centred this far up the jet's height above the ground, so the jet and the ground both show.
+local FRAME_LIFT = 0.5
+-- The framed width is at least this many times the jet's height, so the jet stays in view even in the lobby
+-- preview's short, wide window.
+local FRAME_TALL = 3.6
 local FRAME_TAIL = 0.6
 local BOMB_SMOKE_EVERY = 0.05
 local RELEASE_SHAKE = 0.6
@@ -46,6 +50,13 @@ local WEAPON_ID = "WarthogRun"
 local LOCK_GAP = 0.1
 local LOCK_PITCH_STEP = 0.06
 local BLAST_DIRT = { Color3.fromRGB(122, 84, 52), Color3.fromRGB(96, 66, 42), BOMB_SMOKE }
+-- Each release comes with a gun burst: tracers from the jet's nose stitching the ground around the drop spot.
+local TRACER = Color3.fromRGB(255, 226, 120)
+local TRACERS = 4
+local TRACER_GAP = 0.04
+local TRACER_SPREAD = 4
+local TRACER_WIDTH = 0.35
+local TRACER_SECONDS = 0.12
 
 type Mark = { x: number, seconds: number }
 
@@ -117,12 +128,35 @@ local function runPath(first: Mark, dir: number, speed: number, cruise: number, 
 	end
 end
 
-local function release(plane: Model?, spot: Vector3, index: number)
+local function gunBurst(plane: Model?, x: number)
+	local rng = FxArena.rng
+	for shot = 1, TRACERS do
+		FxDraw.Later((shot - 1) * TRACER_GAP, function()
+			if not plane or not plane.Parent then
+				return
+			end
+			local hitX = x + rng:NextNumber(-TRACER_SPREAD, TRACER_SPREAD)
+			local from, to = plane:GetPivot().Position, FxDraw.At(hitX, Terrain.HeightAt(FxArena.heights, hitX))
+			local tracer = FxKitArt.Piece("Tracer", Vector3.one, TRACER, CFrame.new(from), TRACER_SECONDS * 2, {
+				material = Enum.Material.SmoothPlastic,
+			})
+			if tracer then
+				tracer.Size = Vector3.new(TRACER_WIDTH, TRACER_WIDTH, (to - from).Magnitude)
+				tracer.CFrame = CFrame.lookAt((from + to) / 2, to)
+				FxArena.Tween(tracer, TRACER_SECONDS, { Transparency = 1 })
+			end
+			FxDraw.Spray(to, 3, BLAST_DIRT, 16, false, 0.3)
+		end)
+	end
+end
+
+local function release(plane: Model?, spot: Vector3, index: number, x: number)
 	local at = if plane and plane.Parent then plane:GetPivot().Position else spot
 	FxSound.Cue(WEAPON_ID, "Release", at, 1 + (index - 1) * RELEASE_PITCH_STEP)
 	FxDraw.Spray(at, 5, { EXHAUST, FLARE_HOT }, 14, true, 0.3)
 	FxKitArt.Puff(at, 2, BOMB_SMOKE, 0.6)
 	FxCamera.Shake(RELEASE_SHAKE)
+	gunBurst(plane, x)
 end
 
 -- The jet's strafing run over the marked spots, in the order the server drops them (`marks` sorted by landing).
@@ -139,14 +173,14 @@ local function strafe(marks: { Mark }, userId: number)
 	end
 	local cruise = lowest + TUNE.height + CRUISE_ABOVE_DROPS
 	local centre = (first.x + last.x) / 2
-	local width = math.max(FRAME_WIDTH, math.abs(gap) + FRAME_PAD)
-	FxCamera.Frame(FxDraw.At(centre, lowest + FRAME_LIFT), width, last.seconds + FRAME_TAIL)
+	local width = math.max(FRAME_WIDTH, math.abs(gap) + FRAME_PAD, (cruise - lowest) * FRAME_TALL)
+	FxCamera.Frame(FxDraw.At(centre, lowest + (cruise - lowest) * FRAME_LIFT), width, last.seconds + FRAME_TAIL)
 	local total = outAt + EXIT_SECONDS
 	local plane = FxKitArt.Prop(PLANE_MODEL, PLANE_STUDS, runLevels[userId], total)
 	for index, mark in marks do
 		local spot = FxDraw.At(mark.x, cruise)
 		FxDraw.Later(math.max(0, mark.seconds - fall), function()
-			release(plane, spot, index)
+			release(plane, spot, index, mark.x)
 		end)
 	end
 	if not plane then

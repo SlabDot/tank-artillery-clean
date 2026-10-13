@@ -18,7 +18,8 @@ end
 
 function ServerRole.IsMatchServer(): boolean
 	if RunService:IsServer() then
-		return reserved() or (RunService:IsStudio() and StudioConfig.FakeMatchServer == true)
+		local fake = StudioConfig.FakeMatchServer == true or Workspace:GetAttribute("StudioFakeMatchServer") == true
+		return reserved() or (RunService:IsStudio() and fake)
 	end
 	return Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) == true
 end

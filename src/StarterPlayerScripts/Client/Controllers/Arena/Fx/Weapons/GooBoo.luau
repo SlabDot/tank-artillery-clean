@@ -3,8 +3,10 @@
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local FxArena = require("../FxArena")
+local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
+local FxKitArt = require("../FxKitArt")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
 local SceneryParts = require("../SceneryParts")
@@ -23,6 +25,17 @@ local PULSES = 2
 local PULSE_AMOUNT = 0.3
 local PULSE_PITCH_STEP = 0.2
 local SLIME_FADE_SECONDS = 1.5
+local SWAY_SPEED = 6
+local SWAY_ANGLE = math.rad(14)
+local DRIP_EVERY = 0.07
+local DRIP_SIZE = 0.45
+local DRIP_LIFE = 0.9
+-- After the burst the little ghost that was inside floats up out of the slime, wobbling, and fades away.
+local WISP_SIZE = Vector3.new(2.2, 2.6, 1.4)
+local WISP_RISE = 9
+local WISP_SWAY = 1.4
+local WISP_SECONDS = 1.4
+local WISP_DELAY = 0.15
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -50,8 +63,23 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	return { spin = 0, trailColor = LIME }
 end
 
--- In flight the ghost wobbles; resting, it flattens in and pulses twice before it bursts.
+local function drip(position: Vector3)
+	local rng = FxArena.rng
+	FxBits.Spawn({
+		position = position + Vector3.new(rng:NextNumber(-0.6, 0.6), -0.8, 0),
+		velocity = Vector3.new(rng:NextNumber(-2, 2), rng:NextNumber(-4, 0), 0),
+		size = Vector3.one * DRIP_SIZE * rng:NextNumber(0.6, 1.2),
+		color = FxArena.Pick(GOO),
+		life = DRIP_LIFE,
+		gravity = DEBRIS.Gravity * 0.5,
+		neon = false,
+		grounded = true,
+	})
+end
+
+-- In flight the ghost sways and drips slime; resting, it flattens in and pulses twice before it bursts.
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
+	local dripping = if info.resting then nil else FxKitArt.Every(DRIP_EVERY, drip)
 	local scale: number? = nil
 	local flight = math.max(info.flight, 1e-3)
 	local where: Vector3? = nil
@@ -61,7 +89,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		FxSound.Cue(info.weaponId, "Squelch", where)
 	end
 	local pulsed = 0
-	return {
+	return FxKitArt.Combine(dripping, {
 		Step = function(elapsed: number, _position: Vector3, body: Model?)
 			if where and pulsed < PULSES and elapsed / flight >= (pulsed + 0.25) / PULSES then
 				pulsed += 1
@@ -77,8 +105,11 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				factor = grow * (1 + PULSE_AMOUNT * math.max(0, math.sin(elapsed / flight * math.pi * 2 * PULSES)))
 			end
 			body:ScaleTo((scale :: number) * factor)
+			if not info.resting then
+				body:PivotTo(body:GetPivot() * CFrame.Angles(0, 0, math.sin(elapsed * SWAY_SPEED) * SWAY_ANGLE))
+			end
 		end,
-	}
+	})
 end
 
 local function slime(position: Vector3)
@@ -95,6 +126,31 @@ local function slime(position: Vector3)
 	task.delay(SLIME_FADE_SECONDS + 0.1, puddle.Destroy, puddle)
 end
 
+local function wisp(position: Vector3)
+	local folder = FxDraw.Folder()
+	if not folder then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "GooWisp"
+	local look = { material = Enum.Material.SmoothPlastic, transparency = 0.35 }
+	SceneryParts.Blob("Wisp", WISP_SIZE, LIME:Lerp(WHITE, 0.6), CFrame.new(), model, look)
+	SceneryParts.Blob("Tail", WISP_SIZE * 0.55, LIME:Lerp(WHITE, 0.6), CFrame.new(0.5, -1.3, 0), model, look)
+	for _, side in { -1, 1 } do
+		SceneryParts.Ball("Eye", 0.4, GOO[3], Vector3.new(side * 0.45, 0.35, WISP_SIZE.Z / 2), model)
+	end
+	SceneryParts.Ball("Mouth", 0.5, GOO[3], Vector3.new(0, -0.3, WISP_SIZE.Z / 2), model)
+	model.WorldPivot = CFrame.new()
+	model.Parent = folder
+	FxKitArt.FadeModel(model, WISP_SECONDS)
+	FxKitArt.Fly(model, WISP_SECONDS, function(t: number): CFrame
+		local sway = math.sin(t * math.pi * 3) * WISP_SWAY
+		return CFrame.new(position + Vector3.new(sway, WISP_RISE * (1 - (1 - t) ^ 2), 0))
+			* CFrame.Angles(0, 0, -sway * 0.15)
+	end)
+	task.delay(FxArena.Real(WISP_SECONDS) + 0.1, model.Destroy, model)
+end
+
 function Kit.Blast(data: FxKitTypes.BlastData)
 	local x, y, radius = FxDraw.Number(data.x), FxDraw.Number(data.y), FxDraw.Number(data.radius)
 	if not x or not y or not radius or radius <= 0 then
@@ -108,6 +164,9 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	FxDraw.Spray(position, SPECIAL.GooDrops, GOO, GOO_SPEED, false, DEBRIS.Life)
 	slime(position)
+	FxDraw.Later(WISP_DELAY, function()
+		wisp(position)
+	end)
 end
 
 return Kit

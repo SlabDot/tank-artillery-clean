@@ -39,8 +39,21 @@ local MASK_EDGE = 0.496
 local FILL_DELAY = 0.15
 local FILL_SECONDS = 0.8
 local FALLBACK_REACHED = Color3.fromRGB(255, 206, 64)
-local FALLBACK_NEXT = Color3.new(1, 1, 1)
 local FALLBACK_LOCKED = Color3.fromRGB(120, 126, 140)
+-- A free card's colour says how good its prize is; claimed cards darken and ones not reached yet dim. Each colour can
+-- be retuned in Studio with a `Tier<Name>` Color3 attribute on the road.
+local TIER_COLORS: { [string]: Color3 } = {
+	Common = Color3.fromRGB(70, 125, 210),
+	Uncommon = Color3.fromRGB(55, 175, 95),
+	Rare = Color3.fromRGB(150, 85, 225),
+	Epic = Color3.fromRGB(240, 115, 45),
+	Legendary = Color3.fromRGB(255, 196, 40),
+}
+local TIER_RANK: { [string]: number } = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 }
+-- Every this many levels is a milestone card, gold whatever it holds.
+local MILESTONE_EVERY = 10
+local BIG_MEDALS = 50
+local LOCKED_DIM = 0.4
 local LOCKED_ICON_FADE = 0.45
 local CLAIMED_ICON_FADE = 0.5
 -- A claimed card keeps the reached colour, darkened like an owned shop card.
@@ -573,6 +586,34 @@ function LevelTrack.Bind(background: Instance)
 	end
 end
 
+local function unlockTier(unlock: LevelUnlocks.Unlock): string
+	local kind = unlock.kind
+	if kind == "Weapon" or kind == "Skin" or kind == "Explosion" then
+		return "Epic"
+	elseif kind == "Item" then
+		return "Rare"
+	elseif kind == "Fuel" or kind == "Keys" or (unlock.amount or 0) >= BIG_MEDALS then
+		return "Uncommon"
+	end
+	return "Common"
+end
+
+local function tierColor(level: number): Color3
+	local tier = "Common"
+	if level % MILESTONE_EVERY == 0 then
+		tier = "Legendary"
+	else
+		for _, unlock in LevelUnlocks.At(level) do
+			local candidate = unlockTier(unlock)
+			if TIER_RANK[candidate] > TIER_RANK[tier] then
+				tier = candidate
+			end
+		end
+	end
+	local tuned = road and road:GetAttribute(`Tier{tier}`)
+	return if typeof(tuned) == "Color3" then tuned else TIER_COLORS[tier]
+end
+
 local function paintSlot(slot: Slot, level: number, current: number)
 	local reward = LevelTrack.RewardAt(level)
 	local reached, upNext = level <= current, level == current + 1
@@ -582,12 +623,8 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	slot.waiting = waiting
 	local root = slot.root
 	if root:IsA("ImageLabel") then
-		local reachedColor = colorAttribute("ReachedColor", FALLBACK_REACHED)
-		root.ImageColor3 = if done
-			then colorAttribute("ClaimedColor", reachedColor:Lerp(Color3.new(0, 0, 0), CLAIMED_SHADE))
-			elseif reached then reachedColor
-			elseif upNext then colorAttribute("NextColor", FALLBACK_NEXT)
-			else colorAttribute("LockedColor", FALLBACK_LOCKED)
+		local shade = if done then CLAIMED_SHADE elseif reached or upNext then 0 else LOCKED_DIM
+		root.ImageColor3 = tierColor(level):Lerp(Color3.new(0, 0, 0), shade)
 	end
 	if slot.icon then
 		slot.icon.Image = reward.image
@@ -651,15 +688,14 @@ local function paintVipSlot(slot: VipSlot, level: number, current: number)
 	if not reward then
 		return
 	end
+	-- The VIP row always shows its prizes at full strength (they sell VIP); only a claimed one darkens. Its lock is a
+	-- corner badge, not a cover.
 	if slot.root:IsA("ImageLabel") then
-		-- Without VIP the gold row sits a shade darker, so it reads as locked rather than as a wall of prizes.
-		local lockedShade = road and road:GetAttribute("VipLockedShade")
-		local shade = if done then CLAIMED_SHADE elseif not vip and type(lockedShade) == "number" then lockedShade else 0
-		slot.root.ImageColor3 = slot.baseColor:Lerp(Color3.new(0, 0, 0), shade)
+		slot.root.ImageColor3 = slot.baseColor:Lerp(Color3.new(0, 0, 0), if done then CLAIMED_SHADE else 0)
 	end
 	if slot.icon then
 		slot.icon.Image = vipArt(reward)
-		slot.icon.ImageTransparency = if done then CLAIMED_ICON_FADE elseif vip and reached then 0 else LOCKED_ICON_FADE
+		slot.icon.ImageTransparency = if done then CLAIMED_ICON_FADE else 0
 	end
 	if slot.lock then
 		slot.lock.Visible = not vip or not reached

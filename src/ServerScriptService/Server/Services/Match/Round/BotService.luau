@@ -44,8 +44,12 @@ local frameNumber = 0
 local budgetFrame = -1
 local plansThisFrame = 0
 local budgetStart = 0
--- Shots each bot tank has fired this match; weak keys, so a finished match's tanks drop out.
+-- Per bot tank this match (weak keys, so a finished match's tanks drop out): shots fired, its play style, and who it
+-- last aimed at. Per target tank: the comeback factor on misses aimed at it.
 local shotsFired: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
+local styles: { [Tank]: BotConfig.Style } = setmetatable({}, { __mode = "k" }) :: any
+local targetOf: { [Tank]: Tank } = setmetatable({}, { __mode = "k" }) :: any
+local comebackOn: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
 
@@ -71,16 +75,113 @@ local function teammates(a: Tank, b: Tank): boolean
 	return a.team ~= 0 and a.team == b.team and GameModes.IsTeams(Loader.RoundService:GetMode(a.matchId))
 end
 
-local function pickTarget(tank: Tank): Tank?
-	local best: Tank? = nil
-	local bestGap = math.huge
-	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
-		local gap = math.abs(other.x - tank.x)
-		if other ~= tank and other.alive and not teammates(tank, other) and gap < bestGap then
-			best, bestGap = other, gap
+-- A queue or practice bot's play style, dealt once per match; nil for stage bots and the first match's rookie, which
+-- keep their own tuning.
+local function styleOf(tank: Tank): BotConfig.Style?
+	if tank.skill or Loader.RoundService:PracticeKind(tank.matchId) == "First" then
+		return nil
+	end
+	local style = styles[tank]
+	if style then
+		return style
+	end
+	local total = 0
+	for _, option in BotConfig.Styles do
+		total += option.weight
+	end
+	local roll = math.random() * total
+	local picked = BotConfig.Styles[#BotConfig.Styles]
+	for _, option in BotConfig.Styles do
+		roll -= option.weight
+		if roll <= 0 then
+			picked = option
+			break
 		end
 	end
+	styles[tank] = picked
+	return picked
+end
+
+local function share(other: Tank): number
+	return if other.alive then other.health / math.max(1, other.maxHealth) else 0
+end
+
+-- How many other bots of this match are aiming at `target` right now.
+local function aimedAt(tank: Tank, target: Tank): number
+	local count = 0
+	for other, aimed in targetOf do
+		if aimed == target and other ~= tank and other.alive and other.matchId == tank.matchId then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Who to shoot: by the bot's style, among its living enemies, never letting more than MaxShareOnOne of the other bots
+-- pile onto one player.
+local function pickTarget(tank: Tank, style: BotConfig.Style?): Tank?
+	local tanks = Loader.ArenaService:Tanks(tank.matchId)
+	local enemies: { Tank } = {}
+	local bots = 0
+	for _, other in tanks do
+		if other.bot and other.alive and other ~= tank then
+			bots += 1
+		end
+		if other ~= tank and other.alive and not teammates(tank, other) then
+			table.insert(enemies, other)
+		end
+	end
+	if #enemies == 0 then
+		return nil
+	end
+	local cap = math.max(1, math.ceil(bots * BotConfig.MaxShareOnOne))
+	local open: { Tank } = {}
+	for _, enemy in enemies do
+		if enemy.bot or aimedAt(tank, enemy) < cap then
+			table.insert(open, enemy)
+		end
+	end
+	if #open == 0 then
+		open = enemies
+	end
+	local kind = if style then style.target else "Nearest"
+	local best = open[1]
+	if kind == "Random" then
+		best = open[math.random(#open)]
+	else
+		for _, enemy in open do
+			local better = if kind == "Weakest"
+				then share(enemy) < share(best)
+				elseif kind == "Leader" then enemy.health > best.health
+				else math.abs(enemy.x - tank.x) < math.abs(best.x - tank.x)
+			if better then
+				best = enemy
+			end
+		end
+	end
+	targetOf[tank] = best
 	return best
+end
+
+-- The comeback factor on misses aimed at a player: it drifts toward keeping the fight close (see BotConfig.Comeback).
+local function comeback(tank: Tank, target: Tank): number
+	if not target.player then
+		return 1
+	end
+	local total, count = 0, 0
+	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
+		if other ~= target and not teammates(target, other) then
+			total += share(other)
+			count += 1
+		end
+	end
+	local others = if count > 0 then total / count else share(target)
+	local rules = BotConfig.Comeback
+	local goal = math.clamp(1 + (others - share(target)) * rules.Strength, rules.Min, rules.Max)
+	local current = comebackOn[target] or 1
+	current += (goal - current) * rules.Smoothing
+	comebackOn[target] = current
+	return current
 end
 
 local function usable(tank: Tank, weapon: WeaponConfig.Weapon?): boolean
@@ -90,7 +191,7 @@ local function usable(tank: Tank, weapon: WeaponConfig.Weapon?): boolean
 		and (weapon.ammo == nil or (tank.ammo[weapon.id] or 0) > 0)
 end
 
-local function pickWeapon(tank: Tank): WeaponConfig.Weapon?
+local function pickWeapon(tank: Tank, specialChance: number): WeaponConfig.Weapon?
 	local default = WeaponConfig.Weapons[WeaponConfig.Default]
 	local specials: { WeaponConfig.Weapon } = {}
 	local unlimited: { WeaponConfig.Weapon } = {}
@@ -109,7 +210,7 @@ local function pickWeapon(tank: Tank): WeaponConfig.Weapon?
 			end
 		end
 	end
-	if #specials > 0 and math.random() < tuning(tank).SpecialChance then
+	if #specials > 0 and math.random() < specialChance then
 		local weapon = specials[math.random(#specials)]
 		tank.lastSpecial = weapon.id
 		return weapon
@@ -156,7 +257,8 @@ local function score(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon, angl
 	return if selfHit then best + SELF_HIT_PENALTY else best
 end
 
-local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (number, number)
+-- The best angle and power to land `weapon` on `target`, and how far from it that lands (studs).
+local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (number, number, number)
 	local toward = function(elevation: number): number
 		return if target.x >= tank.x then elevation else 180 - elevation
 	end
@@ -177,7 +279,7 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 		for powerIndex = 0, BotConfig.PowerSteps - 1 do
 			try(BotConfig.AngleLow + angleIndex * angleStep, TankConfig.PowerMin + powerIndex * powerStep)
 			if bestScore <= BotConfig.GoodEnough then
-				return toward(bestElevation), bestPower
+				return toward(bestElevation), bestPower, bestScore
 			end
 		end
 	end
@@ -195,7 +297,37 @@ local function aim(tank: Tank, target: Tank, weapon: WeaponConfig.Weapon): (numb
 			end
 		end
 	end
-	return toward(bestElevation), bestPower
+	return toward(bestElevation), bestPower, bestScore
+end
+
+-- A planned miss: the ground `studs` to one side of `target`, so the shot lands near it.
+local function missPoint(tank: Tank, target: Tank, studs: number): Tank
+	if studs <= 0 then
+		return target
+	end
+	local side = if math.random() < 0.5 then -1 else 1
+	local x = math.clamp(target.x + side * studs, 0, Terrain.Width())
+	return { x = x, y = Terrain.HeightAt(Loader.ArenaService:Heights(tank.matchId), x) }
+end
+
+-- Drives for `seconds` (toward +1 or away -1 from x = `toward`), the way a player's held key does, then settles.
+local function drive(tank: Tank, turn: number, toward: number, seconds: number)
+	if tank.fuel <= 0 then
+		return
+	end
+	tank.moveDir = if toward >= tank.x then 1 else -1
+	tank.moveUntil = os.clock() + seconds
+	task.wait(seconds)
+	if stillTurn(tank, turn) then
+		tank.moveDir = 0
+		Loader.ArenaService:SendTank(tank)
+	end
+	task.wait(BotConfig.Drive.SettleSeconds)
+end
+
+local function driveSeconds(): number
+	local rules = BotConfig.Drive
+	return rules.MinSeconds + math.random() * (rules.MaxSeconds - rules.MinSeconds)
 end
 
 -- Where the Rookie Bot aims instead of at its target: on the ground MissDistance studs short of it, so its shells
@@ -336,25 +468,49 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 	if not stillTurn(tank, turn) then
 		return
 	end
-	local target = pickTarget(tank)
-	local weapon = pickWeapon(tank)
+	local style = styleOf(tank)
+	local target = pickTarget(tank, style)
+	local weapon = pickWeapon(tank, if style then style.special else hand.SpecialChance)
 	if not target or not weapon then
 		return
 	end
+	-- Some styles take a few metres' drive first, like a player lining up a better angle.
+	if style and math.random() < style.drive then
+		drive(tank, turn, if math.random() < 0.6 then target.x else 2 * tank.x - target.x, driveSeconds())
+		if not stillTurn(tank, turn) then
+			return
+		end
+	end
 
 	local rookie = Loader.RoundService:PracticeKind(tank.matchId) == "First"
-	local angle, power = aim(tank, if rookie then shortOf(tank, target) else target, weapon)
 	local shots = shotsFired[tank] or 0
 	shotsFired[tank] = shots + 1
 	local spread = if rookie then 1 else math.max(BotConfig.ZeroInFloor, BotConfig.ZeroIn ^ shots)
+	local aimPoint = target
+	if rookie then
+		aimPoint = shortOf(tank, target)
+	else
+		local scale = spread * (hand.AngleJitter / BotConfig.AngleJitter) * (if style then style.aim else 1)
+		aimPoint = missPoint(tank, target, BotConfig.MissStuds * scale * comeback(tank, target) * math.random())
+	end
+	local angle, power, landsOff = aim(tank, aimPoint, weapon)
+	-- No aim gets near (a hill in the way): drive toward the target and try again, instead of wasting the shot.
+	if not rookie and landsOff > BotConfig.Drive.BlockedStuds and tank.fuel > 0 and stillTurn(tank, turn) then
+		drive(tank, turn, target.x, driveSeconds())
+		if not stillTurn(tank, turn) then
+			return
+		end
+		angle, power = aim(tank, aimPoint, weapon)
+	end
 	if not stillTurn(tank, turn) then
 		return
 	end
+	local wobble = if rookie then 1 else BotConfig.AimWobble
 	sweep(
 		tank,
 		turn,
-		math.clamp(angle + jitter(hand.AngleJitter * spread), TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(power + jitter(hand.PowerJitter * spread), TankConfig.PowerMin, TankConfig.PowerMax)
+		math.clamp(angle + jitter(hand.AngleJitter * spread * wobble), TankConfig.AngleMin, TankConfig.AngleMax),
+		math.clamp(power + jitter(hand.PowerJitter * spread * wobble), TankConfig.PowerMin, TankConfig.PowerMax)
 	)
 	if not stillTurn(tank, turn) then
 		return

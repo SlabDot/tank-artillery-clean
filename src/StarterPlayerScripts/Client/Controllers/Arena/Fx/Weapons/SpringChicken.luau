@@ -2,10 +2,12 @@
 
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
+local FxKitArt = require("../FxKitArt")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
 local SceneryParts = require("../SceneryParts")
@@ -27,8 +29,20 @@ local BLAST_FEATHERS = 18
 local FEATHER_SPEED = 24
 local FEATHER_LIFE = 1.6
 local FEATHER_GRAVITY = SceneryConfig.Fx.Debris.Gravity * 0.12
-local FLASH_SECONDS = 0.35
+local FLASH_SECONDS = 0.25
 local BOUNCE_PITCH_STEP = 0.15
+local DUST = Color3.fromRGB(200, 170, 130)
+local BOUNCE_FEATHERS = 4
+-- After each bounce the chicken does a proud somersault in the direction it is heading.
+local FLIP_SECONDS = 0.45
+-- One last feather see-saws down over the crater after the blast.
+local DRIFT_HEIGHT = 9
+local DRIFT_SECONDS = 2.2
+local DRIFT_SWING = 2.2
+local DRIFT_SWINGS = 3
+local DRIFT_TILT = 0.7
+local DRIFT_FADE = 0.4
+local DRIFT_DELAY = 0.3
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -65,6 +79,45 @@ local function addTrail(body: Model): Trail?
 	return trail
 end
 
+local function puffFeathers(position: Vector3, count: number, speed: number)
+	local rng = FxArena.rng
+	for _ = 1, FxArena.Count(count) do
+		local theta = rng:NextNumber(0, math.pi * 2)
+		FxBits.Spawn({
+			position = position,
+			velocity = Vector3.new(math.cos(theta), math.sin(theta), 0) * speed * rng:NextNumber(0.4, 1),
+			size = FEATHER_SIZE,
+			color = FxArena.Pick(FEATHERS),
+			life = FEATHER_LIFE * rng:NextNumber(0.7, 1.2),
+			gravity = FEATHER_GRAVITY,
+			neon = false,
+			grounded = true,
+		})
+	end
+end
+
+local function driftFeather(center: Vector3)
+	local folder = FxDraw.Folder()
+	if not folder then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "DriftFeather"
+	local feather = SceneryParts.Part("Feather", FEATHER_SIZE * 2, FEATHERS[1], CFrame.new(), model)
+	model.PrimaryPart = feather
+	model.Parent = folder
+	local x = center.X - FxArena.origin.X
+	local floor = FxArena.origin.Y + Terrain.HeightAt(FxArena.heights, x) + 0.5
+	local top = center.Y + DRIFT_HEIGHT
+	FxKitArt.Fly(model, DRIFT_SECONDS, function(t: number): CFrame
+		local swing = math.sin(t * math.pi * 2 * DRIFT_SWINGS)
+		local y = top + (floor - top) * t
+		return CFrame.new(center.X + swing * DRIFT_SWING, y, center.Z) * CFrame.Angles(0, 0, swing * DRIFT_TILT)
+	end)
+	FxArena.Tween(feather, DRIFT_FADE, { Transparency = 1 }, nil, nil, FxArena.Real(DRIFT_SECONDS))
+	task.delay(FxArena.Real(DRIFT_SECONDS) + DRIFT_FADE + 0.1, model.Destroy, model)
+end
+
 local function brighten(trail: Trail, bounces: number)
 	local glow = math.clamp(bounces * TRAIL_STEP, 0, 1)
 	trail.Color = ColorSequence.new(TRAIL_DIM:Lerp(GOLD, glow), ORANGE)
@@ -87,8 +140,15 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local trail: Trail? = nil
 	local baseScale: number? = nil
 	local lit, squashed = 0, 0
+	local last: Vector3? = nil
+	local heading = 1
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
+			local previous = last
+			if previous and math.abs(position.X - previous.X) > 1e-3 then
+				heading = if position.X > previous.X then 1 else -1
+			end
+			last = position
 			if body and not baseScale then
 				baseScale = body:GetScale()
 				trail = addTrail(body)
@@ -99,10 +159,10 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			while lit < #times and elapsed >= times[lit + 1] do
 				lit += 1
 				FxSound.Cue(info.weaponId, "Bounce", position, 1 + (lit - 1) * BOUNCE_PITCH_STEP)
-				local feather = SceneryParts.Part("Feather", FEATHER_SIZE, GOLD, CFrame.new(position), folder, {
-					material = Enum.Material.Neon,
-				})
+				local feather = SceneryParts.Part("Feather", FEATHER_SIZE, GOLD, CFrame.new(position), folder)
 				table.insert(feathers, feather)
+				puffFeathers(position, BOUNCE_FEATHERS, FEATHER_SPEED * 0.5)
+				FxKitArt.Puff(position, 4, DUST, 0.6)
 				if trail then
 					brighten(trail, lit)
 				end
@@ -118,6 +178,11 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				if squash ~= squashed then
 					squashed = squash
 					body:ScaleTo(scale * (1 - squash))
+				end
+				local flip = math.clamp((since - SQUASH_SECONDS) / FLIP_SECONDS, 0, 1)
+				if flip > 0 and flip < 1 then
+					local turn = -heading * math.pi * 2 * (1 - (1 - flip) ^ 2)
+					body:PivotTo(body:GetPivot() * CFrame.Angles(0, 0, turn))
 				end
 			end
 		end,
@@ -135,24 +200,14 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		return
 	end
 	local center = FxDraw.At(x, y)
-	local flash = FxBlasts.GlowBall(center, radius * 0.5, ORANGE, FLASH_SECONDS + 0.1)
+	local flash = FxBlasts.GlowBall(center, radius * 0.5, ORANGE, FLASH_SECONDS)
 	if flash then
 		FxArena.Tween(flash, FLASH_SECONDS, { Size = Vector3.one * radius * 1.4, Transparency = 1 })
 	end
-	local rng = FxArena.rng
-	for _ = 1, FxArena.Count(BLAST_FEATHERS) do
-		local theta = rng:NextNumber(0, math.pi * 2)
-		FxBits.Spawn({
-			position = center,
-			velocity = Vector3.new(math.cos(theta), math.sin(theta), 0) * FEATHER_SPEED * rng:NextNumber(0.4, 1),
-			size = FEATHER_SIZE,
-			color = FxArena.Pick(FEATHERS),
-			life = FEATHER_LIFE * rng:NextNumber(0.7, 1.2),
-			gravity = FEATHER_GRAVITY,
-			neon = false,
-			grounded = true,
-		})
-	end
+	puffFeathers(center, BLAST_FEATHERS, FEATHER_SPEED)
+	FxDraw.Later(DRIFT_DELAY, function()
+		driftFeather(center)
+	end)
 end
 
 return Kit

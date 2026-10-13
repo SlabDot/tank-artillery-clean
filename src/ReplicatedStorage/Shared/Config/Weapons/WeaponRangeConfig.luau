@@ -43,7 +43,7 @@ WeaponRangeConfig.OffStripWeight = 15
 WeaponRangeConfig.Setups = {
 	DragonSneeze = { targetX = 246 },
 	ZapBug = { targetX = 258, extras = { 286 } },
-	UnicornDart = { targetX = 255, extras = { 270, 285 } },
+	UnicornDart = { targetX = 260, extras = { 275, 290 } },
 	BubblegumBoom = { targetX = 262, extras = { 290 } },
 	YoYo = { targetX = 262 },
 	TickTock = { targetX = 282 },
@@ -74,7 +74,7 @@ WeaponRangeConfig.DummyAngle = 150
 WeaponRangeConfig.RestAngle = 12
 WeaponRangeConfig.GlideSeconds = 1.1
 WeaponRangeConfig.AimSeconds = 0.7
-WeaponRangeConfig.HoldSeconds = 1.6
+WeaponRangeConfig.HoldSeconds = 2.4
 -- Extra hold in the Explosions tab, on the wrecked dummy, so the whole explosion style plays out before the reset.
 WeaponRangeConfig.ExplosionHoldSeconds = 2.5
 -- After each reset the tanks idle this long before the next shot, blast or emote, so the loop never feels like spam.

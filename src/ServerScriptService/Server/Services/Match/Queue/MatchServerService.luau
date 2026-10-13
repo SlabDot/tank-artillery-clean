@@ -195,12 +195,24 @@ local function fakeRoster(): QueueStore.Roster?
 	while #Players:GetPlayers() == 0 do
 		Players.PlayerAdded:Wait()
 	end
-	local fakeMode = GameModes.Parse(StudioConfig.FakeMatchMode) or RoundConfig.DefaultMode
+	local modeAttribute = workspace:GetAttribute("StudioFakeMatchMode")
+	local fakeMode: RoundConfig.ModeId = (
+		GameModes.Parse(if type(modeAttribute) == "string" then modeAttribute else StudioConfig.FakeMatchMode)
+		or RoundConfig.DefaultMode
+	) :: any
 	local members = {}
 	for _, player in Players:GetPlayers() do
 		table.insert(members, player.UserId)
 	end
-	local seated = Matchmaker.Seat(fakeMode, { { id = "studio", members = members, queuedAt = 0 } })
+	local tickets = { { id = "studio", members = members, queuedAt = 0 } }
+	local open = RoundConfig.Modes[fakeMode].maxPlayers - #members
+	for index, userId in StudioConfig.FakeNoShowIds do
+		if index > open then
+			break
+		end
+		table.insert(tickets, { id = `noshow{index}`, members = { userId }, queuedAt = index })
+	end
+	local seated = Matchmaker.Seat(fakeMode, tickets)
 	local botCount = 0
 	for _, seat in seated do
 		botCount += if seat.userId then 0 else 1
@@ -281,8 +293,10 @@ end
 
 -- Waits for the players (up to ArriveSeconds), then a short beat with everyone shown as joined, then the round.
 local function runWaitingRoom()
-	startsAt = workspace:GetServerTimeNow() + GLOBAL.ArriveSeconds
-	local arriveBy = os.clock() + GLOBAL.ArriveSeconds
+	-- Studio's pretend no-shows are waited for briefly; nobody is coming.
+	local arriveSeconds = if ServerRole.CanTeleport() then GLOBAL.ArriveSeconds else StudioConfig.FakeArriveSeconds
+	startsAt = workspace:GetServerTimeNow() + arriveSeconds
+	local arriveBy = os.clock() + arriveSeconds
 	local lastShown, lastSent = "", 0
 	while os.clock() < arriveBy and not everyoneHere() do
 		-- Sent on every change, and every so often anyway for a client whose controller started late.

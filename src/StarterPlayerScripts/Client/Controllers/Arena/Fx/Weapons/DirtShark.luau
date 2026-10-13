@@ -1,12 +1,10 @@
 --!strict
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
+local FxKitArt = require("../FxKitArt")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
 local FxTunnels = require("../FxTunnels")
@@ -23,12 +21,21 @@ local SPRAY_SPEED = 12
 local SPRAY_LIFE = 0.6
 local LUNGE_SIZE = 4
 local LUNGE_RISE = 6
-local LUNGE_SECONDS = 0.35
+local LUNGE_SECONDS = 0.6
+local LUNGE_REACH = 5
+local LUNGE_TILT = 60
+local SPLASH_DIRT = 10
+-- The fin bobs and leans as it swims, then ducks under just before the bite.
+local BOB_SPEED = 9
+local BOB_HEIGHT = 0.3
+local LEAN_ANGLE = math.rad(10)
+local DUCK_SECONDS = 0.25
+local DUCK_SPRAY_EVERY = 0.03
 local ERUPT_DIRT = 16
 local ERUPT_TEAL = 8
 local ERUPT_SPEED = 34
 local ERUPT_LIFE = 1.1
-local FLASH_SECONDS = 0.3
+local FLASH_SECONDS = 0.25
 local TUNNEL_RADIUS = WeaponConfig.Weapons.DirtShark.tune.tunnel
 local SWIM_EVERY = 0.6
 
@@ -38,33 +45,23 @@ local function surfaceAt(position: Vector3): number
 	return Terrain.HeightAt(FxArena.heights, position.X - FxArena.origin.X)
 end
 
--- The shark leaps out of the ground nose up, then is gone in the eruption.
+-- The shark leaps out of the ground nose up, arcs over and dives back in a little ahead with a splash of dirt.
 local function lunge(position: Vector3, dir: number)
-	local folder = FxDraw.Folder()
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local models = assets and assets:FindFirstChild("WeaponModels")
-	local source = models and models:FindFirstChild("DirtShark")
-	if not folder or not source or not source:IsA("Model") then
+	local shark = FxKitArt.Prop("DirtShark", LUNGE_SIZE, nil, LUNGE_SECONDS + 0.1)
+	if not shark then
 		return
 	end
-	local shark = source:Clone()
-	local extents = shark:GetExtentsSize()
-	shark:ScaleTo(LUNGE_SIZE / math.max(extents.X, extents.Y, extents.Z, 0.1))
-	shark.Parent = folder
 	local facing = if dir < 0 then CFrame.Angles(0, math.pi, 0) else CFrame.identity
-	local tilt = CFrame.Angles(0, 0, math.rad(60))
-	local started = os.clock()
-	local connection: RBXScriptConnection? = nil
-	connection = RunService.Heartbeat:Connect(function()
-		local t = (os.clock() - started) / LUNGE_SECONDS
-		if t >= 1 or not shark.Parent then
-			if connection then
-				connection:Disconnect()
-			end
-			shark:Destroy()
-			return
-		end
-		shark:PivotTo(CFrame.new(position + Vector3.new(0, LUNGE_RISE * math.sin(t * math.pi / 2), 0)) * facing * tilt)
+	FxKitArt.Fly(shark, LUNGE_SECONDS, function(t: number): CFrame
+		local offset = Vector3.new(dir * LUNGE_REACH * t, LUNGE_RISE * math.sin(t * math.pi), 0)
+		local pitch = math.rad(LUNGE_TILT) * (1 - 2 * t)
+		return CFrame.new(position + offset) * facing * CFrame.Angles(0, 0, pitch)
+	end)
+	local x = position.X - FxArena.origin.X + dir * LUNGE_REACH
+	FxDraw.Later(LUNGE_SECONDS, function()
+		local splash = FxDraw.At(x, Terrain.HeightAt(FxArena.heights, x))
+		FxDraw.Spray(splash, SPLASH_DIRT, DIRT, SPRAY_SPEED * 1.6, false, SPRAY_LIFE * 1.4)
+		FxSound.Cue("DirtShark", "Dive", splash, 1.15)
 	end)
 end
 
@@ -91,6 +88,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local nextSpray = 0
 	local nextSwim: number? = nil
 	local lastPosition = start
+	local flight = info.flight
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			local at = position - FxArena.origin
@@ -100,7 +98,10 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				body:PivotTo(CFrame.new(position + Vector3.new(0, 0, front or 0)) * facing)
 			end
 			local top = Vector3.new(position.X, FxArena.origin.Y + surfaceAt(position), position.Z)
-			fin.CFrame = CFrame.new(top + Vector3.new(0, FIN_SIZE.Y / 2, 0)) * finTurn
+			local duck = math.clamp(1 - (flight - elapsed) / DUCK_SECONDS, 0, 1)
+			local rise = FIN_SIZE.Y / 2 + math.sin(elapsed * BOB_SPEED) * BOB_HEIGHT - FIN_SIZE.Y * duck
+			local lean = CFrame.Angles(0, 0, math.sin(elapsed * BOB_SPEED * 0.5) * LEAN_ANGLE)
+			fin.CFrame = CFrame.new(top + Vector3.new(0, rise, 0)) * lean * finTurn
 			ridge.CFrame = CFrame.new(top)
 			lastPosition = top
 			if not nextSwim then
@@ -111,8 +112,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				FxSound.Cue(info.weaponId, "Swim", top)
 			end
 			if elapsed >= nextSpray then
-				nextSpray = elapsed + SPRAY_EVERY
-				FxDraw.Spray(top, SPRAY_COUNT, DIRT, SPRAY_SPEED, false, SPRAY_LIFE)
+				nextSpray = elapsed + if duck > 0 then DUCK_SPRAY_EVERY else SPRAY_EVERY
+				FxDraw.Spray(top, SPRAY_COUNT, DIRT, SPRAY_SPEED * (1 + duck), false, SPRAY_LIFE)
 			end
 		end,
 		Finish = function(position: Vector3)
@@ -133,8 +134,8 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local center = FxDraw.At(x, y)
 	FxDraw.Spray(center, ERUPT_DIRT, DIRT, ERUPT_SPEED, false, ERUPT_LIFE)
-	FxDraw.Spray(center, ERUPT_TEAL, { TEAL, TEAL_LIGHT }, ERUPT_SPEED, true, ERUPT_LIFE * 0.6)
-	local flash = FxBlasts.GlowBall(center, radius * 0.5, TEAL, FLASH_SECONDS + 0.1)
+	FxDraw.Spray(center, ERUPT_TEAL, { TEAL, TEAL_LIGHT }, ERUPT_SPEED, false, ERUPT_LIFE * 0.6)
+	local flash = FxBlasts.GlowBall(center, radius * 0.5, TEAL, FLASH_SECONDS)
 	if flash then
 		FxArena.Tween(flash, FLASH_SECONDS, { Size = Vector3.one * radius * 1.4, Transparency = 1 })
 	end

@@ -1,10 +1,13 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
+local FxBits = require("../FxBits")
 local FxDraw = require("../FxDraw")
+local FxKitArt = require("../FxKitArt")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
 local SceneryParts = require("../SceneryParts")
@@ -39,11 +42,28 @@ local WHITE = Color3.new(1, 1, 1)
 local WEAPON_ID = "DuckDrop"
 local RING_PITCH_STEP = 0.08
 local CHUTE_PITCH_STEP = 0.06
+local BREATHE_SPEED = 5
+local BREATHE = 0.1
+-- Every so often a duck gives a startled flap: a little hop, a wiggle and a couple of loose feathers.
+local FLAP_EVERY = 0.9
+local FLAP_SECONDS = 0.2
+local FLAP_HOP = 0.5
+local FLAP_ANGLE = math.rad(22)
+local FLAP_FEATHERS = 2
+local FEATHER_SIZE = Vector3.new(0.3, 0.6, 0.15)
+local FEATHER_COLORS = { DUCK_YELLOW, Color3.fromRGB(255, 244, 200) }
+local CANOPY_FALL_SECONDS = 0.5
+local CANOPY_REST_SECONDS = 0.6
+local CANOPY_FADE = 0.3
+local SQUEAK_STARS = 4
 
 -- The camera holds wide over the marked spots until the last drop lands, so the whole strike reads at once.
 local FRAME_WIDTH = 170
 local FRAME_PAD = 60
-local FRAME_LIFT = 14
+-- The view centres halfway up the drop and is at least FRAME_TALL times the drop height wide, so the ducks stay in
+-- view from the top, even in the lobby preview's short, wide window.
+local FRAME_LIFT = 0.5
+local FRAME_TALL = 3.6
 local FRAME_TAIL = 0.5
 
 local Kit: FxKitTypes.Kit = {}
@@ -62,8 +82,9 @@ local function frameMarks(marks: { any })
 	end
 	local centre = (low + high) / 2
 	local ground = Terrain.HeightAt(FxArena.heights, centre)
-	local width = math.max(FRAME_WIDTH, high - low + FRAME_PAD)
-	FxCamera.Frame(FxDraw.At(centre, ground + FRAME_LIFT), width, lastAt + FRAME_TAIL)
+	local drop = WeaponConfig.Weapons.DuckDrop.tune.height
+	local width = math.max(FRAME_WIDTH, high - low + FRAME_PAD, drop * FRAME_TALL)
+	FxCamera.Frame(FxDraw.At(centre, ground + drop * FRAME_LIFT), width, lastAt + FRAME_TAIL)
 end
 
 local function duckInto(model: Model)
@@ -153,20 +174,96 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	}
 end
 
+local function shed(position: Vector3)
+	local rng = FxArena.rng
+	for _ = 1, FxArena.Count(FLAP_FEATHERS) do
+		FxBits.Spawn({
+			position = position,
+			velocity = Vector3.new(rng:NextNumber(-6, 6), rng:NextNumber(2, 6), 0),
+			size = FEATHER_SIZE,
+			color = FxArena.Pick(FEATHER_COLORS),
+			life = rng:NextNumber(0.8, 1.2),
+			gravity = 8,
+			neon = false,
+			grounded = true,
+		})
+	end
+end
+
+-- The empty canopy drifts down after its duck splashes and lies crumpled on the ground for a moment.
+local function dropCanopy(top: Vector3, size: Vector3, color: Color3)
+	local x = top.X - FxArena.origin.X
+	local ground = FxDraw.At(x, Terrain.HeightAt(FxArena.heights, x) + 0.3)
+	local seconds = CANOPY_FALL_SECONDS + CANOPY_REST_SECONDS
+	local canopy = FxKitArt.Piece("SpentCanopy", size, color, CFrame.new(top), seconds)
+	if not canopy then
+		return
+	end
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = canopy
+	local flat = Vector3.new(size.X * 1.3, size.Y * 0.3, size.Z)
+	FxArena.Tween(canopy, CANOPY_FALL_SECONDS, { CFrame = CFrame.new(ground) * CFrame.Angles(0, 0, 0.3), Size = flat })
+	FxArena.Tween(canopy, CANOPY_FADE, { Transparency = 1 }, nil, nil, seconds - CANOPY_FADE)
+end
+
+type Puff = { part: BasePart, offset: CFrame, size: Vector3 }
+
+local function canopyParts(body: Model): { Puff }
+	local pivot = body:GetPivot()
+	local parts = {}
+	for _, name in { "Canopy", "Stripe" } do
+		local part = body:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			table.insert(parts, { part = part, offset = pivot:ToObjectSpace(part.CFrame), size = part.Size })
+		end
+	end
+	return parts
+end
+
 function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	if info.kind ~= "Drop" then
 		return nil
 	end
 	local phase = info.variant or 0
 	local opened = false
+	local puffs: { Puff }? = nil
+	local nextFlap = FLAP_EVERY * (0.4 + (phase % 3) * 0.25)
+	local flappedAt = -math.huge
+	local canopyTop: Vector3? = nil
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			if not opened then
 				opened = true
 				FxSound.Cue(WEAPON_ID, "Chute", position, 1 + phase * CHUTE_PITCH_STEP)
 			end
-			if body then
-				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, math.sin(elapsed * SWAY_SPEED + phase) * SWAY))
+			if elapsed >= nextFlap then
+				nextFlap = elapsed + FLAP_EVERY
+				flappedAt = elapsed
+				shed(position)
+			end
+			if not body then
+				return
+			end
+			local since = (elapsed - flappedAt) / FLAP_SECONDS
+			local flap = if since < 1 then math.sin(since * math.pi) else 0
+			local sway = math.sin(elapsed * SWAY_SPEED + phase) * SWAY
+			local wiggle = math.sin(since * math.pi * 4) * FLAP_ANGLE * flap
+			local pivot = CFrame.new(position + Vector3.new(0, FLAP_HOP * flap, 0)) * CFrame.Angles(0, 0, sway + wiggle)
+			body:PivotTo(pivot)
+			puffs = puffs or canopyParts(body)
+			local breathe = math.sin(elapsed * BREATHE_SPEED + phase) * BREATHE
+			for _, puff in puffs :: { Puff } do
+				puff.part.Size = puff.size * Vector3.new(1 + breathe, 1 - breathe, 1 + breathe)
+				puff.part.CFrame = pivot * puff.offset
+			end
+			local first = (puffs :: { Puff })[1]
+			canopyTop = if first then first.part.Position else nil
+		end,
+		Finish = function()
+			local first = if puffs then puffs[1] else nil
+			if first and canopyTop then
+				dropCanopy(canopyTop, first.part.Size, first.part.Color)
 			end
 		end,
 	}
@@ -192,7 +289,9 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local x, y = FxDraw.Number(data.x), FxDraw.Number(data.y)
 	if x and y then
-		FxDraw.Spray(FxDraw.At(x, y), SPLASH_DROPS, SPLASH_COLORS, SPLASH_SPEED, false, 1)
+		local at = FxDraw.At(x, y)
+		FxDraw.Spray(at, SPLASH_DROPS, SPLASH_COLORS, SPLASH_SPEED, false, 1)
+		FxKitArt.Stars(at + Vector3.new(0, 1.5, 0), SQUEAK_STARS, { WHITE, DUCK_YELLOW }, 0.6, 4, 0.25)
 	end
 end
 

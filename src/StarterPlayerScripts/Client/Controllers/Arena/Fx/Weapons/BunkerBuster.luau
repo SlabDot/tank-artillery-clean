@@ -21,7 +21,9 @@ local FLAME_SIZE = 1.4
 local FLAME_SECONDS = 0.25
 local GRIND_EVERY = 0.05
 local GRIND_JITTER = 0.15
-local GRIND_SHAKE = 0.6
+-- The grind builds: the shake and the spray grow from GRIND_START of full to full as the punch gets closer.
+local GRIND_SHAKE = 0.9
+local GRIND_START = 0.3
 -- The hold model would otherwise draw at the resting kind's bigger scale.
 local HOLD_SCALE = 0.75
 local ZOOM_LEAD = 0.5
@@ -37,7 +39,8 @@ local headings: { [number]: number } = {}
 
 local function flame(position: Vector3)
 	local piece = FxKitArt.Piece("BusterFlame", Vector3.one * FLAME_SIZE, ORANGE, CFrame.new(position), FLAME_SECONDS, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
+		transparency = 0.25,
 		shape = Enum.PartType.Ball,
 	})
 	if piece then
@@ -91,9 +94,10 @@ local function grinding(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			end
 			if elapsed >= nextGrind then
 				nextGrind = elapsed + GRIND_EVERY
-				FxDraw.Spray(position, 3, DIRT, 26, false, 0.8)
-				FxDraw.Spray(position, 2, SPARKS, 30, true, 0.35)
-				FxCamera.Shake(GRIND_SHAKE)
+				local build = GRIND_START + (1 - GRIND_START) * math.clamp(elapsed / math.max(info.flight, 1e-3), 0, 1)
+				FxDraw.Spray(position, math.ceil(4 * build), DIRT, 26 * build + 8, false, 0.8)
+				FxDraw.Spray(position, math.ceil(3 * build), SPARKS, 30, true, 0.35)
+				FxCamera.Shake(GRIND_SHAKE * build)
 			end
 		end,
 	}

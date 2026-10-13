@@ -75,7 +75,7 @@ local REWARD_STAGGER = 0.12
 local ROW_DELAY = 0.55
 local ROW_STAGGER = 0.08
 local BUTTON_DELAY = 0.8
-local PULSE_SCALE = 1.05
+local PULSE_TILT = 3
 local PULSE_SECONDS = 0.7
 local CHOICE_STAGGER = 0.1
 local BOOST_SLAM = 2.6
@@ -194,19 +194,21 @@ local function footerText(data: { [string]: any }): string
 	return if award then `{name}  ·  {string.upper(award.title)}: {award.name}` else name
 end
 
+-- PLAY AGAIN wiggles to invite the press. A turn, not a grow: the footer's list layout reads a UIScale as size and
+-- would push LOBBY back and forth with it.
 local function setPulse(button: GuiObject, on: boolean)
 	if (pulse ~= nil) == on then
 		return
 	end
-	local factor = HudFx.Factor(button, "Pulse")
 	if pulse then
 		pulse:Cancel()
 		pulse = nil
 	end
-	factor.Value = 1
+	button.Rotation = 0
 	if on then
+		button.Rotation = -PULSE_TILT
 		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local created = TweenService:Create(factor, info, { Value = PULSE_SCALE })
+		local created = TweenService:Create(button, info, { Rotation = PULSE_TILT })
 		created:Play()
 		pulse = created
 	end
@@ -836,7 +838,7 @@ local function bindScreen(gui: Instance)
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
 		if tile and tile:IsA("GuiObject") then
-			local boost = textAt(tile, "boost_tag")
+			local boost = if reward.boost then textAt(tile, "boost_tag") else nil
 			if boost then
 				boost.Visible = false
 				TextStyle.Apply(boost, "Green")

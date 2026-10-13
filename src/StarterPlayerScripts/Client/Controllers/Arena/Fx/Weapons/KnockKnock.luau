@@ -24,7 +24,7 @@ local function charge(model: Model, x: number, color: Color3)
 	SceneryParts.Part("Band", Vector3.new(0.35, 2, 2), STEEL, CFrame.new(x, 0, 0), model, {
 		shape = Enum.PartType.Cylinder,
 	})
-	SceneryParts.Ball("Glint", 0.5, WHITE, Vector3.new(x - 0.3, 0.5, 0.8), model, { material = Enum.Material.Neon })
+	SceneryParts.Ball("Glint", 0.5, WHITE, Vector3.new(x - 0.3, 0.5, 0.8), model, { material = Enum.Material.SmoothPlastic })
 end
 
 -- The front is +X with NoseAngle 0, so FxShells flies the pair nose-first.

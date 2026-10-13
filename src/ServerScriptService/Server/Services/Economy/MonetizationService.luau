@@ -15,6 +15,7 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
+local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local ReceiptLedger = require("@game/ServerScriptService/Modules/Economy/ReceiptLedger")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
@@ -322,6 +323,25 @@ local function streakSaveStep(productKey: string): WinStreakConfig.SaveStep?
 end
 
 function MonetizationService:_grantEconomy(player: Player, productKey: string): boolean
+	local double = MatchOffersConfig.DoubleMedals
+	if productKey == double.Product then
+		if Loader.RewardService:DoublePayout(player) then
+			notify(player, "Medals doubled!", "success")
+			return true
+		end
+		-- Nothing left to double by the time the receipt arrived; the Robux comes back as Medals.
+		return Loader.InventoryService:AddMedals(player, double.Robux, "DoubleMedalsRefund")
+	end
+	local takeover = MatchOffersConfig.BotTakeover
+	if productKey == takeover.Product then
+		if Loader.RoundService:TakeOverBot(player) then
+			notify(player, "You're driving your teammate's tank!", "success")
+			return true
+		end
+		-- The bot was destroyed or the round ended before the receipt; the Robux comes back as Medals.
+		notify(player, `No bot left to take over: +{takeover.Robux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, takeover.Robux, "BotTakeoverRefund")
+	end
 	if productKey == StageConfig.DailySkipProduct then
 		if Loader.StageService:GrantSkip(player) then
 			return true
@@ -475,6 +495,10 @@ function MonetizationService:_economyKey(data: any): string?
 		return data.product
 	elseif data.kind == "dailySkip" then
 		return StageConfig.DailySkipProduct
+	elseif data.kind == "doubleMedals" then
+		return MatchOffersConfig.DoubleMedals.Product
+	elseif data.kind == "botTakeover" then
+		return MatchOffersConfig.BotTakeover.Product
 	elseif data.kind == "draft" then
 		for key, draft in DRAFT_PRODUCTS do
 			if draft.action == data.action then
@@ -502,6 +526,10 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "There is no streak to save."
 	elseif data.kind == "dailySkip" and not Loader.StageService:CanSkip(player, data.id) then
 		return "That challenge is already done."
+	elseif data.kind == "doubleMedals" and not Loader.RewardService:CanDouble(player) then
+		return "That match's Medals can't be doubled any more."
+	elseif data.kind == "botTakeover" and not Loader.RoundService:CanTakeOver(player) then
+		return "There's no bot teammate to take over."
 	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
 		return "That roll has moved on."
 	end
@@ -661,6 +689,8 @@ function MonetizationService:_buildReverseMaps()
 		table.insert(economyKeys, key)
 	end
 	table.insert(economyKeys, StageConfig.DailySkipProduct)
+	table.insert(economyKeys, MatchOffersConfig.DoubleMedals.Product)
+	table.insert(economyKeys, MatchOffersConfig.BotTakeover.Product)
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
 		if pid > 0 then productIdToEconomyKey[pid] = key end

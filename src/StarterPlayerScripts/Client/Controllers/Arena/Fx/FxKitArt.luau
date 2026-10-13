@@ -104,7 +104,7 @@ function FxKitArt.Streak(options: Streak): FxKitTypes.Rider
 		trail.Attachment0 = top
 		trail.Attachment1 = bottom
 		trail.Lifetime = options.lifetime
-		trail.LightEmission = 0.6
+		trail.LightEmission = 0.3
 		trail.FaceCamera = true
 		trail.MinLength = 0.05
 		trail.Color = ColorSequence.new(options.color:Lerp(WHITE, 0.25), options.color)

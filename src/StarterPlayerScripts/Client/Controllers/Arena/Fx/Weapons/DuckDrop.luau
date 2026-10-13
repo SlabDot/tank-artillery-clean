@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local FxArena = require("../FxArena")
+local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
@@ -39,7 +40,31 @@ local WEAPON_ID = "DuckDrop"
 local RING_PITCH_STEP = 0.08
 local CHUTE_PITCH_STEP = 0.06
 
+-- The camera holds wide over the marked spots until the last drop lands, so the whole strike reads at once.
+local FRAME_WIDTH = 170
+local FRAME_PAD = 60
+local FRAME_LIFT = 14
+local FRAME_TAIL = 0.5
+
 local Kit: FxKitTypes.Kit = {}
+
+local function frameMarks(marks: { any })
+	local low, high, lastAt = math.huge, -math.huge, 0
+	for _, row in marks do
+		local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
+		local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
+		if x and seconds then
+			low, high, lastAt = math.min(low, x), math.max(high, x), math.max(lastAt, seconds)
+		end
+	end
+	if low > high then
+		return
+	end
+	local centre = (low + high) / 2
+	local ground = Terrain.HeightAt(FxArena.heights, centre)
+	local width = math.max(FRAME_WIDTH, high - low + FRAME_PAD)
+	FxCamera.Frame(FxDraw.At(centre, ground + FRAME_LIFT), width, lastAt + FRAME_TAIL)
+end
 
 local function duckInto(model: Model)
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -101,7 +126,7 @@ local function target(x: number, seconds: number, delay: number, pitch: number)
 		for index, ring in TARGET_RINGS do
 			local cframe = facingCamera * CFrame.new(-index * 0.05, 0, 0)
 			local part = SceneryParts.Part("DuckTarget", Vector3.new(0.1, 0.1, 0.1), ring.color, cframe, container, {
-				material = Enum.Material.Neon,
+				material = Enum.Material.SmoothPlastic,
 				shape = Enum.PartType.Cylinder,
 				transparency = 0.15,
 			})
@@ -151,6 +176,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local fx = data.fx
 	local marks = if type(fx) == "table" then fx.marks else nil
 	if type(marks) == "table" then
+		frameMarks(marks)
 		local mx, my = FxDraw.Number(data.x), FxDraw.Number(data.y)
 		if mx and my then
 			FxSound.Cue(WEAPON_ID, "Marker", FxDraw.At(mx, my))

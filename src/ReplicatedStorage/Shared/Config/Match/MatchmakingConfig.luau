@@ -10,7 +10,7 @@ MatchmakingConfig.BotFillSeconds = 30
 MatchmakingConfig.DefaultScope = "Global"
 -- Matches one server runs side by side, each in its own arena (clients only ever draw their own, so the cost is the
 -- server's simulation). A full lobby sends the next local match to a match server of its own instead.
-MatchmakingConfig.MaxLocalMatches = 12
+MatchmakingConfig.MaxLocalMatches = 30
 
 -- The cross-server queue (live lobbies) and the match servers it sends players to.
 MatchmakingConfig.Global = {

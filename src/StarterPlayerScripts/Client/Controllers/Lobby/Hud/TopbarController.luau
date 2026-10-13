@@ -16,8 +16,8 @@ local IMAGE_SCALE = 0.7
 local TEXT_SIZE = 15
 
 -- Settings and the daily reward live in Roblox's own top bar, on the right, so the lobby HUD keeps its space for
--- play and progress. Daily is lobby-only, hidden during a match (a practice match runs on the lobby server too);
--- Settings stays, labelled, so it is easy to find mid-match. Both step aside while a full-screen panel takes the band.
+-- play and progress. Both hide during a match (a practice match runs on the lobby server too): the match HUD has its
+-- own settings button, and two gears read as a bug. Both step aside while a full-screen panel takes the band.
 local TopbarController = {}
 
 local function button(label: string, image: string, order: number, iconOnly: boolean, onClick: () -> ()): any
@@ -61,7 +61,7 @@ local function stepAside(settings: any, daily: any?)
 	local function refresh()
 		local open = not LobbyPanels.IsFullScreen(LobbyPanels.Current())
 		local inMatch = player:GetAttribute(IN_MATCH_ATTRIBUTE) == true
-		settings:setEnabled(open)
+		settings:setEnabled(open and not inMatch)
 		if daily then
 			daily:setEnabled(open and not inMatch)
 		end

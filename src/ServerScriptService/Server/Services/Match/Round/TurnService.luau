@@ -9,6 +9,7 @@ local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
 local ShotPlan = require("@game/ServerScriptService/Modules/Weapons/ShotPlan")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local BotConfig = require("@game/ReplicatedStorage/Shared/Config/Match/BotConfig")
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
@@ -244,8 +245,18 @@ local function beginTurn(turns: Turns)
 
 	local taken = turns.turnsTaken[tank] or 0
 	turns.turnsTaken[tank] = taken + 1
-	if taken > 0 and taken % DraftConfig.TurnsPerHand == 0 then
+	local testRange = Loader.RoundService:IsTestRange(turns.matchId)
+	if taken > 0 and taken % DraftConfig.TurnsPerHand == 0 and not testRange then
 		Loader.DraftService:Deal(tank)
+	end
+	if testRange and tank.player then
+		for id, weapon in WeaponConfig.Weapons do
+			if weapon.ammo ~= nil then
+				tank.ammo[id] = BotConfig.TestRange.Ammo
+				tank.unlocked[id] = true
+			end
+		end
+		Loader.ArenaService:SendTank(tank)
 	end
 
 	turns.turnNumber += 1
@@ -256,6 +267,9 @@ local function beginTurn(turns: Turns)
 	-- A new player reading the first match's hints never runs out of time.
 	if tank.player and Loader.RoundService:PracticeKind(turns.matchId) == "First" then
 		seconds = FirstMatchConfig.TurnSeconds
+	end
+	if testRange then
+		seconds = if tank.player then BotConfig.TestRange.TurnSeconds else 0
 	end
 	turns.timer = TimerKit.Start(seconds)
 	Loader.ArenaService:SetActive(turns.matchId, tank)
@@ -268,7 +282,7 @@ local function beginTurn(turns: Turns)
 	})
 	if tank.player then
 		GameEvents.TurnStarted:Fire(tank.player, turns.turnNumber)
-	elseif Loader.BotService then
+	elseif Loader.BotService and not testRange then
 		task.spawn(Loader.BotService.PlayTurn, Loader.BotService, tank, turns.turnNumber)
 	end
 end
@@ -590,6 +604,7 @@ local function tickMatch(turns: Turns)
 		idleTurns[player] = idle
 		local studio = Loader.StudioTestService
 		local learning = Loader.RoundService:PracticeKind(turns.matchId) == "First"
+			or Loader.RoundService:IsTestRange(turns.matchId)
 		if idle >= RoundConfig.Turn.MaxIdleTurns and not learning and not (studio and studio:NeverDropIdle()) then
 			log:Info("%s dropped after %d idle turns", player.Name, idle)
 			Loader.RoundService:Drop(player, "Idle")

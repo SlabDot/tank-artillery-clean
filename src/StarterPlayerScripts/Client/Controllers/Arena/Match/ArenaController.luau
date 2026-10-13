@@ -12,6 +12,7 @@ local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local FxArena = require("../Fx/FxArena")
 local AimGuide = require("../View/AimGuide")
 local ArenaArsenal = require("../View/ArenaArsenal")
 local ArenaCamera = require("../View/ArenaCamera")
@@ -62,7 +63,7 @@ local function bannerText(): (string, number)
 	end
 	local seconds = math.max(0, math.ceil(TimerKit.Remaining(current.timer)))
 	local shooter = context.tanks[current.userId]
-	local who = if current.userId == player.UserId then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
+	local who = if current.userId == context.MyId() then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
 	local fraction = TimerKit.Remaining(current.timer) / math.max(0.001, current.timer.duration)
 	return `{who} · {seconds}s`, math.clamp(fraction, 0, 1)
 end
@@ -100,7 +101,7 @@ local function refreshHud()
 		weaponId = context.weaponId,
 		ammo = if mine then mine.ammo else {},
 		rows = context.tankOrder :: any,
-		meUserId = player.UserId,
+		meUserId = context.MyId(),
 	})
 end
 
@@ -220,10 +221,11 @@ local function leadFocus(flights: { Flight }, elapsed: number): Vector2?
 	return nil
 end
 
+-- Runs on the shot clock the shells fly on, so the camera stays with them through hit-stop and slow motion.
 local function followShot(flights: { Flight }, total: number, container: Folder, shotId: number)
-	local start = os.clock()
-	while context.folder == container and context.shotId == shotId and os.clock() - start < total do
-		local focus = leadFocus(flights, os.clock() - start)
+	local start = FxArena.Clock()
+	while context.folder == container and context.shotId == shotId and FxArena.Clock() - start < total do
+		local focus = leadFocus(flights, FxArena.Clock() - start)
 		if focus then
 			context.shellFocus = focus
 		end
@@ -307,7 +309,7 @@ local function onTurn(data: any)
 		pregame = data.pregame == true,
 	}
 	local mine = context.MyTank()
-	if data.userId == player.UserId and mine then
+	if data.userId == context.MyId() and mine then
 		context.angle, context.power = mine.angle, mine.power
 	end
 end
@@ -343,6 +345,14 @@ end
 function ArenaController:Init() end
 
 function ArenaController:Start()
+	-- A paid Bot Takeover hands this player a teammate's tank mid-round: aim, HUD and camera follow it from now on.
+	player:GetAttributeChangedSignal("ControlledTank"):Connect(function()
+		local mine = context.MyTank()
+		if context.inArena and mine then
+			context.angle, context.power = mine.angle, mine.power
+		end
+		refreshHud()
+	end)
 	bindHudHandlers()
 
 	ArenaState.OnClientEvent:Connect(function(data: any)
@@ -376,12 +386,12 @@ function ArenaController:Start()
 	TankUpdate.OnClientEvent:Connect(function(data: any)
 		TankViews.Merge(data)
 		-- A new weapon hand can take away the selected weapon.
-		if type(data) == "table" and data.userId == player.UserId then
+		if type(data) == "table" and data.userId == context.MyId() then
 			keepUsableWeapon(data.ammo)
 		end
 	end)
 	AimUpdate.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" and data.userId ~= player.UserId then
+		if type(data) == "table" and data.userId ~= context.MyId() then
 			TankViews.Merge(data)
 		end
 	end)
@@ -390,7 +400,7 @@ function ArenaController:Start()
 			return
 		end
 		animateShot(data)
-		if data.userId == player.UserId then
+		if data.userId == context.MyId() then
 			TankViews.Merge({ userId = data.userId, ammo = data.ammo })
 			keepUsableWeapon(data.ammo)
 		end

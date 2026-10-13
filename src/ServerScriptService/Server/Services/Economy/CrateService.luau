@@ -23,7 +23,7 @@ local OPEN_GAP = 0.3
 -- There is no request packet, so the join-time push is repeated in case it lands before the client listens.
 local RESEND_DELAYS = { 3, 10 }
 local GRANTABLE: { [string]: boolean } =
-	{ Skin = true, Explosion = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
+	{ Skin = true, Explosion = true, Sticker = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
 
 type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 
@@ -149,6 +149,25 @@ local function contentsDefined(drops: { CrateConfig.Drop }?): boolean
 	return true
 end
 
+-- A crate or item whose drops name a kind this service can't grant would quietly refuse to open ("Coming soon") for
+-- everyone, so it is reported loudly on start instead of being found by players.
+local function checkContents(where: string, id: string, drops: { CrateConfig.Drop }?)
+	if not drops then
+		return
+	end
+	if #drops == 0 or CrateConfig.TotalWeight(drops) <= 0 then
+		log:Error("%s %s has no weighted drops: it will never open", where, id)
+		return
+	end
+	local bad: { [string]: boolean } = {}
+	for _, drop in drops do
+		if not GRANTABLE[drop.kind] and not bad[drop.kind] then
+			bad[drop.kind] = true
+			log:Error("%s %s has a %s drop CrateService can't grant: it will never open", where, id, tostring(drop.kind))
+		end
+	end
+end
+
 local function rollDrops(
 	player: Player,
 	drops: { CrateConfig.Drop },
@@ -207,6 +226,26 @@ local function rollCoins(rolls: { RewardsConfig.CoinRoll }): number
 	return if roll then roll.amount else 0
 end
 
+-- A whole Pick Any Card hand, shuffled: every card rolled from the table, with at least `big` of them rolled from its
+-- upper half.
+local function rollHand(card: { Cards: number, BigCards: number?, Amounts: { RewardsConfig.CoinRoll } }): { number }
+	local sorted = table.clone(card.Amounts)
+	table.sort(sorted, function(a, b)
+		return a.amount < b.amount
+	end)
+	local upper = table.move(sorted, math.floor(#sorted / 2) + 1, #sorted, 1, {})
+	local hand: { number } = {}
+	for index = 1, card.Cards do
+		local rolls = if index <= (card.BigCards or 0) then upper else card.Amounts
+		table.insert(hand, rollCoins(rolls))
+	end
+	for index = #hand, 2, -1 do
+		local swap = math.random(index)
+		hand[index], hand[swap] = hand[swap], hand[index]
+	end
+	return hand
+end
+
 local function openCoinRolls(player: Player, itemId: string, count: number): ({ Reward }, { number }?)
 	local rewards: { Reward } = {}
 	local unpicked: { number }? = nil
@@ -214,12 +253,9 @@ local function openCoinRolls(player: Player, itemId: string, count: number): ({ 
 		local amount: number
 		local card = RewardsConfig.PickCards[itemId]
 		if card then
-			amount = rollCoins(card.Amounts)
-			local others = {}
-			for _ = 2, card.Cards do
-				table.insert(others, rollCoins(card.Amounts))
-			end
-			unpicked = others
+			local hand = rollHand(card)
+			amount = table.remove(hand, 1) or 0
+			unpicked = hand
 		else
 			amount = rollCoins(RewardsConfig.CoinGacha)
 		end
@@ -343,9 +379,11 @@ end
 function CrateService:OpenItem(player: Player, itemId: string, count: number): (boolean, string?)
 	local item = CrateConfig.Items[itemId]
 	if not item then
+		log:Warn("%s asked to open unknown item %s", player.Name, tostring(itemId))
 		return false, "UnknownItem"
 	end
 	if not self:CanOpenItem(itemId) then
+		log:WarnOnce(itemId, "%s asked to open %s, which can't open yet (no opener or contents)", player.Name, itemId)
 		return false, "ComingSoon"
 	end
 	if item.opener == "PickCard" then
@@ -402,6 +440,14 @@ end
 function CrateService:Init() end
 
 function CrateService:Start()
+	for id, crate in CrateConfig.Crates do
+		checkContents("Crate", id, crate.drops)
+	end
+	for id, item in CrateConfig.Items do
+		if item.opener == "Drops" then
+			checkContents("Item", id, item.drops)
+		end
+	end
 	PlayerProfile.OnLoaded(function(player: Player)
 		self:SendMeters(player)
 		for _, delay in RESEND_DELAYS do

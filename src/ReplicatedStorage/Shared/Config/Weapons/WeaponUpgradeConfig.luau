@@ -49,13 +49,13 @@ WeaponUpgradeConfig.Stats = {
 	CrayonRain = { damage = { 72, 76, 80, 84 }, blast = { 3, 4, 4, 5 }, spread = { 20, 20, 26, 32 }, spreadKey = "spread" },
 	ZapBug = { damage = { 65, 69, 73, 77 }, blast = { 4, 5, 5, 6 }, spread = { 0, 0, 0, 0 } },
 	PiggyPlunge = { damage = { 66, 71, 75, 80 }, blast = { 10, 11, 11, 13 }, spread = { 0, 0, 0, 0 } },
-	SpaceSnacks = { damage = { 84, 88, 92, 96 }, blast = { 5, 6, 6, 7 }, spread = { 18, 18, 24, 30 }, spreadKey = "spacing" },
+	SpaceSnacks = { damage = { 88, 92, 96, 100 }, blast = { 5, 6, 6, 7 }, spread = { 18, 18, 24, 30 }, spreadKey = "spacing" },
 	SpookySurprise = { damage = { 80, 84, 88, 92 }, blast = { 11, 12, 12, 14 }, spread = { 0, 0, 0, 0 } },
-	Doomsday = { damage = { 88, 92, 96, 100 }, blast = { 10, 11, 11, 12 }, spread = { 0, 0, 0, 0 } },
+	Doomsday = { damage = { 100, 105, 110, 115 }, blast = { 10, 11, 11, 12 }, spread = { 0, 0, 0, 0 } },
 	WarthogRun = { damage = { 80, 85, 90, 95 }, blast = { 4, 5, 5, 6 }, spread = { 20, 20, 24, 28 }, spreadKey = "spacing" },
 	SteelStampede = { damage = { 72, 78, 84, 90 }, blast = { 3, 4, 4, 5 }, spread = { 0, 0, 0, 0 } },
-	BunkerBuster = { damage = { 84, 88, 92, 96 }, blast = { 5, 6, 6, 7 }, spread = { 0, 0, 0, 0 } },
-	Skybreaker = { damage = { 88, 92, 96, 100 }, blast = { 3, 4, 4, 5 }, spread = { 0, 0, 0, 0 } },
+	BunkerBuster = { damage = { 90, 94, 98, 103 }, blast = { 5, 6, 6, 7 }, spread = { 0, 0, 0, 0 } },
+	Skybreaker = { damage = { 92, 96, 100, 105 }, blast = { 3, 4, 4, 5 }, spread = { 0, 0, 0, 0 } },
 } :: { [string]: Stats }
 
 return WeaponUpgradeConfig

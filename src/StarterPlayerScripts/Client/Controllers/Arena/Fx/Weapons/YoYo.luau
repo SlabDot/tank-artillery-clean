@@ -40,7 +40,7 @@ local function stringRider(info: FxKitTypes.ShellInfo): Part?
 	end
 	local start = FxArena.SamplePosition(info.samples, 1)
 	return SceneryParts.Part("YoYoString", Vector3.one * STRING_WIDTH, STRING_COLOR, CFrame.new(start), folder, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
 	})
 end
 

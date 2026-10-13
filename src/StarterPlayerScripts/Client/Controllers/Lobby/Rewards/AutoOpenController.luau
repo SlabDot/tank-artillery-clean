@@ -30,6 +30,9 @@ local AutoOpenController = {}
 local player = Players.LocalPlayer
 local items: { [string]: number } = {}
 local running = true
+-- Items the server would not open, by the count they were refused at: skipped until that count changes, so a crate
+-- that can't open yet never retries (and shows its refusal) over and over.
+local refused: { [string]: number } = {}
 
 local function inLobby(): boolean
 	local doors = Loader.TransitionController
@@ -45,7 +48,7 @@ local function nextItem(): string?
 	local best: string? = nil
 	for itemId, count in items do
 		local item = CrateConfig.Items[itemId]
-		if item and item.opener and count > 0 then
+		if item and item.opener and count > 0 and refused[itemId] ~= count then
 			if not best or item.order < CrateConfig.Items[best].order then
 				best = itemId
 			end
@@ -71,9 +74,14 @@ local function open(itemId: string)
 	else
 		OpenCrate:Fire({ crateId = itemId, count = math.min(before, CrateConfig.MaxOpenPerRequest) })
 	end
-	waitUntil(function()
+	local opened = waitUntil(function()
 		return (items[itemId] or 0) < before
 	end, ANSWER_SECONDS)
+	if not opened then
+		refused[itemId] = items[itemId] or before
+		warn(`[AutoOpenController] the server would not open {itemId}; leaving it until the count changes`)
+		return
+	end
 	-- Its reveal (or the cards) takes the screen; the next one waits until it is claimed.
 	waitUntil(UiFocus.IsFocused, 1)
 	waitUntil(function()

@@ -41,7 +41,8 @@ end
 
 local function flame(position: Vector3)
 	local piece = FxKitArt.Piece("DoomFlame", Vector3.one * FLAME_SIZE, FIRE, CFrame.new(position), FLAME_SECONDS, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
+		transparency = 0.25,
 		shape = Enum.PartType.Ball,
 	})
 	if piece then

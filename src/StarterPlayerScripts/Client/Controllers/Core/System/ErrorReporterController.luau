@@ -3,6 +3,7 @@ local ScriptContext = game:GetService("ScriptContext")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local ClientError = Packet("ClientError")
 
@@ -19,14 +20,19 @@ local reports = 0
 
 function ErrorReporterController:Init() end
 
+local function report(message: string, trace: string)
+	if reports >= MAX_REPORTS or sent[message] then
+		return
+	end
+	sent[message] = true
+	reports += 1
+	ClientError:Fire({ message = message, trace = trace })
+end
+
 function ErrorReporterController:Start()
-	ScriptContext.Error:Connect(function(message: string, trace: string)
-		if reports >= MAX_REPORTS or sent[message] then
-			return
-		end
-		sent[message] = true
-		reports += 1
-		ClientError:Fire({ message = message, trace = trace })
+	ScriptContext.Error:Connect(report)
+	Log.SetErrorHook(function(line: string)
+		report(line, debug.traceback("", 3))
 	end)
 end
 

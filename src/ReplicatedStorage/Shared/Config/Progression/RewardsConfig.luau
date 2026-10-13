@@ -63,9 +63,12 @@ RewardsConfig.XpBoost = {
 	MaxSeconds = 60 * 60,
 }
 
--- Pick Any Card: the server rolls every card, the player's pick only chooses which face is shown.
+-- Pick Any Card: the server rolls every card, the player's pick only chooses which face is shown. At least BigCards
+-- of each hand come from the upper half of Amounts (by amount), so a big prize is often on the table; the hand is then
+-- shuffled, so the picked card is any of them with equal chance.
 RewardsConfig.PickCard = {
 	Cards = 3,
+	BigCards = 1,
 	Amounts = {
 		{ amount = 5, weight = 40 },
 		{ amount = 10, weight = 30 },
@@ -78,6 +81,7 @@ RewardsConfig.PickCard = {
 -- The playtime gift's card: the same pick at a few Medals, since rejoining restarts the gift list.
 RewardsConfig.PickCardMini = {
 	Cards = 3,
+	BigCards = 1,
 	Amounts = {
 		{ amount = 3, weight = 40 },
 		{ amount = 5, weight = 30 },

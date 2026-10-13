@@ -68,7 +68,7 @@ end
 local function brighten(trail: Trail, bounces: number)
 	local glow = math.clamp(bounces * TRAIL_STEP, 0, 1)
 	trail.Color = ColorSequence.new(TRAIL_DIM:Lerp(GOLD, glow), ORANGE)
-	trail.LightEmission = glow
+	trail.LightEmission = glow * 0.4
 	trail.Transparency = FxArena.Fade(0.6 - 0.5 * glow, 1)
 end
 

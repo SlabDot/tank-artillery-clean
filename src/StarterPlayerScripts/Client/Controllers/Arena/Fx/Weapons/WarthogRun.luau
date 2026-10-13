@@ -20,21 +20,34 @@ local FLARE_LENGTH = 1.6
 local FLARE_WIDTH = 0.6
 local PLANE_MODEL = "WarthogRun"
 local PLANE_STUDS = 28
--- The jet enters this far before the drop spot and crosses it as the bombs release.
-local RUN_IN = 90
-local RUN_OUT = 130
+-- The jet swoops in from this far before the first drop spot, slowing to its run speed as it gets there.
+local RUN_IN = 110
+local RUN_SPEED_FALLBACK = 60
 local CRUISE_ABOVE_DROPS = 8
-local DIVE = 4
+local DIVE_IN = 14
+local NOSE_DOWN = math.rad(10)
+local EXIT_SECONDS = 1
+local EXIT_ACCEL = 160
+local EXIT_CLIMB = 30
+local NOSE_UP = math.rad(22)
+local FLYBY_LEAD = 0.6
 local FRAME_WIDTH = 170
+local FRAME_PAD = 110
 local FRAME_LIFT = 24
+local FRAME_TAIL = 0.6
 local BOMB_SMOKE_EVERY = 0.05
+local RELEASE_SHAKE = 0.6
+local RELEASE_PITCH_STEP = 0.05
 local LASER_HEIGHT = 40
 local LASER_WIDTH = 0.25
 local LASER_FADE_SECONDS = 0.15
 local WEAPON_ID = "WarthogRun"
--- The lock beeps step across the lasers so they read as a sweep instead of one chord.
+-- The lock beeps step across the lasers in run order so they read as a sweep instead of one chord.
 local LOCK_GAP = 0.1
 local LOCK_PITCH_STEP = 0.06
+local BLAST_DIRT = { Color3.fromRGB(122, 84, 52), Color3.fromRGB(96, 66, 42), BOMB_SMOKE }
+
+type Mark = { x: number, seconds: number }
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -47,9 +60,7 @@ local function flare(): Model
 	SceneryParts.Part("Casing", Vector3.new(FLARE_LENGTH, FLARE_WIDTH, FLARE_WIDTH), FLARE_CASING, CFrame.new(), model, {
 		shape = Enum.PartType.Cylinder,
 	})
-	SceneryParts.Ball("Tip", FLARE_WIDTH * 1.2, FLARE_RED, Vector3.new(FLARE_LENGTH / 2, 0, 0), model, {
-		material = Enum.Material.Neon,
-	})
+	SceneryParts.Ball("Tip", FLARE_WIDTH * 1.2, FLARE_RED, Vector3.new(FLARE_LENGTH / 2, 0, 0), model)
 	model.WorldPivot = CFrame.new()
 	model:SetAttribute("NoseAngle", 0)
 	return model
@@ -66,7 +77,7 @@ local function plantFlare(position: Vector3, seconds: number)
 		return
 	end
 	local tip = FxKitArt.Piece("FlareGlow", Vector3.one * FLARE_WIDTH * 1.6, FLARE_HOT, CFrame.new(position), seconds, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
 		shape = Enum.PartType.Ball,
 	})
 	if tip then
@@ -75,45 +86,91 @@ local function plantFlare(position: Vector3, seconds: number)
 	end
 end
 
--- The jet's strafing run: in low from the shooter's side, over the flare as the bombs drop, and away.
-local function strafe(landing: Vector3, dir: number, level: number?)
-	local arena = landing - FxArena.origin
-	local surface = Terrain.HeightAt(FxArena.heights, arena.X)
-	local release = TUNE.delay
-	local cruise = surface + TUNE.height + CRUISE_ABOVE_DROPS
+-- The direction each shooter's flare flew, so a run over a single spot still comes in from the shooter's side, and
+-- the weapon level its jet is drawn at; the marks blast carries neither.
+local runDirs: { [number]: number } = {}
+local runLevels: { [number]: number? } = {}
+
+local function releaseSeconds(): number
+	return TUNE.delay + (TUNE.count - 1) * (TUNE.dropGap or 0)
+end
+
+-- Where the jet is `t` seconds into its run: a decelerating dive onto the first spot, level over the spots at run
+-- speed (crossing each one as its bomb drops), then an accelerating climb away.
+local function runPath(first: Mark, dir: number, speed: number, cruise: number, inAt: number, outAt: number)
+	local approachSpeed = if inAt > 0 then math.max(speed, 2 * RUN_IN / inAt - speed) else speed
+	return function(t: number): (number, number, number)
+		if t < inAt then
+			local u = t - inAt
+			local accel = (speed - approachSpeed) / inAt
+			local behind = speed * u + 0.5 * accel * u * u
+			local dive = (1 - t / inAt) ^ 2
+			return first.x + dir * behind, cruise + DIVE_IN * dive, -NOSE_DOWN * dive
+		end
+		if t <= outAt then
+			return first.x + dir * speed * (t - inAt), cruise, 0
+		end
+		local u = t - outAt
+		local x = first.x + dir * (speed * (outAt - inAt) + speed * u + 0.5 * EXIT_ACCEL * u * u)
+		local climb = math.clamp(u / EXIT_SECONDS, 0, 1)
+		return x, cruise + EXIT_CLIMB * climb * climb, NOSE_UP * climb
+	end
+end
+
+local function release(plane: Model?, spot: Vector3, index: number)
+	local at = if plane and plane.Parent then plane:GetPivot().Position else spot
+	FxSound.Cue(WEAPON_ID, "Release", at, 1 + (index - 1) * RELEASE_PITCH_STEP)
+	FxDraw.Spray(at, 5, { EXHAUST, FLARE_HOT }, 14, true, 0.3)
+	FxKitArt.Puff(at, 2, BOMB_SMOKE, 0.6)
+	FxCamera.Shake(RELEASE_SHAKE)
+end
+
+-- The jet's strafing run over the marked spots, in the order the server drops them (`marks` sorted by landing).
+local function strafe(marks: { Mark }, userId: number)
 	local fall = FxKitArt.FallSeconds(TUNE.height)
-	local total = release * (RUN_IN + RUN_OUT) / RUN_IN
-	FxCamera.Frame(FxDraw.At(arena.X, surface + FRAME_LIFT), FRAME_WIDTH, release + fall + 0.6)
-	local plane = FxKitArt.Prop(PLANE_MODEL, PLANE_STUDS, level, total)
+	local first, last = marks[1], marks[#marks]
+	local inAt, outAt = math.max(0, first.seconds - fall), math.max(0, last.seconds - fall)
+	local gap = last.x - first.x
+	local dir = if math.abs(gap) > 0.5 then math.sign(gap) else runDirs[userId] or 1
+	local speed = if outAt - inAt > 0.05 then math.abs(gap) / (outAt - inAt) else RUN_SPEED_FALLBACK
+	local lowest = math.huge
+	for _, mark in marks do
+		lowest = math.min(lowest, Terrain.HeightAt(FxArena.heights, mark.x))
+	end
+	local cruise = lowest + TUNE.height + CRUISE_ABOVE_DROPS
+	local centre = (first.x + last.x) / 2
+	local width = math.max(FRAME_WIDTH, math.abs(gap) + FRAME_PAD)
+	FxCamera.Frame(FxDraw.At(centre, lowest + FRAME_LIFT), width, last.seconds + FRAME_TAIL)
+	local total = outAt + EXIT_SECONDS
+	local plane = FxKitArt.Prop(PLANE_MODEL, PLANE_STUDS, runLevels[userId], total)
+	for index, mark in marks do
+		local spot = FxDraw.At(mark.x, cruise)
+		FxDraw.Later(math.max(0, mark.seconds - fall), function()
+			release(plane, spot, index)
+		end)
+	end
 	if not plane then
 		return
 	end
+	local where = runPath(first, dir, speed, cruise, inAt, outAt)
 	local facing = CFrame.Angles(0, if dir < 0 then math.pi else 0, 0)
-	local share = RUN_IN / (RUN_IN + RUN_OUT)
 	FxKitArt.Fly(plane, total, function(t: number): CFrame
-		local x = arena.X + dir * ((RUN_IN + RUN_OUT) * t - RUN_IN)
-		local dip = math.sin(math.clamp(t / share, 0, 2) * math.pi / 2) * DIVE
-		return CFrame.new(FxArena.World(x, cruise - dip, -2)) * facing
+		local x, y, pitch = where(t * total)
+		return CFrame.new(FxArena.World(x, y, -2)) * facing * CFrame.Angles(0, 0, pitch)
 	end)
-	FxDraw.Later(release * 0.5, function()
+	FxDraw.Later(math.max(0, inAt - FLYBY_LEAD), function()
 		FxSound.Cue(WEAPON_ID, "Flyby", plane:GetPivot().Position)
-	end)
-	FxDraw.Later(release, function()
-		local at = plane:GetPivot().Position
-		FxSound.Cue(WEAPON_ID, "Release", at)
-		FxDraw.Spray(at, 8, { EXHAUST, FLARE_HOT }, 18, true, 0.4)
-		FxCamera.Shake(1.2)
 	end)
 end
 
 local function markerRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 	local first, last = info.samples[1], info.samples[#info.samples]
-	local dir = if last[1] >= first[1] then 1 else -1
+	runDirs[info.userId] = if last[1] >= first[1] then 1 else -1
+	runLevels[info.userId] = info.level
 	return FxKitArt.Combine(FxKitArt.Sparks({ FLARE_RED, FLARE_HOT }, 0.03, 6, 0.4), {
 		Finish = function(position: Vector3)
 			FxSound.Cue(WEAPON_ID, "Flare", position)
-			plantFlare(position, TUNE.delay + FxKitArt.FallSeconds(TUNE.height))
-			strafe(position, dir, info.level)
+			plantFlare(position, releaseSeconds() + FxKitArt.FallSeconds(TUNE.height))
 		end,
 	}) :: FxKitTypes.Rider
 end
@@ -147,12 +204,12 @@ local function laser(x: number, seconds: number, index: number)
 		FLARE_RED,
 		CFrame.new(FxDraw.At(x, surface + LASER_HEIGHT / 2)),
 		container,
-		{ material = Enum.Material.Neon, transparency = 0.45 }
+		{ transparency = 0.35 }
 	)
 	FxDraw.Later(math.max(seconds, 0), function()
 		FxArena.Tween(beam, LASER_FADE_SECONDS, { Transparency = 1 })
 	end)
-	task.delay(math.max(seconds, 0) + LASER_FADE_SECONDS + 0.05, beam.Destroy, beam)
+	task.delay(FxArena.Real(math.max(seconds, 0)) + LASER_FADE_SECONDS + 0.05, beam.Destroy, beam)
 end
 
 function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
@@ -162,19 +219,41 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 	return { trailColor = FLARE_RED }
 end
 
-function Kit.Blast(data: FxKitTypes.BlastData)
-	local fx = data.fx
-	local marks = if type(fx) == "table" then fx.marks else nil
-	if type(marks) ~= "table" then
-		return
-	end
-	for index, row in marks do
+local function readMarks(rows: { any }): { Mark }
+	local marks: { Mark } = {}
+	for _, row in rows do
 		local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
 		local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
 		if x and seconds then
-			laser(x, seconds, index)
+			table.insert(marks, { x = x, seconds = seconds })
 		end
 	end
+	table.sort(marks, function(a: Mark, b: Mark): boolean
+		return a.seconds < b.seconds
+	end)
+	return marks
+end
+
+function Kit.Blast(data: FxKitTypes.BlastData)
+	local fx = data.fx
+	local rows = if type(fx) == "table" then fx.marks else nil
+	if type(rows) ~= "table" then
+		local x, y, radius = FxDraw.Number(data.x), FxDraw.Number(data.y), FxDraw.Number(data.radius)
+		if x and y and radius and radius > 0 then
+			FxDraw.Ring(x, y, radius * 0.3, radius * 1.7, 0.45, EXHAUST)
+			FxDraw.Spray(FxDraw.At(x, y), 10, BLAST_DIRT, 34, false, 1.1)
+		end
+		return
+	end
+	local marks = readMarks(rows)
+	if #marks == 0 then
+		return
+	end
+	for index, mark in marks do
+		laser(mark.x, mark.seconds, index)
+	end
+	local userId = if type(data.userId) == "number" then data.userId else 0
+	strafe(marks, userId)
 end
 
 function Kit.Quiet(data: FxKitTypes.BlastData): boolean

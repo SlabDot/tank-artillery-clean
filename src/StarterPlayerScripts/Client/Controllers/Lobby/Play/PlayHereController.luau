@@ -666,8 +666,10 @@ local function bindCreate(page: Instance)
 			UiMotion.Open(card)
 		end
 	end)
-	-- `create_panel` is a dark shade over the page with the `card` on it; a tap on the shade closes it.
-	panel.InputBegan:Connect(function(input: InputObject)
+	-- `create_panel` is a dark shade over the page with the `card` on it; a tap on the shade closes it. The shade's
+	-- `click_block` button keeps taps from reaching the menu beneath, so it is the one that hears them.
+	local shade = panel:FindFirstChild("click_block") or panel
+	shade.InputBegan:Connect(function(input: InputObject)
 		local tap = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 		local card = panel:FindFirstChild("card")
 		if not tap or not card or not card:IsA("GuiObject") then

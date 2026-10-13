@@ -31,7 +31,7 @@ local function blob(): Model
 	model.Name = "GooBlob"
 	local glossy = { material = Enum.Material.Glass, transparency = 0.15 }
 	SceneryParts.Blob("Goo", Vector3.new(3.4, 1.3, 3.4), LIME, CFrame.new(0, 0.4, 0), model, glossy)
-	SceneryParts.Ball("Shine", 0.5, WHITE, Vector3.new(-0.8, 0.8, 1.2), model, { material = Enum.Material.Neon })
+	SceneryParts.Ball("Shine", 0.5, WHITE, Vector3.new(-0.8, 0.8, 1.2), model, { material = Enum.Material.SmoothPlastic })
 	for _, side in { -1, 1 } do
 		local cframe = CFrame.new(side * 1.3, 0.9, 0.6) * CFrame.Angles(0, 0, side * math.rad(-30))
 		SceneryParts.Part("Strand", Vector3.new(0.18, 1.4, 0.18), GOO[2], cframe, model, glossy)

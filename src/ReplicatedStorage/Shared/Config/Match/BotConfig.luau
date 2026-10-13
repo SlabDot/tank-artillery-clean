@@ -21,10 +21,14 @@ BotConfig.AimSeconds = 0.35
 -- Steepest and flattest barrel the bot tries, in degrees above the horizon toward its target.
 BotConfig.AngleLow = 20
 BotConfig.AngleHigh = 80
-BotConfig.AngleSteps = 13
-BotConfig.PowerSteps = 12
--- Simulated shots per server frame while thinking.
-BotConfig.PlansPerFrame = 12
+-- A coarse grid first, then RefinePasses rounds around its best at half the step each time: about 58 simulated shots
+-- for the aim a 13 x 12 grid gave at 165. A shot landing within GoodEnough studs of the target ends the search.
+BotConfig.AngleSteps = 7
+BotConfig.PowerSteps = 6
+BotConfig.RefinePasses = 2
+BotConfig.GoodEnough = 1.5
+-- Simulated shots per server frame while thinking, shared by every bot on the server.
+BotConfig.PlansPerFrame = 20
 
 -- Chance per turn to spend a limited-ammo weapon instead of the default one.
 BotConfig.SpecialChance = 0.45
@@ -36,5 +40,14 @@ BotConfig.PowerJitter = 6
 -- and a match against bots ends instead of trading misses.
 BotConfig.ZeroIn = 0.8
 BotConfig.ZeroInFloor = 0.3
+
+-- The admin /testrange: a duel against a target dummy that never shoots, never ends on its own, and refills every
+-- weapon each turn, for trying weapons out. /respawn brings the dummy back, /endtest closes it.
+BotConfig.TestRange = {
+	Name = "Target Dummy",
+	Health = 300,
+	Ammo = 9,
+	TurnSeconds = 120,
+}
 
 return BotConfig

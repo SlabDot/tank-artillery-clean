@@ -2,6 +2,7 @@
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local FxArena = require("../FxArena")
+local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
 local FxSound = require("../FxSound")
@@ -31,17 +32,41 @@ local PUFF_SECONDS = 0.4
 local WEAPON_ID = "SpaceSnacks"
 local STRIP_PITCH_STEP = 0.12
 
+-- The camera holds wide over the marked spots until the last drop lands, so the whole strike reads at once.
+local FRAME_WIDTH = 170
+local FRAME_PAD = 60
+local FRAME_LIFT = 14
+local FRAME_TAIL = 0.5
+
 local Kit: FxKitTypes.Kit = {}
+
+local function frameMarks(marks: { any })
+	local low, high, lastAt = math.huge, -math.huge, 0
+	for _, row in marks do
+		local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil
+		local seconds = if type(row) == "table" then FxDraw.Number(row[2]) else nil
+		if x and seconds then
+			low, high, lastAt = math.min(low, x), math.max(high, x), math.max(lastAt, seconds)
+		end
+	end
+	if low > high then
+		return
+	end
+	local centre = (low + high) / 2
+	local ground = Terrain.HeightAt(FxArena.heights, centre)
+	local width = math.max(FRAME_WIDTH, high - low + FRAME_PAD)
+	FxCamera.Frame(FxDraw.At(centre, ground + FRAME_LIFT), width, lastAt + FRAME_TAIL)
+end
 
 -- A glowing snack meteor: a violet shell with a pale core and star crackers stuck in it.
 local function meteor(): Model
 	local model = Instance.new("Model")
 	model.Name = "SnackMeteor"
 	SceneryParts.Ball("Shell", METEOR_SIZE, VIOLET, Vector3.zero, model, {
-		material = Enum.Material.Neon,
+		material = Enum.Material.SmoothPlastic,
 		transparency = 0.2,
 	})
-	SceneryParts.Ball("Core", METEOR_SIZE * 0.6, GLOW, Vector3.zero, model, { material = Enum.Material.Neon })
+	SceneryParts.Ball("Core", METEOR_SIZE * 0.6, GLOW, Vector3.zero, model, { material = Enum.Material.SmoothPlastic })
 	for index, color in CRACKER_COLORS do
 		local theta = index * math.pi * 2 / #CRACKER_COLORS
 		local offset = Vector3.new(math.cos(theta), math.sin(theta), 0.4) * METEOR_SIZE * 0.45
@@ -76,7 +101,7 @@ local function strip(x: number, width: number, seconds: number, delay: number, p
 			VIOLET,
 			CFrame.new(FxArena.World(x, surface + STRIP_THICKNESS / 2, 0)),
 			container,
-			{ material = Enum.Material.Neon, transparency = 0.25 }
+			{ material = Enum.Material.SmoothPlastic, transparency = 0.25 }
 		)
 		local beam = SceneryParts.Part(
 			"SnackBeam",
@@ -84,7 +109,7 @@ local function strip(x: number, width: number, seconds: number, delay: number, p
 			VIOLET,
 			CFrame.new(FxArena.World(x, surface + BEAM_HEIGHT / 2, -1)),
 			container,
-			{ material = Enum.Material.Neon, transparency = 0.85 }
+			{ material = Enum.Material.SmoothPlastic, transparency = 0.85 }
 		)
 		FxArena.Tween(band, STRIP_POP_SECONDS, { Size = Vector3.new(width, STRIP_THICKNESS, STRIP_DEPTH) })
 		FxArena.Tween(beam, STRIP_POP_SECONDS, { Size = Vector3.new(width, BEAM_HEIGHT, BEAM_DEPTH) })
@@ -120,6 +145,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local fx = data.fx
 	local marks = if type(fx) == "table" then fx.marks else nil
 	if type(marks) == "table" then
+		frameMarks(marks)
 		local width = FxDraw.Number(fx.markWidth) or DEFAULT_STRIP_WIDTH
 		for index, row in marks do
 			local x = if type(row) == "table" then FxDraw.Number(row[1]) else nil

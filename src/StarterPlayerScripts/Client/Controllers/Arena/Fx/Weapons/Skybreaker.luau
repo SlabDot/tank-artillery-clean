@@ -42,6 +42,10 @@ local BEAM_HOLD = 0.2
 local BEAM_FADE = 0.25
 local FLARE_SIZE = 4
 local FRAME_WIDTH = 230
+-- While the satellite charges, rings close in on the marked area from this wide, one every CHARGE_EVERY seconds.
+local CHARGE_FROM = 26
+local CHARGE_EVERY = 0.3
+local CHARGE_RING_SECONDS = 0.45
 -- The authored laser (Assets/WeaponFx/SkybreakerBeam): Origin sits on the satellite, End on the ground and the
 -- AreaBeam column, built lying along its X axis, is stretched between them.
 local BEAM_FX = "SkybreakerBeam"
@@ -155,7 +159,7 @@ local function deployDrone(userId: number, landing: Vector3, seconds: number)
 		local satellite = satellites[userId]
 		local lasts = seconds - linkAt
 		local uplink = FxKitArt.Piece("Uplink", Vector3.one, CYAN, CFrame.new(hover), lasts, {
-			material = Enum.Material.Neon,
+			material = Enum.Material.SmoothPlastic,
 			transparency = 0.55,
 		})
 		if satellite and uplink then
@@ -163,6 +167,19 @@ local function deployDrone(userId: number, landing: Vector3, seconds: number)
 			FxArena.Tween(uplink, BEAM_FADE, { Transparency = 1 }, nil, nil, math.max(0, FxArena.Real(lasts - BEAM_FADE)))
 		end
 	end)
+end
+
+-- Rings tighten over the strike zone from the moment the panels open until the first beam lands.
+local function chargeUp(x: number, surface: number)
+	local from = ARRIVE_SECONDS + UNFOLD_SECONDS
+	local untilAt = TUNE.delay + FxKitArt.FallSeconds(TUNE.height) - CHARGE_RING_SECONDS
+	local wide = CHARGE_FROM + TUNE.spacing * (TUNE.perWave - 1) / 2
+	local count = math.max(0, math.floor((untilAt - from) / CHARGE_EVERY))
+	for index = 0, count do
+		FxDraw.Later(from + index * CHARGE_EVERY, function()
+			FxDraw.Ring(x, surface, wide, 1, CHARGE_RING_SECONDS, if index % 2 == 0 then CYAN else CORE)
+		end)
+	end
 end
 
 local function markerRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
@@ -173,6 +190,7 @@ local function markerRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			local seconds = strikeSeconds() + 0.3
 			FxCamera.Frame(FxDraw.At(arena.X, surface + (TUNE.height + SATELLITE_ABOVE) / 2), FRAME_WIDTH, seconds)
 			summon(info.userId, arena.X, surface, info.level, seconds)
+			chargeUp(arena.X, surface)
 			deployDrone(info.userId, position, seconds)
 		end,
 	}

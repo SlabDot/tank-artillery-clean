@@ -1177,9 +1177,11 @@ SceneryConfig.Scenery = {
 		Saturation = 0.15,
 		Contrast = 0.08,
 		TintBlend = 0.88,
-		BloomIntensity = 0.4,
+		-- Kept faint: Neon effects already glow on their own, and strong bloom made bubbles, the aim guide and shots
+		-- look washed out and shiny.
+		BloomIntensity = 0.12,
 		BloomSize = 24,
-		BloomThreshold = 1.1,
+		BloomThreshold = 1.6,
 	},
 }
 
@@ -1451,8 +1453,8 @@ SceneryConfig.Fx = {
 		-- whole-map camera.
 		SizeScale = 1.7,
 		Stretch = 1.9,
-		GlowRange = 12,
-		GlowBrightness = 2.5,
+		GlowRange = 10,
+		GlowBrightness = 1.2,
 		PulseSpeed = 22,
 		PulseAmount = 0.18,
 		TrailLifetime = 0.7,
@@ -1503,6 +1505,21 @@ SceneryConfig.Fx = {
 		KillHitstopSeconds = 0.16,
 		SlowMoScale = 0.3,
 		SlowMoSeconds = 0.4,
+		-- The match camera glides like a critically damped spring: it settles on its goal in about FollowSeconds,
+		-- pans at most FollowMaxSpeed view widths a second and zooms by at most ZoomMaxRate times a second.
+		FollowSeconds = 0.18,
+		FollowMaxSpeed = 3,
+		ZoomSeconds = 0.1,
+		ZoomMaxRate = 6,
+		-- A weapon's own camera move (FxCamera.Frame), and any jump of the goal by more than JumpShare of the view
+		-- (the next bomb of a volley, the hand-off to the next tank), glide with these instead, easing back over
+		-- CinematicSettleSeconds.
+		CinematicFollowSeconds = 0.5,
+		CinematicMaxSpeed = 0.9,
+		CinematicZoomSeconds = 0.6,
+		CinematicZoomMaxRate = 2,
+		CinematicSettleSeconds = 1.2,
+		JumpShare = 0.25,
 	},
 	Blast = {
 		-- Explosions and impact effects are drawn this many times the blast's real radius; damage and craters keep it.

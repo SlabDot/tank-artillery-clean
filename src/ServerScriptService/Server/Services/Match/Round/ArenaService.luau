@@ -574,6 +574,16 @@ function ArenaService:SendTank(tank: Tank)
 	sendView(tank)
 end
 
+-- Hands a bot's tank to `player` (a paid Bot Takeover): it keeps its id, place, health and weapons, but turns, aim
+-- and input are the player's from now on.
+function ArenaService:GiveControl(player: Player, tank: Tank)
+	tank.player = player
+	tank.bot = false
+	tank.name = player.DisplayName
+	tankOf[player] = tank
+	sendView(tank)
+end
+
 function ArenaService:Remove(player: Player)
 	local tank = tankOf[player]
 	if not tank or not tank.alive then

@@ -2,6 +2,7 @@
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local FxArena = require("../FxArena")
+local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
 local SceneryParts = require("../SceneryParts")
@@ -23,6 +24,9 @@ local SCRIBBLE_LIFT = 7
 local SCRIBBLE_WIDTH = 9
 local SCRIBBLE_STROKES = 10
 local SCRIBBLE_THICKNESS = 0.45
+-- After a direct hit the camera opens up over the tank so the crayons can be seen coming down.
+local FRAME_WIDTH = 120
+local FRAME_TAIL = 0.5
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -102,6 +106,8 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local center = FxDraw.At(x, y)
 	if fx.crayon == "Scribble" then
 		scribble(x, y)
+		local seconds = TUNE.delay + FxKitArt.FallSeconds(TUNE.height) + FRAME_TAIL
+		FxCamera.Frame(FxDraw.At(x, y + TUNE.height * 0.4), FRAME_WIDTH, seconds)
 		FxSound.Cue(data.weaponId, "Scribble", FxDraw.At(x, y + SCRIBBLE_LIFT))
 	elseif fx.crayon == "Wax" then
 		FxDraw.Spray(center, 10, { BLUE, BLUE:Lerp(Color3.new(1, 1, 1), 0.4) }, radius * 2, false, 1.2)

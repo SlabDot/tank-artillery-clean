@@ -620,13 +620,16 @@ function MatchmakingService:StartPractice(player: Player, kind: any): boolean
 	if kind == "First" then
 		return false
 	end
-	if global() then
+	-- Practice against bots plays right here in the lobby: no teleport. Only a lobby already running all the matches
+	-- it may sends it to a match server instead.
+	local RoundService = Loader.RoundService
+	local roomHere = RoundService ~= nil and RoundService:CanStart()
+	if global() and not roomHere then
 		if queueMode[player] or #groupOf(player) > 1 or type(kind) ~= "string" then
 			return false
 		end
 		return Loader.GlobalQueueService:StartPractice(player, kind)
 	end
-	local RoundService = Loader.RoundService
 	if not open or queueMode[player] or #groupOf(player) > 1 or not RoundService or not RoundService:CanStart() then
 		return false
 	end
@@ -646,10 +649,11 @@ function MatchmakingService:StartStage(player: Player, stage: StageConfig.Stage)
 	if queueMode[player] or #groupOf(player) > 1 then
 		return false
 	end
-	if global() then
+	-- A stage is played against bots, so like practice it stays in the lobby unless the lobby is full of matches.
+	local RoundService = Loader.RoundService
+	if global() and not (RoundService and RoundService:CanStart()) then
 		return Loader.GlobalQueueService:StartStage(player, stage)
 	end
-	local RoundService = Loader.RoundService
 	if not open or not RoundService or not RoundService:CanStart() then
 		return false
 	end
@@ -666,10 +670,11 @@ end
 
 -- A new player's first match: a counted 1v1 against the rookie bot. Only the server starts it, never a request.
 function MatchmakingService:StartFirstMatch(player: Player): boolean
-	if global() then
+	-- A new player's first match is never a teleport: it plays here unless this lobby is full of matches.
+	local RoundService = Loader.RoundService
+	if global() and not (RoundService and RoundService:CanStart()) then
 		return not queueMode[player] and Loader.GlobalQueueService:StartPractice(player, "First")
 	end
-	local RoundService = Loader.RoundService
 	if not open or queueMode[player] or not RoundService or not RoundService:CanStart() then
 		return false
 	end

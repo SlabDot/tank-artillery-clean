@@ -66,7 +66,7 @@ local TIER_STYLE: { [number]: TierStyle } = {
 	{ sparkles = 30, confetti = 90, flash = 0.05, shake = 16, sound = "Reveal_Jackpot", banner = "LEGENDARY!" },
 }
 
-local BACKDROP_TRANSPARENCY = 0.3
+local BACKDROP_TRANSPARENCY = 0.05
 local FADE_SECONDS = 0.25
 local RAYS_BACK_SPEED = 8
 local RAYS_FRONT_SPEED = -14
@@ -149,7 +149,7 @@ local ROLL = {
 	BOOST_DECAY = 0.88,
 	HOLD_SECONDS = 0.8,
 	FADE_SECONDS = 0.3,
-	BACKDROP = 0.15,
+	BACKDROP = 0.05,
 	SKIP_SECONDS = 0.25,
 	SETTLE_SECONDS = 0.3,
 	DIM = 0.6,
@@ -2014,28 +2014,23 @@ local function choosePick(index: number)
 	idle:Cleanup()
 	view.subtitle.Visible = false
 	local button = pickButtons[index]
+	-- The others settle back in place, a touch smaller, so the picked card stands out without anything sliding away.
 	for other, card in pickButtons do
 		card.Active = false
-		tween(scaleOf(card), 0.15, { Scale = if other == index then HOVER_SCALE else 1 })
 		if other ~= index then
-			tween(card, 0.3, { Position = homes[card] + UDim2.fromScale(0, 0.05), Rotation = PICK_FAN[other] or 0 })
+			tween(scaleOf(card), 0.25, { Scale = 0.9 })
+			tween(card, 0.25, { Position = homes[card], Rotation = PICK_FAN[other] or 0 })
 		end
 	end
 	tween(button, 0.3, { Position = homes[button] - UDim2.fromScale(0, PICK_LIFT), Rotation = 0 }, Enum.EasingStyle.Back)
+	-- An anticipation squash and pop while the server rolls, instead of a jitter.
+	local scale = scaleOf(button)
+	tween(scale, PICK_SHAKE_SECONDS * 0.4, { Scale = HOVER_SCALE * 0.94 }, Enum.EasingStyle.Quad)
+	after(PICK_SHAKE_SECONDS * 0.4, function()
+		tween(scale, PICK_SHAKE_SECONDS * 0.6, { Scale = HOVER_SCALE * 1.06 }, Enum.EasingStyle.Back)
+	end)
 	play("UI_Pop", 1.2)
 	pickReadyAt = os.clock() + PICK_SHAKE_SECONDS
-	local started = os.clock()
-	local connection
-	connection = RunService.RenderStepped:Connect(function()
-		local t = (os.clock() - started) / PICK_SHAKE_SECONDS
-		if t >= 1 then
-			button.Rotation = 0
-			connection:Disconnect()
-			return
-		end
-		button.Rotation = (math.random() * 2 - 1) * 4 * t
-	end)
-	flow:Add(connection, "Disconnect")
 	OpenCrate:Fire({ crateId = PICK.current, count = 1 })
 end
 
@@ -2189,6 +2184,25 @@ onResult = function(data: any)
 		data.waitedForLoading = true
 		task.spawn(function()
 			ClientReady.WaitForLoadingDone(ROLL.LOADING_WAIT)
+			onResult(data)
+		end)
+		return
+	end
+	-- In the first match the rolls arrive just after the round starts; they wait for the match-start splash to leave.
+	if sourceId == CrateConfig.Starter.id and data.waitedForSplash == nil and Loader.VersusController then
+		data.waitedForSplash = true
+		Loader.VersusController:WhenClear(function()
+			onResult(data)
+		end)
+		return
+	end
+	-- A reward granted mid-battle (a level-up, a quest, a gift) is shown back in the lobby, not over the match; only
+	-- the first match's starter rolls belong in it.
+	if data.ok == true and sourceId ~= CrateConfig.Starter.id and RevealPreview.InMatch() then
+		task.spawn(function()
+			repeat
+				task.wait(1)
+			until not RevealPreview.InMatch()
 			onResult(data)
 		end)
 		return
@@ -2370,7 +2384,8 @@ local function bind()
 	UiMotion.Buttons(root)
 	resetParts()
 	janitor:Add(UiMotion.Breathe(built.collect), "Cancel")
-	janitor:Add(root.InputBegan:Connect(function(input: InputObject)
+	-- A `click_block` button behind the reveal keeps taps from reaching the lobby beneath, so it hears the screen taps.
+	janitor:Add(((root:FindFirstChild("click_block") or root) :: GuiObject).InputBegan:Connect(function(input: InputObject)
 		local press = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 		local handler = tapHandler
 		if press and handler and not overPreview(input.Position) then

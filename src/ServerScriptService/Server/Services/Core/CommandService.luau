@@ -12,6 +12,9 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
 local NotifyPacket = Packet("Notify", Packet.Any)
@@ -49,7 +52,8 @@ end
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
-	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear]"
+	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
+	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -278,6 +282,76 @@ handlers["weapons"] = function(player, args)
 	end
 	sendTank(tank)
 	reply(player, `Every weapon x{count} for this match`, "success")
+end
+
+-- The weapon test range (BotConfig.TestRange): a duel against a dummy that never shoots, with every weapon refilled
+-- each turn and no end until /endtest.
+handlers["testrange"] = function(player)
+	if Loader.RoundService:MatchOf(player) then
+		reply(player, "Leave your match first", "error")
+		return
+	end
+	if Loader.BotService:StartTestRange(player) then
+		reply(player, "Test range: every weapon each turn. /respawn brings the dummy back, /endtest leaves", "success")
+	else
+		reply(player, "Couldn't start the test range here", "error")
+	end
+end
+
+local function testMatch(player: Player): any
+	local match = Loader.RoundService:MatchOf(player)
+	if not match or not Loader.RoundService:IsTestRange(match.id) then
+		reply(player, "Only in a /testrange match", "error")
+		return nil
+	end
+	return match
+end
+
+-- A tank on ground dug into the void comes back on the nearest solid ground instead.
+local function solidX(heights: any, x: number): number
+	local floor = ArenaConfig.MinHeight + TankConfig.Fall.OutStuds + 1
+	for step = 0, Terrain.Width(), 2 do
+		for _, candidate in { x + step, x - step } do
+			if candidate > 0 and candidate < Terrain.Width() and Terrain.HeightAt(heights, candidate) > floor then
+				return candidate
+			end
+		end
+	end
+	return x
+end
+
+-- Brings the dummy (or, with "me", your own tank) back at full health and armor.
+handlers["respawn"] = function(player, args)
+	local match = testMatch(player)
+	if not match then return end
+	local Arena = Loader.ArenaService
+	local tank: any = nil
+	if args[1] == "me" then
+		tank = Arena:TankOf(player)
+	else
+		for _, other in Arena:Tanks(match.id) do
+			if other.bot then
+				tank = other
+			end
+		end
+	end
+	if not tank then reply(player, "No tank to respawn", "error") return end
+	local heights = Arena:Heights(match.id)
+	tank.x = solidX(heights, tank.x)
+	tank.y = Terrain.HeightAt(heights, tank.x)
+	tank.alive = true
+	tank.health = tank.maxHealth
+	tank.armor = tank.maxArmor
+	sendTank(tank)
+	Loader.RoundService:Revive(match.id, tank.userId)
+	reply(player, `{tank.name} is back at full health`, "success")
+end
+
+handlers["endtest"] = function(player)
+	local match = testMatch(player)
+	if not match then return end
+	Loader.RoundService:EndRound(match.id, "Abandoned")
+	reply(player, "Test range closed", "success")
 end
 
 -- Destroys every enemy tank so the round ends through the normal path and plays the win screen.

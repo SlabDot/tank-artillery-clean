@@ -1,11 +1,18 @@
 --!strict
+local Players = game:GetService("Players")
 
+require("@game/ReplicatedStorage/Shared/PacketSync")
+local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
+local ShopText = require("../../Shop/Views/ShopText")
 local HudConfirm = require("./HudConfirm")
 local HudFx = require("./HudFx")
 local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWidgets = require("./HudWidgets")
+
+local PromptProduct = Packet("PromptProduct")
 
 local WATCHING_TEXT = "SPECTATING · %s"
 local WAITING_TEXT = "SPECTATING"
@@ -15,12 +22,41 @@ local LEAVE_TEXT: HudConfirm.Text = {
 	confirm = "LEAVE",
 	stay = "KEEP WATCHING",
 }
+-- Set by RoundService while a bot teammate can be taken over (MatchOffersConfig.BotTakeover).
+local CAN_TAKE_OVER_ATTRIBUTE = "CanTakeOver"
 
--- Shown once the player's tank is destroyed while the round goes on: whose turn the camera is following, and a LEAVE
--- that asks first (nothing is given up by then, but a party is).
+-- Shown once the player's tank is destroyed while the round goes on: whose turn the camera is following, a LEAVE
+-- that asks first (nothing is given up by then, but a party is), and TAKE OVER BOT while a bot teammate is alive.
 local HudSpectate = {}
 
-local ui: { root: GuiObject?, watching: TextLabel? } = {}
+local ui: { root: GuiObject?, watching: TextLabel?, takeOver: GuiButton? } = {}
+
+local function paintTakeOver()
+	local button = ui.takeOver
+	if button then
+		button.Visible = Players.LocalPlayer:GetAttribute(CAN_TAKE_OVER_ATTRIBUTE) == true
+	end
+end
+
+local function bindTakeOver(root: Instance)
+	local found = HudWidgets.Find(root, "take_over_button")
+	if not found or not found:IsA("GuiButton") then
+		warn("[HudSpectate] spectate is missing take_over_button")
+		return
+	end
+	ui.takeOver = found
+	local offer = MatchOffersConfig.BotTakeover
+	local price = HudWidgets.Find(found, "price_text")
+	if price and price:IsA("TextLabel") then
+		price.Text = ShopText.RobuxAmount(offer.Product, offer.Robux)
+	end
+	HudWidgets.PressFeedback(found)
+	found.Activated:Connect(function()
+		PromptProduct:Fire({ kind = "botTakeover" })
+	end)
+	Players.LocalPlayer:GetAttributeChangedSignal(CAN_TAKE_OVER_ATTRIBUTE):Connect(paintTakeOver)
+	paintTakeOver()
+end
 
 local function label(parent: Instance, name: string): TextLabel?
 	local found = HudWidgets.Find(parent, name)
@@ -44,6 +80,7 @@ function HudSpectate.Bind(root: Instance?)
 	ui.root = root
 	root.Visible = false
 	ui.watching = label(root, "watching_text")
+	bindTakeOver(root)
 	local button = HudWidgets.Find(root, "leave_button")
 	if not button or not button:IsA("GuiButton") then
 		warn("[HudSpectate] spectate is missing leave_button")

@@ -9,6 +9,9 @@ local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProf
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Funnel = require("@game/ReplicatedStorage/Shared/Config/Core/OnboardingFunnel")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
@@ -241,10 +244,14 @@ local function finishGuideStep(player: Player, step: string)
 	-- The step is logged before anything that can fail, so a re-report after an error never grants the crate twice.
 	if step == "WeaponCrate" and reached < Funnel.GuideWeaponCrate then
 		funnel(player, Funnel.GuideWeaponCrate)
-		Loader.InventoryService:AddItem(player, FirstMatchConfig.VictoryCrate, 1)
+		if not Loader.InventoryService:AddItem(player, FirstMatchConfig.VictoryCrate, 1) then
+			log:Error("could not give %s the guide's %s", player.Name, FirstMatchConfig.VictoryCrate)
+		end
 	elseif step == "Complete" and reached < Funnel.TrainingComplete then
 		funnel(player, Funnel.TrainingComplete)
-		Loader.InventoryService:AddItem(player, FirstMatchConfig.MedalBag, 1)
+		if not Loader.InventoryService:AddItem(player, FirstMatchConfig.MedalBag, 1) then
+			log:Error("could not give %s the guide's %s", player.Name, FirstMatchConfig.MedalBag)
+		end
 	end
 	-- The level-up crate is the level road's reward, claimed there by the player; one who closed the road without
 	-- claiming still gets it.
@@ -430,7 +437,22 @@ end
 
 function FirstMatchService:Init() end
 
+local function checkConfig()
+	for _, itemId in { FirstMatchConfig.LevelCrate, FirstMatchConfig.VictoryCrate, FirstMatchConfig.MedalBag } do
+		if not CrateConfig.Items[itemId] then
+			log:Error("FirstMatchConfig names unknown item %s", itemId)
+		end
+	end
+	if not SkinConfig.Exists(FirstMatchConfig.CrateSkin) then
+		log:Error("FirstMatchConfig.CrateSkin %s is not a skin", FirstMatchConfig.CrateSkin)
+	end
+	if not WeaponConfig.Weapons[FirstMatchConfig.CrateWeapon] then
+		log:Error("FirstMatchConfig.CrateWeapon %s is not a weapon", FirstMatchConfig.CrateWeapon)
+	end
+end
+
 function FirstMatchService:Start()
+	checkConfig()
 	StarterClaimed.OnServerEvent:Connect(function(player: Player)
 		claimed[player] = true
 		if inFirstMatch(player) then

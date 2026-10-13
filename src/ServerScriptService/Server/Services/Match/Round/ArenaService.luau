@@ -387,10 +387,6 @@ local function mayDrive(tank: Tank): boolean
 	return arena ~= nil and tank.alive and (tank == arena.activeTank or arena.freeMove)
 end
 
-function ArenaService:IsBuilt(matchId: number): boolean
-	return arenas[matchId] ~= nil
-end
-
 function ArenaService:Heights(matchId: number): Terrain.Heights
 	local arena = arenas[matchId]
 	return if arena then arena.heights else {}
@@ -600,7 +596,27 @@ end
 
 function ArenaService:Init() end
 
+local function checkMapStyles()
+	local landforms: { [string]: boolean } = {}
+	for _, landform in ArenaConfig.Landforms do
+		landforms[landform.id] = true
+	end
+	local seen: { [string]: boolean } = {}
+	for _, style in ArenaConfig.MapStyles do
+		if seen[style.id] then
+			log:Error("MapStyles lists %s twice", style.id)
+		end
+		seen[style.id] = true
+		for _, id in style.landforms or {} do
+			if not landforms[id] then
+				log:Error("MapStyle %s names unknown landform %s", style.id, id)
+			end
+		end
+	end
+end
+
 function ArenaService:Start()
+	checkMapStyles()
 	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil

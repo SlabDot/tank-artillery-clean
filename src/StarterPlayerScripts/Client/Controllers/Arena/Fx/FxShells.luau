@@ -5,6 +5,7 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FxArena = require("./FxArena")
 local FxGhosts = require("./FxGhosts")
 local FxQuality = require("./FxQuality")
@@ -78,6 +79,7 @@ type Shell = {
 
 local FxShells = {}
 
+local log = Log.new("FxShells")
 local shells: { Shell } = {}
 local parent: Folder? = nil
 
@@ -313,6 +315,7 @@ local function modelSource(names: { string }): Model?
 	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
 	local models = assets and assets:FindFirstChild(WEAPON_MODELS)
 	if not models then
+		log:WarnOnce(WEAPON_MODELS, "ReplicatedStorage.%s.%s is missing: shells fly as plain blobs", ASSETS, WEAPON_MODELS)
 		return nil
 	end
 	for _, name in names do

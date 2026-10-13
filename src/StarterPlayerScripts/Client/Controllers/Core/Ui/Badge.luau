@@ -1,7 +1,8 @@
 --!strict
--- The red notification circles: an authored `badge` frame (with a `badge_text` label) on a button, tab or card,
--- showing how many things wait behind it. Set(badge, count) is all a panel calls; the badge pops in, bumps when the
--- count grows and gently breathes and wiggles while it is up, so it never goes unnoticed.
+-- The notification circles: an authored `badge` frame (with a `badge_text` label) on a button, tab or card, green
+-- where a reward waits and red otherwise (the look is authored), showing how many things wait behind it.
+-- Set(badge, count) is all a panel calls; the badge pops in, bumps when the count grows and gently breathes and
+-- wiggles while it is up, so it never goes unnoticed.
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 

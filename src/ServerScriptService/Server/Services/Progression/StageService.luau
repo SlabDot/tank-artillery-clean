@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
@@ -156,6 +157,9 @@ local function pay(player: Player, medals: number, source: string): number
 	if medals > 0 and Loader.InventoryService:AddMedals(player, medals, source) then
 		return medals
 	end
+	if medals > 0 then
+		log:Error("could not pay %s %d Medals for %s", player.Name, medals, source)
+	end
 	return 0
 end
 
@@ -292,6 +296,11 @@ end
 function StageService:Init() end
 
 function StageService:Start()
+	for day, prize in StageConfig.DailyPrizes do
+		if prize.kind == "Item" and not (prize.id and CrateConfig.Items[prize.id]) then
+			log:Error("DailyPrizes[%d] names unknown item %s: it would pay Medals instead", day, tostring(prize.id))
+		end
+	end
 	PacketGuard.connect(RequestStages, "RequestStages", 1, function(player)
 		self:Send(player)
 	end)

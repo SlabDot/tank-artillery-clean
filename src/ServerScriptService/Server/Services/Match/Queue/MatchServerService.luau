@@ -161,6 +161,8 @@ local function namesOf(userIds: { number }): { [number]: string }
 		for _, info in infos :: any do
 			names[info.Id] = info.DisplayName
 		end
+	else
+		log:Warn("display names for the incoming roster failed: %s", tostring(infos))
 	end
 	return names
 end

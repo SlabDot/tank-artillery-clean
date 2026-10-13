@@ -10,7 +10,12 @@ local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/Rand
 local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local OpenCrate = Packet("OpenCrate")
@@ -24,6 +29,16 @@ local OPEN_GAP = 0.3
 local RESEND_DELAYS = { 3, 10 }
 local GRANTABLE: { [string]: boolean } =
 	{ Skin = true, Explosion = true, Sticker = true, Weapon = true, WeaponXp = true, Medals = true, Keys = true }
+local DROP_EXISTS: { [string]: (id: string) -> boolean } = {
+	Skin = SkinConfig.Exists,
+	Explosion = ExplosionConfig.Exists,
+	Sticker = function(id: string): boolean
+		return StickerConfig.Get(id) ~= nil
+	end,
+	Weapon = function(id: string): boolean
+		return WeaponConfig.Weapons[id] ~= nil
+	end,
+}
 
 type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 
@@ -164,6 +179,34 @@ local function checkContents(where: string, id: string, drops: { CrateConfig.Dro
 		if not GRANTABLE[drop.kind] and not bad[drop.kind] then
 			bad[drop.kind] = true
 			log:Error("%s %s has a %s drop CrateService can't grant: it will never open", where, id, tostring(drop.kind))
+		end
+		local exists = DROP_EXISTS[drop.kind]
+		if exists and not exists(drop.id) then
+			log:Error("%s %s drops unknown %s %s: it would always pay as a duplicate", where, id, drop.kind, drop.id)
+		end
+	end
+end
+
+-- The references outside the drop tables that would otherwise fail quietly at open time.
+local function checkReferences()
+	for id, item in CrateConfig.Items do
+		if not item.opener then
+			log:Warn("Item %s has no opener: it shows Coming soon", id)
+		elseif item.opener == "PickCard" and not RewardsConfig.PickCards[id] then
+			log:Error("Item %s opens as a Pick Any Card but has no RewardsConfig.PickCards entry", id)
+		end
+	end
+	if not CrateConfig.Crates[CrateConfig.SkinTicketCrate] then
+		log:Error("SkinTicketCrate %s is not a crate: every Skin Ticket pays its fallback Medals", CrateConfig.SkinTicketCrate)
+	end
+	for crateId in CrateConfig.DupeMeter do
+		if not CrateConfig.Crates[crateId] then
+			log:Error("DupeMeter names unknown crate %s", crateId)
+		end
+	end
+	for _, weaponId in CrateConfig.Starter.weapons do
+		if not WeaponConfig.Weapons[weaponId] then
+			log:Error("Starter crate names unknown weapon %s", weaponId)
 		end
 	end
 end
@@ -448,6 +491,7 @@ function CrateService:Start()
 			checkContents("Item", id, item.drops)
 		end
 	end
+	checkReferences()
 	PlayerProfile.OnLoaded(function(player: Player)
 		self:SendMeters(player)
 		for _, delay in RESEND_DELAYS do
@@ -474,7 +518,9 @@ function CrateService:Start()
 		local requested = if type(data.count) == "number" and data.count == data.count then math.floor(data.count) else 1
 		local count = math.clamp(requested, 1, CrateConfig.MaxOpenPerRequest)
 		local ok, reason
-		if data.medals == true then
+		if data.crateId == SupplyDropConfig.Id then
+			ok, reason = Loader.SupplyDropService:Claim(player)
+		elseif data.medals == true then
 			ok, reason = self:OpenWithMedals(player, data.crateId, count)
 		else
 			ok, reason = self:OpenItem(player, data.crateId, count)

@@ -20,6 +20,7 @@ DevProducts.Pending = {
 	DailySkip = 3718109952,
 	DoubleMedals = 3718283687,
 	BotTakeover = 3718283692,
+	SupplySkip = 3718305957,
 	CurrencyBoost2x = 3717822857,
 	CurrencyBoost4x = 3717822860,
 	CurrencyBoost6x = 3717822861,
@@ -112,6 +113,7 @@ DevProducts.Names = {
 	[3718109952] = "DailySkip",
 	[3718283687] = "Double Match Medals",
 	[3718283692] = "Bot Takeover",
+	[3718305957] = "Supply Drop Skip",
 } :: { [number]: string }
 
 return DevProducts

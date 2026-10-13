@@ -12,6 +12,7 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local LevelTrack = require("./LevelTrack")
 local LobbyPanels = require("../LobbyPanels")
 local RewardFly = require("../../Core/Ui/RewardFly")
@@ -69,6 +70,8 @@ local root: GuiObject? = nil
 local xpValue: NumberValue? = nil
 local hud: HudProgress = { road = {} }
 local claimAll: GuiButton? = nil
+-- Badges on the buttons elsewhere that open this panel (the Profile's REWARDS), counting the same rewards.
+local openerBadges: { GuiObject } = {}
 local hint: GuiObject? = nil
 local nextClaimAt = 0
 local shownPending = 0
@@ -159,6 +162,9 @@ local function paintClaims()
 	local count = pendingCount()
 	local waiting = count > 0
 	Badge.Set(hud.newBadge, count)
+	for _, badge in openerBadges do
+		Badge.Set(badge, count)
+	end
 	if claimAll then
 		claimAll.Visible = waiting
 	end
@@ -311,7 +317,7 @@ local function paintHud(animate: boolean?)
 		local reward = level + index
 		node.root.Visible = reward <= LevelConfig.MaxLevel
 		if node.icon then
-			node.icon.Image = rewardArt(reward)
+			IconArt.Apply(node.icon, rewardArt(reward))
 		end
 		if node.level then
 			node.level.Visible = node.root.Visible
@@ -345,7 +351,6 @@ local function bindHud()
 		local newBadge = plate:FindFirstChild("badge")
 		if newBadge and newBadge:IsA("GuiObject") then
 			newBadge.Visible = false
-			UiMotion.Breathe(newBadge)
 		end
 		hud = {
 			plate = plate,
@@ -390,9 +395,16 @@ local function bindOpeners()
 	for _, opener in OPENERS do
 		task.spawn(function()
 			local gui = ClientReady.WaitForGui(opener.gui)
-			connectButton(gui and find(gui, opener.path), function()
+			local button = gui and find(gui, opener.path)
+			connectButton(button, function()
 				LobbyPanels.Open(PANEL_NAME)
 			end)
+			local badge = button and button:FindFirstChild("badge")
+			if badge and badge:IsA("GuiObject") then
+				badge.Visible = false
+				table.insert(openerBadges, badge)
+				paintClaims()
+			end
 		end)
 	end
 end

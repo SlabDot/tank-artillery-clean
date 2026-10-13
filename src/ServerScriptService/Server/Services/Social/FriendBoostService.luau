@@ -6,6 +6,7 @@ local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard"
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local FriendBoostUpdate = Packet("FriendBoostUpdate")
 local RequestFriendBoostData = Packet("RequestFriendBoostData")
@@ -14,6 +15,7 @@ local BOOST_PER_FRIEND = 0.05
 
 local FriendBoostService = {}
 
+local log = Log.new("FriendBoostService")
 -- Friendship is symmetric and checking it is a web call, so each pair is asked once, when the second of them joins.
 local friendsOf: { [Player]: { [Player]: boolean } } = {}
 
@@ -48,6 +50,9 @@ local function addPlayer(player: Player)
 		local ok, isFriend = pcall(function()
 			return player:IsFriendsWithAsync(other.UserId)
 		end)
+		if not ok then
+			log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(isFriend))
+		end
 		if ok and isFriend and player.Parent and other.Parent and friendsOf[other] then
 			mine[other] = true
 			friendsOf[other][player] = true

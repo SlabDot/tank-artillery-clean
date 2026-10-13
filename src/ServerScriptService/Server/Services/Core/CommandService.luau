@@ -55,7 +55,8 @@ local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /w
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
-	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest"
+	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
+	.. "/supply [add n|match n|fill|all|lock [seconds]|unlock|reroll|reset]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -416,6 +417,16 @@ handlers["item"] = function(player, args)
 	reply(player, `Unknown item '{query}'. Ids: {itemIds()}`, "error")
 end
 
+-- The lobby Supply Drop: /supply alone shows its state; add n Medals, match n (replays a lobby return after a match
+-- that paid n), fill the next prize, fill all three,
+-- lock [seconds] (the recharge), unlock, reroll the prizes or reset the set.
+handlers["supply"] = function(player, args)
+	local SupplyDrop = Loader.SupplyDropService
+	if not SupplyDrop then reply(player, "SupplyDropService unavailable", "error") return end
+	local text, err = SupplyDrop:Admin(player, (args[1] or ""):lower(), tonumber(args[2]))
+	if text then reply(player, text, "success") else reply(player, err or "Failed", "error") end
+end
+
 handlers["clearitems"] = function(player)
 	DataManager = DataManager or Loader.DataManager
 	DataManager:SetValue(player, "Items", {})
@@ -633,10 +644,6 @@ local function announceAdmin(player: Player)
 			reply(player, "Admin commands ON - type /help", "success")
 		end
 	end)
-end
-
-function CommandService:IsAdmin(player: Player): boolean
-	return isAdmin(player)
 end
 
 function CommandService:Init()

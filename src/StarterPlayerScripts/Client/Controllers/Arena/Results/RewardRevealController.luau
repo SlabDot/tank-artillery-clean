@@ -708,7 +708,7 @@ function Dupe.convert(face: GuiObject, reward: { [string]: any })
 		tween(icon, Dupe.SHRINK_SECONDS, { ImageColor3 = Dupe.GREY, Rotation = 180 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		tween(iconScale, Dupe.SHRINK_SECONDS, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		after(Dupe.SHRINK_SECONDS, function()
-			icon.Image = Dupe.payoutIcon(reward)
+			Loader.IconArt.Apply(icon, Dupe.payoutIcon(reward))
 			icon.ImageColor3 = Color3.new(1, 1, 1)
 			icon.Rotation = 0
 			tween(iconScale, Dupe.SHRINK_SECONDS, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -803,7 +803,7 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 	local amountLabel = find(prize, "amount_text") :: TextLabel
 	local nameLabel = find(prize, "name_text") :: TextLabel
 	local amount, name = rewardLines(reward)
-	icon.Image = iconFor(reward)
+	Loader.IconArt.Apply(icon, iconFor(reward))
 	icon.ImageColor3 = Color3.new(1, 1, 1)
 	scaleOf(icon).Scale = 1
 	glow.ImageColor3 = tierColor(tier)
@@ -900,7 +900,7 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 		glow.ImageColor3 = tierColor(tier)
 		local icon = find(face, "icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = iconFor(reward)
+			Loader.IconArt.Apply(icon, iconFor(reward))
 		end
 		local amount, name = rewardLines(reward)
 		local amountLabel = find(face, "amount_text") :: TextLabel
@@ -1110,7 +1110,6 @@ claim = function()
 		FunnelStep:Fire({ funnel = "Crate", step = "RewardClaimed" })
 	end
 	play("Collect")
-	play("CoinPickup")
 	UiFocus.Unfocus(FOCUS_KEY)
 	local longest = 0.3
 	for index, entry in shownCards do
@@ -1308,7 +1307,7 @@ function Rolls.paintTile(tile: GuiObject, weaponId: string)
 	end
 	local icon = tile:FindFirstChild("icon")
 	if icon and icon:IsA("ImageLabel") then
-		icon.Image = ImagesConfig.Weapon(weaponId)
+		Loader.IconArt.Apply(icon, ImagesConfig.Weapon(weaponId))
 	end
 end
 
@@ -1486,7 +1485,7 @@ function Rolls.paintReward(sourceId: string): (GuiObject, any) -> ()
 		end
 		local icon = tile:FindFirstChild("icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = iconFor(reward)
+			Loader.IconArt.Apply(icon, iconFor(reward))
 		end
 	end
 end
@@ -1832,7 +1831,7 @@ local function labelWheel()
 		end
 		local icon = find(slice, "icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = iconFor({ kind = drop.kind, id = drop.id })
+			Loader.IconArt.Apply(icon, iconFor({ kind = drop.kind, id = drop.id }))
 		end
 	end
 end
@@ -1857,7 +1856,7 @@ local function wheelWin(rewards: { any }, tier: number, slice: number, sliceAngl
 	tween(view.disc, 0.3, { ImageColor3 = DIMMED_DISC })
 	local reward = rewards[1]
 	if type(reward) == "table" then
-		view.hubIcon.Image = iconFor(reward)
+		Loader.IconArt.Apply(view.hubIcon, iconFor(reward))
 		view.hubIcon.Visible = true
 		view.hubLabel.Visible = false
 		UiMotion.Pop(view.hubIcon, 1.5)
@@ -2101,7 +2100,7 @@ local function flipCard(button: GuiButton, amount: number, color: Color3?, onSho
 		end
 		local icon = find(button, "icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = iconFor({ kind = "Medals", id = "Medals" })
+			Loader.IconArt.Apply(icon, iconFor({ kind = "Medals", id = "Medals" }))
 		end
 		if color and button:IsA("ImageButton") then
 			button.ImageColor3 = color

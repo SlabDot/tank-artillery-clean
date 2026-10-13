@@ -21,6 +21,7 @@ local MedalPrice = require("@game/ReplicatedStorage/Shared/Util/Data/MedalPrice"
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaArsenal = require("../../Arena/View/ArenaArsenal")
 local ShopText = require("../../Shop/Views/ShopText")
 
@@ -282,7 +283,7 @@ local function paint(offer: Offer)
 	view.card.Image = offer.backdrop
 	view.card.ImageColor3 = offer.tint
 	if view.icon then
-		view.icon.Image = offer.icon
+		IconArt.Apply(view.icon, offer.icon)
 	end
 	setText(view.title, offer.title)
 	setText(view.titleShadow, offer.title)
@@ -470,7 +471,7 @@ local function fillContents(contents: Instance)
 		tileText(tile, string.upper(if weapon then weapon.name else weaponId))
 		local icon = tile:FindFirstChild("icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = ImagesConfig.Weapon(weaponId)
+			IconArt.Apply(icon, ImagesConfig.Weapon(weaponId))
 		end
 	end
 end

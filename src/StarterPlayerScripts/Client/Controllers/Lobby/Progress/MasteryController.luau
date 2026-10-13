@@ -11,6 +11,7 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local PopupShade = require("../../Core/Ui/PopupShade")
@@ -290,7 +291,7 @@ local function paint()
 	setText(frame, "weapon_name", string.upper(if weapon then weapon.name else id))
 	local icon = find(frame, "weapon_icon")
 	if icon and icon:IsA("ImageLabel") then
-		icon.Image = ImagesConfig.Weapon(id)
+		IconArt.Apply(icon, ImagesConfig.Weapon(id))
 	end
 	local header = find(frame, "stars")
 	for index = 1, #MasteryConfig.Stars do

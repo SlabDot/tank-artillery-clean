@@ -12,6 +12,9 @@ local CLOSE_SECONDS = 0.2
 local OPEN_FROM = 0.86
 local CLOSE_TO = 0.8
 local SLIDE = UDim2.fromScale(0, 0.025)
+-- A panel this big only moves: scaling it would re-fit every label and outline in it on every frame.
+local HEAVY_DESCENDANTS = 300
+local HEAVY_SLIDE = UDim2.fromScale(0, 0.06)
 local HOVER_SCALE = 1.05
 local PRESS_SCALE = 0.93
 local FEEDBACK_SECONDS = 0.1
@@ -32,7 +35,7 @@ local SLIDE_IN_SECONDS = 0.42
 local SLIDE_OUT_SECONDS = 0.22
 local REVEAL_SECONDS = 0.25
 
-type Panel = { scale: UIScale, base: number, home: UDim2, token: number }
+type Panel = { scale: UIScale, base: number, home: UDim2, token: number, heavy: boolean }
 -- A part of a full-screen panel and the offset it slides in from (and back out to).
 export type Slide = { target: GuiObject, from: UDim2, delay: number? }
 type Faded = { object: Instance, key: string, base: number }
@@ -71,7 +74,9 @@ local function panelOf(frame: GuiObject): Panel
 	local panel = panels[frame]
 	if not panel then
 		local scale = scaleOf(frame)
-		panel = { scale = scale, base = if scale.Scale > 0 then scale.Scale else 1, home = frame.Position, token = 0 }
+		local base = if scale.Scale > 0 then scale.Scale else 1
+		local heavy = #frame:GetDescendants() > HEAVY_DESCENDANTS
+		panel = { scale = scale, base = base, home = frame.Position, token = 0, heavy = heavy }
 		panels[frame] = panel
 	end
 	return panel :: Panel
@@ -80,10 +85,17 @@ end
 function UiMotion.Open(frame: GuiObject)
 	local panel = panelOf(frame)
 	panel.token += 1
+	Sfx.Play("UI_Open")
+	if panel.heavy then
+		panel.scale.Scale = panel.base
+		frame.Position = panel.home + HEAVY_SLIDE
+		frame.Visible = true
+		tween(frame, OPEN_SECONDS, { Position = panel.home }, Enum.EasingStyle.Back)
+		return
+	end
 	panel.scale.Scale = panel.base * OPEN_FROM
 	frame.Position = panel.home + SLIDE
 	frame.Visible = true
-	Sfx.Play("UI_Open")
 	tween(panel.scale, OPEN_SECONDS, { Scale = panel.base }, Enum.EasingStyle.Back)
 	tween(frame, OPEN_SECONDS, { Position = panel.home }, Enum.EasingStyle.Quint)
 end
@@ -98,8 +110,13 @@ function UiMotion.Close(frame: GuiObject, done: () -> ())
 	panel.token += 1
 	local token = panel.token
 	Sfx.Play("UI_Close")
-	tween(panel.scale, CLOSE_SECONDS, { Scale = panel.base * CLOSE_TO }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	tween(frame, CLOSE_SECONDS, { Position = panel.home + SLIDE }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local style, into = Enum.EasingStyle.Quad, Enum.EasingDirection.In
+	if panel.heavy then
+		tween(frame, CLOSE_SECONDS, { Position = panel.home + HEAVY_SLIDE }, style, into)
+	else
+		tween(panel.scale, CLOSE_SECONDS, { Scale = panel.base * CLOSE_TO }, style, into)
+		tween(frame, CLOSE_SECONDS, { Position = panel.home + SLIDE }, style, into)
+	end
 	task.delay(CLOSE_SECONDS, function()
 		if panel.token ~= token then
 			return

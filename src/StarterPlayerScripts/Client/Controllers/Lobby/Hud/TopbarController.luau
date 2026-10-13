@@ -14,6 +14,11 @@ local IN_MATCH_ATTRIBUTE = "InMatch"
 -- short label.
 local IMAGE_SCALE = 0.7
 local TEXT_SIZE = 15
+-- The daily gift's notice wears the lobby badges' green (Core/Badge) instead of TopbarPlus's white dot.
+local NOTICE_TOP = Color3.fromRGB(120, 235, 90)
+local NOTICE_BOTTOM = Color3.fromRGB(30, 165, 60)
+local NOTICE_INK = Color3.fromRGB(21, 23, 28)
+local NOTICE_FONT = Font.new("rbxasset://fonts/families/LuckiestGuy.json")
 
 -- Settings and the daily reward live in Roblox's own top bar, on the right, so the lobby HUD keeps its space for
 -- play and progress. Both hide during a match (a practice match runs on the lobby server too): the match HUD has its
@@ -37,16 +42,48 @@ local function button(label: string, image: string, order: number, iconOnly: boo
 	return icon
 end
 
+local function styleNotice(icon: any)
+	local theme: { { any } } = {
+		{ "Notice", "BackgroundColor3", Color3.new(1, 1, 1) },
+		{ "Notice", "BackgroundTransparency", 0 },
+		{ "NoticeLabel", "TextColor3", Color3.new(1, 1, 1) },
+		{ "NoticeLabel", "FontFace", NOTICE_FONT },
+	}
+	icon:modifyTheme(theme)
+	local notice = icon.widget and icon.widget:FindFirstChild("Notice", true)
+	if not notice then
+		return
+	end
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new(NOTICE_TOP, NOTICE_BOTTOM)
+	gradient.Parent = notice
+	local edge = notice:FindFirstChildOfClass("UIStroke")
+	if edge then
+		edge.Color = NOTICE_INK
+		edge.Thickness = 2
+	end
+	local label = notice:FindFirstChild("NoticeLabel")
+	if label then
+		local ink = Instance.new("UIStroke")
+		ink.Color = NOTICE_INK
+		ink.Thickness = 1.5
+		ink.Parent = label
+	end
+end
+
 local function watchDaily(icon: any)
 	local noticed = false
+	-- TopbarPlus clears a notice on the icon's first click by default; this one stays until the reward is claimed.
+	local claimed = Instance.new("BindableEvent")
 	task.spawn(function()
 		while true do
 			local shop = Loader.LobbyShopController
 			local ready = shop ~= nil and shop:DailyReady()
 			if ready and not noticed then
-				icon:notify()
+				icon:notify(claimed.Event)
 			elseif not ready and noticed then
-				icon:clearNotices()
+				claimed:Fire()
 			end
 			noticed = ready
 			task.wait(DAILY_CHECK_SECONDS)
@@ -87,6 +124,7 @@ function TopbarController:Start()
 			shop:ShowDaily()
 		end
 	end)
+	styleNotice(daily)
 	watchDaily(daily)
 	stepAside(settings, daily)
 end

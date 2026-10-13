@@ -8,6 +8,7 @@ local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard"
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
@@ -82,10 +83,15 @@ function DailyRewardService:Claim(player: Player): boolean
 	local DataManager = Loader.DataManager
 	DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
 	DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
-	Loader.InventoryService:Grant(player, reward.grants, "Daily")
+	local paid = Loader.InventoryService:Grant(player, reward.grants, "Daily")
+	if not paid or #paid < #reward.grants then
+		log:Error("day %d paid %s of %d grants to %s", status.day, tostring(paid and #paid), #reward.grants, player.Name)
+	end
 	local Club = Loader.SubscriptionService
 	if Club and Club:IsMember(player) then
-		Loader.InventoryService:AddMedals(player, SubscriptionConfig.DailyMedals, "ClubDaily")
+		if not Loader.InventoryService:AddMedals(player, SubscriptionConfig.DailyMedals, "ClubDaily") then
+			log:Error("could not pay %s the Club daily Medals", player.Name)
+		end
 	end
 	GameEvents.DailyRewardClaimed:Fire(player, status.day)
 
@@ -98,6 +104,13 @@ end
 function DailyRewardService:Init() end
 
 function DailyRewardService:Start()
+	for day, reward in RewardsConfig.Daily.Days do
+		for _, grant in reward.grants do
+			if grant.kind == "Item" and not (grant.id and CrateConfig.Items[grant.id]) then
+				log:Error("daily day %d grants unknown item %s", day, tostring(grant.id))
+			end
+		end
+	end
 	PacketGuard.connect(RequestDailyRewardData, "RequestDailyRewardData", 1, function(player)
 		self:SendUpdate(player)
 	end)

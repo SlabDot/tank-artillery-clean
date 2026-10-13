@@ -2,6 +2,7 @@
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local CardKit = require("../../Lobby/CardKit")
 local InputMode = require("../../Core/System/InputMode")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -88,7 +89,7 @@ local function paintCard(card: GuiObject, entry: Entry, context: Hooks)
 	local icon = Kit.Child(card, "weapon_icon")
 	if icon and icon:IsA("ImageLabel") then
 		if entry.image then
-			icon.Image = entry.image
+			IconArt.Apply(icon, entry.image)
 		end
 		icon.Visible = not hasModel and entry.glyph == nil
 		icon.ImageTransparency = if entry.dimmed then Kit.LOCKED_ICON_TRANSPARENCY else 0

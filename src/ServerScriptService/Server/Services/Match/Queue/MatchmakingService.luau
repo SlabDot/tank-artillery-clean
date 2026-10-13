@@ -329,10 +329,6 @@ function MatchmakingService:IsQueued(player: Player): boolean
 	return queueMode[player] ~= nil
 end
 
-function MatchmakingService:QueueSize(mode: RoundConfig.ModeId?): number
-	return #queues[mode or RoundConfig.DefaultMode]
-end
-
 -- A party queues as one: only its leader may queue it, and every member must be allowed in the mode. `scope` is
 -- "Local" or "Global" (see MatchmakingConfig.DefaultScope); nil takes the default.
 function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope: any): boolean
@@ -448,13 +444,6 @@ function MatchmakingService:WhyNotPractice(player: Player): string?
 		return "A match is being played - try again when it ends"
 	end
 	return nil
-end
-
--- A lobby's queues stay open through a local round: whoever is still queued locally waits for the next one, and
--- the global queue goes on teleporting. A match server never queues anyone: its players go back to a lobby.
-function MatchmakingService:SetOpen(_isOpen: boolean)
-	open = not ServerRole.IsMatchServer()
-	broadcast()
 end
 
 function MatchmakingService:IsOpen(): boolean
@@ -734,6 +723,7 @@ end
 
 function MatchmakingService:Init()
 	resetQueues()
+	-- A match server never queues anyone: its players go back to a lobby.
 	open = not ServerRole.IsMatchServer()
 end
 

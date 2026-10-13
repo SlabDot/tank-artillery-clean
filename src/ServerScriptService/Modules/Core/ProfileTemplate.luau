@@ -64,6 +64,10 @@ return {
 	EquippedExplosion = "ClassicKaboom",
 	-- { [stickerId] = true } for stickers won from crates; free ones need no entry (StickerConfig).
 	OwnedStickers = {},
+	-- The Supply Drop (SupplyDropConfig): this set's prize item ids, how many are earned and opened, the bar toward
+	-- the next one, and the os.time() the recharge ends (0 when not recharging). An empty set is rolled on load.
+	-- ShownEarned/ShownPoints: where it stood at the last load, so the lobby can animate a match's gain.
+	SupplyDrop = { Prizes = {}, Earned = 0, Opened = 0, Points = 0, LockedUntil = 0, ShownEarned = 0, ShownPoints = 0 },
 	-- { ["<Kind>:<id>"] = true } for weapons, skins and explosions whose card has been opened (SeenService); "_" once
 	-- the collection owned before this key existed has been marked. Owned and unseen reads as NEW.
 	SeenItems = {},

@@ -11,6 +11,7 @@ local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local LobbyPanels = require("../LobbyPanels")
 local ShopText = require("../../Shop/Views/ShopText")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -88,7 +89,7 @@ local function setPerk(row: Instance?, image: string, label: string)
 	end
 	local icon = row:FindFirstChild("icon")
 	if icon and icon:IsA("ImageLabel") and image ~= "" then
-		icon.Image = image
+		IconArt.Apply(icon, image)
 	end
 	local line = row:FindFirstChild("perk_text")
 	if line and line:IsA("TextLabel") then
@@ -116,7 +117,7 @@ local function paint()
 	end
 	local heroWeapon = find(view.root, "hero_weapon")
 	if heroWeapon and heroWeapon:IsA("ImageLabel") and grant.Weapon then
-		heroWeapon.Image = ImagesConfig.Weapon(grant.Weapon)
+		IconArt.Apply(heroWeapon, ImagesConfig.Weapon(grant.Weapon))
 	end
 	if view.price then
 		view.price.Text = ShopText.RobuxAmount(STARTER_KEY, starter.Robux or 0)

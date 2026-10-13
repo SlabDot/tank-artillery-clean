@@ -98,18 +98,6 @@ function AnalyticsService:MarkOnboardingStep(player: Player, step: number)
 	saveFunnelStep(player, step)
 end
 
--- Admin/test only (/resettutorial): the dedupe is persisted, so replayed steps would otherwise be
--- swallowed. Clears the cache too, or it would shadow the field. Roblox keeps only a player's first pass through
--- the onboarding funnel, so a replay never reaches the dashboard.
-function AnalyticsService:ResetFunnel(player: Player)
-	if not player then return end
-	funnelStep[player.UserId] = nil
-	local DataManager = Loader.DataManager
-	if DataManager then
-		pcall(function() DataManager:SetValue(player, "FunnelStep", 0) end)
-	end
-end
-
 function AnalyticsService:GetOnboardingStep(player: Player): number
 	if not player then return 0 end
 	return readFunnelStep(player) or 0

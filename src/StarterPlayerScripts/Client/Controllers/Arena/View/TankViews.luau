@@ -7,6 +7,7 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaContext = require("./ArenaContext")
 local TankModel = require("./TankModel")
 local TankPaint = require("./TankPaint")
@@ -53,6 +54,7 @@ local DRIVE_SOUND_HOLD = 0.3
 
 local TankViews = {}
 
+local log = Log.new("TankViews")
 local tagLayout = { width = 0, viewport = Vector2.zero }
 local skins = { shown = {} :: { [number]: string }, checkedAt = 0 }
 local engine = { sound = nil :: Sound?, lastDriving = 0 }
@@ -268,6 +270,7 @@ local function buildDamage(tank: TankView, hull: BasePart)
 	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
 	local template = assets and assets:FindFirstChild(DAMAGE_TEMPLATE)
 	if not template or not template:IsA("Attachment") then
+		log:WarnOnce(DAMAGE_TEMPLATE, "ReplicatedStorage.%s.%s (Attachment) is missing", TAG_ASSETS, DAMAGE_TEMPLATE)
 		return
 	end
 	local fx = template:Clone()

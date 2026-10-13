@@ -282,6 +282,9 @@ local function isFriend(player: Player, other: Player): boolean
 	local ok, result = pcall(function()
 		return player:IsFriendsWithAsync(other.UserId)
 	end)
+	if not ok then
+		log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(result))
+	end
 	return ok and result == true
 end
 

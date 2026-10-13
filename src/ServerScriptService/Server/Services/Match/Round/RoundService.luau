@@ -10,6 +10,7 @@ local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard"
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
@@ -463,6 +464,15 @@ function RoundService:Drop(player: Player, reason: string?): boolean
 	return true
 end
 
+local function knownStyle(styleId: string): boolean
+	for _, style in ArenaConfig.MapStyles do
+		if style.id == styleId then
+			return true
+		end
+	end
+	return false
+end
+
 -- Starts a round with `seats` already seated (parties together, teams decided, bots filling the rest), so teams
 -- follow them rather than being reshuffled. Players who left, or who are still seated in another match, are skipped.
 -- Returns whether it started, and the new match's id.
@@ -497,6 +507,12 @@ function RoundService:StartMatch(
 		return false, nil
 	end
 
+	if kind == "Stage" and not (stageId and StageConfig.Get(stageId)) then
+		log:Warn("stage match started with unknown stage %s", tostring(stageId))
+	end
+	if mapStyle and not knownStyle(mapStyle) then
+		log:Warn("unknown map style %s: the default ground is used", mapStyle)
+	end
 	lastMatchId += 1
 	local match: Match = {
 		id = lastMatchId,

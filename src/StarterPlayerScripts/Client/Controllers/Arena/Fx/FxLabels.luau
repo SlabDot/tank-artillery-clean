@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FxArena = require("./FxArena")
 local FxBits = require("./FxBits")
 local FxPartPool = require("./FxPartPool")
@@ -45,6 +46,7 @@ type Comic = { text: string, color: Color3, textSize: number, popScale: number, 
 
 local FxLabels = {}
 
+local log = Log.new("FxLabels")
 local pool: FxPartPool.Pool? = nil
 
 local function anchorAt(position: Vector3, lifetime: number): Part?
@@ -200,6 +202,7 @@ function FxLabels.Perfect(position: Vector3)
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local template = assets and assets:FindFirstChild(PERFECT_TEMPLATE)
 	if not template or not template:IsA("BillboardGui") then
+		log:WarnOnce(PERFECT_TEMPLATE, "ReplicatedStorage.Assets.%s (BillboardGui) is missing", PERFECT_TEMPLATE)
 		return
 	end
 	local lifetime = PERFECT_CLOSE + PERFECT_SNAP_SECONDS + PERFECT_HOLD + PERFECT_FADE

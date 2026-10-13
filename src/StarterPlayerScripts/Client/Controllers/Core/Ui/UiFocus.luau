@@ -5,6 +5,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local BLUR_SIZE = 18
 -- Above the HUDs (0 to 10), below the panels (20), so clicks outside a panel land on the catcher.
@@ -83,7 +84,13 @@ local function getShade(): Frame
 end
 
 
+-- Phones keep the dark shade but skip the blur, a full-screen effect redrawn every frame it is up.
+local BLUR_ALLOWED = not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+
 local function wantsBlur(): boolean
+	if not BLUR_ALLOWED then
+		return false
+	end
 	for key in holders do
 		if not sharp[key] then
 			return true

@@ -16,6 +16,7 @@ local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapo
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
+local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
 local ReceiptLedger = require("@game/ServerScriptService/Modules/Economy/ReceiptLedger")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
@@ -342,6 +343,15 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		notify(player, `No bot left to take over: +{takeover.Robux} Medals instead`, "info")
 		return Loader.InventoryService:AddMedals(player, takeover.Robux, "BotTakeoverRefund")
 	end
+	if productKey == SupplyDropConfig.SkipProduct then
+		if Loader.SupplyDropService:Skip(player) then
+			notify(player, "Supply Drop unlocked!", "success")
+			return true
+		end
+		-- The recharge ended between the prompt and the receipt; the Robux comes back as Medals.
+		notify(player, `The recharge already ended: +{SupplyDropConfig.SkipRobux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, SupplyDropConfig.SkipRobux, "SupplySkipRefund")
+	end
 	if productKey == StageConfig.DailySkipProduct then
 		if Loader.StageService:GrantSkip(player) then
 			return true
@@ -499,6 +509,8 @@ function MonetizationService:_economyKey(data: any): string?
 		return MatchOffersConfig.DoubleMedals.Product
 	elseif data.kind == "botTakeover" then
 		return MatchOffersConfig.BotTakeover.Product
+	elseif data.kind == "supplySkip" then
+		return SupplyDropConfig.SkipProduct
 	elseif data.kind == "draft" then
 		for key, draft in DRAFT_PRODUCTS do
 			if draft.action == data.action then
@@ -530,6 +542,8 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "That match's Medals can't be doubled any more."
 	elseif data.kind == "botTakeover" and not Loader.RoundService:CanTakeOver(player) then
 		return "There's no bot teammate to take over."
+	elseif data.kind == "supplySkip" and not Loader.SupplyDropService:CanSkip(player) then
+		return "There's nothing locked to open."
 	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
 		return "That roll has moved on."
 	end
@@ -691,6 +705,7 @@ function MonetizationService:_buildReverseMaps()
 	table.insert(economyKeys, StageConfig.DailySkipProduct)
 	table.insert(economyKeys, MatchOffersConfig.DoubleMedals.Product)
 	table.insert(economyKeys, MatchOffersConfig.BotTakeover.Product)
+	table.insert(economyKeys, SupplyDropConfig.SkipProduct)
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
 		if pid > 0 then productIdToEconomyKey[pid] = key end

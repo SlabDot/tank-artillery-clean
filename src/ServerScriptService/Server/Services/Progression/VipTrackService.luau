@@ -4,8 +4,13 @@ local Players = game:GetService("Players")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 local VipTrackConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/VipTrackConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
@@ -18,6 +23,7 @@ local ALL_GAP = 1
 -- The gold VIP row on the level road (VipTrackConfig): a VIP owner claims each reached level's reward once.
 local VipTrackService = {}
 
+local log = Log.new("VipTrackService")
 local lastAll: { [Player]: number } = {}
 
 local function isVip(player: Player): boolean
@@ -66,15 +72,50 @@ local function claim(player: Player, level: number): boolean
 	-- Marked before granting, so a second request racing this one can never pay twice.
 	data:SetValue(player, `{CLAIMED_KEY}.{level}`, true)
 	if not grant(player, reward, `Vip:{level}`) then
+		log:Error("could not pay %s VIP level %d (%s %s)", player.Name, level, reward.kind, tostring(reward.id))
 		data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
 		return false
 	end
 	return true
 end
 
+local REWARD_EXISTS: { [string]: (id: any) -> boolean } = {
+	Skin = SkinConfig.Exists,
+	Explosion = ExplosionConfig.Exists,
+	Weapon = function(id: any): boolean
+		return type(id) == "string" and WeaponConfig.Weapons[id] ~= nil
+	end,
+}
+
+local function checkItem(where: string, id: string?)
+	if not id or not CrateConfig.Items[id] then
+		log:Error("%s names unknown item %s", where, tostring(id))
+	elseif not VipTrackConfig.NoRandomMedals[id] then
+		log:Error("%s item %s has no NoRandomMedals: restricted accounts would get 0 Medals", where, id)
+	end
+end
+
+local function checkTrack()
+	for _, id in VipTrackConfig.ItemCycle do
+		checkItem("ItemCycle", id)
+	end
+	for level, milestone in VipTrackConfig.Milestones do
+		local where = `Milestone {level}`
+		if milestone.kind == "Item" then
+			checkItem(where, milestone.id)
+		elseif milestone.kind ~= "Medals" then
+			local exists = REWARD_EXISTS[milestone.kind]
+			if not exists or not exists(milestone.id) then
+				log:Error("%s names unknown %s %s", where, milestone.kind, tostring(milestone.id))
+			end
+		end
+	end
+end
+
 function VipTrackService:Init() end
 
 function VipTrackService:Start()
+	checkTrack()
 	ClaimVipReward.OnServerEvent:Connect(function(player: Player, data: any)
 		local level = if type(data) == "table" then tonumber(data.level) else nil
 		if not level or level ~= math.floor(level) then

@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
@@ -118,13 +119,17 @@ end
 -- A member's Club crate: opened into the usual reveal, or its Medals for an account that may not open paid random items.
 local function openClubCrate(player: Player, crateId: string, level: number)
 	if not RandomItemPolicy.IsAllowed(player) then
-		Loader.InventoryService:AddMedals(player, SubscriptionConfig.RoadNoRandomMedals, `ClubRoad:{level}`)
+		if not Loader.InventoryService:AddMedals(player, SubscriptionConfig.RoadNoRandomMedals, `ClubRoad:{level}`) then
+			log:Error("could not pay %s the Club road Medals for level %d", player.Name, level)
+		end
 		return
 	end
 	local Crates = Loader.CrateService
 	local rewards = Crates:OpenPaid(player, crateId, 1)
 	if rewards then
 		Crates:SendResult(player, crateId, rewards, { count = 1 })
+	else
+		log:Error("Club road crate %s for level %d did not open for %s", crateId, level, player.Name)
 	end
 end
 
@@ -155,9 +160,15 @@ local function claimLevel(player: Player, level: number): boolean
 	end
 	-- Marked before granting, so a second request racing this one can never pay twice.
 	data:SetValue(player, `{CLAIMED_KEY}.{level}`, true)
-	if #paid > 0 and not Loader.InventoryService:Grant(player, paid, `Level:{level}`) then
-		data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
-		return false
+	if #paid > 0 then
+		local granted = Loader.InventoryService:Grant(player, paid, `Level:{level}`)
+		if not granted then
+			data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
+			return false
+		end
+		if #granted < #paid then
+			log:Error("level %d paid %d of %d grants to %s", level, #granted, #paid, player.Name)
+		end
 	end
 	if crateId then
 		openClubCrate(player, crateId, level)
@@ -234,8 +245,8 @@ function RewardService:Settle(
 	local xpBoost = Loader.InventoryService:XpBoostMultiplier(player)
 	accountXp = math.floor(accountXp * xpBoost)
 
-	if currency > 0 then
-		Loader.CurrencyService:Grant(player, "Medals", currency, "Round")
+	if currency > 0 and not Loader.CurrencyService:Grant(player, "Medals", currency, "Round") then
+		log:Error("could not pay %s %d match Medals", player.Name, currency)
 	end
 	lastPayout[player] = { medals = currency, at = os.clock(), doubled = false }
 	local ClassService = Loader.ClassService
@@ -272,6 +283,11 @@ function RewardService:Settle(
 end
 
 -- Whether the 2x MEDALS offer may be opened now: a big enough payout, recent, not yet doubled.
+-- The multiplier on a player's match Medals right now (boosts, VIP, Premium, friends).
+function RewardService:MedalMultiplier(player: Player): number
+	return medalMultiplier(player)
+end
+
 function RewardService:CanDouble(player: Player): boolean
 	local payout = lastPayout[player]
 	local offer = MatchOffersConfig.DoubleMedals
@@ -290,15 +306,33 @@ function RewardService:DoublePayout(player: Player): boolean
 	end
 	payout.doubled = true
 	if not Loader.CurrencyService:Grant(player, "Medals", payout.medals, "DoubleMedals") then
+		log:Error("could not pay %s the doubled %d Medals", player.Name, payout.medals)
 		payout.doubled = false
 		return false
 	end
 	return true
 end
 
+local function checkRoad()
+	for level, reward in RewardsConfig.LevelRewards do
+		for _, grant in reward.grants or {} do
+			if grant.kind == "Item" and not (grant.id and CrateConfig.Items[grant.id]) then
+				log:Error("LevelRewards[%d] grants unknown item %s", level, tostring(grant.id))
+			end
+		end
+	end
+	for _, crateId in SubscriptionConfig.RoadCrates do
+		local crate = CrateConfig.Crates[crateId]
+		if not crate or not crate.enabled then
+			log:Error("SubscriptionConfig.RoadCrates names %s, which is not an enabled crate", crateId)
+		end
+	end
+end
+
 function RewardService:Init() end
 
 function RewardService:Start()
+	checkRoad()
 	-- Claims are actions: every one is validated by claimLevel (reached, has grants, not yet claimed), so none is
 	-- dropped by a rate limit and a repeat can never pay twice.
 	ClaimLevelReward.OnServerEvent:Connect(function(player: Player, data: any)

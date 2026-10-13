@@ -4,10 +4,13 @@
 local TeleportService = game:GetService("TeleportService")
 
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local GLOBAL = MatchmakingConfig.Global
 
 local Teleporter = {}
+
+local log = Log.new("Teleporter")
 
 local function send(players: { Player }, options: TeleportOptions): boolean
 	for attempt = 1, GLOBAL.Retries do
@@ -29,6 +32,7 @@ local function send(players: { Player }, options: TeleportOptions): boolean
 		warn(`[Teleporter] teleport failed (attempt {attempt}): {err}`)
 		task.wait(GLOBAL.RetrySeconds)
 	end
+	log:Error("teleport gave up after %d attempts", GLOBAL.Retries)
 	return false
 end
 
@@ -63,6 +67,7 @@ function Teleporter.Reserve(): (string?, string?)
 		warn(`[Teleporter] reserving a match server failed (attempt {attempt}): {code}`)
 		task.wait(GLOBAL.RetrySeconds)
 	end
+	log:Error("reserving a match server gave up after %d attempts", GLOBAL.Retries)
 	return nil, nil
 end
 

@@ -11,6 +11,7 @@ local ShotPlan = require("@game/ServerScriptService/Modules/Weapons/ShotPlan")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local WeaponRangeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponRangeConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
@@ -285,7 +286,9 @@ local function search(weapon: WeaponConfig.Weapon, level: number): (number, numb
 		local ok, score = pcall(function(): number
 			return (simulate(weapon, level, angle, power))
 		end)
-		if ok and score > bestScore then
+		if not ok then
+			log:WarnOnce(weapon.id, "simulating %s failed: %s", weapon.id, tostring(score))
+		elseif score > bestScore then
 			bestAngle, bestPower, bestScore = angle, power, score
 		end
 	end
@@ -423,7 +426,26 @@ local function warm()
 	end
 end
 
+local function checkWeapons()
+	local listed: { [string]: boolean } = {}
+	for _, weaponId in WeaponConfig.Order do
+		listed[weaponId] = true
+		if not WeaponConfig.Weapons[weaponId] then
+			log:Error("WeaponConfig.Order names unknown weapon %s", weaponId)
+		end
+	end
+	for weaponId in WeaponConfig.Weapons do
+		if not listed[weaponId] then
+			log:Error("weapon %s is missing from WeaponConfig.Order", weaponId)
+		end
+		if not ImagesConfig.Weapons[weaponId] then
+			log:Error("weapon %s has no ImagesConfig.Weapons art", weaponId)
+		end
+	end
+end
+
 function WeaponPreviewService:Start()
+	checkWeapons()
 	-- The weapon range lives in the lobby; a match server warming every preview would spend seconds of server time
 	-- just as its players arrive.
 	if ServerRole.IsMatchServer() then

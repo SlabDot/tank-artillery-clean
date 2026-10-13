@@ -6,6 +6,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local LobbyPanels = require("../LobbyPanels")
 local RewardFly = require("../../Core/Ui/RewardFly")
@@ -209,7 +210,8 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	setText(gift.timer, gift.timerShadow, countdown(secondsLeft()), state == "Counting")
 	local icon = gift.icon
 	local key = artKey(reward)
-	local art = icon and key and icon:GetAttribute(key)
+	local own = if key then ImagesConfig.Reward(key) else ""
+	local art = if own ~= "" then own elseif icon and key then icon:GetAttribute(key) else nil
 	if icon then
 		if type(art) == "string" then
 			icon.Image = art

@@ -13,6 +13,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local UiFocus = require("../../Core/Ui/UiFocus")
+local PopupShade = require("../../Core/Ui/PopupShade")
 local RewardFly = require("../../Core/Ui/RewardFly")
 local GrantCard = require("./GrantCard")
 
@@ -46,6 +47,7 @@ MasteryController.Changed = Signal.new()
 local janitor = Janitor.new()
 local weapons: { [string]: Progress } = {}
 local root: GuiObject? = nil
+local shade: PopupShade.Shade? = nil
 local rows: { GuiObject } = {}
 -- One authored reward chip, copied per reward into each row (the copies live and die with their row).
 local chipTemplate: GuiObject? = nil
@@ -95,6 +97,23 @@ function MasteryController:TasksDone(weaponId: string): boolean
 	local progress = weapons[weaponId]
 	local star = if progress then MasteryConfig.Stars[progress.stars + 1] else nil
 	return progress ~= nil and star ~= nil and tasksDone(progress, star)
+end
+
+-- How far `weaponId` is toward its next star, 0 to 1 (its tasks averaged); 1 once every star is earned.
+function MasteryController:NextFraction(weaponId: string): number
+	local progress = weapons[weaponId]
+	local star = MasteryConfig.Stars[(if progress then progress.stars else 0) + 1]
+	if not star then
+		return 1
+	end
+	if not progress or #star.tasks == 0 then
+		return 0
+	end
+	local total = 0
+	for _, task in star.tasks do
+		total += math.min(((progress :: any)[task.stat] or 0) / task.goal, 1)
+	end
+	return total / #star.tasks
 end
 
 function MasteryController:Stars(weaponId: string): number
@@ -303,6 +322,9 @@ local function close()
 	local frame = root
 	shownId = nil
 	UiFocus.Unfocus(FOCUS_KEY)
+	if shade then
+		shade.hide()
+	end
 	if frame then
 		UiMotion.Close(frame, function()
 			frame.Visible = false
@@ -318,6 +340,9 @@ function MasteryController:Open(weaponId: string)
 	shownId = weaponId
 	paint()
 	UiFocus.Focus(FOCUS_KEY, close)
+	if shade then
+		shade.show()
+	end
 	UiMotion.Open(frame)
 end
 
@@ -355,6 +380,7 @@ local function bind(gui: Instance)
 	end
 	root = frame
 	frame.Visible = false
+	shade = PopupShade.Bind(gui, close, janitor)
 	local road = find(frame, "road")
 	local children: { Instance } = if road then road:GetChildren() else {}
 	for _, row in children do

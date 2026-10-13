@@ -23,7 +23,6 @@ local POLL_SECONDS = 0.5
 local BETWEEN_SECONDS = 0.6
 -- How long an open waits for the server's answer before trying again.
 local ANSWER_SECONDS = 6
-local PICK_CARD = "PickCard"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 
 local AutoOpenController = {}
@@ -65,9 +64,10 @@ end
 
 local function open(itemId: string)
 	local before = items[itemId] or 0
-	if itemId == PICK_CARD then
+	local item = CrateConfig.Items[itemId]
+	if item and item.opener == "PickCard" then
 		-- Pick-a-card asks the player to choose before anything is opened.
-		Loader.RewardRevealController:PickCard()
+		Loader.RewardRevealController:PickCard(itemId)
 	else
 		OpenCrate:Fire({ crateId = itemId, count = math.min(before, CrateConfig.MaxOpenPerRequest) })
 	end

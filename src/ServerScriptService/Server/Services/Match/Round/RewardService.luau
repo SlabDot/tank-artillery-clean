@@ -26,6 +26,9 @@ export type Payout = {
 	accountXp: number,
 	damage: number,
 	kills: number,
+	-- The multipliers that were applied, for the results screen.
+	medalBoost: number?,
+	xpBoost: number?,
 }
 
 type Ledger = {
@@ -211,7 +214,8 @@ function RewardService:Settle(
 	local won = if teamWon ~= nil then teamWon else winner == player
 	local left = Loader.RoundService:GetStatus(player) == "Left"
 	local currency = if outcome == "Abandoned" then 0 else medalsFor(ledger, left, won)
-	currency = math.floor(currency * medalMultiplier(player))
+	local medalBoost = medalMultiplier(player)
+	currency = math.floor(currency * medalBoost)
 
 	local experience = GameConfig.Experience
 	local xp = if outcome == "Abandoned" then 0 else experience.PerRound
@@ -219,6 +223,8 @@ function RewardService:Settle(
 		+ (if won then experience.PerWin else 0)
 	xp = math.floor(xp * classXpMultiplier(player))
 	local accountXp = if outcome == "Abandoned" then 0 else accountXpFor(ledger, won, left)
+	local xpBoost = Loader.InventoryService:XpBoostMultiplier(player)
+	accountXp = math.floor(accountXp * xpBoost)
 
 	if currency > 0 then
 		Loader.CurrencyService:Grant(player, "Medals", currency, "Round")
@@ -251,6 +257,8 @@ function RewardService:Settle(
 		accountXp = accountXp,
 		damage = math.floor(ledger.damage),
 		kills = ledger.kills,
+		medalBoost = medalBoost,
+		xpBoost = xpBoost,
 	}
 end
 

@@ -475,7 +475,7 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 	-- Clients draw only their own match's arena, so every arena can share the one origin without meeting another.
 	local arena: Arena = {
 		matchId = matchId,
-		heights = if tutorial then Terrain.FromPoints(FirstMatchConfig.Ground) else Terrain.Generate(seed, tankCount),
+		heights = if tutorial then Terrain.FromPoints(FirstMatchConfig.Ground) else Terrain.Generate(seed, tankCount, Loader.RoundService:MapStyle(matchId)),
 		tanks = {},
 		origin = Maps.Origin("Arena") or DEFAULT_ORIGIN,
 		seed = seed,

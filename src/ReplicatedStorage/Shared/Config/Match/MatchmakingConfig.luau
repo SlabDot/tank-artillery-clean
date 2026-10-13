@@ -31,6 +31,9 @@ MatchmakingConfig.Global = {
 	ArriveSeconds = 25,
 	-- Once everyone has arrived, the round starts after this short beat.
 	ReadySeconds = 2,
+	-- After the first PLAY AGAIN on a match server, the others have this long to choose before the rematch starts
+	-- without them (they go to a lobby, bots take their seats).
+	RematchWaitSeconds = 15,
 	-- Retries for reserving a match server and for a teleport that failed.
 	Retries = 3,
 	RetrySeconds = 2,

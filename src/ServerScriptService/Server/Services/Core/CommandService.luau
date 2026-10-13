@@ -48,7 +48,7 @@ end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
-	.. "/boost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
+	.. "/boost [minutes], /xpboost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
@@ -375,6 +375,12 @@ handlers["boost"] = function(player, args)
 	local minutes = tonumber(args[1]) or 10
 	Loader.InventoryService:AddCoinBoost(player, math.floor(minutes * 60))
 	reply(player, `Medal boost +{minutes} min`, "success")
+end
+
+handlers["xpboost"] = function(player, args)
+	local minutes = tonumber(args[1]) or 10
+	Loader.InventoryService:AddXpBoost(player, math.floor(minutes * 60))
+	reply(player, `XP boost +{minutes} min`, "success")
 end
 
 local QUEST_BOARDS: { [string]: string } = { daily = "Daily", beginner = "Beginner" }

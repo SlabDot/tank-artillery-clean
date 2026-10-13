@@ -67,6 +67,8 @@ return {
 	SeenItems = {},
 	-- os.time() until which match coin payouts are doubled by a playtime gift.
 	CoinBoostUntil = 0,
+	-- os.time() until which match account XP is doubled (a crate duplicate's XP boost).
+	XpBoostUntil = 0,
 
 	-- { [weaponId] = upgrade level }; a missing weapon is level 1 (WeaponUpgradeConfig).
 	WeaponLevels = {},

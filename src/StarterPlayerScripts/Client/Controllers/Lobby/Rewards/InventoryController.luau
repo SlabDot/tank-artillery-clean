@@ -9,6 +9,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local CardKit = require("../CardKit")
 local LobbyPanels = require("../LobbyPanels")
@@ -22,7 +23,6 @@ local FunnelStep = Packet("FunnelStep")
 local PANEL_NAME = "Inventory"
 local GUI_NAME = "LobbyInventory"
 local ROOT_NAME = "Inventory"
-local PICK_CARD_ID = "PickCard"
 local LOADING = "LOADING..."
 local CHIP_MIN_TEXT = 9
 local EMPTY_ITEMS = "NOTHING HERE YET - CLAIM DAILY AND PLAYTIME REWARDS!"
@@ -59,8 +59,8 @@ local inventory: { [string]: any }? = nil
 local inventoryAt = os.clock()
 local shownKey: string? = nil
 
-local function boostLeft(): number
-	local left = if inventory then tonumber(inventory.coinBoostLeft) or 0 else 0
+local function boostLeft(key: string): number
+	local left = if inventory then tonumber(inventory[key]) or 0 else 0
 	return math.max(0, left - (os.clock() - inventoryAt))
 end
 
@@ -69,19 +69,27 @@ local function paintSummary()
 		local keys = if inventory then tonumber(inventory.keys) or 0 else 0
 		keysText.Text = if keys == 1 then "1 KEY" else `{Format.Comma(keys)} KEYS`
 	end
-	local left = boostLeft()
+	local medalsLeft, xpLeft = boostLeft("coinBoostLeft"), boostLeft("xpBoostLeft")
 	if boostChip then
-		boostChip.Visible = left > 0
+		boostChip.Visible = medalsLeft > 0 or xpLeft > 0
 	end
-	if boostText and left > 0 then
-		boostText.Text = `{RewardsConfig.CoinBoost.Multiplier}X MEDALS {Format.Clock(left)}`
+	if boostText then
+		local parts = {}
+		if medalsLeft > 0 then
+			table.insert(parts, `{RewardsConfig.CoinBoost.Multiplier}X MEDALS {Format.Clock(medalsLeft)}`)
+		end
+		if xpLeft > 0 then
+			table.insert(parts, `{RewardsConfig.XpBoost.Multiplier}X XP {Format.Clock(xpLeft)}`)
+		end
+		boostText.Text = table.concat(parts, "  ")
 	end
 end
 
 local function openItem(itemId: string)
 	local reveal = Loader.RewardRevealController
-	if itemId == PICK_CARD_ID and reveal then
-		reveal:PickCard()
+	local item = CrateConfig.Items[itemId]
+	if item and item.opener == "PickCard" and reveal then
+		reveal:PickCard(itemId)
 		return
 	end
 	OpenCrate:Fire({ crateId = itemId, count = 1 })
@@ -122,7 +130,9 @@ local function paintDetails()
 	CardKit.SetText(panel, "detail_count", `x{items[itemId] or 0}`)
 	local keys = if item.keyCost and item.keyCost > 0 then ` · {item.keyCost} KEY(S)` else ""
 	CardKit.SetText(panel, "detail_blurb", if openable then `{item.blurb or ""}{keys}` else SOON_BLURB)
-	local image = template and (template:GetAttribute(`Icon_{itemId}`) or template:GetAttribute("DefaultIcon"))
+	local own = ImagesConfig.Reward(itemId)
+	local image = if own ~= "" then own
+		else template and (template:GetAttribute(`Icon_{itemId}`) or template:GetAttribute("DefaultIcon"))
 	if type(image) == "string" then
 		CardKit.SetImage(panel, "detail_icon", image)
 	end
@@ -221,7 +231,8 @@ local function fillItems(): number
 		local clone = CardKit.Clone(card, scroller, index, cardJanitor)
 		CardKit.SetText(clone, "name_text", item.name)
 		CardKit.SetText(clone, "count_text", `x{items[itemId]}`)
-		local image = card:GetAttribute(`Icon_{itemId}`) or card:GetAttribute("DefaultIcon")
+		local own = ImagesConfig.Reward(itemId)
+		local image = if own ~= "" then own else card:GetAttribute(`Icon_{itemId}`) or card:GetAttribute("DefaultIcon")
 		if type(image) == "string" then
 			CardKit.SetImage(clone, "icon", image)
 		end

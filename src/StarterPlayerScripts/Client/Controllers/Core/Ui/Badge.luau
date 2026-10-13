@@ -87,8 +87,9 @@ local function animate(state: State, from: number, info: TweenInfo)
 	tween:Play()
 end
 
--- Shows `count` on `badge` (0 hides it). Popping in or growing returns true, so the caller can play a sound.
-function Badge.Set(badge: GuiObject?, count: number): boolean
+-- Shows `count` on `badge` (0 hides it), or `text` in place of the number. Popping in or growing returns true, so the
+-- caller can play a sound.
+function Badge.Set(badge: GuiObject?, count: number, text: string?): boolean
 	if not badge then
 		return false
 	end
@@ -98,7 +99,7 @@ function Badge.Set(badge: GuiObject?, count: number): boolean
 	state.count = shown
 	local label = badge:FindFirstChild(TEXT_NAME)
 	if label and label:IsA("TextLabel") then
-		label.Text = if shown > MAX_SHOWN then `{MAX_SHOWN}+` else tostring(shown)
+		label.Text = if text then text elseif shown > MAX_SHOWN then `{MAX_SHOWN}+` else tostring(shown)
 	end
 	if shown == 0 then
 		badge.Visible = false

@@ -57,6 +57,8 @@ export type Match = {
 	mode: RoundConfig.ModeId,
 	practice: PracticeKind?,
 	stage: string?,
+	-- An ArenaConfig.MapStyles id; nil is the default ground.
+	mapStyle: string?,
 	players: { [Player]: MatchPlayer },
 	bots: { [number]: MatchBot },
 }
@@ -90,6 +92,7 @@ local function statePayload(match: Match): { [string]: any }
 		mode = match.mode,
 		practice = match.practice,
 		stage = match.stage,
+		mapStyle = match.mapStyle,
 		players = statusList(match),
 	}
 end
@@ -109,7 +112,7 @@ end
 -- Sends a match's packet to that match's own players only.
 local function fireMatch(match: Match, packet: any, data: any)
 	for player in match.players do
-		if player.Parent then
+		if player.Parent and matchOfPlayer[player] == match then
 			packet:FireClient(player, data)
 		end
 	end
@@ -234,6 +237,19 @@ function RoundService:Fire(matchId: number, packet: any, data: any)
 	local match = matches[matchId]
 	if match then
 		fireMatch(match, packet, data)
+	end
+end
+
+function RoundService:MapStyle(matchId: number?): string?
+	local match = self:Get(matchId)
+	return if match then match.mapStyle else nil
+end
+
+-- Ends match `matchId`'s result screen now, for a rematch on the same server.
+function RoundService:Close(matchId: number)
+	local match = matches[matchId]
+	if match then
+		self:_close(match)
 	end
 end
 
@@ -372,7 +388,8 @@ function RoundService:StartMatch(
 	startMode: RoundConfig.ModeId,
 	seats: { Seat },
 	kind: PracticeKind?,
-	stageId: string?
+	stageId: string?,
+	mapStyle: string?
 ): (boolean, number?)
 	if not self:CanStart() then
 		return false, nil
@@ -406,6 +423,7 @@ function RoundService:StartMatch(
 		mode = startMode,
 		practice = kind,
 		stage = if kind == "Stage" and stageId and StageConfig.Get(stageId) then stageId else nil,
+		mapStyle = mapStyle,
 		players = {},
 		bots = {},
 	}
@@ -443,6 +461,26 @@ end
 -- Forgets a match and sends its players back to the lobby. `silent` skips telling anyone (it never started).
 -- Players done with the result screen (LOBBY, or PLAY AGAIN) leave it now instead of when the round closes: back to
 -- this lobby, or home from a match server. False when none of them was on one.
+-- A destroyed player may go before the round is over: paid now for what they did (no win share, but no quitter's cut
+-- either), then sent home. They stay in the match as Dead, so their team and the verdict don't change.
+function RoundService:LeaveDead(player: Player): boolean
+	local match = matchOfPlayer[player]
+	local entry = match and match.players[player]
+	if not match or not entry or entry.status ~= "Dead" or match.phase ~= "Active" then
+		return false
+	end
+	local payout = Loader.RewardService:Settle(player, "Draw", nil, false)
+	matchOfPlayer[player] = nil
+	player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
+	log:Info("%s left match %d after being destroyed (+%d medals)", player.Name, match.id, payout.currency)
+	if ServerRole.IsMatchServer() then
+		Loader.MatchServerService:SendHomeNow(player)
+	else
+		RoundState:FireClient(player, lobbyPayload(match.id))
+	end
+	return true
+end
+
 function RoundService:LeaveEnding(players: { Player }): boolean
 	local leaving: { Player } = {}
 	for _, player in players do
@@ -558,7 +596,7 @@ function RoundService:EndRound(
 		winner = nil
 	end
 	for player, entry in match.players do
-		if player.Parent then
+		if player.Parent and matchOfPlayer[player] == match then
 			local teamWon = if GameModes.IsTeams(match.mode)
 				then winnerTeam ~= nil and entry.team == winnerTeam and entry.status ~= "Left"
 				else nil
@@ -576,6 +614,8 @@ function RoundService:EndRound(
 				damage = payout.damage,
 				kills = payout.kills,
 				accountXp = payout.accountXp,
+				medalBoost = payout.medalBoost,
+				xpBoost = payout.xpBoost,
 				totalXp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0,
 			})
 		end
@@ -635,7 +675,7 @@ function RoundService:Start()
 	end)
 
 	LeaveMatch.OnServerEvent:Connect(function(player)
-		if not self:LeaveEnding({ player }) then
+		if not self:LeaveEnding({ player }) and not self:LeaveDead(player) then
 			self:Drop(player, "Quit")
 		end
 	end)

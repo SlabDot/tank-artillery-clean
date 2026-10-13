@@ -15,6 +15,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local UiFocus = require("../../Core/Ui/UiFocus")
+local PopupShade = require("../../Core/Ui/PopupShade")
 local RewardFly = require("../../Core/Ui/RewardFly")
 local GrantCard = require("./GrantCard")
 
@@ -29,6 +30,9 @@ local ROW_NAME = "level_row"
 local ROAD_AHEAD = 8
 -- Claimed levels kept on the road above the first unclaimed one.
 local ROAD_BEHIND = 2
+-- Claimed rows fade back so the next reward stands out.
+local CLAIMED_ROW_FADE = 0.7
+local CLAIMED_CONTENT_FADE = 0.45
 local WEAPON_COUNT = #WeaponConfig.Order
 
 local function showCrates()
@@ -55,6 +59,7 @@ local janitor = Janitor.new()
 local rowJanitor = Janitor.new()
 local state = { points = 0, level = 1, claimed = 1, counts = {} :: { [string]: number }, received = false }
 local root: GuiObject? = nil
+local shade: PopupShade.Shade? = nil
 local road: Instance? = nil
 local rowTemplate: GuiObject? = nil
 local categoryRows: { [string]: GuiObject } = {}
@@ -101,6 +106,9 @@ end
 local function close()
 	local frame = root
 	UiFocus.Unfocus(FOCUS_KEY)
+	if shade then
+		shade.hide()
+	end
 	if frame then
 		UiMotion.Close(frame, function()
 			frame.Visible = false
@@ -116,6 +124,23 @@ local function claimAll(from: GuiObject)
 	Sfx.Play("UI_Pop")
 	RewardFly.Claimed(from)
 	ClaimCollection:Fire({})
+end
+
+local function fadeClaimed(row: GuiObject, claimed: boolean)
+	if not claimed then
+		return
+	end
+	row.BackgroundTransparency = CLAIMED_ROW_FADE
+	local icon = find(row, "reward_icon")
+	if icon and icon:IsA("ImageLabel") then
+		icon.ImageTransparency = CLAIMED_CONTENT_FADE
+	end
+	for _, name in { "level_text", "reward_text" } do
+		local label = find(row, name)
+		if label and label:IsA("TextLabel") then
+			label.TextTransparency = CLAIMED_CONTENT_FADE
+		end
+	end
 end
 
 local function paintRoad(frame: GuiObject)
@@ -139,6 +164,11 @@ local function paintRoad(frame: GuiObject)
 		end
 		show(row, "done_icon", claimed)
 		show(row, "claim_button", reached and not claimed)
+		fadeClaimed(row, claimed)
+		local glow = row:FindFirstChild("ready_glow")
+		if glow and glow:IsA("UIStroke") then
+			glow.Enabled = reached and not claimed
+		end
 		show(row, "locked_text", not reached)
 		setText(row, "locked_text", `{CollectionConfig.PointsFor(level)} PTS`)
 		local claim = find(row, "claim_button")
@@ -191,6 +221,9 @@ function CollectionController:Open()
 	end
 	paint()
 	UiFocus.Focus(FOCUS_KEY, close)
+	if shade then
+		shade.show()
+	end
 	UiMotion.Open(frame)
 end
 
@@ -214,12 +247,13 @@ local function apply(data: any)
 	local gained = if before then state.points - before else 0
 	local notifications = Loader.NotificationController
 	if gained > 0 and notifications then
-		notifications:Show(
-			if CollectionController:Claimable() > 0
-				then `+{gained} COLLECTION · LEVEL {state.level} REWARD READY!`
-				else `+{gained} COLLECTION`,
-			"success"
-		)
+		if CollectionController:Claimable() > 0 then
+			notifications:ShowAction(`+{gained} COLLECTION · LEVEL {state.level} REWARD READY!`, "success", "CLAIM", function()
+				CollectionController:Open()
+			end)
+		else
+			notifications:Show(`+{gained} COLLECTION`, "success")
+		end
 	end
 	CollectionController.Changed:Fire()
 end
@@ -235,6 +269,7 @@ local function bind(gui: Instance)
 	end
 	root = frame
 	frame.Visible = false
+	shade = PopupShade.Bind(gui, close, janitor)
 	road = find(frame, "levels")
 	-- The authored sample rows stay in Studio; the first is kept as the template for the real road.
 	local samples: { Instance } = if road then road:GetChildren() else {}

@@ -526,8 +526,12 @@ end
 
 -- Training Camp (solo) and Practice Duels (against a bot) skip the queue when no round is running.
 -- Play Again on the end screen asks for the same kind of round once the lobby is back: the same queue, or the
--- same practice. In a party only the leader's press counts, and it brings the whole party.
+-- same practice. On a match server it is a rematch right there instead (MatchServerService:Rematch). In a party only the leader's press counts, and it brings the whole party.
 function MatchmakingService:PlayAgain(player: Player)
+	if ServerRole.IsMatchServer() and Loader.MatchServerService:Rematch(player) then
+		GameEvents.PlayAgainPressed:Fire(player)
+		return
+	end
 	local group = groupOf(player)
 	local RoundService = Loader.RoundService
 	local match = if RoundService then RoundService:MatchOf(player) else nil

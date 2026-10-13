@@ -89,7 +89,8 @@ local function applyDrop(
 	drop: CrateConfig.Drop,
 	rewards: { Reward },
 	source: string,
-	meterCrate: string?
+	meterCrate: string?,
+	owed: { medals: number }?
 ): boolean
 	local Inventory = Loader.InventoryService
 	if drop.kind == "WeaponXp" then
@@ -111,7 +112,18 @@ local function applyDrop(
 		end
 		local medals = drop.duplicateMedals or 0
 		fillMeter(player, meterCrate)
-		if medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
+		local boost = CrateConfig.DuplicateXpBoost
+		if medals > 0 and math.random() < boost.Chance then
+			local seconds = math.clamp(medals * boost.SecondsPerMedal, boost.MinSeconds, boost.MaxSeconds)
+			if Inventory:AddXpBoost(player, seconds) then
+				addReward(rewards, "XpBoost", drop.id, seconds, true)
+				return true
+			end
+		end
+		if medals > 0 and owed then
+			owed.medals += medals
+			addReward(rewards, "Medals", drop.id, medals, true)
+		elseif medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
 			addReward(rewards, "Medals", drop.id, medals, true)
 		end
 		return true
@@ -146,16 +158,21 @@ local function rollDrops(
 ): { Reward }
 	local rewards: { Reward } = {}
 	local rolls: { Reward } = {}
+	-- Duplicate Medals are paid as one grant, so a 10-crate open logs one economy event instead of one per duplicate.
+	local owed = { medals = 0 }
 	for _ = 1, count do
 		local drop = CrateRoller.Pick(drops, dropWeight)
 		if drop then
 			local one: { Reward } = {}
-			applyDrop(player, drop, one, source, meterCrate)
+			applyDrop(player, drop, one, source, meterCrate, owed)
 			for _, reward in one do
 				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
 				table.insert(rolls, table.clone(reward))
 			end
 		end
+	end
+	if owed.medals > 0 and not Loader.InventoryService:AddMedals(player, owed.medals, "CrateDuplicate") then
+		warn(`[CrateService] could not pay {player.Name} {owed.medals} duplicate Medals`)
 	end
 	lastRolls[player] = rolls
 	return rewards
@@ -195,11 +212,12 @@ local function openCoinRolls(player: Player, itemId: string, count: number): ({ 
 	local unpicked: { number }? = nil
 	for _ = 1, count do
 		local amount: number
-		if itemId == "PickCard" then
-			amount = rollCoins(RewardsConfig.PickCard.Amounts)
+		local card = RewardsConfig.PickCards[itemId]
+		if card then
+			amount = rollCoins(card.Amounts)
 			local others = {}
-			for _ = 2, RewardsConfig.PickCard.Cards do
-				table.insert(others, rollCoins(RewardsConfig.PickCard.Amounts))
+			for _ = 2, card.Cards do
+				table.insert(others, rollCoins(card.Amounts))
 			end
 			unpicked = others
 		else

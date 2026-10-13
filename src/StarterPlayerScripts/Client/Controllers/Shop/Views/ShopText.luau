@@ -123,6 +123,9 @@ function ShopText.Reward(reward: { [string]: any }): string
 		return `{amount} x {ShopText.DropName(id)}`
 	elseif kind == "CoinBoost" then
 		return `{RewardsConfig.CoinBoost.Multiplier}x Medals for {math.floor(amount / 60)} min`
+	elseif kind == "XpBoost" then
+		local text = `{RewardsConfig.XpBoost.Multiplier}x XP for {math.floor(amount / 60)} min`
+		return if reward.duplicate == true then `{text} (duplicate {ShopText.DropName(id)})` else text
 	end
 	return `+{Format.Comma(amount)} {kind}`
 end

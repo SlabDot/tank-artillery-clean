@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -50,6 +51,10 @@ end
 local function dayIcon(days: Instance?, day: RewardsConfig.Day): string
 	local grant = day.grants[1]
 	local key = if grant and grant.kind == "Item" and grant.id then grant.id elseif grant then grant.kind else "Default"
+	local own = ImagesConfig.Reward(key)
+	if own ~= "" then
+		return own
+	end
 	local art = days and (days:GetAttribute(`Icon_{key}`) or days:GetAttribute("Icon_Default"))
 	return if type(art) == "string" then art else ""
 end

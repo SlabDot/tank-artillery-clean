@@ -31,6 +31,35 @@ ArenaConfig.Landforms = {
 -- Every landform's hills, dips and waves are drawn this many times their designed size, so the shapes keep their
 -- look on the wider map while tanks stay the same size.
 ArenaConfig.LandformScale = 2
+
+export type MapStyle = {
+	id: string,
+	name: string,
+	-- Landform ids this style draws from (their usual weights); nil means all of them.
+	landforms: { string }?,
+	roughness: number?,
+	roughnessSpacing: number?,
+	smoothing: number?,
+}
+
+-- Map types players vote between after a round on a match server; the first is the default.
+ArenaConfig.MapStyles = {
+	{ id = "Classic", name = "CLASSIC" },
+	{
+		id = "Mountains",
+		name = "MOUNTAINS",
+		landforms = { "BigHill", "TwinHills", "Valley", "Mountains" },
+		roughness = 1.4,
+	},
+	{
+		id = "Spiky",
+		name = "SPIKY",
+		landforms = { "RollingHills", "Dunes", "Mountains" },
+		roughness = 7,
+		roughnessSpacing = 14,
+		smoothing = 2,
+	},
+} :: { MapStyle }
 -- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.
 ArenaConfig.HillMaxSlope = 1.3
 ArenaConfig.Roughness = 0.8

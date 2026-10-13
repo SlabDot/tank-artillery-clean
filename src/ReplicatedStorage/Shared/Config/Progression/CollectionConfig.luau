@@ -19,12 +19,12 @@ CollectionConfig.PointsPerLevel = 15
 CollectionConfig.Rewards = {
 	[2] = { { kind = "Medals", amount = 50 } },
 	[3] = { { kind = "Item", id = "WheelSpin", amount = 1 } },
-	[4] = { { kind = "Item", id = "WeaponCrate", amount = 1 } },
+	[4] = { { kind = "Item", id = "UniversalCrate", amount = 1 } },
 	[5] = { { kind = "CoinBoost", amount = 900 } },
 	[6] = { { kind = "Item", id = "PickCard", amount = 1 } },
 	[7] = { { kind = "Medals", amount = 100 }, { kind = "Keys", amount = 1 } },
-	[8] = { { kind = "Item", id = "CardboardCrate", amount = 2 } },
-	[9] = { { kind = "Item", id = "PurplePack", amount = 1 } },
+	[8] = { { kind = "Item", id = "UniversalCrate", amount = 2 } },
+	[9] = { { kind = "Item", id = "RareCrate", amount = 1 } },
 	[10] = { { kind = "Item", id = "SkinTicket", amount = 1 } },
 } :: { [number]: { RewardsConfig.Grant } }
 
@@ -32,8 +32,8 @@ CollectionConfig.Repeat = {
 	{ { kind = "Item", id = "WheelSpin", amount = 1 } },
 	{ { kind = "Medals", amount = 150 } },
 	{ { kind = "CoinBoost", amount = 1800 } },
-	{ { kind = "Item", id = "WeaponCrate", amount = 2 }, { kind = "Item", id = "PickCard", amount = 1 } },
-	{ { kind = "Item", id = "PurplePack", amount = 1 }, { kind = "Keys", amount = 2 } },
+	{ { kind = "Item", id = "UniversalCrate", amount = 2 }, { kind = "Item", id = "PickCard", amount = 1 } },
+	{ { kind = "Item", id = "EpicCrate", amount = 1 }, { kind = "Keys", amount = 2 } },
 } :: { { RewardsConfig.Grant } }
 
 function CollectionConfig.Level(points: number): number

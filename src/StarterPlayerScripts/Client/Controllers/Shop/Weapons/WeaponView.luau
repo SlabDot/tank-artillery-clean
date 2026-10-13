@@ -24,6 +24,8 @@ local SCROLL = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.O
 
 local WeaponView = {}
 
+local scrollTweens: { [ScrollingFrame]: Tween } = setmetatable({}, { __mode = "k" }) :: any
+
 local maxDamage, maxRadius, maxAmmo = 1, 1, 1
 for _, weapon in WeaponConfig.Weapons do
 	local damageMul, blastMul = WeaponLevel.Multipliers(weapon.id, WeaponUpgradeConfig.MaxLevel)
@@ -97,12 +99,35 @@ function WeaponView.ScrollTo(scroller: ScrollingFrame, card: GuiObject?)
 	end
 	local target = scroller.CanvasPosition.X + left - (window - card.AbsoluteSize.X) / 2
 	local limit = math.max(0, scroller.AbsoluteCanvasSize.X - window)
-	TweenService:Create(scroller, SCROLL, { CanvasPosition = Vector2.new(math.clamp(target, 0, limit), 0) }):Play()
+	local previous = scrollTweens[scroller]
+	if previous then
+		previous:Cancel()
+	end
+	local glide = TweenService:Create(scroller, SCROLL, { CanvasPosition = Vector2.new(math.clamp(target, 0, limit), 0) })
+	scrollTweens[scroller] = glide
+	glide:Play()
 end
 
--- Freshly cloned cards are only laid out on the next frame, so a scroll right after a rebuild waits for it.
+-- Back to the start for a new list. A glide still running from the old list, or a touch fling still coasting, would
+-- otherwise carry on over the new cards, so both are stopped first.
+function WeaponView.ScrollHome(scroller: ScrollingFrame)
+	local glide = scrollTweens[scroller]
+	if glide then
+		glide:Cancel()
+		scrollTweens[scroller] = nil
+	end
+	scroller.ScrollingEnabled = false
+	scroller.CanvasPosition = Vector2.zero
+	task.defer(function()
+		scroller.ScrollingEnabled = true
+	end)
+end
+
+-- Freshly cloned cards are laid out on the next frame and the canvas is fitted to them on the one after, so a scroll
+-- right after a rebuild waits for both.
 function WeaponView.ScrollSoon(scroller: ScrollingFrame, card: () -> GuiObject?)
 	task.spawn(function()
+		RunService.Heartbeat:Wait()
 		RunService.Heartbeat:Wait()
 		WeaponView.ScrollTo(scroller, card())
 	end)

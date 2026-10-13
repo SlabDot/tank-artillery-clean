@@ -44,6 +44,8 @@ local frameNumber = 0
 local budgetFrame = -1
 local plansThisFrame = 0
 local budgetStart = 0
+-- Shots each bot tank has fired this match; weak keys, so a finished match's tanks drop out.
+local shotsFired: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
 
@@ -310,14 +312,17 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 
 	local rookie = Loader.RoundService:PracticeKind(tank.matchId) == "First"
 	local angle, power = aim(tank, if rookie then shortOf(tank, target) else target, weapon)
+	local shots = shotsFired[tank] or 0
+	shotsFired[tank] = shots + 1
+	local spread = if rookie then 1 else math.max(BotConfig.ZeroInFloor, BotConfig.ZeroIn ^ shots)
 	if not stillTurn(tank, turn) then
 		return
 	end
 	sweep(
 		tank,
 		turn,
-		math.clamp(angle + jitter(hand.AngleJitter), TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(power + jitter(hand.PowerJitter), TankConfig.PowerMin, TankConfig.PowerMax)
+		math.clamp(angle + jitter(hand.AngleJitter * spread), TankConfig.AngleMin, TankConfig.AngleMax),
+		math.clamp(power + jitter(hand.PowerJitter * spread), TankConfig.PowerMin, TankConfig.PowerMax)
 	)
 	if not stillTurn(tank, turn) then
 		return

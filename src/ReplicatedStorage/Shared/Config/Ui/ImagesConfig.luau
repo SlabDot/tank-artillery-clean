@@ -270,6 +270,51 @@ ImagesConfig.Explosions = {
 	RoyalCatastrophe = url(83306809270141),
 } :: { [string]: string }
 
+-- Reward art by CrateConfig item id or grant kind, read by every reward list (gifts, daily, road, reveal,
+-- inventory) so they can't drift apart. A screen's own `Icon_<key>` attribute is only the fallback.
+ImagesConfig.Rewards = {
+	Medals = url(114205366274240),
+	Medal = url(102772725933204),
+	Keys = url(5446478161),
+	CoinBoost = url(93201140241520),
+	XpBoost = url(90281836472257),
+	SkinTicket = url(95305952326098),
+	PickCard = url(114831269150086),
+	PickCardMini = url(114831269150086),
+	CoinGacha = url(73275169004944),
+	CardboardCrate = url(114388461611796),
+	WeaponCrate = url(114434700111153),
+	UniversalCrate = url(114434700111153),
+	RareCrate = url(83300638310956),
+	EpicCrate = url(110401460050127),
+	LegendaryCrate = url(114388461611796),
+	WheelSpin = url(84749144477143),
+	LuckyWheel = url(84749144477143),
+	PurplePack = url(110401460050127),
+	ExplosionCrate = url(75201988853855),
+	LevelUpCrate = url(95305952326098),
+	VictoryCrate = url(114434700111153),
+	MedalBag = url(114205366274240),
+} :: { [string]: string }
+
+-- Shop crate art by CrateConfig.Crates id.
+ImagesConfig.Crates = {
+	Weapon = url(114434700111153),
+	War = url(114388461611796),
+	FreeSkin = url(83300638310956),
+	Skin = url(110401460050127),
+	FreeExplosion = url(75201988853855),
+	Explosion = url(110401460050127),
+} :: { [string]: string }
+
+function ImagesConfig.Reward(key: string): string
+	return ImagesConfig.Rewards[key] or ""
+end
+
+function ImagesConfig.Crate(crateId: string): string
+	return ImagesConfig.Crates[crateId] or ""
+end
+
 function ImagesConfig.Backdrop(name: string): string
 	return ImagesConfig.Backdrops[name] or ""
 end

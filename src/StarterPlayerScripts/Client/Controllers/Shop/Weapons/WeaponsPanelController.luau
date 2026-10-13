@@ -371,9 +371,6 @@ function WeaponsPanelController:Start()
 	janitor:Add(Loader.WeaponLevelsController.Changed:Connect(render) :: any, "Disconnect")
 	-- Stars show on every card and beside the name, so a mastery change repaints the lot.
 	janitor:Add(Loader.MasteryController.Changed:Connect(render) :: any, "Disconnect")
-	janitor:Add(Loader.CollectionController.Changed:Connect(function()
-		WeaponsPanelDetails.PaintProgress(selectedEntry())
-	end) :: any, "Disconnect")
 	-- Deferred: opening a card marks it seen, which fires this from inside the selection.
 	janitor:Add(Loader.SeenController.Changed:Connect(function()
 		task.defer(function()

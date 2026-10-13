@@ -1,6 +1,9 @@
 --!strict
+local TweenService = game:GetService("TweenService")
+
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local Badge = require("../../Core/Ui/Badge")
@@ -12,9 +15,18 @@ local WeaponsPanelRange = require("./WeaponsPanelRange")
 local WeaponsPanelUpgrade = require("./WeaponsPanelUpgrade")
 
 local NAME_POP = 1.08
+-- The mastery stars swell smoothly while hovered, squash on press, and give one soft pop when a new weapon shows.
+local STAR_HOVER = 1.15
+local STAR_PRESS = 0.92
+local STAR_POP = 1.12
+local STAR_STAGGER = 0.03
+local STAR_EASE = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local STAR_POP_EASE = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local SHOWCASE_DISTANCE = 2.6
 local STAT_NAMES = { "stat_damage", "stat_radius", "stat_ammo" }
 local GAIN_COLOR = "#8CFF5A"
+
+local log = Log.new("WeaponsPanelController")
 
 type Entry = WeaponsPanelEntries.Entry
 
@@ -51,8 +63,9 @@ local WeaponsPanelDetails = {}
 local spinJanitor = Janitor.new()
 local hooks: Hooks? = nil
 local details: Details? = nil
-local masteryButton: GuiButton? = nil
-local collectionButton: GuiButton? = nil
+local masteryChip: GuiButton? = nil
+-- The weapon the stars last popped for.
+local hoppedFor: string? = nil
 local showcaseModel: string? = nil
 
 local function currentTab(): string
@@ -170,47 +183,95 @@ local function bindDetails(card: GuiObject): Details
 	}
 end
 
-local function bindProgressButtons(frame: Instance, janitor: Janitor.Janitor, context: Hooks)
-	local mastery = Kit.Child(frame, "mastery_button")
-	masteryButton = if mastery and mastery:IsA("GuiButton") then mastery else nil
-	if masteryButton then
-		janitor:Add(masteryButton.Activated:Connect(function()
-			local id = context.selectedWeapon()
-			if context.tab() == "Weapons" and id then
-				Loader.MasteryController:Open(id)
-			end
-		end), "Disconnect")
+local function starScales(row: Instance?): { UIScale }
+	local scales = {}
+	for index = 1, #MasteryConfig.Stars do
+		local star = Kit.GuiOf(row, `star_{index}`)
+		if star then
+			local scale = star:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+			scale.Parent = star
+			table.insert(scales, scale)
+		end
 	end
-	local collection = Kit.Child(frame, "collection_button")
-	collectionButton = if collection and collection:IsA("GuiButton") then collection else nil
-	if collectionButton then
-		janitor:Add(collectionButton.Activated:Connect(function()
-			Loader.CollectionController:Open()
-		end), "Disconnect")
+	return scales
+end
+
+local function sizeStars(scales: { UIScale }, size: number, stagger: number)
+	for index, scale in scales do
+		task.delay((index - 1) * stagger, function()
+			TweenService:Create(scale, STAR_EASE, { Scale = size }):Play()
+		end)
 	end
 end
 
-function WeaponsPanelDetails.Bind(frame: Instance, card: GuiObject, janitor: Janitor.Janitor, context: Hooks)
+local function popStars(scales: { UIScale })
+	for _, scale in scales do
+		scale.Scale = STAR_POP
+		TweenService:Create(scale, STAR_POP_EASE, { Scale = 1 }):Play()
+	end
+end
+
+-- The stars beside the weapon's name are its Mastery button, with a bar toward the next star.
+local function bindMasteryChip(card: Instance, janitor: Janitor.Janitor, context: Hooks)
+	local chip = Kit.Child(card, "mastery_chip")
+	masteryChip = if chip and chip:IsA("GuiButton") then chip else nil
+	if not masteryChip then
+		log:WarnOnce("mastery_chip", "%s has no `mastery_chip` button: Mastery can't be opened", card:GetFullName())
+		return
+	end
+	local scales = starScales(Kit.Child(masteryChip, "stars"))
+	local hovered = false
+	janitor:Add(masteryChip.MouseEnter:Connect(function()
+		hovered = true
+		sizeStars(scales, STAR_HOVER, STAR_STAGGER)
+	end), "Disconnect")
+	janitor:Add(masteryChip.MouseLeave:Connect(function()
+		hovered = false
+		sizeStars(scales, 1, 0)
+	end), "Disconnect")
+	janitor:Add(masteryChip.MouseButton1Down:Connect(function()
+		sizeStars(scales, STAR_PRESS, 0)
+	end), "Disconnect")
+	janitor:Add(masteryChip.MouseButton1Up:Connect(function()
+		sizeStars(scales, if hovered then STAR_HOVER else 1, 0)
+	end), "Disconnect")
+	janitor:Add(masteryChip.Activated:Connect(function()
+		local id = context.selectedWeapon()
+		if context.tab() == "Weapons" and id then
+			Loader.MasteryController:Open(id)
+		end
+	end), "Disconnect")
+end
+
+function WeaponsPanelDetails.Bind(_frame: Instance, card: GuiObject, janitor: Janitor.Janitor, context: Hooks)
 	hooks = context
-	bindProgressButtons(frame, janitor, context)
+	bindMasteryChip(card, janitor, context)
 	details = bindDetails(card)
 	janitor:Add(spinJanitor, "Destroy")
 end
 
 function WeaponsPanelDetails.PaintProgress(entry: Entry?)
-	local mastery = masteryButton
+	local chip = masteryChip
 	local weaponId = if entry and currentTab() == "Weapons" and entry.info.level then entry.id else nil
-	if mastery then
-		mastery.Visible = weaponId ~= nil
-		local stars = if weaponId then Loader.MasteryController:Stars(weaponId) else 0
-		Kit.SetText(Kit.TextOf(mastery, "button_text"), `MASTERY ★{stars}/{#MasteryConfig.Stars}`)
-		Badge.Set(Kit.GuiOf(mastery, "badge"), if weaponId then Loader.MasteryController:Claimable(weaponId) else 0)
+	if not chip then
+		return
 	end
-	local collection = collectionButton
-	if collection then
-		Kit.SetText(Kit.TextOf(collection, "button_text"), `COLLECTION LV {Loader.CollectionController:Level()}`)
-		Badge.Set(Kit.GuiOf(collection, "badge"), Loader.CollectionController:Claimable())
+	chip.Visible = weaponId ~= nil
+	if not weaponId then
+		return
 	end
+	if weaponId ~= hoppedFor then
+		hoppedFor = weaponId
+		popStars(starScales(Kit.Child(chip, "stars")))
+	end
+	local mastery = Loader.MasteryController
+	local fraction = mastery:NextFraction(weaponId)
+	local fill = Kit.Child(chip, "fill")
+	Kit.Fill(if fill then fill:FindFirstChildOfClass("UIGradient") else nil, fraction)
+	local maxed = mastery:Stars(weaponId) >= #MasteryConfig.Stars
+	Kit.SetText(Kit.TextOf(chip, "percent_text"), if maxed then "MAX" else `{math.floor(fraction * 100)}%`)
+	local claimable = mastery:Claimable(weaponId)
+	Badge.Set(Kit.GuiOf(chip, "badge"), claimable, if claimable > 0 then "!" else nil)
 end
 
 function WeaponsPanelDetails.Paint(entry: Entry?)
@@ -267,6 +328,7 @@ end
 
 function WeaponsPanelDetails.Reset()
 	spinJanitor:Cleanup()
+	hoppedFor = nil
 	showcaseModel = nil
 end
 

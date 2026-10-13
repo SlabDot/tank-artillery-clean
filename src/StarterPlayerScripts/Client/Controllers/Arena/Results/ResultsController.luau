@@ -13,6 +13,7 @@ local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsC
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
@@ -43,10 +44,10 @@ local WON_IMAGE = "WonImage"
 local LOST_IMAGE = "LostImage"
 local ENEMY_IMAGE = "EnemyImage"
 local REWARDS = {
-	{ key = "currency", tile = "reward_medals" },
+	{ key = "currency", tile = "reward_medals", boost = "medalBoost" },
 	{ key = "xp", tile = "reward_tank_xp" },
-	{ key = "accountXp", tile = "reward_player_xp" },
-}
+	{ key = "accountXp", tile = "reward_player_xp", boost = "xpBoost" },
+} :: { { key: string, tile: string, boost: string? } }
 local RESULT_SOUNDS: { [string]: string } = {
 	Won = "Match_Win",
 	Lost = "Match_Lose",
@@ -67,6 +68,12 @@ local ROW_STAGGER = 0.08
 local BUTTON_DELAY = 0.8
 local PULSE_SCALE = 1.05
 local PULSE_SECONDS = 0.7
+local CHOICE_STAGGER = 0.1
+local TIMER_SLIDE = UDim2.fromScale(-0.3, 0)
+-- The last seconds before the lobby: each one punches the timer and ticks.
+local URGENT_SECONDS = 5
+local URGENT_PUNCH = 1.15
+local URGENT_COLOR = Color3.fromRGB(255, 90, 80)
 -- A lost round has no splash of its own: the final blast and your tank's death play out while the world drains
 -- of colour, then the results card comes in over it.
 local DEFEAT_HOLD = 1.8
@@ -98,7 +105,7 @@ type Screen = {
 	bannerHome: UDim2,
 	panel: GuiObject?,
 	panelHome: UDim2,
-	rewards: { [string]: { tile: GuiObject, amount: TextLabel? } },
+	rewards: { [string]: { tile: GuiObject, amount: TextLabel?, boost: TextLabel? } },
 	standings: Instance?,
 	template: ImageLabel?,
 	footer: TextLabel?,
@@ -135,6 +142,7 @@ local stageRound = false
 -- Set once LOBBY or PLAY AGAIN is pressed: the doors close and this result screen is done.
 local leaving = false
 local choiceToken = 0
+local shownSecond = -1
 local pulse: Tween? = nil
 local defeatGrade: ColorCorrectionEffect? = nil
 
@@ -224,9 +232,21 @@ local function revealChoice(current: Screen)
 	end
 	actions.Visible = false
 	task.delay(RoundConfig.Phases.Ending, function()
-		if token == choiceToken and current.root.Visible then
-			actions.Visible = true
-			paintPlayAgain()
+		if token ~= choiceToken or not current.root.Visible then
+			return
+		end
+		actions.Visible = true
+		paintPlayAgain()
+		local timerBar = find(actions, "timer_bar")
+		if timerBar then
+			HudFx.SlideIn(timerBar, TIMER_SLIDE, 0)
+			HudFx.Pop(timerBar, 0.6, 0)
+		end
+		for index, button in { current.lobby, current.play } do
+			if button and button.Visible then
+				HudFx.Pop(button, 0, index * CHOICE_STAGGER)
+				task.delay(index * CHOICE_STAGGER, Sfx.Play, "UI_Pop")
+			end
 		end
 	end)
 end
@@ -267,6 +287,18 @@ local function paintTimer()
 	if current.timer then
 		current.timer.Text = if left > 0 then string.format(ResultsConfig.Timer.Text, left) else ResultsConfig.Timer.Done
 	end
+	local actions = current.actions
+	if left ~= shownSecond and left > 0 and left <= URGENT_SECONDS and actions and actions.Visible then
+		local timerBar = find(actions, "timer_bar")
+		if timerBar then
+			HudFx.Punch(timerBar, URGENT_PUNCH)
+		end
+		if current.timer then
+			HudFx.Flash(current.timer, URGENT_COLOR)
+		end
+		Sfx.Play("Timer_Tick")
+	end
+	shownSecond = left
 	local fill = current.timerFill
 	if fill then
 		local fraction = if timer and timer.duration > 0 then math.clamp(remaining / timer.duration, 0, 1) else 0
@@ -435,9 +467,22 @@ local function playEntrance(current: Screen)
 			HudFx.Pop(slot.tile, 0, REWARD_DELAY + (index - 1) * REWARD_STAGGER)
 		end
 	end
-	local actions = current.actions or current.play
-	if actions then
-		HudFx.Pop(actions, 0, BUTTON_DELAY)
+	if not current.actions and current.play then
+		HudFx.Pop(current.play, 0, BUTTON_DELAY)
+	end
+end
+
+-- "2X BOOST" under a reward a boost multiplied, popping in once its amount has counted up.
+local function paintBoost(tag: TextLabel, multiplier: any, firstShow: boolean, index: number)
+	local boosted = type(multiplier) == "number" and multiplier > 1
+	tag.Visible = boosted
+	if not boosted then
+		return
+	end
+	local rounded = math.floor(multiplier * 10 + 0.5) / 10
+	tag.Text = `{if rounded % 1 == 0 then string.format("%d", rounded) else tostring(rounded)}X BOOST`
+	if firstShow then
+		HudFx.Pop(tag, 0, REWARD_DELAY + POP_SECONDS + COUNT_SECONDS + (index - 1) * REWARD_STAGGER)
 	end
 end
 
@@ -471,6 +516,9 @@ local function show(data: { [string]: any }, withSound: boolean)
 			countUp(slot.amount, amount, REWARD_DELAY + POP_SECONDS + (index - 1) * REWARD_STAGGER)
 		elseif slot and slot.amount then
 			slot.amount.Text = `+{Format.Comma(amount)}`
+		end
+		if slot and slot.boost then
+			paintBoost(slot.boost, reward.boost and data[reward.boost], firstShow, index)
 		end
 	end
 	paintRows(data, firstShow)
@@ -714,7 +762,12 @@ local function bindScreen(gui: Instance)
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
 		if tile and tile:IsA("GuiObject") then
-			rewards[reward.key] = { tile = tile, amount = textAt(tile, "amount") }
+			local boost = textAt(tile, "boost_tag")
+			if boost then
+				boost.Visible = false
+				TextStyle.Apply(boost, "Green")
+			end
+			rewards[reward.key] = { tile = tile, amount = textAt(tile, "amount"), boost = boost }
 		end
 	end
 	if template then

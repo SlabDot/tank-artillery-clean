@@ -141,10 +141,10 @@ StageConfig.DailyPrizes = {
 	{ kind = "Item", id = "WheelSpin" },
 	{ kind = "Medals", amount = 30 },
 	{ kind = "Item", id = "PickCard" },
-	{ kind = "Item", id = "CardboardCrate" },
+	{ kind = "Item", id = "UniversalCrate" },
 	{ kind = "Medals", amount = 30 },
-	{ kind = "Item", id = "WeaponCrate" },
-	{ kind = "Item", id = "PurplePack" },
+	{ kind = "Item", id = "UniversalCrate" },
+	{ kind = "Item", id = "RareCrate" },
 } :: { Prize }
 StageConfig.DailyPrizeNoRandomMedals = 30
 StageConfig.DailySkipRobux = 15

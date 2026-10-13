@@ -45,6 +45,8 @@ local HURRY_TILT = 2
 local SWAP_SECONDS = 0.22
 local SWAP_TILT = 12
 local SHINE_SWEEP_SECONDS = 0.7
+local COMPACT_POSITION = "CompactPosition"
+local COMPACT_SIZE = "CompactSize"
 
 -- One thing the card can sell. `kind` and `id` say where the shop opens on a tap (no crate is bought blind: its
 -- odds show first); the Starter Pack prompts at once.
@@ -64,8 +66,12 @@ type Offer = {
 	pack: boolean?,
 }
 
+-- A part of the card with an authored narrow layout (CompactPosition / CompactSize attributes) for one-item offers.
+type Layout = { object: GuiObject, wide: { UDim2 }, compact: { UDim2 } }
+
 type Ui = {
 	card: ImageLabel,
+	layouts: { Layout },
 	pop: UIScale?,
 	icon: ImageLabel?,
 	bob: UIScale?,
@@ -148,7 +154,7 @@ local function crateOffers(): { Offer }
 			style = "TitleGold",
 			tag = "FEATURED",
 			info = `{#crate.drops} PRIZES`,
-			icon = attribute(`Icon_{id}`),
+			icon = if ImagesConfig.Crate(id) ~= "" then ImagesConfig.Crate(id) else attribute(`Icon_{id}`),
 			backdrop = attribute(`Backdrop_{id}`),
 			tint = Color3.new(1, 1, 1),
 			price = if robux and pack.product
@@ -261,9 +267,18 @@ local function setText(label: TextLabel?, value: string)
 	end
 end
 
+-- The Starter Pack needs the full width for its three tiles; a crate or item alone would leave the sides empty.
+local function applyLayout(view: Ui, compact: boolean)
+	for _, layout in view.layouts do
+		local chosen = if compact then layout.compact else layout.wide
+		layout.object.Position, layout.object.Size = chosen[1], chosen[2]
+	end
+end
+
 local function paint(offer: Offer)
 	local view = ui :: Ui
 	shown = offer
+	applyLayout(view, offer.pack ~= true)
 	view.card.Image = offer.backdrop
 	view.card.ImageColor3 = offer.tint
 	if view.icon then
@@ -460,6 +475,30 @@ local function fillContents(contents: Instance)
 	end
 end
 
+local function readLayouts(card: GuiObject): { Layout }
+	local layouts = {}
+	local objects: { Instance } = card:GetDescendants()
+	table.insert(objects, card)
+	for _, object in objects do
+		if not object:IsA("GuiObject") then
+			continue
+		end
+		local position, size = object:GetAttribute(COMPACT_POSITION), object:GetAttribute(COMPACT_SIZE)
+		if typeof(position) ~= "UDim2" and typeof(size) ~= "UDim2" then
+			continue
+		end
+		table.insert(layouts, {
+			object = object,
+			wide = { object.Position, object.Size },
+			compact = {
+				if typeof(position) == "UDim2" then position else object.Position,
+				if typeof(size) == "UDim2" then size else object.Size,
+			},
+		})
+	end
+	return layouts
+end
+
 local function bind(gui: Instance): boolean
 	local node: Instance? = gui
 	for _, name in CARD_PATH do
@@ -480,6 +519,7 @@ local function bind(gui: Instance): boolean
 	local was = child(card, "old_price")
 	ui = {
 		card = card,
+		layouts = readLayouts(card),
 		pop = card:FindFirstChildOfClass("UIScale"),
 		icon = if icon and icon:IsA("ImageLabel") then icon else nil,
 		bob = icon and icon:FindFirstChildOfClass("UIScale"),

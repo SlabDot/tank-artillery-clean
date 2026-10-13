@@ -1,5 +1,6 @@
 --!strict
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 
@@ -14,6 +15,8 @@ local function one(grant: RewardsConfig.Grant): string
 		return if amount == 1 then "1 KEY" else `{amount} KEYS`
 	elseif grant.kind == "CoinBoost" then
 		return `{RewardsConfig.CoinBoost.Multiplier}X MEDALS {math.floor(amount / 60)}M`
+	elseif grant.kind == "XpBoost" then
+		return `{RewardsConfig.XpBoost.Multiplier}X XP {math.floor(amount / 60)}M`
 	end
 	local item = if grant.id then CrateConfig.Items[grant.id] else nil
 	local name = string.upper(if item then item.name else tostring(grant.id))
@@ -31,6 +34,10 @@ end
 -- One grant's art, from the `Icon_<key>` attributes authored on `holder`.
 function GrantCard.IconOf(holder: Instance, grant: RewardsConfig.Grant?): string
 	local key = if not grant then "Default" elseif grant.kind == "Item" and grant.id then grant.id else grant.kind
+	local own = ImagesConfig.Reward(key)
+	if own ~= "" then
+		return own
+	end
 	local art = holder:GetAttribute(`Icon_{key}`) or holder:GetAttribute("Icon_Default")
 	return if type(art) == "string" then art else ""
 end
@@ -44,7 +51,7 @@ end
 function GrantCard.Short(grant: RewardsConfig.Grant): string
 	if grant.kind == "Medals" then
 		return Format.Short(grant.amount)
-	elseif grant.kind == "CoinBoost" then
+	elseif grant.kind == "CoinBoost" or grant.kind == "XpBoost" then
 		return `{math.floor(grant.amount / 60)}M`
 	end
 	return `x{grant.amount}`

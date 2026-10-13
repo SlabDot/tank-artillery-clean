@@ -56,15 +56,27 @@ local WAR_DROPS: { Drop } = {
 	{ kind = "Weapon", id = "Skybreaker", name = "Skybreaker", weight = 0.5, duplicateMedals = 800 },
 }
 
+type WeaponOdds = { [string]: { weight: number, duplicateXp: number } }
+
 -- A free weapon's chance per roll comes from its rarity; the shown odds are each weight over the total.
 -- A weapon the player already has levels it up instead.
-local FREE_WEAPON_ODDS: { [string]: { weight: number, duplicateXp: number } } = {
+local FREE_WEAPON_ODDS: WeaponOdds = {
 	Common = { weight = 15, duplicateXp = 250 },
 	Uncommon = { weight = 6, duplicateXp = 500 },
 	Rare = { weight = 0.5, duplicateXp = 1000 },
 	Epic = { weight = 0.25, duplicateXp = 1500 },
 	Legendary = { weight = 0.1, duplicateXp = 2500 },
 	Mythic = { weight = 0.03, duplicateXp = 4000 },
+}
+
+-- The Weapons Crate costs more than the Universal Crate's weapon share pays, so its rarer weapons turn up more.
+local WEAPON_CRATE_ODDS: WeaponOdds = {
+	Common = { weight = 13, duplicateXp = 250 },
+	Uncommon = { weight = 6.5, duplicateXp = 500 },
+	Rare = { weight = 0.8, duplicateXp = 1000 },
+	Epic = { weight = 0.4, duplicateXp = 1500 },
+	Legendary = { weight = 0.15, duplicateXp = 2500 },
+	Mythic = { weight = 0.05, duplicateXp = 4000 },
 }
 
 local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
@@ -100,17 +112,23 @@ local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
 	{ id = "SpookySurprise", name = "Spooky Surprise", rarity = "Mythic" },
 }
 
-local FREE_WEAPON_DROPS: { Drop } = {}
-for _, weapon in FREE_WEAPONS do
-	local odds = FREE_WEAPON_ODDS[weapon.rarity]
-	table.insert(FREE_WEAPON_DROPS, {
-		kind = "Weapon",
-		id = weapon.id,
-		name = weapon.name,
-		weight = odds.weight,
-		duplicateXp = odds.duplicateXp,
-	})
+local function weaponDrops(oddsByRarity: WeaponOdds): { Drop }
+	local drops: { Drop } = {}
+	for _, weapon in FREE_WEAPONS do
+		local odds = oddsByRarity[weapon.rarity]
+		table.insert(drops, {
+			kind = "Weapon",
+			id = weapon.id,
+			name = weapon.name,
+			weight = odds.weight,
+			duplicateXp = odds.duplicateXp,
+		})
+	end
+	return drops
 end
+
+local FREE_WEAPON_DROPS = weaponDrops(FREE_WEAPON_ODDS)
+local WEAPON_CRATE_DROPS = weaponDrops(WEAPON_CRATE_ODDS)
 
 local FREE_EXPLOSION_DROPS: { Drop } = {
 	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 10 },
@@ -157,6 +175,84 @@ local WEAPON_XP_DROPS: { Drop } = {
 	{ kind = "WeaponXp", id = "Xp2500", name = "2,500 Weapon XP", weight = 5, amount = 2500 },
 }
 
+-- A copy of `drops` whose weights add up to `share`. `flatten` below 1 evens the odds out, so the rare drops in the
+-- list turn up more often (weight ^ flatten before scaling).
+local function scaled(drops: { Drop }, share: number, flatten: number): { Drop }
+	local total = 0
+	for _, drop in drops do
+		total += drop.weight ^ flatten
+	end
+	local copies: { Drop } = {}
+	for _, drop in drops do
+		local copy = table.clone(drop)
+		copy.weight = drop.weight ^ flatten / total * share
+		table.insert(copies, copy)
+	end
+	return copies
+end
+
+local function comma(amount: number): string
+	local text = tostring(amount)
+	return if amount >= 1000 then `{text:sub(1, -4)},{text:sub(-3)}` else text
+end
+
+-- { amount, weight } rows. Every tier's weights add up to 100, so each weight reads as a percentage.
+type UniversalTier = {
+	medals: { { number } },
+	xp: { { number } },
+	items: { Skin: number, Explosion: number, Weapon: number },
+	flatten: number,
+}
+
+-- The rewards the game hands out most (level road, daily, playtime, mastery, collection): each can hold anything.
+-- Higher tiers pay more Medals and weapon XP, hold an item more often, and lean that item toward the rare ones.
+local UNIVERSAL_TIERS: { [string]: UniversalTier } = {
+	UniversalCrate = {
+		medals = { { 10, 26 }, { 20, 18 }, { 40, 8 }, { 100, 2 } },
+		xp = { { 250, 18 }, { 500, 10 }, { 1000, 4 } },
+		items = { Skin = 6, Explosion = 5, Weapon = 3 },
+		flatten = 1,
+	},
+	RareCrate = {
+		medals = { { 25, 22 }, { 50, 15 }, { 100, 7 }, { 250, 2 } },
+		xp = { { 500, 16 }, { 1000, 9 }, { 2500, 4 } },
+		items = { Skin = 10, Explosion = 9, Weapon = 6 },
+		flatten = 0.75,
+	},
+	EpicCrate = {
+		medals = { { 60, 18 }, { 120, 12 }, { 250, 6 }, { 600, 2 } },
+		xp = { { 1000, 14 }, { 2500, 8 }, { 5000, 3 } },
+		items = { Skin = 15, Explosion = 12, Weapon = 10 },
+		flatten = 0.5,
+	},
+	LegendaryCrate = {
+		medals = { { 150, 14 }, { 300, 10 }, { 600, 5 }, { 1500, 1 } },
+		xp = { { 2500, 12 }, { 5000, 6 }, { 10000, 2 } },
+		items = { Skin = 20, Explosion = 15, Weapon = 15 },
+		flatten = 0.3,
+	},
+}
+
+local function universalDrops(tier: UniversalTier): { Drop }
+	local drops: { Drop } = {}
+	for _, row in tier.medals do
+		local amount = row[1]
+		table.insert(drops, { kind = "Medals", id = `Medals{amount}`, name = `{comma(amount)} Medals`, weight = row[2], amount = amount })
+	end
+	for _, row in tier.xp do
+		local amount = row[1]
+		table.insert(drops, { kind = "WeaponXp", id = `Xp{amount}`, name = `{comma(amount)} Weapon XP`, weight = row[2], amount = amount })
+	end
+	for _, list in {
+		scaled(FREE_SKIN_DROPS, tier.items.Skin, tier.flatten),
+		scaled(FREE_EXPLOSION_DROPS, tier.items.Explosion, tier.flatten),
+		scaled(FREE_WEAPON_DROPS, tier.items.Weapon, tier.flatten),
+	} do
+		table.move(list, 1, #list, #drops + 1, drops)
+	end
+	return drops
+end
+
 -- Free reward items pay at the same scale as Pick Any Card and the Medal Ball (a few Medals), not crate prices.
 local CARDBOARD_DROPS: { Drop } = {
 	{ kind = "Medals", id = "Medals5", name = "5 Medals", weight = 35, amount = 5 },
@@ -187,15 +283,28 @@ local WHEEL_DROPS: { Drop } = {
 	{ kind = "Medals", id = "Medals125", name = "125 Medals", weight = 3, amount = 125 },
 }
 
--- Cosmetic crates (skins, blasts) cost more and turn up less; the Weapons Crate is cheap and common, since a weapon
--- the player already has still pays weapon XP.
+-- The playtime gift's wheel, in wheel order: almost always a few Medals, with a weapon now and then and a Legendary
+-- one in ten thousand to chase.
+local LUCKY_WHEEL_DROPS: { Drop } = {
+	{ kind = "Medals", id = "Medals5", name = "5 Medals", weight = 32, amount = 5 },
+	{ kind = "Weapon", id = "DragonSneeze", name = "Dragon Sneeze", weight = 3, duplicateXp = 500 },
+	{ kind = "Medals", id = "Medals8", name = "8 Medals", weight = 22, amount = 8 },
+	{ kind = "WeaponXp", id = "Xp250", name = "250 Weapon XP", weight = 10, amount = 250 },
+	{ kind = "Medals", id = "Medals6", name = "6 Medals", weight = 25, amount = 6 },
+	{ kind = "Weapon", id = "BubbleTrouble", name = "Bubble Trouble", weight = 1, duplicateXp = 1000 },
+	{ kind = "Medals", id = "Medals10", name = "10 Medals", weight = 7, amount = 10 },
+	{ kind = "Weapon", id = "UnicornDart", name = "Unicorn Dart", weight = 0.01, duplicateXp = 2500 },
+}
+
+-- Cosmetic crates (skins, blasts) cost more and turn up less; the Weapons Crate costs less, since a weapon the player
+-- already has still pays weapon XP.
 local COSMETIC_PACKS: { Pack } = {
 	{ count = 1, medals = 150 },
 	{ count = 10, medals = 1350 },
 }
 local WEAPON_PACKS: { Pack } = {
-	{ count = 1, medals = 30 },
-	{ count = 10, medals = 270 },
+	{ count = 1, medals = 60 },
+	{ count = 10, medals = 540 },
 }
 
 CrateConfig.Crates = {
@@ -217,7 +326,7 @@ CrateConfig.Crates = {
 		order = 1,
 		enabled = true,
 		packs = WEAPON_PACKS,
-		drops = FREE_WEAPON_DROPS,
+		drops = WEAPON_CRATE_DROPS,
 	},
 	FreeExplosion = {
 		id = "FreeExplosion",
@@ -291,6 +400,36 @@ CrateConfig.Items = {
 	LevelUpCrate = { name = "Level Up Crate", blurb = "A new tank skin!", order = 9, opener = "Drops", drops = LEVEL_UP_DROPS },
 	VictoryCrate = { name = "Victory Crate", blurb = "A new weapon!", order = 10, opener = "Drops", drops = VICTORY_DROPS },
 	MedalBag = { name = "Training Chest", blurb = "Your graduation prize!", order = 11, opener = "Drops", drops = MEDAL_BAG_DROPS },
+	LuckyWheel = { name = "Lucky Wheel", blurb = "Spin for a Legendary!", order = 12, opener = "Drops", drops = LUCKY_WHEEL_DROPS },
+	PickCardMini = { name = "Pick Any Card", blurb = "Pick 1 of 3 cards", order = 13, opener = "PickCard" },
+	UniversalCrate = {
+		name = "Universal Crate",
+		blurb = "Anything can be inside!",
+		order = 14,
+		opener = "Drops",
+		drops = universalDrops(UNIVERSAL_TIERS.UniversalCrate),
+	},
+	RareCrate = {
+		name = "Rare Crate",
+		blurb = "Anything inside, and more of it!",
+		order = 15,
+		opener = "Drops",
+		drops = universalDrops(UNIVERSAL_TIERS.RareCrate),
+	},
+	EpicCrate = {
+		name = "Epic Crate",
+		blurb = "Big rewards, rare items!",
+		order = 16,
+		opener = "Drops",
+		drops = universalDrops(UNIVERSAL_TIERS.EpicCrate),
+	},
+	LegendaryCrate = {
+		name = "Legendary Crate",
+		blurb = "Huge rewards, the rarest items!",
+		order = 17,
+		opener = "Drops",
+		drops = universalDrops(UNIVERSAL_TIERS.LegendaryCrate),
+	},
 } :: { [string]: Item }
 
 -- Shown once to a new player as five crate rolls. Rigged on purpose: everyone gets the same level-0
@@ -306,7 +445,12 @@ CrateConfig.Starter = {
 
 -- Each duplicate from one of these crates fills its meter by one; a full meter lets the player pick any item from
 -- that crate they do not have yet. Duplicates still pay their duplicateMedals. Shown with the odds before buying.
-CrateConfig.DupeMeter = { FreeSkin = 5, FreeExplosion = 5, Skin = 5, Explosion = 5 } :: { [string]: number }
+-- Empty turns the meter off everywhere; saved counts are kept for if it comes back.
+CrateConfig.DupeMeter = {} :: { [string]: number }
+
+-- A cosmetic duplicate sometimes pays a timed 2x XP boost (RewardsConfig.XpBoost) instead of its Medals, lasting
+-- SecondsPerMedal for each Medal it would have paid, kept between MinSeconds and MaxSeconds.
+CrateConfig.DuplicateXpBoost = { Chance = 0.35, SecondsPerMedal = 12, MinSeconds = 300, MaxSeconds = 1800 }
 
 -- A skin ticket rolls the Skin Crate odds over the paid skins the player does not own yet.
 CrateConfig.SkinTicketCrate = "Skin"

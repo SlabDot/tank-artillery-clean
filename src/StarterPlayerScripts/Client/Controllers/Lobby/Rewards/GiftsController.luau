@@ -34,7 +34,6 @@ local CLAIM_COLOR = Color3.fromRGB(29, 255, 93)
 local DISABLED_COLOR = Color3.fromRGB(90, 96, 112)
 local CLAIM_TEXT = "CLAIM"
 local CLAIMED_TEXT = "CLAIMED"
-local QUEUED_TEXT = "READY"
 local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
 local READY_MANY_TEXT = "%d GIFTS READY!"
@@ -48,7 +47,7 @@ local MEDAL_KEY = "Medal"
 local MEDALS_KEY = "Medals"
 local BOOST_KIND = "CoinBoost"
 
--- "Queued" is reached but waiting for the gifts before it: each is opened with its own press, in order.
+-- "Queued" is reached but waiting for the gifts before it; a press on any waiting gift opens the oldest one.
 type GiftState = "Claimed" | "Ready" | "Queued" | "Counting" | "Locked"
 
 type Gift = {
@@ -194,8 +193,8 @@ local function breathe(gift: Gift, on: boolean)
 end
 
 local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftState)
-	local claimed, locked, ready = state == "Claimed", state == "Locked", state == "Ready"
-	local queued = state == "Queued"
+	local claimed, locked = state == "Claimed", state == "Locked"
+	local ready = state == "Ready" or state == "Queued"
 	gift.root.Visible = true
 	local tint = giftTint(gift, state)
 	if gift.root:IsA("ImageLabel") then
@@ -209,6 +208,9 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	end
 	setText(gift.timer, gift.timerShadow, countdown(secondsLeft()), state == "Counting")
 	local icon = gift.icon
+	if icon then
+		UiMotion.Excite(icon, ready)
+	end
 	local key = artKey(reward)
 	local own = if key then ImagesConfig.Reward(key) else ""
 	local art = if own ~= "" then own elseif icon and key then icon:GetAttribute(key) else nil
@@ -229,7 +231,7 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 		end
 	end
 	if gift.glow then
-		gift.glow.Visible = ready or queued
+		gift.glow.Visible = ready
 	end
 	if gift.done then
 		gift.done.Visible = claimed
@@ -242,13 +244,13 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	end
 	local button = gift.button
 	if button then
-		button.Visible = ready or queued or claimed
+		button.Visible = ready or claimed
 		button.Interactable = ready
 		button.Selectable = ready
 		if button:IsA("ImageButton") then
 			button.ImageColor3 = if ready then CLAIM_COLOR else DISABLED_COLOR
 		end
-		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT elseif queued then QUEUED_TEXT else CLAIMED_TEXT, true)
+		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT else CLAIMED_TEXT, true)
 		breathe(gift, ready)
 	end
 end
@@ -347,6 +349,17 @@ local function fitCanvas(list: ScrollingFrame?)
 	fit()
 end
 
+-- Opens the next gift in line (the server only ever grants that one), its card flying its prize off.
+local function claimNext()
+	local gift = gifts[currentIndex()]
+	if not gift or not reached(currentIndex()) or os.clock() < claimLockedUntil then
+		return
+	end
+	claimLockedUntil = os.clock() + CLAIM_LOCK_SECONDS
+	RewardFly.Claimed(gift.root)
+	ClaimPlaytimeReward:Fire({})
+end
+
 local function bindGift(background: Instance, index: number): Gift?
 	local card = background:FindFirstChild(`gift_{index}`, true)
 	if not card or not card:IsA("GuiObject") then
@@ -378,14 +391,8 @@ local function bindGift(background: Instance, index: number): Gift?
 		breaths = {},
 	}
 	local function claim()
-		-- Only the next gift in line opens; the ones after it wait their turn.
-		if os.clock() < claimLockedUntil then
-			return
-		end
-		if index == currentIndex() and reached(index) then
-			claimLockedUntil = os.clock() + CLAIM_LOCK_SECONDS
-			RewardFly.Claimed(gift.root)
-			ClaimPlaytimeReward:Fire({})
+		if index >= currentIndex() and reached(index) then
+			claimNext()
 		end
 	end
 	for _, target in { button, hit } do

@@ -49,6 +49,8 @@ ArenaConfig.Size = {
 }
 
 export type LandParams = {
+	-- False keeps the map a plain height map: no caves, overhangs or islands, and blasts dig craters.
+	Enabled: boolean,
 	-- Studs between density samples; the rock's outline is interpolated between them.
 	Cell: number,
 	-- How far (studs) the ground is bent sideways, and over how many studs the bend changes: overhangs and arches.
@@ -95,6 +97,7 @@ export type MapStyle = {
 }
 
 ArenaConfig.Land = {
+	Enabled = false,
 	Cell = 2,
 	Warp = 14,
 	WarpScale = 90,

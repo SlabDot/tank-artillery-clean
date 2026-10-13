@@ -76,6 +76,9 @@ local shown: { [GuiObject]: { text: string, token: number } } = {}
 local lastBottomText = ""
 local lastBottomAt = 0
 local queue: { Queued } = {}
+-- Toasts with a button, held from the moment the player is in a match (results screen included) until they are back
+-- in the lobby: a button over the result screen is covered or lost to the trip home.
+local forLobby: { Queued } = {}
 local lastShownAt = 0
 local pumping = false
 -- While the player's own round is being played, everything else waits for it to end.
@@ -231,6 +234,22 @@ local function present(text: string, kind: string?, bottom: boolean?, action: st
 	holdThenDismiss(toast, toasts, if spec then ACTION_HOLD_SECONDS else nil)
 end
 
+local function hasButton(item: Queued): boolean
+	return item.action ~= nil or item.custom ~= nil
+end
+
+local function holdForLobby(item: Queued)
+	for _, waiting in forLobby do
+		if waiting.text == item.text then
+			return
+		end
+	end
+	table.insert(forLobby, item)
+	while #forLobby > MAX_QUEUED do
+		table.remove(forLobby, 1)
+	end
+end
+
 local function busy(): boolean
 	local guide = Loader.LobbyGuideController
 	return UiFocus.Holds(REVEAL_FOCUS) or (guide ~= nil and guide:IsShowing())
@@ -253,6 +272,10 @@ local function pump()
 				continue
 			end
 			local nextToast = table.remove(queue, 1) :: Queued
+			if inMatch and hasButton(nextToast) then
+				holdForLobby(nextToast)
+				continue
+			end
 			present(nextToast.text, nextToast.kind, nextToast.bottom, nextToast.action, nextToast.custom)
 		end
 		pumping = false
@@ -317,6 +340,12 @@ function NotificationController:Start()
 		end
 		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
 		holding = data.phase == "Active" and inMatch
+		if not inMatch and #forLobby > 0 then
+			for _, item in forLobby do
+				table.insert(queue, item)
+			end
+			table.clear(forLobby)
+		end
 		if not holding then
 			pump()
 		end

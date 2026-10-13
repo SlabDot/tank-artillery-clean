@@ -918,6 +918,11 @@ SceneryConfig.Quality = {
 }
 
 SceneryConfig.Scenery = {
+	-- Low graphics levels stop drawing a part once its bounding box is far from the camera (about 500 studs at
+	-- level 1, less with many parts on screen; tested in a playtest). Every mesh we build (ground, rock, backdrop
+	-- art) gets one invisible point this many studs toward the camera (Arena/Fx/AlwaysDrawn), so its box always
+	-- reaches the camera and it is never cut, however far out the view zooms. A mesh may span at most 2048 studs.
+	DrawReach = 2000,
 	AnimateRate = 20,
 	Overhang = 260,
 	Sky = {
@@ -1503,13 +1508,14 @@ SceneryConfig.Fx = {
 		StartTransparency = 0.35,
 	},
 	Camera = {
-		-- Roblox stops drawing far parts on low graphics levels (about 500 studs at level 1), so the match camera
-		-- uses a wide lens and sits close. Fov is the narrowest lens; a map whose widest view (MaxViewHeight studs
-		-- tall, more on a wider map) would put the camera past MaxEyeDistance gets a wider one. The backdrop's
-		-- depths are authored for an ArtFov lens and pulled in to match, so the picture stays the same.
-		Fov = 60,
+		-- The match camera's lens. Fov is the narrowest; a map whose widest view (MaxViewHeight studs tall, more on
+		-- a wider map) would put the camera past MaxEyeDistance gets a wider one. The backdrop's depths are authored
+		-- for an ArtFov lens and pulled in to match a wider one. A wide lens (tried at 60, camera within 480) kept
+		-- everything inside low graphics levels' draw distance, but the playfield's few-stud layer offsets and the
+		-- ground's thickness then showed in perspective as seams and side walls, so it stays at the art lens.
+		Fov = 20,
 		ArtFov = 20,
-		MaxEyeDistance = 480,
+		MaxEyeDistance = 2000,
 		MaxViewHeight = 400,
 		ShakePerRadius = 0.5,
 		ShakeSeconds = 0.6,

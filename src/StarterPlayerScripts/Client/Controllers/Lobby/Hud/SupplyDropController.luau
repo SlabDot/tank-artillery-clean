@@ -228,9 +228,13 @@ local function paintPips(bound: Card, earned: number, animate: boolean)
 	end
 end
 
--- CLAIM pops in and keeps breathing while it shows; the card itself bounces when a prize first becomes ready.
+-- The whole front card is the CLAIM button: its CLAIM! text swells and its prize wiggles while it can be claimed, and
+-- the card bounces when a prize first becomes ready.
 local function paintReady(bound: Card, ready: boolean, locked: boolean, animate: boolean)
 	local claimable = ready and not locked
+	if bound.hero.icon then
+		UiMotion.Excite(bound.hero.icon, claimable)
+	end
 	-- Skipping the lock costs Robux for a random prize, which the server refuses where paid random items are not allowed.
 	show(bound.skip, ready and locked and Players.LocalPlayer:GetAttribute("PaidRandomAllowed") == true)
 	if bound.open then
@@ -242,7 +246,8 @@ local function paintReady(bound: Card, ready: boolean, locked: boolean, animate:
 				UiMotion.Pop(bound.hero.root, READY_POP)
 				Sfx.Play("UI_Pop")
 			end
-			breathing = UiMotion.Breathe(open)
+			local label = open:FindFirstChild("button_text")
+			breathing = UiMotion.Breathe(if label and label:IsA("GuiObject") then label else open)
 		elseif not claimable and open.Visible then
 			open.Visible = false
 			if breathing then

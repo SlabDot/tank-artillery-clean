@@ -7,6 +7,7 @@ local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FxMover = require("./FxMover")
 local FxQuality = require("./FxQuality")
 local FxSound = require("./FxSound")
+local AlwaysDrawn = require("./AlwaysDrawn")
 local SceneryContext = require("./SceneryContext")
 local SceneryParts = require("./SceneryParts")
 
@@ -134,6 +135,11 @@ local function spawn(template: Model, folder: Folder, x: number, random: Random)
 	local position, frame = frameOf(x, z, halfLength, look)
 	model:PivotTo(frame)
 	model.Parent = folder
+	for _, piece in pieces do
+		if piece.part:IsA("MeshPart") and piece.part.Transparency < 1 then
+			AlwaysDrawn.Adopt(piece.part)
+		end
+	end
 	table.insert(animals, {
 		kind = template.Name,
 		model = model,

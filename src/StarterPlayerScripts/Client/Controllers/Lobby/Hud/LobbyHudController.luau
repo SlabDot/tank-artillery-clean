@@ -48,7 +48,9 @@ local SHOP_GUI = "LobbyShop"
 local SHOP_DAILY_TAB = "tab_daily"
 local BADGE_CHECK_SECONDS = 1
 local BADGE_QUIET_SECONDS = 10
-local PLAY_HOVER = 1.1
+local WIGGLE_BUTTONS: { [string]: boolean } = { rewards_button = true, tasks_button = true }
+local PLAY_HOVER = 1.03
+local MAX_TEXT_SIZE = 100
 local PLAY_PRESS = 0.92
 local PLAY_FEEDBACK_SECONDS = 0.12
 -- The bottom row's buttons are wide and sit close to PLAY, so a full-size hover pushes into it.
@@ -157,6 +159,22 @@ local function bindPlay(button: GuiButton)
 		pressed = false
 		settle()
 	end), "Disconnect")
+	-- Scaled text stops at 100 px and re-fits after a UIScale, so PLAY's text takes a fixed size from the button's
+	-- resting height, which HudMenuMotion's rest scale then enlarges past its box.
+	local text = button:FindFirstChild("play_text")
+	local holder = button.Parent
+	if text and text:IsA("TextLabel") and holder and holder:IsA("GuiObject") then
+		local share = text.Size.Y.Scale
+		local function fitText()
+			local height = button.AbsoluteSize.Y / math.max(scale.Scale, 0.01)
+			if height > 0 then
+				text.TextScaled = false
+				text.TextSize = math.clamp(math.floor(height * share), 1, MAX_TEXT_SIZE)
+			end
+		end
+		janitor:Add(holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitText), "Disconnect")
+		task.defer(fitText)
+	end
 end
 
 -- Buttons are found by name anywhere under the HUD, so the designer can move them between containers.
@@ -439,12 +457,24 @@ end
 -- Shows on a button's authored `badge` how many things wait behind it (Core/Badge), and says so in a toast the moment
 -- something new is ready while the player is in the lobby (never for what was already waiting on join).
 local function bindBadges(hud: Instance)
-	local checks: { { badge: GuiObject, count: () -> number, toast: string?, toastCount: (() -> number)?, was: number? } } =
+	local checks: {
+		{
+			badge: GuiObject,
+			count: () -> number,
+			toast: string?,
+			toastCount: (() -> number)?,
+			was: number?,
+			wiggle: GuiObject?,
+		}
+	} =
 		{}
 	local function add(buttonName: string, toast: string?, count: () -> number, toastCount: (() -> number)?)
-		local badge = findBadge(hud:FindFirstChild(buttonName, true))
+		local button = hud:FindFirstChild(buttonName, true)
+		local badge = findBadge(button)
 		if badge then
-			table.insert(checks, { badge = badge, count = count, toast = toast, toastCount = toastCount })
+			-- Buttons with something to claim behind them wiggle now and then until it is claimed.
+			local wiggle = if WIGGLE_BUTTONS[buttonName] and button and button:IsA("GuiObject") then button else nil
+			table.insert(checks, { badge = badge, count = count, toast = toast, toastCount = toastCount, wiggle = wiggle })
 		else
 			log:WarnOnce(buttonName, "LobbyHud has no %s with a `badge` inside: its count never shows", buttonName)
 		end
@@ -504,6 +534,9 @@ local function bindBadges(hud: Instance)
 			local inLobby = Players.LocalPlayer:GetAttribute("InMatch") ~= true
 			for _, check in checks do
 				local count = check.count()
+				if check.wiggle then
+					UiMotion.Wiggle(check.wiggle, count > 0 and inLobby)
+				end
 				if Badge.Set(check.badge, count) and inLobby and os.clock() >= quietUntil then
 					Sfx.Play("UI_Pop")
 				end

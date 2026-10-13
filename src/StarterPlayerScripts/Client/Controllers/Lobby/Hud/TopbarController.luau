@@ -42,6 +42,33 @@ local function button(label: string, image: string, order: number, iconOnly: boo
 	return icon
 end
 
+local function paintNotice(notice: Instance)
+	if not notice:IsA("GuiObject") then
+		return
+	end
+	if not notice:FindFirstChild("NoticeGradient") then
+		local gradient = Instance.new("UIGradient")
+		gradient.Name = "NoticeGradient"
+		gradient.Rotation = 90
+		gradient.Color = ColorSequence.new(NOTICE_TOP, NOTICE_BOTTOM)
+		gradient.Parent = notice
+	end
+	local edge = notice:FindFirstChildOfClass("UIStroke")
+	if edge then
+		edge.Color = NOTICE_INK
+		edge.Thickness = 2
+	end
+	local label = notice:FindFirstChild("NoticeLabel")
+	if label and label:IsA("TextLabel") and not label:FindFirstChild("NoticeInk") then
+		local ink = Instance.new("UIStroke")
+		ink.Name = "NoticeInk"
+		ink.Color = NOTICE_INK
+		ink.Thickness = 1.5
+		ink.Parent = label
+	end
+end
+
+-- TopbarPlus builds the notice only when it first shows, so it is painted as it appears.
 local function styleNotice(icon: any)
 	local theme: { { any } } = {
 		{ "Notice", "BackgroundColor3", Color3.new(1, 1, 1) },
@@ -50,26 +77,21 @@ local function styleNotice(icon: any)
 		{ "NoticeLabel", "FontFace", NOTICE_FONT },
 	}
 	icon:modifyTheme(theme)
-	local notice = icon.widget and icon.widget:FindFirstChild("Notice", true)
-	if not notice then
+	local widget = icon.widget
+	if not widget then
 		return
 	end
-	local gradient = Instance.new("UIGradient")
-	gradient.Rotation = 90
-	gradient.Color = ColorSequence.new(NOTICE_TOP, NOTICE_BOTTOM)
-	gradient.Parent = notice
-	local edge = notice:FindFirstChildOfClass("UIStroke")
-	if edge then
-		edge.Color = NOTICE_INK
-		edge.Thickness = 2
+	local existing = widget:FindFirstChild("Notice", true)
+	if existing then
+		paintNotice(existing)
 	end
-	local label = notice:FindFirstChild("NoticeLabel")
-	if label then
-		local ink = Instance.new("UIStroke")
-		ink.Color = NOTICE_INK
-		ink.Thickness = 1.5
-		ink.Parent = label
-	end
+	widget.DescendantAdded:Connect(function(item: Instance)
+		if item.Name == "Notice" then
+			task.defer(paintNotice, item)
+		elseif item.Name == "NoticeLabel" and item.Parent then
+			task.defer(paintNotice, item.Parent)
+		end
+	end)
 end
 
 local function watchDaily(icon: any)

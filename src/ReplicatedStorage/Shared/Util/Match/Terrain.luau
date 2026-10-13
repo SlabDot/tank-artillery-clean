@@ -385,7 +385,10 @@ function Terrain.Generate(seed: number, tankCount: number, styleId: string?): He
 	TerrainSculpt.Smooth(heights, style.smoothing or ArenaConfig.SurfaceSmoothing)
 	TerrainSculpt.Despike(heights, ArenaConfig.NeedleStep)
 	TerrainSculpt.Clamp(heights, ArenaConfig.TerrainFloor, ArenaConfig.TerrainCeiling)
-	Terrain.Attach(heights, TerrainLand.Build(heights, rng, landParams(style), layout.pads))
+	local land = landParams(style)
+	if land.Enabled then
+		Terrain.Attach(heights, TerrainLand.Build(heights, rng, land, layout.pads))
+	end
 	return heights
 end
 

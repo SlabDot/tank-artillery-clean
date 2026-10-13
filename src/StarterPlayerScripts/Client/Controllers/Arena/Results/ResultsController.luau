@@ -911,10 +911,18 @@ function ResultsController:Start()
 		bindSplash(key, spec)
 	end
 
+	-- The last kill ends the round at once; its K.O. plays out before the doors close on it.
 	janitor:Add(RoundResult.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" and not showSplash(resultKey(data), data) then
-			show(data, true)
+		if type(data) ~= "table" then
+			return
 		end
+		local quips = Loader.QuipController
+		local wait = if quips then quips:SplashLeft() else 0
+		task.delay(wait, function()
+			if not showSplash(resultKey(data), data) then
+				show(data, true)
+			end
+		end)
 	end), "Disconnect")
 
 	janitor:Add(MatchStats.OnClientEvent:Connect(readStats), "Disconnect")

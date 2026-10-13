@@ -6,6 +6,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local AlwaysDrawn = require("../Fx/AlwaysDrawn")
 local ArenaContext = require("./ArenaContext")
 
 local MESH = SceneryConfig.Scenery.Ground.Mesh
@@ -244,6 +245,12 @@ local function place(lowX: number, highX: number)
 	end
 end
 
+-- Where every ground mesh's origin sits. An editable mesh keeps its own origin (it is not centred on its bounds),
+-- and AlwaysDrawn stretches the bounds out to the camera, so the parts are placed from the pinned layers.
+local function placeOf(): Vector3
+	return ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + DEPTH.tuft / 2)
+end
+
 -- Pins a mesh's bounds, and so its part's size and place, however the ground changes; every mesh pins the same
 -- box so their parts line up.
 local function pin(m: EditableMesh, spec: SceneryConfig.VectorGround)
@@ -251,6 +258,7 @@ local function pin(m: EditableMesh, spec: SceneryConfig.VectorGround)
 	local low = m:AddVertex(toLocal(Vector2.new(-BOUNDS_PAD, spec.Bottom), 0))
 	local high = m:AddVertex(toLocal(Vector2.new(width + BOUNDS_PAD, BOUNDS_TOP), DEPTH.tuft))
 	m:AddTriangle(low, high, high)
+	AlwaysDrawn.Reach(m, CFrame.new(placeOf()))
 end
 
 local function build(spec: SceneryConfig.VectorGround)
@@ -349,6 +357,25 @@ local function build(spec: SceneryConfig.VectorGround)
 	place(-math.huge, math.huge)
 end
 
+local function swap(old: EditableMesh, new: EditableMesh)
+	for name, m in meshes do
+		if m == old then
+			meshes[name] = new
+		end
+	end
+	if crustMesh == old then
+		crustMesh = new
+	end
+	for _, list in { rims, scallops } do
+		for _, fan in list do
+			if fan.mesh == old then
+				fan.mesh = new
+			end
+		end
+	end
+	old:Destroy()
+end
+
 function GroundMesh.Wanted(theme: SceneryConfig.Theme): boolean
 	return MESH.Enabled and theme.vector ~= nil and SceneryConfig.VectorGrounds[theme.vector] ~= nil
 end
@@ -386,8 +413,19 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 	local folder = Instance.new("Folder")
 	folder.Name = "GroundMesh"
 	folder.Parent = container
-	for name, m in meshes do
+	for name, growable in meshes do
 		task.spawn(function()
+			local m = growable
+			local frozen = AlwaysDrawn.Freeze(growable)
+			if frozen and meshes[name] == growable then
+				swap(growable, frozen)
+				m = frozen
+				-- A blast may have moved the growable mesh while it was being copied.
+				place(-math.huge, math.huge)
+			elseif frozen then
+				frozen:Destroy()
+				return
+			end
 			local made, part = pcall(function()
 				return AssetService:CreateMeshPartAsync(Content.fromObject(m))
 			end)
@@ -410,7 +448,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 			if name == "Dirt" and spec.Texture then
 				part.TextureContent = Content.fromUri(ImagesConfig.Backdrop(spec.Texture.Image))
 			end
-			part.Position = ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + part.Size.Z / 2)
+			part.Position = placeOf()
 			part.Parent = folder
 			shown += 1
 			log:Info("ground mesh part %s shown (size %s)", name, tostring(part.Size))

@@ -109,6 +109,8 @@ type Splash = {
 }
 local splash: Splash? = nil
 local splashToken = 0
+-- When the K.O. now playing has had its moment (it is fading by then), so the match's end can wait for it.
+local splashDoneAt = 0
 
 local tanks: { [number]: TankInfo } = {}
 local stats: { [number]: Stats } = {}
@@ -339,6 +341,7 @@ end
 
 local function hideSplash()
 	splashToken += 1
+	splashDoneAt = 0
 	local current = splash
 	if current then
 		current.root.Visible = false
@@ -460,6 +463,7 @@ local function announce(kind: string, a: string, b: string)
 	end
 	splashToken += 1
 	local token = splashToken
+	splashDoneAt = os.clock() + SPLASH_DELAY + SPLASH_IN_SECONDS + FEED.HoldSeconds
 	local killer = `<font color="{KILLER_COLOR}">{richEscape(a)}</font>`
 	local victim = `<font color="{VICTIM_COLOR}">{richEscape(b)}</font>`
 	local text = fill(richEscape(line), killer, victim)
@@ -685,6 +689,11 @@ local function bindFeed(gui: Instance)
 	ko.Visible = false
 	splash = current
 	root.Visible = true
+end
+
+-- Seconds until the K.O. on screen (or about to slam in) has played, 0 when there is none.
+function QuipController:SplashLeft(): number
+	return math.max(0, splashDoneAt - os.clock())
 end
 
 function QuipController:GetAwards(): { AwardView }

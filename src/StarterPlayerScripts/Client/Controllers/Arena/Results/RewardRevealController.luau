@@ -121,21 +121,24 @@ local BULB_CHASE_SPEED = 6
 local BULB_OFF = Color3.fromRGB(90, 70, 40)
 local BULB_ON = Color3.fromRGB(255, 240, 190)
 
-local PICK_FAN = { -7, 0, 7 }
-local PICK_LIFT = 0.07
-local PICK_SHAKE_SECONDS = 0.45
-local PICK_DEAL_STEP = 0.12
-local PICK_SWAPS = 2
-local PICK_SWAP_SECONDS = 0.42
-local PICK_SWAP_GAP = 0.08
-local PICK_SWAP_ARC = 0.12
-local PICK_SWAP_GROW = 0.12
-local PICK_Z = 12
-local PICK_EXIT_SECONDS = 0.3
-local FLIP_SECONDS = 0.13
-local OTHERS_FLIP_DELAY = 0.7
-local OTHERS_FLIP_STEP = 0.2
-local OTHERS_DIM = Color3.fromRGB(95, 95, 110)
+-- Pick-a-card timings and layout, in one table: this file is near Luau's 200-local limit.
+local PICK_CARD = {
+	Fan = { -7, 0, 7 },
+	Lift = 0.07,
+	ShakeSeconds = 0.45,
+	DealStep = 0.12,
+	Swaps = 2,
+	SwapSeconds = 0.42,
+	SwapGap = 0.08,
+	SwapArc = 0.12,
+	SwapGrow = 0.12,
+	Z = 12,
+	ExitSeconds = 0.3,
+	FlipSeconds = 0.13,
+	OthersFlipDelay = 0.7,
+	OthersFlipStep = 0.2,
+	OthersDim = Color3.fromRGB(95, 95, 110),
+}
 
 -- Starter rolls: each row is a strip of weapon tiles that slides under the needle and stops on its weapon.
 -- One table, not locals: this module is near Luau's 200-local limit.
@@ -1141,9 +1144,9 @@ claim = function()
 			textAlpha(button, 1, TEXT_FADE_SECONDS)
 			local size = sizes[button]
 			after(step * 0.06, function()
-				tween(button, PICK_EXIT_SECONDS, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+				tween(button, PICK_CARD.ExitSeconds, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 				if button:IsA("ImageButton") then
-					tween(button, PICK_EXIT_SECONDS, { ImageTransparency = 1 })
+					tween(button, PICK_CARD.ExitSeconds, { ImageTransparency = 1 })
 				end
 			end)
 			step += 1
@@ -2011,8 +2014,8 @@ local function resetPicks()
 		end
 		button.Size = sizes[button]
 		button.Position = homes[button]
-		button.Rotation = PICK_FAN[index] or 0
-		button.ZIndex = PICK_Z
+		button.Rotation = PICK_CARD.Fan[index] or 0
+		button.ZIndex = PICK_CARD.Z
 		button.Active = true
 		if button:IsA("ImageButton") then
 			button.ImageTransparency = 0
@@ -2028,15 +2031,15 @@ local choosing = false
 -- Carries a card from one slot to another along an arc: over the others (lifted, bigger, on top) or under them.
 local function hopPick(card: GuiButton, from: number, to: number, over: boolean)
 	local start, finish = homes[pickButtons[from]], homes[pickButtons[to]]
-	local turnFrom, turnTo = PICK_FAN[from] or 0, PICK_FAN[to] or 0
-	local lift = if over then PICK_SWAP_ARC else -PICK_SWAP_ARC * 0.5
-	local grow = if over then PICK_SWAP_GROW else -PICK_SWAP_GROW * 0.5
+	local turnFrom, turnTo = PICK_CARD.Fan[from] or 0, PICK_CARD.Fan[to] or 0
+	local lift = if over then PICK_CARD.SwapArc else -PICK_CARD.SwapArc * 0.5
+	local grow = if over then PICK_CARD.SwapGrow else -PICK_CARD.SwapGrow * 0.5
 	local scale = scaleOf(card)
-	card.ZIndex = if over then PICK_Z + 1 else PICK_Z
+	card.ZIndex = if over then PICK_CARD.Z + 1 else PICK_CARD.Z
 	local began = os.clock()
 	local moving: RBXScriptConnection
 	moving = RunService.RenderStepped:Connect(function()
-		local alpha = math.min(1, (os.clock() - began) / PICK_SWAP_SECONDS)
+		local alpha = math.min(1, (os.clock() - began) / PICK_CARD.SwapSeconds)
 		local t = TweenService:GetValue(alpha, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 		local arc = math.sin(math.pi * t)
 		card.Position = start:Lerp(finish, t) - UDim2.fromScale(0, arc * lift)
@@ -2063,20 +2066,20 @@ local function shufflePicks(done: () -> ())
 		hopPick(pickButtons[a], a, b, true)
 		hopPick(pickButtons[b], b, a, false)
 		play("Shell_Whoosh", 1.1 + math.random() * 0.3, 0.45)
-		after(PICK_SWAP_SECONDS, function()
+		after(PICK_CARD.SwapSeconds, function()
 			for index, card in pickButtons do
 				card.Position = homes[card]
-				card.Rotation = PICK_FAN[index] or 0
-				card.ZIndex = PICK_Z
+				card.Rotation = PICK_CARD.Fan[index] or 0
+				card.ZIndex = PICK_CARD.Z
 				scaleOf(card).Scale = 1
 			end
 			play("Card_Flip", 1.2, 0.5)
-			after(PICK_SWAP_GAP, function()
+			after(PICK_CARD.SwapGap, function()
 				swap(left - 1)
 			end)
 		end)
 	end
-	swap(PICK_SWAPS)
+	swap(PICK_CARD.Swaps)
 end
 
 local function choosePick(index: number)
@@ -2094,18 +2097,18 @@ local function choosePick(index: number)
 		card.Active = false
 		if other ~= index then
 			tween(scaleOf(card), 0.25, { Scale = 0.9 })
-			tween(card, 0.25, { Position = homes[card], Rotation = PICK_FAN[other] or 0 })
+			tween(card, 0.25, { Position = homes[card], Rotation = PICK_CARD.Fan[other] or 0 })
 		end
 	end
-	tween(button, 0.3, { Position = homes[button] - UDim2.fromScale(0, PICK_LIFT), Rotation = 0 }, Enum.EasingStyle.Back)
+	tween(button, 0.3, { Position = homes[button] - UDim2.fromScale(0, PICK_CARD.Lift), Rotation = 0 }, Enum.EasingStyle.Back)
 	-- An anticipation squash and pop while the server rolls, instead of a jitter.
 	local scale = scaleOf(button)
-	tween(scale, PICK_SHAKE_SECONDS * 0.4, { Scale = HOVER_SCALE * 0.94 }, Enum.EasingStyle.Quad)
-	after(PICK_SHAKE_SECONDS * 0.4, function()
-		tween(scale, PICK_SHAKE_SECONDS * 0.6, { Scale = HOVER_SCALE * 1.06 }, Enum.EasingStyle.Back)
+	tween(scale, PICK_CARD.ShakeSeconds * 0.4, { Scale = HOVER_SCALE * 0.94 }, Enum.EasingStyle.Quad)
+	after(PICK_CARD.ShakeSeconds * 0.4, function()
+		tween(scale, PICK_CARD.ShakeSeconds * 0.6, { Scale = HOVER_SCALE * 1.06 }, Enum.EasingStyle.Back)
 	end)
 	play("UI_Pop", 1.2)
-	pickReadyAt = os.clock() + PICK_SHAKE_SECONDS
+	pickReadyAt = os.clock() + PICK_CARD.ShakeSeconds
 	OpenCrate:Fire({ crateId = PICK.current, count = 1 })
 end
 
@@ -2125,8 +2128,8 @@ function RewardRevealController:PickCard(itemId: string?)
 		local home = homes[button]
 		button.Position = home + UDim2.fromScale(0, 1)
 		button.Rotation = math.random(-30, 30)
-		after((index - 1) * PICK_DEAL_STEP, function()
-			tween(button, 0.5, { Position = home, Rotation = PICK_FAN[index] or 0 }, Enum.EasingStyle.Back)
+		after((index - 1) * PICK_CARD.DealStep, function()
+			tween(button, 0.5, { Position = home, Rotation = PICK_CARD.Fan[index] or 0 }, Enum.EasingStyle.Back)
 			play("Shell_Whoosh", 1 + index * 0.1, 0.4)
 		end)
 		flow:Add(button.Activated:Connect(function()
@@ -2144,7 +2147,7 @@ function RewardRevealController:PickCard(itemId: string?)
 			end
 		end), "Disconnect")
 	end
-	after(#pickButtons * PICK_DEAL_STEP + 0.4, function()
+	after(#pickButtons * PICK_CARD.DealStep + 0.4, function()
 		shufflePicks(function()
 			if pickedIndex then
 				return
@@ -2160,10 +2163,10 @@ end
 
 local function flipCard(button: GuiButton, amount: number, color: Color3?, onShown: (() -> ())?)
 	local size = sizes[button]
-	textAlpha(button, 1, FLIP_SECONDS * 0.6)
-	tween(button, FLIP_SECONDS, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	textAlpha(button, 1, PICK_CARD.FlipSeconds * 0.6)
+	tween(button, PICK_CARD.FlipSeconds, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	play("Shell_Whoosh", 1.5, 0.3)
-	after(FLIP_SECONDS, function()
+	after(PICK_CARD.FlipSeconds, function()
 		local back = find(button, "back_text")
 		local front = find(button, "front")
 		if back and back:IsA("GuiObject") then
@@ -2183,8 +2186,8 @@ local function flipCard(button: GuiButton, amount: number, color: Color3?, onSho
 		if color and button:IsA("ImageButton") then
 			button.ImageColor3 = color
 		end
-		tween(button, FLIP_SECONDS * 1.6, { Size = size }, Enum.EasingStyle.Back)
-		textAlpha(button, 0, FLIP_SECONDS * 2)
+		tween(button, PICK_CARD.FlipSeconds * 1.6, { Size = size }, Enum.EasingStyle.Back)
+		textAlpha(button, 0, PICK_CARD.FlipSeconds * 2)
 		if onShown then
 			onShown()
 		end
@@ -2224,22 +2227,22 @@ local function revealPick(data: { [string]: any })
 				confettiRain(style.confetti)
 			end
 		end)
-		after(OTHERS_FLIP_DELAY, function()
+		after(PICK_CARD.OthersFlipDelay, function()
 			local otherIndex = 1
 			local step = 0
 			for index, card in pickButtons do
 				if index ~= picked then
 					local value = tonumber(others[otherIndex]) or 0
 					otherIndex += 1
-					after(step * OTHERS_FLIP_STEP, function()
-						flipCard(card, value, OTHERS_DIM, function()
+					after(step * PICK_CARD.OthersFlipStep, function()
+						flipCard(card, value, PICK_CARD.OthersDim, function()
 							play("UI_Pop", 0.8, 0.3)
 						end)
 					end)
 					step += 1
 				end
 			end
-			after(step * OTHERS_FLIP_STEP + FLIP_SECONDS * 2, function()
+			after(step * PICK_CARD.OthersFlipStep + PICK_CARD.FlipSeconds * 2, function()
 				if best and #others > 0 then
 					showSubtitle("BEST PICK!", 4)
 					play("Reveal_Chime", 1.2)

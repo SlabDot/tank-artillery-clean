@@ -33,6 +33,8 @@ local TICK_SECONDS = 0.25
 local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
 local REMATCH_ROUND = 2
 local ARMOR_REFRESHED_TEXT = "ARMOR REFRESHED!"
+-- /ko's blast: small enough to spare a neighbour, so only the knocked-out tank is hit.
+local KNOCK_OUT_RADIUS = 6
 
 type ShotInfo = { userId: number, weaponId: string, damageMul: number, blasts: number }
 -- ArenaService.Tank; a bot's tank has no player.
@@ -747,6 +749,31 @@ local function stopTurns(matchId: number)
 	finalTaken[matchId] = turns.turnsTaken
 	Loader.ArenaService:SetFreeMove(matchId, false)
 	Loader.ArenaService:SetActive(matchId, nil)
+end
+
+-- Admin test (/ko): a small direct hit that destroys `victim`, resolved like a real blast from `shooter`, so every
+-- client plays the kill (the wreck's boom, the K.O. splash) and the round ends the usual way.
+function TurnService:KnockOut(shooter: Tank, victim: Tank): boolean
+	local turns = turnsOf[shooter.matchId]
+	if not turns or turns.resolving or not victim.alive or victim.matchId ~= shooter.matchId then
+		return false
+	end
+	local lethal = victim.health + victim.armor + victim.maxHealth
+	local blast: BlastOps.Blast = {
+		x = victim.x,
+		y = victim.y + TankConfig.BodySize.Y / 2,
+		radius = KNOCK_OUT_RADIUS,
+		crater = KNOCK_OUT_RADIUS,
+		damage = lethal,
+		maxDamage = lethal,
+		effect = "Carve",
+		shape = "Circle",
+		directId = victim.userId,
+		targetId = victim.userId,
+	}
+	local shot: ShotInfo = { userId = shooter.userId, weaponId = WeaponConfig.Default, damageMul = 1, blasts = 1 }
+	applyBlast(turns, shooter, shot, blast, 1)
+	return true
 end
 
 function TurnService:IsResolving(matchId: number): boolean

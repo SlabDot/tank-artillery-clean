@@ -13,6 +13,7 @@ local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryC
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 
+local AlwaysDrawn = require("../Fx/AlwaysDrawn")
 local FxMover = require("../Fx/FxMover")
 local FxQuality = require("../Fx/FxQuality")
 local SceneryAnimals = require("../Fx/SceneryAnimals")
@@ -165,6 +166,7 @@ local function build(data: { [string]: any })
 
 	local width = Terrain.Width(heights)
 	local _, depthScale = SceneryContext.Lens(width)
+	AlwaysDrawn.SetArena(origin, width)
 	local context: SceneryContext.Context = {
 		origin = origin,
 		width = width,

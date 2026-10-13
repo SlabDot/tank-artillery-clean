@@ -2,6 +2,7 @@
 -- Shared motion for authored UI: panels pop in and out, buttons give hover and press feedback,
 -- and lists stagger in. Scale is used rather than Size or Position on list items, because
 -- UIListLayout and UIAspectRatioConstraint own those.
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -29,6 +30,11 @@ local BREATHE_SECONDS = 0.9
 local COUNT_SECONDS = 0.8
 local SHAKE_ANGLES = { -4, 4, -3, 2, 0 }
 local SHAKE_STEP = 0.05
+-- Something waiting to be claimed wiggles in a short burst every period, all of them in step.
+local WIGGLE_ANGLE = 6
+local WIGGLE_SPEED = 32
+local WIGGLE_BURST = 0.5
+local WIGGLE_PERIOD = 2.2
 local BOUND_ATTRIBUTE = "UiMotion"
 local boundButtons: { [GuiButton]: boolean } = setmetatable({} :: any, { __mode = "k" })
 local SLIDE_IN_SECONDS = 0.42
@@ -47,6 +53,11 @@ local panels: { [GuiObject]: Panel } = setmetatable({} :: any, { __mode = "k" })
 local homes: { [GuiObject]: UDim2 } = setmetatable({} :: any, { __mode = "k" })
 local screens: { [GuiObject]: number } = setmetatable({} :: any, { __mode = "k" })
 local reveals: { [GuiObject]: Reveal } = setmetatable({} :: any, { __mode = "k" })
+-- Each wiggling object and the rotation it rests at.
+local wiggling: { [GuiObject]: number } = {}
+local wiggleStep: RBXScriptConnection? = nil
+-- Excite's swell on each target, so turning it off can stop it.
+local excited: { [GuiObject]: Tween } = setmetatable({} :: any, { __mode = "k" })
 
 local function tween(
 	target: Instance,
@@ -433,6 +444,52 @@ function UiMotion.Shake(target: GuiObject)
 			task.wait(SHAKE_STEP)
 		end
 	end)
+end
+
+local function stepWiggles()
+	local phase = os.clock() % WIGGLE_PERIOD
+	local swing = if phase < WIGGLE_BURST
+		then WIGGLE_ANGLE * math.sin(phase * WIGGLE_SPEED) * (1 - phase / WIGGLE_BURST)
+		else 0
+	for target, rest in wiggling do
+		if target.Parent then
+			target.Rotation = rest + swing
+		else
+			wiggling[target] = nil
+		end
+	end
+	if next(wiggling) == nil and wiggleStep then
+		wiggleStep:Disconnect()
+		wiggleStep = nil
+	end
+end
+
+-- Keeps `target` wiggling now and then while `on` (a reward waiting to be claimed), so the eye finds it; off puts it
+-- back at its own rotation. Rotation, because layouts own Position and scaling re-fits text.
+function UiMotion.Wiggle(target: GuiObject, on: boolean)
+	local rest = wiggling[target]
+	if on and not rest then
+		wiggling[target] = target.Rotation
+		if not wiggleStep then
+			wiggleStep = RunService.Heartbeat:Connect(stepWiggles)
+		end
+	elseif not on and rest then
+		wiggling[target] = nil
+		target.Rotation = rest
+	end
+end
+
+-- A reward icon that can be claimed now: it wiggles with the rest and swells gently, until `on` is false.
+function UiMotion.Excite(target: GuiObject, on: boolean)
+	UiMotion.Wiggle(target, on)
+	local swell = excited[target]
+	if on and not swell then
+		excited[target] = UiMotion.Breathe(target)
+	elseif not on and swell then
+		swell:Cancel()
+		excited[target] = nil
+		scaleOf(target).Scale = 1
+	end
 end
 
 -- Ticks a number label up from zero to `target`, after `delay` seconds.

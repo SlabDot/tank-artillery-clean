@@ -5,11 +5,12 @@ local UiMotion = require("../../Core/Ui/UiMotion")
 
 local MENUS = { "buttons_1_frame", "buttons_2_frame" }
 -- The bottom row's buttons, each with the child that moves like a menu icon. They sit by the tank in the middle of
--- the screen, so their hover is only a slight grow, with no tilt.
-local BOTTOM_BUTTONS: { [string]: { icon: string, hoverScale: number } } = {
+-- the screen, so their hover is only a slight grow, with no tilt. `rest` is the icon's size at rest: PLAY's text is
+-- scaled text, which stops at 100 px, so it is grown past its box this way.
+local BOTTOM_BUTTONS: { [string]: { icon: string, hoverScale: number, rest: number? } } = {
 	shop_button = { icon = "ImageLabel", hoverScale = 1.06 },
 	customize_button = { icon = "ImageLabel", hoverScale = 1.06 },
-	play_button = { icon = "play_text", hoverScale = 1 },
+	play_button = { icon = "play_text", hoverScale = 1, rest = 1.25 },
 }
 -- PLAY's own UIScale is busy breathing, so the cascade only spins its text in.
 local BREATHING_BUTTON = "play_button"
@@ -34,6 +35,7 @@ type Entry = {
 	hovered: boolean,
 	hoverScale: number,
 	hoverTilt: number,
+	rest: number,
 }
 
 local HudMenuMotion = {}
@@ -51,14 +53,16 @@ end
 
 local function entryFor(button: GuiButton): Entry
 	local icon = iconOf(button)
+	local bottom = BOTTOM_BUTTONS[button.Name]
+	local rest = if bottom and bottom.rest then bottom.rest else 1
 	local scale: UIScale? = nil
 	if icon then
 		local made = Instance.new("UIScale")
 		made.Name = "IconMotion"
+		made.Scale = rest
 		made.Parent = icon
 		scale = made
 	end
-	local bottom = BOTTOM_BUTTONS[button.Name]
 	return {
 		button = button,
 		icon = icon,
@@ -66,6 +70,7 @@ local function entryFor(button: GuiButton): Entry
 		hovered = false,
 		hoverScale = if bottom then bottom.hoverScale else ICON_HOVER_SCALE,
 		hoverTilt = if bottom then 0 else ICON_HOVER_TILT,
+		rest = rest,
 	}
 end
 
@@ -96,7 +101,7 @@ local function settleIcon(entry: Entry, pressed: boolean)
 	if not icon or not scale then
 		return
 	end
-	local size = if pressed then ICON_PRESS_SCALE elseif entry.hovered then entry.hoverScale else 1
+	local size = entry.rest * (if pressed then ICON_PRESS_SCALE elseif entry.hovered then entry.hoverScale else 1)
 	local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
 	tween(scale, ICON_SECONDS, { Scale = size }, style)
 	tween(icon, ICON_SECONDS, { Rotation = if entry.hovered then entry.hoverTilt else 0 }, style)
@@ -107,7 +112,7 @@ local function wiggle(entry: Entry)
 	if not icon or not scale or entry.hovered then
 		return
 	end
-	tween(scale, WAVE_TILT_SECONDS * 2, { Scale = WAVE_LIFT }, Enum.EasingStyle.Back)
+	tween(scale, WAVE_TILT_SECONDS * 2, { Scale = WAVE_LIFT * entry.rest }, Enum.EasingStyle.Back)
 	for index, angle in WAVE_TILTS do
 		task.delay((index - 1) * WAVE_TILT_SECONDS, function()
 			if not entry.hovered then
@@ -117,7 +122,7 @@ local function wiggle(entry: Entry)
 	end
 	task.delay(#WAVE_TILTS * WAVE_TILT_SECONDS, function()
 		if not entry.hovered then
-			tween(scale, ICON_SECONDS, { Scale = 1 })
+			tween(scale, ICON_SECONDS, { Scale = entry.rest })
 		end
 	end)
 end
@@ -185,7 +190,7 @@ function HudMenuMotion.Bind(hud: GuiObject): (() -> (), () -> ())
 				scale.Scale = 0
 				icon.Rotation = CASCADE_ICON_SPIN
 				task.delay(CASCADE_ICON_DELAY + (index - 1) * CASCADE_STEP, function()
-					local size = if entry.hovered then entry.hoverScale else 1
+					local size = entry.rest * (if entry.hovered then entry.hoverScale else 1)
 					tween(scale, CASCADE_ICON_SECONDS, { Scale = size }, Enum.EasingStyle.Back)
 					tween(icon, CASCADE_ICON_SECONDS, { Rotation = 0 }, Enum.EasingStyle.Back)
 				end)

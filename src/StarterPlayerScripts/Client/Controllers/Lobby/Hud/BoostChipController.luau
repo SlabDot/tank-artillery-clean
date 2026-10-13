@@ -17,7 +17,7 @@ local GUI_NAME = "LobbyHud"
 local TICK_SECONDS = 1
 local GLOW_SPIN = TweenInfo.new(8, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1)
 local LOW_SECONDS = 60
-local LOW_COLOR = Color3.fromRGB(196, 40, 40)
+local LOW_COLOR = Color3.fromRGB(255, 80, 70)
 
 type Chip = {
 	frame: GuiObject,
@@ -82,9 +82,7 @@ local function paint()
 		end
 		if chip.text then
 			chip.text.Text = Format.Clock(left)
-		end
-		if chip.timer then
-			chip.timer.BackgroundColor3 = if left <= LOW_SECONDS then LOW_COLOR else chip.timerColor
+			chip.text.TextColor3 = if left <= LOW_SECONDS then LOW_COLOR else chip.timerColor
 		end
 	end
 end
@@ -126,7 +124,7 @@ local function bind(row: Instance)
 			frame = frame,
 			text = if text and text:IsA("TextLabel") then text else nil,
 			timer = timer,
-			timerColor = if timer then timer.BackgroundColor3 else LOW_COLOR,
+			timerColor = if text and text:IsA("TextLabel") then text.TextColor3 else Color3.new(1, 1, 1),
 			glow = guiChild(frame, "glow"),
 			icon = guiChild(tile, "icon"),
 			key = spec.key,

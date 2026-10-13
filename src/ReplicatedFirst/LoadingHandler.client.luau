@@ -48,6 +48,28 @@ local ARENA_DRAWN_ATTRIBUTE = "ArenaDrawn"
 local ARENA_WAIT_SECONDS = 20
 local ARENA_STUCK_SECONDS = 8
 local MATCH_GUIS = { MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true }
+-- The match's weapon roll and the first match's starter rolls spin through every weapon's icon, set by code, so the
+-- icons (and the starter rolls' strip, inside LobbyReveal) are fetched too: no blank tiles flicking past.
+local ROLLS_GUI, ROLLS_FRAME = "LobbyReveal", "rolls"
+
+local function weaponIcons(): { string }
+	local icons = {}
+	pcall(function()
+		local shared = ReplicatedStorage:WaitForChild("Shared")
+		local ImagesConfig = require(shared.Config.Ui.ImagesConfig)
+		local WeaponConfig = require(shared.Config.Weapons.WeaponConfig)
+		local IconArt = require(shared.Util.Ui.IconArt)
+		local seen = {}
+		for _, weaponId in WeaponConfig.Order do
+			local image = IconArt.Image(ImagesConfig.Weapon(weaponId))
+			if image ~= "" and not seen[image] then
+				seen[image] = true
+				table.insert(icons, image)
+			end
+		end
+	end)
+	return icons
+end
 local TIP_SECONDS = 4.5
 local TIP_FADE_SECONDS = 0.25
 local TIP_RISE = UDim2.fromScale(0, 0.012)
@@ -112,8 +134,9 @@ local function tween(target: Instance, seconds: number, props: { [string]: any }
 	end)
 end
 
--- Parks the caller until the assets under `instances` have loaded, or `seconds` pass, whichever is first.
-local function preloadWithin(instances: { Instance }, seconds: number)
+-- Parks the caller until the assets under `instances` (instances or content ids) have loaded, or `seconds` pass,
+-- whichever is first.
+local function preloadWithin(instances: { any }, seconds: number)
 	local thread = coroutine.running()
 	local resumed = false
 	local function finish()
@@ -664,13 +687,18 @@ task.spawn(function()
 			task.wait(0.05)
 		end
 		setStuck(nil)
-		local matchGuis: { Instance } = {}
+		local matchArt: { any } = weaponIcons()
 		for _, gui in ipairs(hiddenGuis) do
 			if gui.Parent and MATCH_GUIS[gui.Name] then
-				table.insert(matchGuis, gui)
+				table.insert(matchArt, gui)
+			elseif gui.Parent and gui.Name == ROLLS_GUI then
+				local rolls = gui:FindFirstChild(ROLLS_FRAME, true)
+				if rolls then
+					table.insert(matchArt, rolls)
+				end
 			end
 		end
-		preloadWithin(matchGuis, ASSET_WAIT_SECONDS)
+		preloadWithin(matchArt, ASSET_WAIT_SECONDS)
 	else
 		-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
 		setStage(0.7, 1, "PREPARING THE LOBBY")

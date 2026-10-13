@@ -22,7 +22,7 @@ type Star = { part: Part, x: number, z: number, base: number, phase: number }
 
 local ScenerySky = {}
 
-local backdrop: Part? = nil
+local backdrop: BasePart? = nil
 local backdropZ = 0
 local lastEye: Vector3? = nil
 local rays: { Ray } = {}
@@ -39,16 +39,19 @@ end
 local function buildBackdrop(context: SceneryContext.Context, folder: Folder)
 	local theme = context.theme
 	local position = SceneryContext.World(context, context.width / 2, 0, -SKY.Depth * context.depthScale)
-	local part = SceneryParts.Part("Backdrop", SKY.Size, theme.skyMid, CFrame.new(position), folder)
-	SceneryParts.Gradient(part, Enum.NormalId.Back, {
-		ColorSequenceKeypoint.new(0, theme.skyTop),
-		ColorSequenceKeypoint.new(0.45, theme.skyMid),
-		ColorSequenceKeypoint.new(0.8, theme.skyBottom),
-		ColorSequenceKeypoint.new(1, theme.skyBottom:Lerp(theme.sun, SKY.GlowBlend)),
-	})
 	local set = SceneryConfig.LayerSets[theme.layers or ""]
+	local part: BasePart
 	if set then
-		SceneryParts.Art(part, ImagesConfig.Backdrop(set.Sky))
+		local size = Vector2.new(SKY.Size.X, SKY.Size.Y)
+		part = SceneryParts.Image("Backdrop", size, ImagesConfig.Backdrop(set.Sky), CFrame.new(position), folder)
+	else
+		part = SceneryParts.Part("Backdrop", SKY.Size, theme.skyMid, CFrame.new(position), folder)
+		SceneryParts.Gradient(part, Enum.NormalId.Back, {
+			ColorSequenceKeypoint.new(0, theme.skyTop),
+			ColorSequenceKeypoint.new(0.45, theme.skyMid),
+			ColorSequenceKeypoint.new(0.8, theme.skyBottom),
+			ColorSequenceKeypoint.new(1, theme.skyBottom:Lerp(theme.sun, SKY.GlowBlend)),
+		})
 	end
 	backdrop = part
 	backdropZ = position.Z

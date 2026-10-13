@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local AlwaysDrawn = require("../Fx/AlwaysDrawn")
 local SkinFlair = require("./SkinFlair")
 
 local ASSETS = "Assets"
@@ -89,6 +90,9 @@ export type Model = {
 	joint: Vector3,
 	jointPart: BasePart?,
 	cannon: BasePart?,
+	-- The barrel's size as rigged: an AlwaysDrawn part's Size is its stretched box.
+	cannonSize: Vector3,
+	keepDrawn: boolean,
 	restPitch: number,
 	top: number,
 	smoke: { BasePart },
@@ -193,6 +197,7 @@ local function rigMesh(model: Model, skinId: string)
 	model.joint = if joint and joint:IsA("BasePart") then joint.Position else Vector3.zero
 	model.jointPart = if joint and joint:IsA("BasePart") then joint else nil
 	model.cannon = if cannon and cannon:IsA("BasePart") then cannon else nil
+	model.cannonSize = if cannon and cannon:IsA("BasePart") then cannon.Size else Vector3.one
 	-- The barrel's rest pitch is read toward its Muzzle when it has one: a head-shaped cannon (the Dragon) has its part's
 	-- centre well above the line shots leave along, and aiming from that would point the head into the ground.
 	local point = cannon and cannon:FindFirstChild(MUZZLE_POINT)
@@ -307,6 +312,8 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 		joint = Vector3.zero,
 		jointPart = nil,
 		cannon = nil,
+		cannonSize = Vector3.one,
+		keepDrawn = false,
 		restPitch = 0,
 		top = TankConfig.BodySize.Y,
 		smoke = smoke,
@@ -357,6 +364,19 @@ function TankModel.SetSkin(model: Model, skinId: string)
 	local look: Look = model.look or "alive"
 	model.look = nil
 	paint(model, look)
+	if model.keepDrawn then
+		TankModel.KeepDrawn(model)
+	end
+end
+
+-- Keeps an arena tank drawn at every graphics level and zoom (AlwaysDrawn); its pieces switch over in the background.
+function TankModel.KeepDrawn(model: Model)
+	model.keepDrawn = true
+	for _, part in model.parts do
+		if part:IsA("MeshPart") and part.Transparency < 1 then
+			AlwaysDrawn.Adopt(part)
+		end
+	end
 end
 
 local function poseSmoke(model: Model, top: Vector3, now: number)
@@ -520,7 +540,7 @@ function TankModel.Muzzle(model: Model): (Vector3?, Vector3?)
 		local direction = point.WorldPosition - from
 		return point.WorldPosition, if direction.Magnitude > 0 then direction.Unit else nil
 	end
-	local size = cannon.Size
+	local size = model.cannonSize
 	local axis = if size.X >= size.Y and size.X >= size.Z
 		then Vector3.xAxis
 		elseif size.Y >= size.Z then Vector3.yAxis

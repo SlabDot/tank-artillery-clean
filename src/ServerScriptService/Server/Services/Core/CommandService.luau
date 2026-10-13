@@ -27,15 +27,48 @@ local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
 local AdminPreviewPacket = Packet("AdminPreview", Packet.Any)
 
 local ADMINS = GameConfig.Admins or {}
+-- Packet.Any sends a string's length in one byte: a longer string corrupts the whole packet on the client.
+local MAX_NOTICE_BYTES = 250
+local NOTICE_BREAK = ", "
 
 local CommandService = {}
 
 local DataManager: any
 
+-- Splits `text` into pieces of at most MAX_NOTICE_BYTES, after a ", " where it can, never inside a character.
+local function noticePieces(text: string): { string }
+	local pieces = {}
+	local rest = text
+	while #rest > MAX_NOTICE_BYTES do
+		local cut = 0
+		for _, last in utf8.graphemes(rest) do
+			if last > MAX_NOTICE_BYTES then
+				break
+			end
+			cut = last
+		end
+		local search = 1
+		while true do
+			local found = string.find(rest, NOTICE_BREAK, search, true)
+			local stop = if found then found + #NOTICE_BREAK - 1 else nil
+			if not stop or stop > MAX_NOTICE_BYTES then
+				break
+			end
+			cut, search = stop, stop + 1
+		end
+		table.insert(pieces, string.sub(rest, 1, math.max(cut, 1)))
+		rest = string.sub(rest, math.max(cut, 1) + 1)
+	end
+	table.insert(pieces, rest)
+	return pieces
+end
+
 local function reply(player: Player, text: string, kind: string?)
-	pcall(function()
-		NotifyPacket:FireClient(player, { text = text, kind = kind or "info" })
-	end)
+	for _, piece in noticePieces(text) do
+		pcall(function()
+			NotifyPacket:FireClient(player, { text = piece, kind = kind or "info" })
+		end)
+	end
 	print("[CommandService] " .. player.Name .. ": " .. text)
 end
 
@@ -53,7 +86,7 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /ko, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
 	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
@@ -382,6 +415,37 @@ handlers["win"] = function(player)
 		count += 1
 	end
 	reply(player, `Destroyed {count} enemy tank(s)`, "success")
+end
+
+-- Knocks out the nearest enemy with a real blast from the admin's tank, to see a kill (the boom, the K.O. splash).
+handlers["ko"] = function(player)
+	local tank = ownTank(player)
+	if not tank then return end
+	local Round = Loader.RoundService
+	if Round:GetPhase(tank.matchId) ~= "Active" then
+		reply(player, "The match has to be in progress", "error")
+		return
+	end
+	local nearest, best = nil, math.huge
+	for _, other in Loader.ArenaService:Tanks(tank.matchId) do
+		local victim = other.player
+		if other == tank or not other.alive or (victim and Round:AreTeammates(player, victim)) then
+			continue
+		end
+		local distance = math.abs(other.x - tank.x)
+		if distance < best then
+			nearest, best = other, distance
+		end
+	end
+	if not nearest then
+		reply(player, "No enemy tank left to knock out", "error")
+		return
+	end
+	if not Loader.TurnService:KnockOut(tank, nearest) then
+		reply(player, "Wait for the shot in flight to land", "error")
+		return
+	end
+	reply(player, `Knocked out {nearest.name}`, "success")
 end
 
 local function itemIds(): string

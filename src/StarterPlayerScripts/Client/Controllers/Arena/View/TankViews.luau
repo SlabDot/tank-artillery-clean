@@ -488,6 +488,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		local skinId = TankPaint.SkinIdOf(tank.userId)
 		skins.shown[tank.userId] = skinId
 		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`)
+		TankModel.KeepDrawn(model)
 		tank.model = model
 		FxArena.muzzles[tank.userId] = function(): Vector3?
 			return (TankModel.Muzzle(model))

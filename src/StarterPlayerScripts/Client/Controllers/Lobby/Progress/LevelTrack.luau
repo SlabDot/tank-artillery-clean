@@ -75,6 +75,16 @@ local PULSE_GLOW = 0.55
 local PULSE_SECONDS = 0.7
 local PULSE_DELAY = 0.45
 local CLAIM_POP = 1.2
+-- A claimed card's check lands like a stamp: big, then down with a bounce.
+local STAMP_POP = 2.2
+-- A tapped prize spins once and swells out of its card while the claim is on its way.
+local SPIN_SECONDS = 0.55
+local SPIN_POP = 1.6
+-- Opening the panel deals the cards in one after another, growing from this size.
+local DEAL_FROM = 0.55
+local DEAL_GAP = 0.04
+local DEAL_SECONDS = 0.4
+local CLAIM_TEXTS = { "button_text", "button_text_shadow" }
 -- A second tap on the same card inside this window is the same claim, still on its way.
 local ASK_SECONDS = 1.5
 
@@ -92,6 +102,7 @@ type Slot = {
 	level: TextLabel?,
 	levelShadow: TextLabel?,
 	claim: GuiButton?,
+	claimTexts: { GuiObject },
 	hit: GuiButton?,
 	glow: GuiObject?,
 	club: GuiObject?,
@@ -117,6 +128,7 @@ type VipSlot = {
 	name: TextLabel?,
 	nameShadow: TextLabel?,
 	claim: GuiButton?,
+	claimTexts: { GuiObject },
 	hit: GuiButton?,
 	glow: GuiObject?,
 	baseColor: Color3,
@@ -191,6 +203,11 @@ local pulseToken = 0
 local claimed: Instance? = nil
 local onClaim: ((level: number) -> ())? = nil
 local asked: { [number]: number } = {}
+local swells: { [GuiObject]: Tween } = {}
+-- A spinning prize is not excited: the wiggle would take its mid-spin angle as the one to rest at.
+local spinning: { [ImageLabel]: boolean } = {}
+-- Columns given a level before this clock time (while the opening scroll runs) are dealt in too.
+local dealUntil = 0
 
 local function isClubMember(): boolean
 	return Players.LocalPlayer:GetAttribute(CLUB_ATTRIBUTE) == true
@@ -376,6 +393,54 @@ local function buttonChild(parent: Instance, name: string): GuiButton?
 	return if found and found:IsA("GuiButton") then found else nil
 end
 
+local function claimTextsOf(claim: GuiButton?): { GuiObject }
+	local texts = {}
+	for _, name in CLAIM_TEXTS do
+		local label = claim and guiChild(claim, name)
+		if label then
+			table.insert(texts, label)
+		end
+	end
+	return texts
+end
+
+local function swell(target: GuiObject, on: boolean)
+	local playing = swells[target]
+	if on and not playing then
+		swells[target] = UiMotion.Breathe(target)
+	elseif not on and playing then
+		playing:Cancel()
+		swells[target] = nil
+		local scale = target:FindFirstChildOfClass("UIScale")
+		if scale then
+			scale.Scale = 1
+		end
+	end
+end
+
+-- The tapped prize spins out of its card; if the claim never lands it gets its excitement back.
+local function spinOut(icon: ImageLabel?, stillWaiting: () -> boolean)
+	if not icon then
+		return
+	end
+	UiMotion.Excite(icon, false)
+	UiMotion.Pop(icon, SPIN_POP)
+	local rest = icon.Rotation
+	local info = TweenInfo.new(SPIN_SECONDS, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local spin = TweenService:Create(icon, info, { Rotation = rest + 360 })
+	spinning[icon] = true
+	spin.Completed:Once(function()
+		icon.Rotation = rest
+		spinning[icon] = nil
+	end)
+	spin:Play()
+	task.delay(ASK_SECONDS, function()
+		if stillWaiting() then
+			UiMotion.Excite(icon, true)
+		end
+	end)
+end
+
 local function vipArt(reward: VipTrackConfig.Reward): string
 	local id = reward.id
 	if reward.kind == "Skin" and id then
@@ -428,6 +493,7 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 		name = textChild(slot, "name"),
 		nameShadow = textChild(slot, "name_shadow"),
 		claim = buttonChild(slot, "claim_button"),
+		claimTexts = {},
 		hit = buttonChild(slot, "hit_button"),
 		glow = guiChild(slot, "glow"),
 		baseColor = if slot:IsA("ImageLabel") then slot.ImageColor3 else Color3.new(1, 1, 1),
@@ -438,6 +504,7 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 		shown = 0,
 		waiting = false,
 	}
+	entry.claimTexts = claimTextsOf(entry.claim)
 	local club = entry.club
 	local clubHit: GuiButton? = nil
 	if club then
@@ -462,6 +529,9 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 		vipAsked[level] = os.clock()
 		onVipClaim(level)
 		RewardFly.Claimed(slot)
+		spinOut(entry.icon, function()
+			return entry.waiting
+		end)
 	end
 	if entry.claim then
 		UiMotion.Button(entry.claim)
@@ -514,6 +584,7 @@ local function bindSlot(slot: GuiObject): Slot
 		level = textChild(slot, "level"),
 		levelShadow = textChild(slot, "level_shadow"),
 		claim = buttonChild(slot, "claim_button"),
+		claimTexts = {},
 		hit = buttonChild(slot, "hit_button"),
 		glow = guiChild(slot, "glow"),
 		club = guiChild(slot, "club_badge"),
@@ -530,6 +601,7 @@ local function bindSlot(slot: GuiObject): Slot
 	if entry.check then
 		entry.checkHome = entry.check.Position
 	end
+	entry.claimTexts = claimTextsOf(entry.claim)
 	local club = entry.club
 	if club then
 		entry.clubText = textChild(club, "badge_text")
@@ -552,6 +624,9 @@ local function bindSlot(slot: GuiObject): Slot
 		asked[level] = os.clock()
 		onClaim(level)
 		RewardFly.Claimed(slot)
+		spinOut(entry.icon, function()
+			return entry.waiting
+		end)
 		if SubscriptionConfig.IsLive() and not isClubMember() then
 			RewardFly.ClubNudge(slot, missedClubBonus(level))
 		end
@@ -567,7 +642,7 @@ local function bindSlot(slot: GuiObject): Slot
 		UiMotion.Button(entry.claim)
 		entry.claim.Activated:Connect(claim)
 	end
-	-- The whole card claims too, so the tap target is never just the pill.
+	-- `claim_button` covers the whole card; `hit_button` stays as a fallback for a card authored with a small one.
 	if entry.hit then
 		entry.hit.Activated:Connect(claim)
 	end
@@ -629,8 +704,27 @@ local function release(view: View)
 	view.level = nil
 	view.frame.Visible = false
 	view.column.free.shown = 0
+	view.column.free.waiting = false
 	if view.column.vip then
 		view.column.vip.shown = 0
+		view.column.vip.waiting = false
+	end
+end
+
+local function deal(scale: UIScale?, delay: number)
+	if not scale then
+		return
+	end
+	scale.Scale = DEAL_FROM
+	task.delay(delay, function()
+		TweenService:Create(scale, TweenInfo.new(DEAL_SECONDS, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	end)
+end
+
+local function dealView(view: View, delay: number)
+	deal(view.column.free.scale, delay)
+	if view.column.vip then
+		deal(view.column.vip.scale, delay)
 	end
 end
 
@@ -668,6 +762,9 @@ local function assign(view: View, level: number)
 	view.frame.Visible = true
 	if paintLater then
 		paintLater(level)
+	end
+	if os.clock() < dealUntil then
+		dealView(view, 0)
 	end
 end
 
@@ -851,6 +948,10 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	slot.shown = level
 	slot.waiting = waiting
 	local root = slot.root
+	if slot.icon then
+		UiMotion.Excite(slot.icon, waiting and not spinning[slot.icon])
+		swell(slot.icon, upNext and not waiting)
+	end
 	if root:IsA("ImageLabel") then
 		local shade = if done then CLAIMED_SHADE elseif reached or upNext then 0 else LOCKED_DIM
 		root.ImageColor3 = tierColor(level):Lerp(Color3.new(0, 0, 0), shade)
@@ -892,6 +993,9 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	if slot.claim then
 		slot.claim.Visible = waiting
 	end
+	for _, label in slot.claimTexts do
+		swell(label, waiting)
+	end
 	if slot.hit then
 		slot.hit.Visible = waiting
 	end
@@ -910,7 +1014,7 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	if slot.clubHit then
 		slot.clubHit.Visible = not member
 	end
-	-- The CLAIM pill takes the name's place on a waiting card.
+	-- CLAIM! takes the name's place on a waiting card.
 	for _, label in { slot.name, slot.nameShadow } do
 		if label then
 			label.Visible = not waiting
@@ -933,6 +1037,9 @@ local function paintVipSlot(slot: VipSlot, level: number, current: number)
 	slot.shown = level
 	slot.waiting = waiting
 	slot.root.Visible = reward ~= nil
+	if slot.icon then
+		UiMotion.Excite(slot.icon, waiting and reward ~= nil and not spinning[slot.icon])
+	end
 	if not reward then
 		return
 	end
@@ -975,6 +1082,9 @@ local function paintVipSlot(slot: VipSlot, level: number, current: number)
 	end
 	if slot.claim then
 		slot.claim.Visible = waiting
+	end
+	for _, label in slot.claimTexts do
+		swell(label, waiting)
 	end
 	-- Without VIP the whole card sells it; with VIP it claims.
 	if slot.hit then
@@ -1166,6 +1276,12 @@ local function paintVipButton(current: number)
 	end
 end
 
+local function stamp(check: GuiObject?)
+	if check and check.Visible then
+		UiMotion.Pop(check, STAMP_POP)
+	end
+end
+
 local function paintColumn(level: number, animate: boolean)
 	local view = viewOf[level]
 	if not view or roadPaint.generation == 0 then
@@ -1180,6 +1296,7 @@ local function paintColumn(level: number, animate: boolean)
 		pulseSlot(free, if animate then PULSE_DELAY else 0)
 	elseif was then
 		UiMotion.Pop(free.root, CLAIM_POP)
+		stamp(free.check)
 	end
 	local vip = column.vip
 	if vip then
@@ -1189,6 +1306,7 @@ local function paintColumn(level: number, animate: boolean)
 			pulseSlot(vip, if animate then PULSE_DELAY else 0)
 		elseif vipWas then
 			UiMotion.Pop(vip.root, CLAIM_POP)
+			stamp(vip.check)
 		end
 	end
 	paintNode(column, level, current)
@@ -1250,6 +1368,22 @@ function LevelTrack.Paint(xp: number, animate: boolean)
 	local free, vip = LevelTrack.Pending(current)[1], LevelTrack.VipPending(current)[1]
 	local focus = if free and vip then math.min(free, vip) else free or vip or current + 1
 	scrollTo(math.clamp(focus, 1, columnCount), animate)
+	if not animate then
+		return
+	end
+	dealUntil = os.clock() + SCROLL_SECONDS
+	local shown: { View } = {}
+	for _, view in views do
+		if view.level then
+			table.insert(shown, view)
+		end
+	end
+	table.sort(shown, function(a, b)
+		return (a.level or 0) < (b.level or 0)
+	end)
+	for index, view in shown do
+		dealView(view, (index - 1) * DEAL_GAP)
+	end
 end
 
 -- Repaints in place after a claim, keeping the road where the player has scrolled it.
@@ -1288,6 +1422,9 @@ end
 
 function LevelTrack.Stop()
 	stopPulse()
+	for target in swells do
+		swell(target, false)
+	end
 end
 
 return LevelTrack

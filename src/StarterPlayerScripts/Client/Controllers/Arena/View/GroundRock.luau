@@ -6,6 +6,7 @@ local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryC
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
+local AlwaysDrawn = require("../Fx/AlwaysDrawn")
 
 local ROCK = SceneryConfig.Scenery.Ground.Rock
 local BLACK = Color3.new(0, 0, 0)
@@ -21,6 +22,7 @@ local LAYERS: { { name: string, z: number } } = {
 	{ name = "grass", z = 0.03 },
 }
 local TOP_LAYER = 0.03
+local KINDS = { "Rock", "Cave" }
 
 -- `skyline`: the top of the column, open to the sky, so it carries grass.
 type Piece = { lo: number, hi: number, skyline: boolean }
@@ -43,6 +45,10 @@ local folder: Folder? = nil
 local palette: Palette? = nil
 -- Air pockets with no way out to the sky, per column; they get a dark back wall instead of showing the backdrop.
 local enclosed: { { Piece } } = {}
+-- Chunks are rebuilt one at a time: each growable mesh takes a full share of the client's small editable memory
+-- budget until it is frozen, so building them all at once would leave none for the ground.
+local queue: { Chunk } = {}
+local working = false
 
 local function landColumn(column: number): Terrain.Spans?
 	local land = Terrain.LandOf(ArenaContext.heights)
@@ -304,38 +310,68 @@ local function rebuildKind(chunk: Chunk, kind: string, generation: number)
 		drop(chunk, kind)
 		return
 	end
-	task.spawn(function()
-		local made, part = pcall(function()
-			return AssetService:CreateMeshPartAsync(Content.fromObject(m))
-		end)
-		if not made or not part or chunk.generation ~= generation or not folder or not folder.Parent then
-			if made and part then
-				part:Destroy()
-			end
-			m:Destroy()
-			return
-		end
-		part.Name = `{kind}_{chunk.first}`
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.CastShadow = false
-		part.Material = Enum.Material.SmoothPlastic
-		part.Color = Color3.new(1, 1, 1)
-		local z = if solid then ROCK.Z else ROCK.CaveZ
-		part.Position = ArenaContext.origin + Vector3.new(builder.centre.X, builder.centre.Y, z + part.Size.Z / 2)
-		part.Parent = folder
-		drop(chunk, kind)
-		chunk.parts[kind], chunk.meshes[kind] = part, m
+	local z = if solid then ROCK.Z else ROCK.CaveZ
+	local place = ArenaContext.origin + Vector3.new(builder.centre.X, builder.centre.Y, z + TOP_LAYER / 2)
+	AlwaysDrawn.Reach(m, CFrame.new(place))
+	local frozen = AlwaysDrawn.Freeze(m)
+	if frozen then
+		m:Destroy()
+		m = frozen
+	end
+	local made, part = pcall(function()
+		return AssetService:CreateMeshPartAsync(Content.fromObject(m))
 	end)
+	if not made or not part or chunk.generation ~= generation or not folder or not folder.Parent then
+		if made and part then
+			part:Destroy()
+		end
+		m:Destroy()
+		return
+	end
+	part.Name = `{kind}_{chunk.first}`
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = Color3.new(1, 1, 1)
+	part.Position = place
+	part.Parent = folder
+	drop(chunk, kind)
+	chunk.parts[kind], chunk.meshes[kind] = part, m
+end
+
+local function work()
+	working = true
+	while #queue > 0 do
+		local chunk = table.remove(queue, 1) :: Chunk
+		local generation = chunk.generation
+		for _, kind in KINDS do
+			if chunk.generation ~= generation or not folder then
+				break
+			end
+			local ok, problem = pcall(function(): string?
+				rebuildKind(chunk, kind, generation)
+				return nil
+			end)
+			if not ok then
+				log:Warn("rebuilding %s at column %d failed: %s", kind, chunk.first, tostring(problem))
+			end
+		end
+	end
+	working = false
 end
 
 local function rebuild(chunk: Chunk)
 	chunk.generation += 1
 	chunk.caves = caveSignature(chunk)
-	rebuildKind(chunk, "Rock", chunk.generation)
-	rebuildKind(chunk, "Cave", chunk.generation)
+	if not table.find(queue, chunk) then
+		table.insert(queue, chunk)
+	end
+	if not working then
+		task.spawn(work)
+	end
 end
 
 local function paletteFor(theme: SceneryConfig.Theme): Palette
@@ -395,6 +431,7 @@ function GroundRock.Reset()
 	end
 	table.clear(chunks)
 	table.clear(enclosed)
+	table.clear(queue)
 	folder = nil
 	palette = nil
 end

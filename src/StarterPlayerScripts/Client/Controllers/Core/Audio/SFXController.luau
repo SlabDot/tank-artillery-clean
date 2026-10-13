@@ -53,6 +53,7 @@ local DEFINED: { [string]: string } = {
 	UI_Close = "15675028888",
 	UI_Pop = "17815909162",
 	Success = "90497703063099",
+	Notification = "136001454409424",
 	ErrorSound = "87519554692663",
 	Turn_Start = "100627295196919",
 	Timer_Tick = "134410911353980",

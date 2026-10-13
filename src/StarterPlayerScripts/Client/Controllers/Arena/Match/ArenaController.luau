@@ -14,6 +14,7 @@ local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local AlwaysDrawn = require("../Fx/AlwaysDrawn")
 local FxArena = require("../Fx/FxArena")
 local AimGuide = require("../View/AimGuide")
 local ArenaArsenal = require("../View/ArenaArsenal")
@@ -195,6 +196,7 @@ local function buildArena(data: { [string]: any })
 	container.Parent = Workspace
 	context.folder = container
 
+	AlwaysDrawn.SetArena(originData, Terrain.Width(heightsData))
 	GroundView.Build(container, context.seed)
 	local screen = context.janitor:Add(UiTheme.Screen("ArenaMarkers", 5, true), "Destroy") :: ScreenGui
 	context.markers = screen

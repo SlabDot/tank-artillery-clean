@@ -50,6 +50,13 @@ local CLAIM_SOUND_GAP = 0.25
 local PLATE_HOVER = 1.04
 local PLATE_PRESS = 0.95
 local PLATE_SECONDS = 0.15
+local LEVEL_UP_POP = 1.45
+local LEVEL_UP_BAR_POP = 1.1
+local TITLE_POP = 1.2
+local CLAIM_ALL_POP = 1.3
+local CLAIM_ALL_FADE = 0.2
+-- The panel's fixed parts pop in one after another as it slides up, in this order.
+local OPEN_STAGGER = { "free_header", "vip_header", "level_progress", "claim_all_button", "vip_button", "club_chip" }
 -- Owning VIP or the loot-box policy changing repaints the VIP row.
 local REPAINT_ATTRIBUTES = { "VipPerksActive", "PaidRandomAllowed", "ClubMember" }
 
@@ -65,6 +72,7 @@ type HudProgress = {
 	xpText: TextLabel?,
 	bar: GuiObject?,
 	road: { RoadNode },
+	waitingIcon: GuiObject?,
 }
 
 local LevelRewardsController = {}
@@ -77,6 +85,10 @@ local claimAll: GuiButton? = nil
 -- Badges on the buttons elsewhere that open this panel (the Profile's REWARDS), counting the same rewards.
 local openerBadges: { GuiObject } = {}
 local hint: GuiObject? = nil
+local title: GuiObject? = nil
+local openParts: { GuiObject } = {}
+local claimAllShown = false
+local claimAllSwell: { Tween } = {}
 local nextClaimAt = 0
 local shownPending = 0
 local claimSoundAt = 0
@@ -112,6 +124,10 @@ function LevelRewardsController:Open()
 	end
 	frame.Visible = true
 	LevelTrack.Paint(xp(), true)
+	if title then
+		UiMotion.Pop(title, TITLE_POP)
+	end
+	UiMotion.Stagger(openParts)
 end
 
 function LevelRewardsController:Close()
@@ -161,7 +177,47 @@ function LevelRewardsController:Level(): number?
 	return if xpValue then currentLevel() else nil
 end
 
--- The HUD plate's badge counts what is waiting and the panel's CLAIM ALL follows it, taking the hint line's spot.
+-- CLAIM ALL wiggles with the waiting cards and its label swells, like the Supply Drop's CLAIM!; the button's own scale
+-- is left to its hover and press feedback.
+local function exciteClaimAll(button: GuiButton, on: boolean)
+	UiMotion.Wiggle(button, on)
+	for _, swell in claimAllSwell do
+		swell:Cancel()
+	end
+	table.clear(claimAllSwell)
+	for _, name in { "button_text", "button_text_shadow" } do
+		local label = button:FindFirstChild(name)
+		if not label or not label:IsA("GuiObject") then
+			continue
+		end
+		if on then
+			table.insert(claimAllSwell, UiMotion.Breathe(label))
+		else
+			local scale = label:FindFirstChildOfClass("UIScale")
+			if scale then
+				scale.Scale = 1
+			end
+		end
+	end
+end
+
+local function showClaimAll(waiting: boolean)
+	if waiting == claimAllShown then
+		return
+	end
+	claimAllShown = waiting
+	local button = claimAll
+	if button then
+		exciteClaimAll(button, waiting)
+		UiMotion.Reveal(button, waiting, CLAIM_ALL_FADE)
+	end
+	if hint then
+		UiMotion.Reveal(hint, not waiting, CLAIM_ALL_FADE)
+	end
+end
+
+-- The HUD plate's badge counts what is waiting and its next-reward icon gets excited; the panel's CLAIM ALL follows
+-- it, taking the hint line's spot.
 local function paintClaims()
 	local count = pendingCount()
 	local waiting = count > 0
@@ -169,12 +225,10 @@ local function paintClaims()
 	for _, badge in openerBadges do
 		Badge.Set(badge, count)
 	end
-	if claimAll then
-		claimAll.Visible = waiting
+	if hud.waitingIcon then
+		UiMotion.Excite(hud.waitingIcon, waiting)
 	end
-	if hint then
-		hint.Visible = not waiting
-	end
+	showClaimAll(waiting)
 end
 
 -- The server drops claims closer together than its guard's gap, so quick taps on several cards are spaced out.
@@ -219,13 +273,28 @@ local function bind(): boolean
 	end)
 	local hintText = background:FindFirstChild("hint_text")
 	hint = if hintText and hintText:IsA("GuiObject") then hintText else nil
+	if hint then
+		hint.Visible = true
+	end
+	local titleText = background:FindFirstChild("title")
+	title = if titleText and titleText:IsA("GuiObject") then titleText else nil
+	for _, name in OPEN_STAGGER do
+		local part = background:FindFirstChild(name)
+		if part and part:IsA("GuiObject") then
+			table.insert(openParts, part)
+		end
+	end
 	local all = background:FindFirstChild("claim_all_button")
 	if all and all:IsA("GuiButton") then
 		claimAll = all
 		all.Visible = false
 		connectButton(all, function()
+			if not claimAllShown then
+				return
+			end
 			Sfx.Play("UI_Pop")
 			RewardFly.Claimed(all)
+			UiMotion.Pop(all, CLAIM_ALL_POP)
 			local current = currentLevel()
 			if #LevelTrack.Pending(current) > 0 then
 				sendClaim(function()
@@ -284,7 +353,23 @@ local function popBadge()
 	end
 end
 
--- A level-up runs the bar to the end, pops the star, then fills the new level from empty.
+local function celebrateLevelUp()
+	local star = hud.badge
+	if star then
+		UiMotion.Pop(star, LEVEL_UP_POP)
+		UiMotion.Shake(star)
+	end
+	local bar = hud.bar and hud.bar.Parent
+	if bar and bar:IsA("GuiObject") then
+		UiMotion.Pop(bar, LEVEL_UP_BAR_POP)
+	end
+	local upcoming = hud.road[1]
+	if upcoming then
+		UiMotion.Pop(upcoming.root)
+	end
+end
+
+-- A level-up runs the bar to the end, pops and shakes the star, then fills the new level from empty.
 local function fillTo(mask: UIGradient, fraction: number, levelledUp: boolean)
 	if not levelledUp then
 		UiMotion.Fill(mask, fillOffset(fraction), FILL_SECONDS)
@@ -292,7 +377,7 @@ local function fillTo(mask: UIGradient, fraction: number, levelledUp: boolean)
 	end
 	UiMotion.Fill(mask, fillOffset(1), FILL_SECONDS)
 	task.delay(FILL_SECONDS, function()
-		popBadge()
+		celebrateLevelUp()
 		mask.Offset = fillOffset(0)
 		UiMotion.Fill(mask, fillOffset(fraction), FILL_SECONDS)
 	end)
@@ -422,9 +507,7 @@ local function bindHud()
 			end
 			plateFeedback(plate, cover, pops)
 		end
-		if next then
-			UiMotion.Breathe(next.root)
-		end
+		hud.waitingIcon = next and next.icon
 		paintHud()
 		paintClaims()
 		local player = Players.LocalPlayer

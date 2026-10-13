@@ -116,16 +116,13 @@ local function grantAccountXp(player: Player, amount: number)
 	end
 end
 
--- A member's Club crate: opened into the usual reveal, or its Medals for an account that may not open paid random items.
+-- A member's Club crate, opened into the usual reveal. An account that may not open paid random items gets the
+-- crate's fixed prize instead (CrateService:OpenFixedCrate), which the road names beforehand.
 local function openClubCrate(player: Player, crateId: string, level: number)
-	if not RandomItemPolicy.IsAllowed(player) then
-		if not Loader.InventoryService:AddMedals(player, SubscriptionConfig.RoadNoRandomMedals, `ClubRoad:{level}`) then
-			log:Error("could not pay %s the Club road Medals for level %d", player.Name, level)
-		end
-		return
-	end
 	local Crates = Loader.CrateService
-	local rewards = Crates:OpenPaid(player, crateId, 1)
+	local rewards = if RandomItemPolicy.IsAllowed(player)
+		then Crates:OpenPaid(player, crateId, 1)
+		else Crates:OpenFixedCrate(player, crateId, 1)
 	if rewards then
 		Crates:SendResult(player, crateId, rewards, { count = 1 })
 	else
@@ -150,11 +147,19 @@ local function claimLevel(player: Player, level: number): boolean
 	end
 	local times = if member then SubscriptionConfig.LevelRewardTimes else 1
 	local paid = grants
+	local fixedItems: { { id: string, count: number } } = {}
 	if times > 1 then
+		-- The Club's extra copy of an item (a crate, a wheel spin) is a random item paid for with Robux, so an account
+		-- that may not get paid random items gets that copy's fixed prize instead (paid below).
+		local randomAllowed = RandomItemPolicy.IsAllowed(player)
 		paid = {}
 		for _, grant in grants do
 			local scaled: RewardsConfig.Grant = table.clone(grant)
-			scaled.amount *= times
+			if grant.kind == "Item" and grant.id and not randomAllowed then
+				table.insert(fixedItems, { id = grant.id, count = grant.amount * (times - 1) })
+			else
+				scaled.amount *= times
+			end
 			table.insert(paid, scaled)
 		end
 	end
@@ -168,6 +173,15 @@ local function claimLevel(player: Player, level: number): boolean
 		end
 		if #granted < #paid then
 			log:Error("level %d paid %d of %d grants to %s", level, #granted, #paid, player.Name)
+		end
+	end
+	local Crates = Loader.CrateService
+	for _, fixed in fixedItems do
+		local rewards = Crates:OpenFixedItem(player, fixed.id, fixed.count)
+		if rewards then
+			Crates:SendResult(player, fixed.id, rewards, { count = fixed.count })
+		else
+			log:Error("level %d Club copy of %s did not pay %s", level, fixed.id, player.Name)
 		end
 	end
 	if crateId then

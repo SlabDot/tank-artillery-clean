@@ -16,8 +16,8 @@ local function smoothstep(t: number): number
 	return clamped * clamped * (3 - 2 * clamped)
 end
 
-function TerrainSculpt.Flat(level: number): Heights
-	return table.create(ArenaConfig.Columns, level)
+function TerrainSculpt.Flat(columns: number, level: number): Heights
+	return table.create(columns, level)
 end
 
 -- Adds a raised-cosine bump (negative height digs a dip). Its sides never get steeper than `maxSlope`:
@@ -30,7 +30,7 @@ function TerrainSculpt.Hill(
 	maxSlope: number
 )
 	local reach = math.max(halfWidth, math.pi * math.abs(height) / (2 * maxSlope))
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #heights do
 		local t = (columnX(column) - center) / reach
 		if math.abs(t) < 1 then
 			heights[column] += height * (0.5 + 0.5 * math.cos(math.pi * t))
@@ -40,7 +40,7 @@ end
 
 -- Lifts everything between `left` and `right` by `height`, easing in and out over `shoulder` studs each side.
 function TerrainSculpt.Plateau(heights: Heights, left: number, right: number, height: number, shoulder: number)
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #heights do
 		local x = columnX(column)
 		local rise = math.min(smoothstep((x - left + shoulder) / shoulder), smoothstep((right + shoulder - x) / shoulder))
 		heights[column] += height * rise
@@ -49,29 +49,46 @@ end
 
 -- Eases from `low` at `from` to `high` at `to`; flat beyond both ends.
 function TerrainSculpt.Ramp(heights: Heights, from: number, to: number, low: number, high: number)
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #heights do
 		heights[column] += low + (high - low) * smoothstep((columnX(column) - from) / (to - from))
 	end
 end
 
 function TerrainSculpt.Waves(heights: Heights, amplitude: number, wavelength: number, phase: number)
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #heights do
 		heights[column] += amplitude * math.sin(columnX(column) / wavelength * math.pi * 2 + phase)
 	end
 end
 
 -- Value noise eased between knots, so it rolls gently instead of kinking.
 function TerrainSculpt.Noise(heights: Heights, rng: Random, amplitude: number, spacing: number)
-	local width = ArenaConfig.Columns * ArenaConfig.ColumnWidth
+	local width = #heights * ArenaConfig.ColumnWidth
 	local knots = table.create(math.ceil(width / spacing) + 2, 0)
 	for index = 1, #knots do
 		knots[index] = rng:NextNumber(-amplitude, amplitude)
 	end
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #heights do
 		local position = columnX(column) / spacing + 1
 		local index = math.floor(position)
 		local t = smoothstep(position - index)
 		heights[column] += knots[index] + (knots[index + 1] - knots[index]) * t
+	end
+end
+
+-- Stretches the ground about its average until it spans at least `minRelief`, then shifts it so the average sits
+-- between `meanLow` and `meanHigh`.
+function TerrainSculpt.Relief(heights: Heights, minRelief: number, meanLow: number, meanHigh: number)
+	local low, high, sum = math.huge, -math.huge, 0
+	for _, height in heights do
+		low = math.min(low, height)
+		high = math.max(high, height)
+		sum += height
+	end
+	local mean = sum / #heights
+	local stretch = if high - low > 1e-3 then math.max(1, minRelief / (high - low)) else 1
+	local shift = math.clamp(mean, meanLow, meanHigh) - mean
+	for column, height in heights do
+		heights[column] = mean + (height - mean) * stretch + shift
 	end
 end
 
@@ -149,13 +166,13 @@ end
 -- Each pad becomes a straight line fitted to the ground under it (tilt capped), then eases back out.
 function TerrainSculpt.FlattenPads(heights: Heights, pads: { Span }, blend: number, maxTilt: number, maxSlope: number)
 	local original = table.clone(heights)
-	local width = ArenaConfig.Columns * ArenaConfig.ColumnWidth
+	local width = #heights * ArenaConfig.ColumnWidth
 	for index, pad in pads do
 		local before, after = pads[index - 1], pads[index + 1]
 		local roomLeft = if before then (pad.lo - before.hi) / 2 else pad.lo
 		local roomRight = if after then (after.lo - pad.hi) / 2 else width - pad.hi
 		local n, sumX, sumY, sumXX, sumXY = 0, 0, 0, 0, 0
-		for column = 1, ArenaConfig.Columns do
+		for column = 1, #heights do
 			local x = columnX(column)
 			if x >= pad.lo and x <= pad.hi then
 				local y = original[column]
@@ -175,7 +192,7 @@ function TerrainSculpt.FlattenPads(heights: Heights, pads: { Span }, blend: numb
 			local rightLevel = meanY + tilt * (pad.hi - meanX)
 			local leftBlend = blendWidth(original, pad.lo, -1, leftLevel, blend, math.max(blend, roomLeft), maxSlope)
 			local rightBlend = blendWidth(original, pad.hi, 1, rightLevel, blend, math.max(blend, roomRight), maxSlope)
-			for column = 1, ArenaConfig.Columns do
+			for column = 1, #heights do
 				local x = columnX(column)
 				local level = meanY + tilt * (math.clamp(x, pad.lo, pad.hi) - meanX)
 				if x < pad.lo and pad.lo - x < leftBlend then

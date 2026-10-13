@@ -75,7 +75,7 @@ WeaponRangeConfig.RestAngle = 12
 WeaponRangeConfig.GlideSeconds = 1.1
 WeaponRangeConfig.AimSeconds = 0.7
 WeaponRangeConfig.HoldSeconds = 2.4
--- Extra hold in the Explosions tab, on the wrecked dummy, so the whole explosion style plays out before the reset.
+-- The Explosions tab lets each burst of the style over the dummy play out this long before the rest and the next one.
 WeaponRangeConfig.ExplosionHoldSeconds = 2.5
 -- After each reset the tanks idle this long before the next shot, blast or emote, so the loop never feels like spam.
 WeaponRangeConfig.RestSeconds = 4
@@ -140,6 +140,27 @@ WeaponRangeConfig.Showcase = {
 	DriveOutSeconds = 0.8,
 	DriveInSeconds = 1.0,
 	TurnShare = 0.5,
+	-- The garage turntable the showcased tank stands on: it rises out of the strip as the tab opens (RiseSpeed),
+	-- turns with the tank, and sinks away for shots. The tank sits Lift studs up on it and rolls down off its edge over
+	-- EdgeStuds when a skin drives out. Grass tufts under it are hidden while it shows.
+	Pad = {
+		Radius = 9,
+		Lift = 0.45,
+		Thickness = 0.7,
+		TopThickness = 0.1,
+		RimWidth = 0.7,
+		EdgeStuds = 1.5,
+		GlowWidth = 0.25,
+		GlowThickness = 0.2,
+		GlowTransparency = 0.35,
+		Bolts = 12,
+		BoltSize = 0.32,
+		RiseSpeed = 8,
+		RimColor = Color3.fromRGB(70, 76, 92),
+		TopColor = Color3.fromRGB(128, 136, 152),
+		BoltColor = Color3.fromRGB(190, 196, 208),
+		GlowColor = Color3.fromRGB(90, 200, 255),
+	},
 }
 
 -- The lobby's depth of field is tuned for the close lobby camera and would blur the whole range, so while the range

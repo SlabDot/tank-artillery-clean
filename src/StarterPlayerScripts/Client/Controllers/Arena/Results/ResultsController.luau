@@ -214,6 +214,17 @@ local function setPulse(button: GuiObject, on: boolean)
 	end
 end
 
+-- A party member's PLAY AGAIN belongs to their leader: in the lobby the queue says who leads; on a match server the
+-- roster's `PartyLeader` attribute does, and a member whose leader has already left chooses alone.
+local function waitsForLeader(): boolean
+	if not ServerRole.IsMatchServer() then
+		return not queue.leader
+	end
+	local me = Players.LocalPlayer
+	local leader = me:GetAttribute("PartyLeader")
+	return type(leader) == "number" and leader ~= me.UserId and Players:GetPlayerByUserId(leader) ~= nil
+end
+
 local function paintPlayAgain()
 	local current = screen
 	if not current or not current.play then
@@ -223,7 +234,7 @@ local function paintPlayAgain()
 	local labels = ResultsConfig.PlayAgain
 	local lost = lastResult ~= nil and resultKey(lastResult) == "Lost"
 	local rematch = rematchState
-	local leaderOnly = not queue.leader and not ServerRole.IsMatchServer()
+	local leaderOnly = waitsForLeader() and not (rematch and rematch.mine)
 	local waiting = queue.queued or queue.again or leaderOnly
 	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
 	setPulse(current.play, not waiting and current.root.Visible)
@@ -793,6 +804,9 @@ local function bindPlay(button: ImageButton)
 	button.Activated:Connect(function()
 		-- On a match server PLAY AGAIN is a rematch right here: the card stays up until it starts.
 		if ServerRole.IsMatchServer() and not tutorialRound then
+			if waitsForLeader() then
+				return
+			end
 			if not queue.again then
 				queue.again = true
 				paintPlayAgain()
@@ -926,6 +940,11 @@ function ResultsController:Start()
 			doors:Cover()
 		end
 		hide()
+	end), "Disconnect")
+
+	-- A leader who leaves frees their members to choose for themselves.
+	janitor:Add(Players.PlayerRemoving:Connect(function()
+		task.defer(paintPlayAgain)
 	end), "Disconnect")
 
 	janitor:Add(RematchState.OnClientEvent:Connect(function(data: any)

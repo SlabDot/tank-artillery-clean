@@ -15,6 +15,13 @@ TankConfig.KillArmor = 25
 TankConfig.Scale = 1.75
 TankConfig.HitRadius = 4 * TankConfig.Scale
 TankConfig.BodySize = Vector3.new(8, 3, 5) * TankConfig.Scale
+-- What a shell or blast must reach to touch a tank: a box over the hull and turret, from the tracks up, with rounded
+-- corners. Anything clearly over the turret or past the hull's ends misses.
+TankConfig.Hitbox = {
+	HalfWidth = 4 * TankConfig.Scale,
+	Height = 3.5 * TankConfig.Scale,
+	Round = 1.2 * TankConfig.Scale,
+}
 TankConfig.BarrelLength = 6 * TankConfig.Scale
 TankConfig.MuzzleClearance = 1.5 * TankConfig.Scale
 -- Where the turret pivots, from the top of the hull at the tank's centre: this high, and this far back from the way it

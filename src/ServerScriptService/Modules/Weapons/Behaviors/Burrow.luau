@@ -30,7 +30,7 @@ local function swim(ctx: Ctx, startX: number, y: number, dir: number): Swim
 	local hitId: number? = nil
 	for step = 1, steps do
 		local nextX = x + dir * tune.speed * dt
-		if nextX < 0 or nextX > Terrain.Width() or PlanCore.Surface(ctx, nextX) < y + tune.tunnel then
+		if nextX < 0 or nextX > Terrain.Width(ctx.heights) or PlanCore.Surface(ctx, nextX) < y + tune.tunnel then
 			break
 		end
 		x = nextX
@@ -52,7 +52,7 @@ return function(ctx: Ctx)
 		if not PlanCore.Grounded(inner, shot) then
 			return
 		end
-		local startX = math.clamp(shot.impactX, 0, Terrain.Width())
+		local startX = math.clamp(shot.impactX, 0, Terrain.Width(inner.heights))
 		local y = math.max(ArenaConfig.MinHeight, PlanCore.Surface(inner, startX) - tune.depth)
 		local path = swim(inner, startX, y, PlanCore.Direction(shot, inner.input.angle))
 		PlanCore.Follow(inner, path.samples, "Burrow", function()

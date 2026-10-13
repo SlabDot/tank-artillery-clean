@@ -28,6 +28,21 @@ local HudStyle = {
 		PulseScale = 1.08,
 		PulseSeconds = 0.45,
 	},
+	-- The wind gauge lights one chevron per third of WindMax in the wind's direction, tinted by strength (the share of
+	-- WindMax each colour starts at); a light runs along the lit ones every FlowSeconds, and a new wind punches the number.
+	Wind = {
+		Chevrons = 3,
+		DimTransparency = 0.72,
+		FlowSeconds = 0.9,
+		FlowDim = 0.35,
+		Punch = 1.25,
+		PunchSeconds = 0.4,
+		Colors = {
+			{ from = 0, color = Color3.fromRGB(235, 245, 255) },
+			{ from = 0.45, color = Color3.fromRGB(255, 186, 72) },
+			{ from = 0.8, color = Color3.fromRGB(255, 84, 64) },
+		},
+	},
 	NeutralPortrait = "rbxassetid://128698124210769",
 	Headshot = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150",
 

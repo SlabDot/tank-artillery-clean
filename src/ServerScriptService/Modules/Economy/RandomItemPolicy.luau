@@ -48,6 +48,16 @@ function RandomItemPolicy.IsAllowed(player: Player): boolean
 	return allowed
 end
 
+-- The answer without asking PolicyService again, for code that must not yield (a receipt's grant): an account not
+-- looked up yet, or whose lookup failed, counts as restricted.
+function RandomItemPolicy.Cached(player: Player): boolean
+	local forced = overrides[player]
+	if forced ~= nil then
+		return forced
+	end
+	return looked[player] == true
+end
+
 -- `allowed` forces the answer; nil goes back to PolicyService's.
 function RandomItemPolicy.SetOverride(player: Player, allowed: boolean?)
 	overrides[player] = allowed

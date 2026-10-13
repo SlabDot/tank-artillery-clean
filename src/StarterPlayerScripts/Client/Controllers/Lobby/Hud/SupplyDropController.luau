@@ -19,7 +19,15 @@ local PromptProduct = Packet("PromptProduct")
 
 local GUI_NAME = "LobbyHud"
 local CARD_NAME = "supply_drop"
-local ATTRIBUTES = { "SupplyPrizes", "SupplyEarned", "SupplyOpened", "SupplyPoints", "SupplyGoal", "SupplyLockedUntil" }
+local ATTRIBUTES = {
+	"SupplyPrizes",
+	"SupplyEarned",
+	"SupplyOpened",
+	"SupplyPoints",
+	"SupplyGoal",
+	"SupplyLockedUntil",
+	"PaidRandomAllowed",
+}
 local TICK_SECONDS = 1
 local PRESS_GAP = 1
 -- The server counts the recharge in whole os.time() seconds, so the client waits this much longer before CLAIM.
@@ -223,7 +231,8 @@ end
 -- CLAIM pops in and keeps breathing while it shows; the card itself bounces when a prize first becomes ready.
 local function paintReady(bound: Card, ready: boolean, locked: boolean, animate: boolean)
 	local claimable = ready and not locked
-	show(bound.skip, ready and locked)
+	-- Skipping the lock costs Robux for a random prize, which the server refuses where paid random items are not allowed.
+	show(bound.skip, ready and locked and Players.LocalPlayer:GetAttribute("PaidRandomAllowed") == true)
 	if bound.open then
 		local open = bound.open
 		if claimable and not open.Visible then

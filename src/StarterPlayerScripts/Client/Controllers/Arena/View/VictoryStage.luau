@@ -366,7 +366,7 @@ function VictoryStage.Build(overlay: GuiObject): boolean
 	clearBattlefield(arena)
 
 	local stage = janitor:Add(template:Clone(), "Destroy") :: Model
-	stage:PivotTo(CFrame.new(ArenaContext.WorldPosition(Terrain.Width() / 2, level)))
+	stage:PivotTo(CFrame.new(ArenaContext.WorldPosition(Terrain.Width(ArenaContext.heights) / 2, level)))
 	stage.Parent = arena
 
 	local left, right = sides()

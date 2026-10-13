@@ -16,6 +16,7 @@ local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/Skin
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local MedalPrice = require("@game/ReplicatedStorage/Shared/Util/Data/MedalPrice")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
@@ -463,7 +464,14 @@ local function fillContents(contents: Instance)
 	end
 	tileText(contents:FindFirstChild("medals"), Format.Comma(grant.Medals or 0))
 	local tickets = grant.Items and grant.Items.SkinTicket or 0
-	tileText(contents:FindFirstChild("ticket"), if tickets > 1 then `{tickets} SKIN TICKETS` else "SKIN TICKET")
+	local ticket = contents:FindFirstChild("ticket")
+	-- Where paid random items are restricted the ticket is paid as one named skin, shown before the buy.
+	local fixed = FixedPrize.Read(Players.LocalPlayer, "SkinTicket")
+	tileText(ticket, if fixed then fixed.label elseif tickets > 1 then `{tickets} SKIN TICKETS` else "SKIN TICKET")
+	local ticketIcon = ticket and ticket:FindFirstChild("icon")
+	if fixed and ticketIcon and ticketIcon:IsA("ImageLabel") then
+		IconArt.Apply(ticketIcon, fixed.image)
+	end
 	local weaponId = grant.Weapon
 	local tile = contents:FindFirstChild("weapon")
 	if weaponId and tile then
@@ -538,6 +546,9 @@ local function bind(gui: Instance): boolean
 	}
 	if contents then
 		fillContents(contents)
+		janitor:Add(FixedPrize.Changed(Players.LocalPlayer, "SkinTicket"):Connect(function()
+			fillContents(contents)
+		end), "Disconnect")
 	end
 	for _, name in { "hit_button", "buy_button" } do
 		local target = child(card, name)

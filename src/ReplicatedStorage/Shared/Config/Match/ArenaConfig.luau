@@ -28,10 +28,57 @@ ArenaConfig.Landforms = {
 	{ id = "Slope", weight = 4 },
 	{ id = "Bowl", weight = 7 },
 	{ id = "Mountains", weight = 8 },
+	{ id = "Canyon", weight = 7 },
+	{ id = "Peaks", weight = 6 },
+	{ id = "Mesas", weight = 7 },
+	{ id = "Terraces", weight = 5 },
 }
 -- Every landform's hills, dips and waves are drawn this many times their designed size, so the shapes keep their
 -- look on the wider map while tanks stay the same size.
 ArenaConfig.LandformScale = 2
+-- Past BaseTanks every extra tank widens the map by ColumnsPerExtraTank (a 4v4 is 1000 studs, the widest). A widened map
+-- is stitched from one landform per SegmentStuds, cross-faded over Blend studs each side, and every tank gets
+-- FuelPerExtraWidth more fuel for each base map width added.
+ArenaConfig.Size = {
+	BaseTanks = 4,
+	ColumnsPerExtraTank = 200,
+	MaxColumns = 2000,
+	SegmentStuds = 400,
+	Blend = 90,
+	FuelPerExtraWidth = 0.5,
+}
+
+export type LandParams = {
+	-- Studs between density samples; the rock's outline is interpolated between them.
+	Cell: number,
+	-- How far (studs) the ground is bent sideways, and over how many studs the bend changes: overhangs and arches.
+	Warp: number,
+	WarpScale: number,
+	-- Lumps added to the rock's edge, in studs, and their size.
+	Overhang: number,
+	OverhangScale: number,
+	-- Spaghetti tunnels follow the noise's zero line: Width is the share of the noise kept open (0 for none), Scale
+	-- their wiggle in studs, Squash > 1 flattens them into galleries.
+	Tunnels: { Width: number, Scale: number, Squash: number },
+	-- Cheese pockets open where the noise is above Threshold (1 for none).
+	Pockets: { Threshold: number, Scale: number },
+	-- Tunnels and pockets keep Cover studs of solid roof under the ground, fading in over Fade studs, so they never
+	-- slit the hills open from above.
+	Roof: { Cover: number, Fade: number },
+	-- One floating island per PerStuds of map (0 for none), Radius studs tall, Stretch times as wide, Lift studs over
+	-- the ground.
+	Islands: { PerStuds: number, Radius: { number }, Stretch: number, Lift: { number } },
+	-- Rock thinner than MinThickness goes, cracks narrower than MinGap close, loose chunks under MinChunk square
+	-- studs are dropped.
+	MinThickness: number,
+	MinGap: number,
+	MinChunk: number,
+	-- Spawn pads keep plain solid ground, eased into the caves over PadBlend studs; islands stay PadClear away.
+	PadBlend: number,
+	PadClear: number,
+	-- Solid rock always fills the bottom this many studs, so nothing starts over the void.
+	Bedrock: number,
+}
 
 export type MapStyle = {
 	id: string,
@@ -43,17 +90,53 @@ export type MapStyle = {
 	roughness: number?,
 	roughnessSpacing: number?,
 	smoothing: number?,
+	-- Overrides for ArenaConfig.Land: how wild the caves, overhangs and islands get.
+	land: { [string]: any }?,
 }
+
+ArenaConfig.Land = {
+	Cell = 2,
+	Warp = 14,
+	WarpScale = 90,
+	Overhang = 6,
+	OverhangScale = 40,
+	Tunnels = { Width = 0.045, Scale = 120, Squash = 2.6 },
+	Pockets = { Threshold = 0.36, Scale = 55 },
+	Roof = { Cover = 12, Fade = 10 },
+	Islands = { PerStuds = 0, Radius = { 12, 18 }, Stretch = 2.4, Lift = { 45, 70 } },
+	MinThickness = 4,
+	MinGap = 3.5,
+	MinChunk = 250,
+	PadBlend = 14,
+	PadClear = 50,
+	Bedrock = 10,
+} :: LandParams
 
 -- Terrain types players vote between after a round on a match server (the map art stays random); the first is the
 -- default.
 ArenaConfig.MapStyles = {
-	{ id = "Classic", name = "CLASSIC", blurb = "Gentle rolling hills" },
+	{
+		id = "Classic",
+		name = "CLASSIC",
+		blurb = "Rolling hills with a few caves",
+		land = {
+			Warp = 8,
+			Overhang = 4,
+			Tunnels = { Width = 0.035, Scale = 120, Squash = 2.8 },
+			Pockets = { Threshold = 0.42, Scale = 55 },
+		},
+	},
 	{
 		id = "Mountains",
 		name = "HILLY",
-		blurb = "Big hills, deep valleys",
-		landforms = { "BigHill", "TwinHills", "Mountains" },
+		blurb = "Cliffs, overhangs and caves",
+		land = {
+			Warp = 24,
+			Overhang = 8,
+			Tunnels = { Width = 0.055, Scale = 120, Squash = 2.2 },
+			Islands = { PerStuds = 500, Radius = { 14, 20 }, Stretch = 2.4, Lift = { 50, 75 } },
+		},
+		landforms = { "BigHill", "TwinHills", "Mountains", "Canyon", "Peaks", "Mesas" },
 		roughness = 2,
 	},
 	{
@@ -68,6 +151,20 @@ ArenaConfig.MapStyles = {
 } :: { MapStyle }
 -- Rounded hills and dips never get steeper than this; a bump too narrow for its height is widened instead.
 ArenaConfig.HillMaxSlope = 1.3
+-- Every map is nudged into shape after its landform: hills and dips are stretched until the ground spans at least
+-- Relief.Min studs from lowest to highest, and the whole map is shifted so its average height sits between MeanLow
+-- and MeanHigh, leaving sky to lob through.
+ArenaConfig.Relief = { Min = 60, MeanLow = 55, MeanHigh = 105 }
+-- One small feature (a knoll, dip, ridge or shelf) per Features.PerStuds of map, dropped between spawns, so no
+-- stretch of ground is dull; Detail is a fine bumpiness over everything.
+ArenaConfig.Features = {
+	PerStuds = 220,
+	Knoll = { halfWidth = { 18, 30 }, height = { 10, 20 } },
+	Dip = { halfWidth = { 16, 26 }, height = { 8, 16 } },
+	Ridge = { halfWidth = { 10, 16 }, height = { 16, 28 } },
+	Shelf = { halfWidth = { 14, 24 }, height = { 10, 16 } },
+}
+ArenaConfig.Detail = { Amplitude = 2.5, Spacing = 18 }
 ArenaConfig.Roughness = 0.8
 ArenaConfig.RoughnessSpacing = 48
 -- Ground around every possible spawn is levelled so each seat starts on fair, drivable footing.
@@ -80,7 +177,7 @@ ArenaConfig.NeedleStep = 2
 ArenaConfig.SpawnInset = 0.08
 -- Spawns sit on a centred span this long for a duel (the 480-stud map's spacing), growing per extra tank so bigger
 -- matches spread out, up to the whole map inside SpawnInset.
-ArenaConfig.SpawnSpan = { Duel = 403.2, PerExtraTank = 25 }
+ArenaConfig.SpawnSpan = { Duel = 403.2, PerExtraTank = 75 }
 -- Crater rims are smoothed over this many studs each side, this many times, so craters read as round bowls.
 ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2
@@ -96,6 +193,9 @@ ArenaConfig.ShooterGraceSeconds = 0.25
 -- Stored as wind acceleration in studs/s^2 at WindMax; the shown wind value is a fraction of it.
 ArenaConfig.WindMax = 14
 ArenaConfig.WindAcceleration = 0.6
+-- Each turn the wind moves at most WindShift from the last turn's, unless a gust (this chance) rerolls it outright.
+ArenaConfig.WindShift = 5
+ArenaConfig.WindGustChance = 0.2
 
 ArenaConfig.FallSpeed = 40
 

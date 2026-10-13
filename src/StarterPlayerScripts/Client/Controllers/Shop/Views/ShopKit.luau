@@ -28,8 +28,6 @@ export type State = {
 	janitor: Janitor.Janitor,
 	items: { [string]: GuiObject },
 	buyMedalPack: (crate: CrateConfig.Crate, pack: CrateConfig.Pack) -> (),
-	-- Buys a crate drop outright for Medals (accounts that can't open crates).
-	buyWithMedals: (kind: string, id: string, price: number) -> (),
 }
 
 local ShopKit = {}

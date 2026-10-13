@@ -23,7 +23,7 @@ return function(ctx: Ctx)
 		PlanCore.At(inner, tune.delay, function()
 			for index = 1, tune.count do
 				local dropX = x - tune.spread + 2 * tune.spread * (index - 1) / math.max(1, tune.count - 1)
-				if PlanCore.Inside(dropX) then
+				if PlanCore.Inside(inner, dropX) then
 					local options = PlanCore.Drop(inner, dropX, PlanCore.Surface(inner, dropX) + tune.height)
 					local landing = PlanCore.ImpactFn(tune.showerShare, {
 						x = 0,

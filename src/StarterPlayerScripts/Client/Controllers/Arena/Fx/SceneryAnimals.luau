@@ -241,7 +241,7 @@ local function tumble(animal: Animal, dt: number): boolean
 	local position = animal.position + velocity * dt
 	local relative = position - origin
 	local ground = Terrain.HeightAt(heights, relative.X)
-	if velocity.Y < 0 and relative.Y <= ground and relative.X > 0 and relative.X < Terrain.Width() then
+	if velocity.Y < 0 and relative.Y <= ground and relative.X > 0 and relative.X < Terrain.Width(heights) then
 		animal.bounces += 1
 		if animal.bounces > ANIMALS.Bounces then
 			return false

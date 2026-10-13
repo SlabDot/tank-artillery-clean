@@ -67,7 +67,7 @@ return function(ctx: Ctx)
 		local spots = {}
 		for index = 1, tune.count do
 			local spot = shot.impactX + (index - (tune.count + 1) / 2) * tune.spacing
-			if PlanCore.Inside(spot) then
+			if PlanCore.Inside(inner, spot) then
 				table.insert(spots, spot)
 			end
 		end

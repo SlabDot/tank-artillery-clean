@@ -1,5 +1,6 @@
 --!strict
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -46,6 +47,9 @@ local ENTRANCE_FILL_SECONDS = 0.9
 local BADGE_POP = 1.25
 local CLAIM_SPACING = 0.3
 local CLAIM_SOUND_GAP = 0.25
+local PLATE_HOVER = 1.04
+local PLATE_PRESS = 0.95
+local PLATE_SECONDS = 0.15
 -- Owning VIP or the loot-box policy changing repaints the VIP row.
 local REPAINT_ATTRIBUTES = { "VipPerksActive", "PaidRandomAllowed", "ClubMember" }
 
@@ -326,6 +330,43 @@ local function paintHud(animate: boolean?)
 	end
 end
 
+-- The plate's button is an invisible cover, so its own hover and press feedback showed nothing: the whole plate grows
+-- under the pointer and squashes on a press, and the level star and the next reward pop as it is reached.
+local function plateFeedback(plate: GuiObject, button: GuiButton, pops: { GuiObject })
+	local scale = Instance.new("UIScale")
+	scale.Name = "PlateFeedback"
+	scale.Parent = plate
+	local hovered, pressed = false, false
+	local function settle()
+		local target = if pressed then PLATE_PRESS elseif hovered then PLATE_HOVER else 1
+		local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
+		TweenService:Create(scale, TweenInfo.new(PLATE_SECONDS, style, Enum.EasingDirection.Out), { Scale = target }):Play()
+	end
+	local function enter()
+		hovered = true
+		for _, target in pops do
+			UiMotion.Pop(target)
+		end
+		settle()
+	end
+	local function leave()
+		hovered, pressed = false, false
+		settle()
+	end
+	janitor:Add(button.MouseEnter:Connect(enter), "Disconnect")
+	janitor:Add(button.SelectionGained:Connect(enter), "Disconnect")
+	janitor:Add(button.MouseLeave:Connect(leave), "Disconnect")
+	janitor:Add(button.SelectionLost:Connect(leave), "Disconnect")
+	janitor:Add(button.MouseButton1Down:Connect(function()
+		pressed = true
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Up:Connect(function()
+		pressed = false
+		settle()
+	end), "Disconnect")
+end
+
 local function bindHud()
 	task.spawn(function()
 		local gui = ClientReady.WaitForGui(HUD_GUI)
@@ -366,10 +407,21 @@ local function bindHud()
 		if name then
 			name.Text = string.upper(Players.LocalPlayer.DisplayName)
 		end
-		connectButton(plate:FindFirstChildWhichIsA("GuiButton"), function()
+		local cover = plate:FindFirstChildWhichIsA("GuiButton")
+		connectButton(cover, function()
 			LobbyPanels.Open(PANEL_NAME)
 		end)
 		local next = road[1]
+		if cover and plate:IsA("GuiObject") then
+			local pops: { GuiObject } = {}
+			if hud.badge then
+				table.insert(pops, hud.badge)
+			end
+			if next then
+				table.insert(pops, next.root)
+			end
+			plateFeedback(plate, cover, pops)
+		end
 		if next then
 			UiMotion.Breathe(next.root)
 		end

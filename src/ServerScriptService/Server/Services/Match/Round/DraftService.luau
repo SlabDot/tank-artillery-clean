@@ -124,7 +124,7 @@ local function send(tank: Tank, hand: Hand)
 		choices = if open then hand.cards else {},
 		rerollCost = if free > 0 then 0 else rerollPrice(tank),
 		freeRerolls = free,
-		canReroll = open and untouched(tank, hand),
+		canReroll = open and untouched(tank, hand) and (free > 0 or RandomItemPolicy.IsAllowed(player)),
 		allOpen = open and allOpen(tank, hand),
 		endsAt = hand.endsAt,
 		picked = hand.picked,
@@ -279,7 +279,7 @@ end
 -- Delivers a Robux reroll; false when it no longer can (a card was fired, the hand moved on).
 function DraftService:PaidReroll(player: Player): boolean
 	local tank, hand = handOf(player)
-	if not tank or not hand or not untouched(tank, hand) or not RandomItemPolicy.IsAllowed(player) then
+	if not tank or not hand or not untouched(tank, hand) or not RandomItemPolicy.Cached(player) then
 		return false
 	end
 	reopen(tank, hand)

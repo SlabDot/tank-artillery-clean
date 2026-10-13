@@ -52,6 +52,20 @@ function Maps.LobbyPlayerAvatar(): BasePart?
 	return if spot and spot:IsA("BasePart") then spot else nil
 end
 
+-- Where your party members stand beside your tank, in fill order (`Slot1`, `Slot2`, ...); empty when not authored.
+function Maps.LobbyPartySlots(): { BasePart }
+	local folder = resolve("Lobby/PartySlots")
+	local slots: { BasePart } = {}
+	while folder do
+		local slot = folder:FindFirstChild(`Slot{#slots + 1}`)
+		if not slot or not slot:IsA("BasePart") then
+			break
+		end
+		table.insert(slots, slot)
+	end
+	return slots
+end
+
 -- The lobby's weapon firing range (docs/WORLD.md): `Stage` marks the strip, `CameraView` the default shot.
 function Maps.LobbyWeaponRange(): (BasePart?, BasePart?)
 	local range = resolve("Lobby/WeaponRange")

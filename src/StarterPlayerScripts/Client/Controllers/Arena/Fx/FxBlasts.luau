@@ -311,22 +311,33 @@ function FxBlasts.Blast(
 	end
 end
 
--- A destroyed tank goes up in its killer's explosion style.
-function FxBlasts.KillBoom(spot: FxArena.TankSpot, killerId: number)
-	local position = FxArena.World(spot.x, spot.y + HULL_LIFT, 1)
-	local radius = KILL.BoomRadius
-	local look = FxExplosionStyle.For(killerId, BLAST.EmberColor, BLAST.FireballHot)
+local function styleBurst(position: Vector3, look: FxExplosionStyle.Look)
 	local styled = ExplosionConfig.DeathRadius
 	if not FxVfx.Explosion(look.explosion.id, position, styled, 0) then
 		fireball(position, styled, look.color, 0, look.hot)
 		embers(position, look.sparks)
 	end
 	FxExplosionStyle.Glyphs(position, styled, look, 0)
-	FxSound.Play(ExplosionConfig.DeathBoom, position)
 	local sound = look.explosion.sound
 	if sound then
 		FxSound.Play(sound, position)
 	end
+end
+
+-- Only the killer's explosion style going off over the tank, without the boom, scrap and shake of a real kill.
+function FxBlasts.StyleBurst(spot: FxArena.TankSpot, killerId: number)
+	local position = FxArena.World(spot.x, spot.y + HULL_LIFT, 1)
+	styleBurst(position, FxExplosionStyle.For(killerId, BLAST.EmberColor, BLAST.FireballHot))
+end
+
+-- A destroyed tank goes up in its killer's explosion style.
+function FxBlasts.KillBoom(spot: FxArena.TankSpot, killerId: number)
+	local position = FxArena.World(spot.x, spot.y + HULL_LIFT, 1)
+	local radius = KILL.BoomRadius
+	local look = FxExplosionStyle.For(killerId, BLAST.EmberColor, BLAST.FireballHot)
+	local styled = ExplosionConfig.DeathRadius
+	styleBurst(position, look)
+	FxSound.Play(ExplosionConfig.DeathBoom, position)
 	FxLabels.Ring(position, {
 		from = styled * 0.3,
 		to = styled * 2.6,

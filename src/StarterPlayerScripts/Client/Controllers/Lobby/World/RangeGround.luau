@@ -351,6 +351,19 @@ function RangeGround.Refill(ground: Ground, heights: Terrain.Heights, seconds: n
 	end
 end
 
+-- Hides or brings back the grass tufts between `fromX` and `toX`, so a prop laid on the strip is not poked through.
+function RangeGround.HideTufts(ground: Ground, fromX: number, toX: number, hidden: boolean)
+	for _, segment in ground.segments do
+		for _, tuft in segment.tufts do
+			if tuft.x >= fromX and tuft.x <= toX then
+				for _, blade in tuft.blades do
+					blade.part.Transparency = if hidden or segment.dug then 1 else 0
+				end
+			end
+		end
+	end
+end
+
 function RangeGround.HeightAt(ground: Ground, x: number): number
 	return Terrain.HeightAt(ground.heights, x)
 end

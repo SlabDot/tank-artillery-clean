@@ -12,6 +12,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ArenaContext = require("../View/ArenaContext")
 
 local ArenaState = Packet("ArenaState")
 local TurnState = Packet("TurnState")
@@ -350,7 +351,7 @@ local function clearAll()
 end
 
 local function isOffMap(x: number, y: number): boolean
-	return x < 0 or x > Terrain.Width() or y < -TankConfig.KillFloorMargin
+	return x < 0 or x > Terrain.Width(ArenaContext.heights) or y < -TankConfig.KillFloorMargin
 end
 
 local function nearestFoeDistance(shooter: number, x: number, y: number): number

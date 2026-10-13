@@ -8,6 +8,7 @@ local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local VipTrackConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/VipTrackConfig")
+local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
@@ -387,10 +388,11 @@ local function vipArt(reward: VipTrackConfig.Reward): string
 	return iconAttribute(if reward.kind == "Item" and id then id else "Medals")
 end
 
--- What a Club level's crate is called on its badge, or the Medals it pays an account that may not open it.
+-- What a Club level's crate is called on its badge, or the fixed prize it pays an account that may not open it.
 local function clubBadgeText(crateId: string): string
 	if not randomAllowed() then
-		return `+{SubscriptionConfig.RoadNoRandomMedals} MEDALS`
+		local fixed = FixedPrize.Read(player(), crateId)
+		return if fixed then `+{fixed.label}` else "+PRIZE"
 	end
 	local crate = CrateConfig.Crates[crateId]
 	local name = if crate then string.gsub(crate.name, "^Premium ", "") else "Crate"

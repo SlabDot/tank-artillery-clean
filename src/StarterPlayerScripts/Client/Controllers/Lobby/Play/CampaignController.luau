@@ -413,6 +413,10 @@ local function blocked(stageId: string): string?
 		return "You're in a match - finish it first"
 	elseif player:GetAttribute("QueueMode") ~= nil then
 		return "Leave the queue first"
+	elseif Loader.PartyController and Loader.PartyController:InParty() then
+		return if StageConfig.IsDaily(stageId)
+			then "Daily Challenges are solo - leave your party to play"
+			else "The Campaign is solo - leave your party to play"
 	elseif not unlocked(stageId) then
 		local chapter, index = StageConfig.ChapterOf(stageId)
 		local before = if chapter and index and index > 1 then chapter.stages[index - 1] else nil

@@ -180,6 +180,13 @@ local function bindMenu(hud: Instance)
 			openDesigned("TimeRewards")
 		end,
 		training_button = function()
+			local party, notifications = Loader.PartyController, Loader.NotificationController
+			if party and party:InParty() then
+				if notifications then
+					notifications:Show("Training Camp is solo - leave your party to play", "warn")
+				end
+				return
+			end
 			StartPractice:Fire({ kind = "Bot" })
 		end,
 	}

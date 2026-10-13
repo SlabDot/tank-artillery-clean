@@ -10,6 +10,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local LobbyPanels = require("../LobbyPanels")
@@ -22,9 +23,8 @@ local PANEL_NAME = "StarterPack"
 local GUI_NAME = "LobbyStarterPack"
 local ROOT_NAME = "StarterPack"
 local STARTER_KEY = "StarterPack"
--- When the limited offer ends; 0 once it is over, bought, or not allowed (MonetizationService).
+-- When the limited offer ends; 0 once it is over or bought (MonetizationService).
 local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
-local POLICY_ATTRIBUTE = "PaidRandomAllowed"
 local HURRY_SECONDS = 60
 local HURRY_COLOR = Color3.fromRGB(255, 70, 60)
 local RAYS_DEGREES_PER_SECOND = 20
@@ -78,9 +78,9 @@ local function endsAt(): number
 	return if type(value) == "number" then value else 0
 end
 
--- Still on offer: not bought, the clock still running, and paid random items allowed (the pack holds a Skin Ticket).
+-- Still on offer: not bought and the clock still running.
 local function offerable(): boolean
-	return endsAt() > os.time() and Players.LocalPlayer:GetAttribute(POLICY_ATTRIBUTE) == true
+	return endsAt() > os.time()
 end
 
 local function setPerk(row: Instance?, image: string, label: string)
@@ -108,7 +108,13 @@ local function paint()
 	if list then
 		setPerk(list:FindFirstChild("perk_1"), "", `{Format.Comma(grant.Medals or 0)} MEDALS`)
 		local tickets = grant.Items and grant.Items.SkinTicket or 0
-		setPerk(list:FindFirstChild("perk_2"), "", if tickets > 1 then `{tickets} SKIN TICKETS` else "A SKIN TICKET")
+		-- Where paid random items are restricted the ticket is paid as one named skin, shown here before the buy.
+		local fixed = FixedPrize.Read(Players.LocalPlayer, "SkinTicket")
+		if fixed then
+			setPerk(list:FindFirstChild("perk_2"), fixed.image, fixed.label)
+		else
+			setPerk(list:FindFirstChild("perk_2"), "", if tickets > 1 then `{tickets} SKIN TICKETS` else "A SKIN TICKET")
+		end
 		local weaponId = grant.Weapon
 		local weapon = weaponId and WeaponConfig.Weapons[weaponId]
 		if weaponId and weapon then
@@ -226,6 +232,7 @@ local function open()
 	paint()
 	UiMotion.Stagger(view.perks)
 	openJanitor:Add(RunService.RenderStepped:Connect(tick), "Disconnect")
+	openJanitor:Add(FixedPrize.Changed(Players.LocalPlayer, "SkinTicket"):Connect(paint), "Disconnect")
 end
 
 local function close()

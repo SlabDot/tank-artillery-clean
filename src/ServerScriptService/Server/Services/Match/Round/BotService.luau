@@ -306,8 +306,9 @@ local function missPoint(tank: Tank, target: Tank, studs: number): Tank
 		return target
 	end
 	local side = if math.random() < 0.5 then -1 else 1
-	local x = math.clamp(target.x + side * studs, 0, Terrain.Width())
-	return { x = x, y = Terrain.HeightAt(Loader.ArenaService:Heights(tank.matchId), x) }
+	local heights = Loader.ArenaService:Heights(tank.matchId)
+	local x = math.clamp(target.x + side * studs, 0, Terrain.Width(heights))
+	return { x = x, y = Terrain.HeightAt(heights, x) }
 end
 
 -- Drives for `seconds` (toward +1 or away -1 from x = `toward`), the way a player's held key does, then settles.

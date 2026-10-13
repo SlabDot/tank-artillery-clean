@@ -9,6 +9,7 @@ export type Mode = {
 	maxPlayers: number,
 	teamSize: number,
 	maxLevel: number?,
+	comingSoon: boolean?,
 }
 
 local RoundConfig = {}
@@ -21,7 +22,8 @@ RoundConfig.Modes = {
 	Teams = { id = "Teams", name = "2v2", minPlayers = 4, maxPlayers = 4, teamSize = 2 },
 	Teams3 = { id = "Teams3", name = "3v3", minPlayers = 6, maxPlayers = 6, teamSize = 3 },
 	Teams4 = { id = "Teams4", name = "4v4", minPlayers = 8, maxPlayers = 8, teamSize = 4 },
-	Teams5 = { id = "Teams5", name = "5v5", minPlayers = 10, maxPlayers = 10, teamSize = 5 },
+	-- Shown on the Play menu but locked: nobody can queue or host it yet.
+	Teams5 = { id = "Teams5", name = "5v5", minPlayers = 10, maxPlayers = 10, teamSize = 5, comingSoon = true },
 } :: { [ModeId]: Mode }
 RoundConfig.ModeOrder = { "FFA", "Duel", "Beginner", "Teams", "Teams3", "Teams4", "Teams5" } :: { ModeId }
 RoundConfig.DefaultMode = "FFA" :: ModeId

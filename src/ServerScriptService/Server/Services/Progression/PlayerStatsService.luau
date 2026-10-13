@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -15,8 +16,21 @@ local RequestPlayerStats = Packet("RequestPlayerStats")
 
 local REQUEST_GAP = 1
 local TOP_WEAPONS = 5
+-- The Profile page is pushed a fresh snapshot this long after any of these saved values change, so it is already
+-- current when opened after a match; changes within the wait (every shot's weapon use) share one push.
+local PUSH_DELAY = 0.5
+local PUSH_ROOTS: { [string]: boolean } = {
+	Stats = true,
+	Xp = true,
+	WinStreak = true,
+	BestWinStreak = true,
+	WeaponUses = true,
+	EquippedSkin = true,
+}
 
 local PlayerStatsService = {}
+
+local pushing: { [Player]: boolean } = {}
 
 local function count(value: any): number
 	return math.max(0, math.floor(tonumber(value) or 0))
@@ -108,6 +122,19 @@ function PlayerStatsService:Send(player: Player)
 	end
 end
 
+function PlayerStatsService:_pushSoon(player: Player)
+	if pushing[player] then
+		return
+	end
+	pushing[player] = true
+	task.delay(PUSH_DELAY, function()
+		pushing[player] = nil
+		if player.Parent then
+			self:Send(player)
+		end
+	end)
+end
+
 function PlayerStatsService:_countShot(player: Player, weaponId: string)
 	if type(weaponId) ~= "string" or not WeaponConfig.Weapons[weaponId] then
 		return
@@ -131,6 +158,17 @@ function PlayerStatsService:Start()
 	end)
 	GameEvents.ShotFired:Connect(function(player: Player, weaponId: string)
 		self:_countShot(player, weaponId)
+	end)
+	Loader.DataManager.Changed:Connect(function(player: Player, path: string)
+		if PUSH_ROOTS[string.match(path, "^[^%.]+") or path] then
+			self:_pushSoon(player)
+		end
+	end)
+	PlayerProfile.OnLoaded(function(player: Player)
+		self:_pushSoon(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		pushing[player] = nil
 	end)
 end
 

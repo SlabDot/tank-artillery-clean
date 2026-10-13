@@ -39,7 +39,7 @@ return function(ctx: Ctx)
 			return
 		end
 		local dir = PlanCore.Direction(shot, inner.input.angle)
-		local x = math.clamp(shot.impactX, 0, Terrain.Width())
+		local x = math.clamp(shot.impactX, 0, Terrain.Width(inner.heights))
 		drive(inner, x, -1, LEFT_WHEEL)
 		drive(inner, x, 1, RIGHT_WHEEL)
 		local y = PlanCore.Surface(inner, x) + WeaponConfig.SurfaceLift

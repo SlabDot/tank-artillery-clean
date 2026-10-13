@@ -16,13 +16,13 @@ end
 -- A `slant` tune drifts each strike sideways (toward `dir`) as it falls, starting upwind of its spot so it still
 -- lands on it.
 local function strike(ctx: Ctx, x: number, wave: number, dir: number)
-	if not PlanCore.Inside(x) then
+	if not PlanCore.Inside(ctx, x) then
 		return
 	end
 	local tune = ctx.tune
 	local slant = (tune.slant or 0) * dir
 	local startX = x - slant * fallSeconds(tune.height)
-	if not PlanCore.Inside(startX) then
+	if not PlanCore.Inside(ctx, startX) then
 		startX, slant = x, 0
 	end
 	local options = PlanCore.Drop(ctx, startX, PlanCore.Surface(ctx, x) + tune.height)

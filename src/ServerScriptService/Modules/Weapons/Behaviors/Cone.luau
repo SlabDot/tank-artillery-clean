@@ -15,7 +15,7 @@ type Shot = Ballistics.Shot
 local function reach(ctx: Ctx, x: number, y: number, bearing: number, range: number): (number, boolean)
 	local radians = math.rad(bearing)
 	local dx, dy = math.cos(radians), math.sin(radians)
-	local width = Terrain.Width()
+	local width = Terrain.Width(ctx.heights)
 	local along = 0
 	while along < range do
 		local nextAlong = math.min(range, along + ArenaConfig.ColumnWidth)

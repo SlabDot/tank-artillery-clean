@@ -7,7 +7,7 @@ type Heights = TerrainSculpt.Heights
 type Span = TerrainSculpt.Span
 
 -- `gaps` are the stretches between spawn pads, left to right; the first and last touch the map edges.
-export type Context = { rng: Random, width: number, gaps: { Span } }
+export type Context = { rng: Random, width: number, columns: number, gaps: { Span } }
 export type Profile = (context: Context) -> Heights
 
 local MAX_SLOPE = ArenaConfig.HillMaxSlope
@@ -36,7 +36,7 @@ local function span(rng: Random, low: number, high: number): number
 end
 
 local function base(context: Context, level: number, wobble: number): Heights
-	local heights = TerrainSculpt.Flat(level)
+	local heights = TerrainSculpt.Flat(context.columns, level)
 	TerrainSculpt.Noise(heights, context.rng, wobble * SCALE, span(context.rng, 90, 140))
 	return heights
 end
@@ -112,7 +112,7 @@ end
 
 function TerrainProfiles.Slope(context: Context): Heights
 	local rng, width = context.rng, context.width
-	local heights = TerrainSculpt.Flat(0)
+	local heights = TerrainSculpt.Flat(context.columns, 0)
 	local middle = width / 2 + span(rng, -60, 60)
 	local run = span(rng, 120, 200)
 	TerrainSculpt.Ramp(heights, middle - run / 2, middle + run / 2, span(rng, 20, 28), span(rng, 56, 70))
@@ -141,6 +141,60 @@ function TerrainProfiles.Mountains(context: Context): Heights
 	for index = 1, count do
 		local center = width * index / (count + 1) + span(rng, -20, 20)
 		hill(context, heights, center, span(rng, 45, 70), span(rng, 52, 70))
+	end
+	return heights
+end
+
+-- High ground on both sides of a deep gorge: whoever sits in the bottom has to lob everything up and out.
+function TerrainProfiles.Canyon(context: Context): Heights
+	local rng, width = context.rng, context.width
+	local heights = base(context, span(rng, 30, 36), 4)
+	local center = width / 2 + span(rng, -40, 40)
+	hill(context, heights, center, span(rng, 40, 60), -span(rng, 26, 32))
+	for _, side in { -1, 1 } do
+		hill(context, heights, center + side * span(rng, 70, 95), span(rng, 25, 40), span(rng, 6, 12))
+	end
+	return heights
+end
+
+-- One or two towering summits that reach the sky line; only a high lob gets over.
+function TerrainProfiles.Peaks(context: Context): Heights
+	local rng, width = context.rng, context.width
+	local heights = base(context, span(rng, 18, 24), 4)
+	local count = rng:NextInteger(1, 2)
+	for index = 1, count do
+		local center = width * index / (count + 1) + span(rng, -25, 25)
+		hill(context, heights, center, span(rng, 40, 60), span(rng, 56, 66))
+		hill(context, heights, center + span(rng, -45, 45), span(rng, 20, 30), span(rng, 8, 16))
+	end
+	return heights
+end
+
+-- Flat-topped tables with steep walls, good cover to hide behind and high perches to shoot from.
+function TerrainProfiles.Mesas(context: Context): Heights
+	local rng, width = context.rng, context.width
+	local heights = base(context, span(rng, 18, 24), 3)
+	local count = rng:NextInteger(2, 3)
+	for index = 1, count do
+		local center = width * (index - 0.5) / count + span(rng, -20, 20)
+		local half = span(rng, 18, 32)
+		local lift = span(rng, 18, 30)
+		local shoulder = math.max(span(rng, 6, 10), lift * 1.1 / MAX_SLOPE)
+		TerrainSculpt.Plateau(heights, center - half, center + half, lift, shoulder)
+	end
+	return heights
+end
+
+-- The ground climbs in broad steps, so one side always looks down on the other.
+function TerrainProfiles.Terraces(context: Context): Heights
+	local rng, width = context.rng, context.width
+	local heights = base(context, span(rng, 14, 20), 3)
+	local steps = rng:NextInteger(2, 4)
+	for index = 1, steps do
+		local at = width * index / (steps + 1) + span(rng, -15, 15)
+		local rise = span(rng, 10, 16)
+		local run = math.max(span(rng, 10, 16), rise * 1.5 / MAX_SLOPE)
+		TerrainSculpt.Ramp(heights, at - run / 2, at + run / 2, 0, rise)
 	end
 	return heights
 end

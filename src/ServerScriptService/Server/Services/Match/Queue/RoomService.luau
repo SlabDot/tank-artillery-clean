@@ -253,7 +253,7 @@ local function create(player: Player, mode: any, friends: any, bots: any, terrai
 		notify(player, reason)
 		return
 	end
-	if type(mode) ~= "string" or not ROOM_MODES[mode] then
+	if type(mode) ~= "string" or not ROOM_MODES[mode] or RoundConfig.Modes[mode :: RoundConfig.ModeId].comingSoon then
 		return
 	end
 	if #group > seatsOf(mode :: RoundConfig.ModeId) then

@@ -81,6 +81,8 @@ local ArenaContext = {
 	janitor = Janitor.new(),
 	folder = nil :: Folder?,
 	heights = {} :: Terrain.Heights,
+	-- The top of the rock standing on the floor, which GroundView draws; the same as heights without caves.
+	baseHeights = {} :: Terrain.Heights,
 	origin = Vector3.zero,
 	seed = 0,
 	tanks = {} :: { [number]: TankView },
@@ -179,6 +181,7 @@ function ArenaContext.Clear()
 	table.clear(ArenaContext.tanks)
 	table.clear(ArenaContext.tankOrder)
 	ArenaContext.heights = {}
+	ArenaContext.baseHeights = {}
 	ArenaContext.seed = 0
 	ArenaContext.drag = nil
 	ArenaContext.turn = nil

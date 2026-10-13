@@ -10,10 +10,10 @@ local SubscriptionConfig = {
 	-- Free weapon-draft rerolls a member gets each day (midnight UTC), before rerolls cost Medals again.
 	DailyRerolls = 5,
 	-- Every RoadEvery-th level of the level road also opens one paid crate for members, cycling RoadCrates
-	-- (CrateConfig ids); an account that may not open paid random items gets RoadNoRandomMedals instead.
+	-- (CrateConfig ids); an account that may not open paid random items gets the crate's fixed prize instead
+	-- (CrateService:OpenFixedCrate).
 	RoadEvery = 10,
 	RoadCrates = { "Skin", "Explosion", "War" },
-	RoadNoRandomMedals = 150,
 	-- Levels whose free card also shows the member's second copy of its prize, on a wide card: these early ones so a
 	-- new player sees it soon, then every ShowcaseEvery-th level.
 	ShowcaseLevels = { 2, 5, 8 },

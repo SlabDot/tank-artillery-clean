@@ -436,8 +436,8 @@ local function buyMedalPack(crate: CrateConfig.Crate, pack: CrateConfig.Pack)
 	OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
 end
 
--- Buys a crate drop outright for Medals, for an account that can't open crates; the shop's cards and the garage's
--- BUY button both come here. The server checks the policy, price and ownership again.
+-- Buys a crate drop outright for Medals, for an account that can't open crates, from the garage's BUY button (the
+-- shop itself sells those accounts Robux items only). The server checks the policy, price and ownership again.
 function LobbyShopController:BuyWithMedals(kind: string, id: string, price: number)
 	if medalBalance and medalBalance.Value < price then
 		notEnoughMedals()
@@ -589,9 +589,6 @@ local function bind(): boolean
 		janitor = janitor,
 		items = {},
 		buyMedalPack = buyMedalPack,
-		buyWithMedals = function(kind: string, id: string, price: number)
-			LobbyShopController:BuyWithMedals(kind, id, price)
-		end,
 	}
 	-- The canvas follows the list: the sections are sized by width, which automatic canvas sizing ignores.
 	local layout = list:FindFirstChildOfClass("UIListLayout")

@@ -34,6 +34,8 @@ local TICK_SECONDS = 0.5
 local STAND_IN_FIRST_ID = -200
 local DATA_WAIT_SECONDS = 10
 local IN_PARTY_ATTRIBUTE = "InParty"
+-- The party leader's user id, so a member's PLAY AGAIN can wait for the leader instead of splitting the party.
+local PARTY_LEADER_ATTRIBUTE = "PartyLeader"
 local RESEND_SECONDS = 2
 
 type Seat = {
@@ -614,6 +616,11 @@ function MatchServerService:Rematch(player: Player): boolean
 		return false
 	end
 	local leader = partyOf(player)
+	-- A member waits for their leader, whose press readies the whole party; once the leader has gone, they choose alone.
+	local leaderHere = leader and Players:GetPlayerByUserId(leader)
+	if leader ~= player.UserId and leaderHere and not sentHome[leaderHere] then
+		return true
+	end
 	for _, other in humansHere() do
 		if other == player or (leader == player.UserId and partyOf(other) == leader) then
 			rematch.ready[other] = true
@@ -696,7 +703,9 @@ function MatchServerService:Start()
 		seats = seatsOf(roster)
 		-- Only the roster knows who came as a party here; the leave prompt warns that leaving alone splits it.
 		local function markParty(player: Player)
-			player:SetAttribute(IN_PARTY_ATTRIBUTE, if partyOf(player) then true else nil)
+			local leader = partyOf(player)
+			player:SetAttribute(IN_PARTY_ATTRIBUTE, if leader then true else nil)
+			player:SetAttribute(PARTY_LEADER_ATTRIBUTE, leader)
 		end
 		for _, player in Players:GetPlayers() do
 			markParty(player)

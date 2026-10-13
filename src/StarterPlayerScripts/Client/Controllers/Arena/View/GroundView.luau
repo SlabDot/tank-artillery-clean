@@ -7,6 +7,7 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
 local GroundMesh = require("./GroundMesh")
+local GroundRock = require("./GroundRock")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local GROUND = SceneryConfig.Scenery.Ground
@@ -26,6 +27,8 @@ local VOID_Z = GROUND_FRONT_Z + 0.08
 local CAP_Z = GROUND_FRONT_Z + 0.1
 local CAP_OVERLAP = 0.12
 local BEAM_SEGMENTS = 2
+-- Ground this far under the skyline has rock over it: a cave floor.
+local CAVE_FLOOR_GAP = 1
 local FACE_CAMERA = CFrame.Angles(0, math.pi / 2, 0)
 
 type Piece = { body: Part?, slope: WedgePart?, color: Color3 }
@@ -66,7 +69,7 @@ local voidFolder: Folder? = nil
 local voidParts: { [number]: Part } = {}
 
 local function lastColumnPoint(): number
-	return ArenaConfig.Columns + 2
+	return #ArenaContext.baseHeights + 2
 end
 
 local function lastPoint(): number
@@ -76,12 +79,12 @@ end
 -- The polyline Terrain.HeightAt samples: flat ends at the map edges, then one point per column centre.
 -- Segment k joins point k and k + 1, so column c touches segments c and c + 1.
 local function columnPoint(index: number): Vector2
-	local heights = ArenaContext.heights
-	local count = ArenaConfig.Columns
+	local heights = ArenaContext.baseHeights
+	local count = #ArenaContext.baseHeights
 	if index <= 1 then
 		return Vector2.new(0, heights[1])
 	elseif index >= count + 2 then
-		return Vector2.new(Terrain.Width(), heights[count])
+		return Vector2.new(Terrain.Width(ArenaContext.baseHeights), heights[count])
 	end
 	return Vector2.new(Terrain.ColumnCenter(index - 1), heights[index - 1])
 end
@@ -306,7 +309,7 @@ end
 
 -- A column dug down to the bottom of the map shows the void instead of the strata under it (paintVoid).
 local function paintVoid(column: number)
-	local height = ArenaContext.heights[column]
+	local height = ArenaContext.baseHeights[column]
 	local open = height ~= nil and height <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds
 	local part = voidParts[column]
 	if not open then
@@ -338,7 +341,7 @@ end
 local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum }, start: number)
 	local folder = ArenaContext.MakeFolder("Bedrock", ground)
 	local origin = ArenaContext.origin
-	local width = Terrain.Width()
+	local width = Terrain.Width(ArenaContext.baseHeights)
 	local top = start
 	local spec = dirtSpec
 	if spec then
@@ -401,7 +404,7 @@ local function bandsFor(theme: SceneryConfig.Theme): { Band }
 end
 
 local function placeScallop(scallop: Scallop)
-	local y = Terrain.HeightAt(ArenaContext.heights, scallop.x) - GROUND.EdgeBand - GROUND.GrassBand
+	local y = Terrain.HeightAt(ArenaContext.baseHeights, scallop.x) - GROUND.EdgeBand - GROUND.GrassBand
 	scallop.part.CFrame = CFrame.new(ArenaContext.origin + Vector3.new(scallop.x, y, FRINGE_Z)) * FACE_CAMERA
 end
 
@@ -409,7 +412,7 @@ end
 local function buildFringe(ground: Folder, color: Color3)
 	local folder = ArenaContext.MakeFolder("Fringe", ground)
 	local size = Vector3.new(GROUND_SHEET, GROUND.FringeSize, GROUND.FringeSize)
-	for x = GROUND.FringeSpacing / 2, Terrain.Width(), GROUND.FringeSpacing do
+	for x = GROUND.FringeSpacing / 2, Terrain.Width(ArenaContext.baseHeights), GROUND.FringeSpacing do
 		local part = ArenaContext.MakePart(size, color, folder)
 		part.Name = "Scallop"
 		part.Shape = Enum.PartType.Cylinder
@@ -577,56 +580,6 @@ end
 -- Paper-thin flat sheets in front of the tanks, deepest band nearest the camera, so each band covers the one
 -- above it below its own top line. Only the front faces are ever seen, so the ground reads as flat 2D art.
 -- The grass reaches down to y = 0 because the coarse soil in front of it may sit a little lower than its line.
-function GroundView.Build(container: Instance, seed: number)
-	local theme = SceneryConfig.MapForSeed(seed)
-	local ground = ArenaContext.MakeFolder("Ground", container)
-	voidFolder = ArenaContext.MakeFolder("Void", ground)
-	log:Info(
-		"building %s ground (vector %s, mesh wanted %s)",
-		theme.name,
-		tostring(theme.vector),
-		tostring(GroundMesh.Wanted(theme))
-	)
-	if GroundMesh.Wanted(theme) then
-		local built, reason = GroundMesh.Build(ground, theme)
-		if built then
-			buildBedrock(ground, theme.rock, GroundMesh.Bottom(theme))
-			return
-		end
-		log:Warn("mesh ground unavailable, drawing parts instead: %s", tostring(reason))
-	end
-	dirtSpec = if theme.dirt then SceneryConfig.DirtArts[theme.dirt] else nil
-	local bands = bandsFor(theme)
-	for order, band in bands do
-		local following = bands[order + 1]
-		local layer: Layer = {
-			offset = band.offset,
-			depth = if following and not band.toFloor then following.offset - band.offset else nil,
-			z = GROUND_FRONT_Z - (#bands - order) * LAYER_STEP,
-			stride = band.stride,
-			dug = band.dug,
-			textured = band.textured and dirtSpec ~= nil,
-			folder = ArenaContext.MakeFolder(band.name, ground),
-			pieces = {},
-		}
-		for index = 1, pointCount(layer) - 1 do
-			layer.pieces[index] = { color = band.color }
-		end
-		layers[order] = layer
-		for index = 1, pointCount(layer) - 1 do
-			paintSegment(layer, index)
-		end
-	end
-	buildBedrock(ground, theme.rock, 0)
-	log:Info("part ground built: %d bands, painted grass %s", #layers, tostring(theme.cap ~= nil))
-	if theme.fringe then
-		buildFringe(ground, theme.fringe)
-	end
-	if theme.cap then
-		buildCaps(ground, theme.cap)
-	end
-end
-
 -- Part ground is drawn by the time Build returns; mesh ground streams in a moment later.
 function GroundView.IsDrawn(): boolean
 	return not GroundMesh.Active() or GroundMesh.Drawn()
@@ -634,8 +587,8 @@ end
 
 -- A column's height also moves the curve's tangents at its neighbours, so one more column segment
 -- each side is repainted.
-function GroundView.Dig(first: number, last: number)
-	for column = math.max(1, first - 1), math.min(ArenaConfig.Columns, last + 1) do
+local function digBase(first: number, last: number)
+	for column = math.max(1, first - 1), math.min(#ArenaContext.baseHeights, last + 1) do
 		paintVoid(column)
 	end
 	if GroundMesh.Active() then
@@ -677,8 +630,85 @@ function GroundView.Dig(first: number, last: number)
 	end
 end
 
+-- A cave's floor is under rock, so it is drawn as bare dug ground, not grass.
+local function markCaveFloors()
+	local heights, base = ArenaContext.heights, ArenaContext.baseHeights
+	local runStart: number? = nil
+	for column = 1, #heights + 1 do
+		local cave = column <= #heights and heights[column] - base[column] > CAVE_FLOOR_GAP
+		if cave and not runStart then
+			runStart = column
+		elseif not cave and runStart then
+			digBase(runStart, column - 1)
+			runStart = nil
+		end
+	end
+end
+
+function GroundView.Dig(first: number, last: number)
+	Terrain.BaseTops(ArenaContext.heights, ArenaContext.baseHeights, first, last)
+	GroundRock.Dig(first, last)
+	digBase(first, last)
+end
+
+function GroundView.Build(container: Instance, seed: number)
+	local theme = SceneryConfig.MapForSeed(seed)
+	local ground = ArenaContext.MakeFolder("Ground", container)
+	ArenaContext.baseHeights = table.create(#ArenaContext.heights, 0)
+	Terrain.BaseTops(ArenaContext.heights, ArenaContext.baseHeights, 1, #ArenaContext.heights)
+	GroundRock.Build(ground, theme)
+	voidFolder = ArenaContext.MakeFolder("Void", ground)
+	log:Info(
+		"building %s ground (vector %s, mesh wanted %s)",
+		theme.name,
+		tostring(theme.vector),
+		tostring(GroundMesh.Wanted(theme))
+	)
+	if GroundMesh.Wanted(theme) then
+		local built, reason = GroundMesh.Build(ground, theme)
+		if built then
+			buildBedrock(ground, theme.rock, GroundMesh.Bottom(theme))
+			GroundMesh.Dig(1, #ArenaContext.heights)
+			return
+		end
+		log:Warn("mesh ground unavailable, drawing parts instead: %s", tostring(reason))
+	end
+	dirtSpec = if theme.dirt then SceneryConfig.DirtArts[theme.dirt] else nil
+	local bands = bandsFor(theme)
+	for order, band in bands do
+		local following = bands[order + 1]
+		local layer: Layer = {
+			offset = band.offset,
+			depth = if following and not band.toFloor then following.offset - band.offset else nil,
+			z = GROUND_FRONT_Z - (#bands - order) * LAYER_STEP,
+			stride = band.stride,
+			dug = band.dug,
+			textured = band.textured and dirtSpec ~= nil,
+			folder = ArenaContext.MakeFolder(band.name, ground),
+			pieces = {},
+		}
+		for index = 1, pointCount(layer) - 1 do
+			layer.pieces[index] = { color = band.color }
+		end
+		layers[order] = layer
+		for index = 1, pointCount(layer) - 1 do
+			paintSegment(layer, index)
+		end
+	end
+	buildBedrock(ground, theme.rock, 0)
+	log:Info("part ground built: %d bands, painted grass %s", #layers, tostring(theme.cap ~= nil))
+	if theme.fringe then
+		buildFringe(ground, theme.fringe)
+	end
+	if theme.cap then
+		buildCaps(ground, theme.cap)
+	end
+	markCaveFloors()
+end
+
 function GroundView.Reset()
 	GroundMesh.Reset()
+	GroundRock.Reset()
 	table.clear(layers)
 	table.clear(scallops)
 	table.clear(caps)

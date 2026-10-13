@@ -55,7 +55,7 @@ function FxScorches.Lay(x: number, crater: number)
 	local stride = math.max(1, math.round(MARK_WIDTH / ArenaConfig.ColumnWidth))
 	local width = stride * ArenaConfig.ColumnWidth
 	local now = os.clock()
-	for column = Terrain.ColumnOf(x - crater), Terrain.ColumnOf(x + crater), stride do
+	for column = Terrain.ColumnOf(heights, x - crater), Terrain.ColumnOf(heights, x + crater), stride do
 		local center = Terrain.ColumnCenter(column)
 		local closeness = 1 - math.abs(center - x) / (crater + width)
 		if closeness > 0 and type(heights[column]) == "number" then

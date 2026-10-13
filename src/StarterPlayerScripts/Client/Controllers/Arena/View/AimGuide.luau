@@ -106,7 +106,7 @@ local function updateDots()
 		local t = index * AIM_DOT_SECONDS
 		local x = startX + vx * t
 		local y = startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t
-		visible = visible and x >= 0 and x <= Terrain.Width() and y > Terrain.HeightAt(ArenaContext.heights, x)
+		visible = visible and x >= 0 and x <= Terrain.Width(ArenaContext.heights) and y > Terrain.HeightAt(ArenaContext.heights, x)
 		if not visible then
 			hideDot(index, dot)
 			continue

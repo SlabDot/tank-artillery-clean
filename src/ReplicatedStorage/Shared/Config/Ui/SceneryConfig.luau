@@ -1077,6 +1077,22 @@ SceneryConfig.Scenery = {
 		Smoothing = 1,
 		DugEdgeLighten = 0.15,
 		DugGrassLighten = 0.06,
+		-- Rock that is not standing on the floor (cave roofs, overhangs, floating islands; Arena/GroundRock) is
+		-- drawn as flat-coloured mesh in chunks of ChunkColumns, in the ground's own dirt colour with a dark Outline,
+		-- a grass strip GrassDepth deep along the skyline and a shaded band ShadeDepth deep along its undersides.
+		-- Caves with no opening to the sky get a back wall of the dirt darkened by CaveDarken, at CaveZ: behind the
+		-- tanks, so one inside a cave still shows.
+		Rock = {
+			ChunkColumns = 120,
+			Z = 4.78,
+			CaveZ = -6,
+			CaveDarken = 0.55,
+			Outline = 0.35,
+			OutlineDarken = 0.6,
+			GrassDepth = 1.8,
+			ShadeDepth = 2.4,
+			ShadeDarken = 0.3,
+		},
 	},
 	Underground = {
 		Count = 36,
@@ -1686,12 +1702,13 @@ SceneryConfig.Fx = {
 		Scrap = 10,
 		ScrapColors = { Color3.fromRGB(70, 72, 78), Color3.fromRGB(120, 124, 130), Color3.fromRGB(46, 46, 50) },
 	},
+	-- Streaks per 600 studs of map; each flies at its own height but always at least Clearance studs above the ground.
 	Wind = {
 		StreakCount = 22,
 		Speed = 7,
-		Span = 560,
-		MinY = 8,
-		MaxY = 135,
+		MinY = 80,
+		MaxY = 200,
+		Clearance = 30,
 		ZMin = 9,
 		ZMax = 15,
 		Length = 14,

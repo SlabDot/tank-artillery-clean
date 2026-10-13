@@ -28,6 +28,7 @@ local QueueState = Packet("QueueState")
 local HUD_NAME = "LobbyHud"
 local CARD_PATH = { "HUD_3", "Container_Right", "party_background" }
 local GUI_NAME = "LobbyParty"
+local STRIP_GUI = "QueueGameModes"
 local PANEL_NAME = "Party"
 local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 local IN_MATCH_PHASES = { Countdown = true, Active = true, Ending = true }
@@ -77,6 +78,7 @@ type Card = {
 	add: GuiButton,
 	buttonText: TextLabel?,
 	status: TextLabel?,
+	leave: GuiObject?,
 }
 type Panel = {
 	root: GuiObject,
@@ -127,6 +129,8 @@ local friendsAt = -math.huge
 local loadingFriends = false
 
 local card: Card? = nil
+-- The Play menu's party strip (`QueueGameModes/.../party_bar`): the same headshots and `+` slots as the HUD card.
+local strip: { container: Instance, icon: GuiObject, add: GuiButton, tiles: Janitor.Janitor }? = nil
 local panel: Panel? = nil
 local prompt: Prompt? = nil
 local promptInvite: Invite? = nil
@@ -552,24 +556,23 @@ local function openToInvite()
 	LobbyPanels.Open(PANEL_NAME)
 end
 
-local function paintCard()
-	local current = card
-	if not current then
-		return
+-- Tapping anywhere on a party card or strip: straight to inviting while there is room and I may invite, otherwise the
+-- panel as it is (members, LEAVE). A full party or a member has no `+` to tap, so this is their way in.
+local function openFromCard()
+	if canInvite() and #shownMembers() < state.maxSize then
+		openToInvite()
+	else
+		LobbyPanels.Open(PANEL_NAME)
 	end
-	current.root.Visible = not inMatch
-	if current.buttonText then
-		current.buttonText.Text = if inParty() then LABELS.Manage else LABELS.Invite
-	end
-	if current.status then
-		current.status.Text = if queued
-			then LABELS.Queued
-			else string.format(LABELS.Count, #shownMembers(), state.maxSize)
-	end
-	cardTiles:Cleanup()
+end
+
+-- Fills `container` with the party's headshots (the leader's wears its `crown`), then open `+` slots for whoever
+-- can invite.
+local function paintTiles(owner: Janitor.Janitor, container: Instance, icon: GuiObject, add: GuiButton)
+	owner:Cleanup()
 	local members = shownMembers()
 	for index, member in members do
-		local tile = current.icon:Clone()
+		local tile = icon:Clone()
 		if tile:IsA("ImageLabel") then
 			tile.Image = string.format(HEADSHOT, member.userId)
 		end
@@ -579,15 +582,15 @@ local function paintCard()
 		end
 		tile.LayoutOrder = index
 		tile.Visible = true
-		tile.Parent = current.members
-		cardTiles:Add(tile, "Destroy")
+		tile.Parent = container
+		owner:Add(tile, "Destroy")
 	end
 	if not canInvite() then
 		return
 	end
 	local open = math.min(PartyConfig.VisibleSlots, state.maxSize) - #members
 	for slot = 1, open do
-		local button = current.add:Clone()
+		local button = add:Clone()
 		-- The HUD binds its buttons' hover before the template is taken out; a clone carrying that binding is skipped.
 		button:SetAttribute("UiMotion", nil)
 		local press = button:FindFirstChild("Press")
@@ -599,10 +602,38 @@ local function paintCard()
 		-- An inactive GuiButton never fires Activated; the authored `+` came that way.
 		button.Active = true
 		UiMotion.Button(button)
-		button.Parent = current.members
-		cardTiles:Add(button, "Destroy")
-		cardTiles:Add(button.Activated:Connect(openToInvite), "Disconnect")
+		button.Parent = container
+		owner:Add(button, "Destroy")
+		owner:Add(button.Activated:Connect(openToInvite), "Disconnect")
 	end
+end
+
+local function paintStrip()
+	local current = strip
+	if current then
+		paintTiles(current.tiles, current.container, current.icon, current.add)
+	end
+end
+
+local function paintCard()
+	paintStrip()
+	local current = card
+	if not current then
+		return
+	end
+	current.root.Visible = not inMatch
+	if current.buttonText then
+		current.buttonText.Text = if inParty() then LABELS.Manage else LABELS.Invite
+	end
+	if current.leave then
+		current.leave.Visible = inParty()
+	end
+	if current.status then
+		current.status.Text = if queued
+			then LABELS.Queued
+			else string.format(LABELS.Count, #shownMembers(), state.maxSize)
+	end
+	paintTiles(cardTiles, current.members, current.icon, current.add)
 end
 
 local function repaint()
@@ -715,6 +746,16 @@ function bindCard(gui: Instance)
 			LobbyPanels.Open(PANEL_NAME)
 		end))
 	end
+	-- The whole card opens the panel, so a member who can't invite (no `+`) still reaches it to leave.
+	local open = root:FindFirstChild("open_button")
+	if open and open:IsA("GuiButton") then
+		cardJanitor:Add(open.Activated:Connect(openFromCard))
+	end
+	local leave = root:FindFirstChild("leave_button")
+	if leave and leave:IsA("GuiButton") then
+		UiMotion.Button(leave)
+		cardJanitor:Add(leave.Activated:Connect(openConfirm))
+	end
 	local status = root:FindFirstChild("status_text")
 	card = {
 		root = root,
@@ -723,6 +764,7 @@ function bindCard(gui: Instance)
 		add = add,
 		buttonText = if buttonText and buttonText:IsA("TextLabel") then buttonText else nil,
 		status = if status and status:IsA("TextLabel") then status else nil,
+		leave = if leave and leave:IsA("GuiObject") then leave else nil,
 	}
 	-- LobbyHud may be a ResetOnSpawn gui: a respawn replaces it, so bind the new copy.
 	cardJanitor:Add(gui.AncestryChanged:Connect(function()
@@ -734,6 +776,33 @@ function bindCard(gui: Instance)
 		end
 	end))
 	paintCard()
+end
+
+local function bindStrip(gui: Instance)
+	local bar = gui:FindFirstChild("party_bar", true)
+	local icon = bar and bar:FindFirstChild("player_icon")
+	local add = bar and bar:FindFirstChild("add_button")
+	if not bar or not icon or not icon:IsA("GuiObject") or not add or not add:IsA("GuiButton") then
+		warn(`[PartyController] {STRIP_GUI} needs a party_bar with a player_icon and an add_button`)
+		return
+	end
+	for _, child in bar:GetChildren() do
+		if child == icon or child == add then
+			child.Parent = nil
+		elseif child.Name == "player_icon" or child.Name == "add_button" then
+			child:Destroy()
+		end
+	end
+	local tiles = Janitor.new()
+	janitor:Add(tiles, "Destroy")
+	janitor:Add(icon, "Destroy")
+	janitor:Add(add, "Destroy")
+	strip = { container = bar, icon = icon, add = add, tiles = tiles }
+	local open = gui:FindFirstChild("party_open", true)
+	if open and open:IsA("GuiButton") then
+		janitor:Add(open.Activated:Connect(openFromCard))
+	end
+	paintStrip()
 end
 
 local function bindButton(root: Instance?, name: string, callback: () -> ())
@@ -894,6 +963,11 @@ local function bindPopups(gui: Instance)
 	end
 end
 
+-- True while I'm in a party with someone else; solo modes (training, campaign, daily challenges) need me alone.
+function PartyController:InParty(): boolean
+	return inParty()
+end
+
 function PartyController:Init() end
 
 function PartyController:Start()
@@ -937,6 +1011,7 @@ function PartyController:Start()
 	bindPanel(gui)
 	bindPopups(gui)
 	ClientReady.BindGui(HUD_NAME, bindCard)
+	bindStrip(ClientReady.WaitForGui(STRIP_GUI))
 	RequestPartyState:Fire({})
 end
 

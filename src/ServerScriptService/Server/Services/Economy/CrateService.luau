@@ -10,6 +10,7 @@ local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/Rand
 local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
@@ -25,6 +26,11 @@ local ClaimDupeMeter = Packet("ClaimDupeMeter")
 local Notify = Packet("Notify")
 
 local OPEN_GAP = 0.3
+-- Where paid random items are restricted, `FixedPrize_<id>` ("Kind:id" or "Medals:<n>") names what each of these
+-- pays instead, so the Starter Pack and the Club road show it before anything is bought.
+local FIXED_PRIZE_PREFIX = "FixedPrize_"
+local FIXED_PRIZE_IDS = table.clone(SubscriptionConfig.RoadCrates)
+table.insert(FIXED_PRIZE_IDS, "SkinTicket")
 -- There is no request packet, so the join-time push is repeated in case it lands before the client listens.
 local RESEND_DELAYS = { 3, 10 }
 local GRANTABLE: { [string]: boolean } =
@@ -68,12 +74,12 @@ local function coinWeight(roll: RewardsConfig.CoinRoll): number
 	return roll.weight
 end
 
-local function grantWeaponXp(player: Player, amount: number, rewards: { Reward }): boolean
+local function grantWeaponXp(player: Player, amount: number, rewards: { Reward }, fixed: boolean?): boolean
 	local owned = Arsenal.ForPlayer(player)
 	if #owned == 0 then
 		return false
 	end
-	local weaponId = owned[math.random(#owned)]
+	local weaponId = if fixed then owned[1] else owned[math.random(#owned)]
 	Loader.WeaponUpgradeService:AddXp(player, weaponId, amount)
 	Loader.WeaponUpgradeService:SendLevels(player)
 	addReward(rewards, "WeaponXp", weaponId, amount)
@@ -105,11 +111,12 @@ local function applyDrop(
 	rewards: { Reward },
 	source: string,
 	meterCrate: string?,
-	owed: { medals: number }?
+	owed: { medals: number }?,
+	fixed: boolean?
 ): boolean
 	local Inventory = Loader.InventoryService
 	if drop.kind == "WeaponXp" then
-		return grantWeaponXp(player, drop.amount or 0, rewards)
+		return grantWeaponXp(player, drop.amount or 0, rewards, fixed)
 	end
 	if drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Sticker" or drop.kind == "Weapon" then
 		local granted = if drop.kind == "Weapon"
@@ -128,7 +135,7 @@ local function applyDrop(
 		local medals = drop.duplicateMedals or 0
 		fillMeter(player, meterCrate)
 		local boost = CrateConfig.DuplicateXpBoost
-		if medals > 0 and math.random() < boost.Chance then
+		if medals > 0 and not fixed and math.random() < boost.Chance then
 			local seconds = math.clamp(medals * boost.SecondsPerMedal, boost.MinSeconds, boost.MaxSeconds)
 			if Inventory:AddXpBoost(player, seconds) then
 				addReward(rewards, "XpBoost", drop.id, seconds, true)
@@ -211,22 +218,61 @@ local function checkReferences()
 	end
 end
 
+local function owns(player: Player, drop: CrateConfig.Drop): boolean
+	local Inventory = Loader.InventoryService
+	if drop.kind == "Weapon" then
+		return Inventory:OwnsWeapon(player, drop.id)
+	elseif drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Sticker" then
+		return Inventory:Owns(player, drop.kind, drop.id)
+	end
+	return false
+end
+
+-- The one prize a paid random reward gives instead where paid random items are not allowed, so nothing is left to
+-- chance: its most likely drop the player does not have yet, else its most likely drop. Ties go to the first listed.
+local function fixedDrop(player: Player, drops: { CrateConfig.Drop }): CrateConfig.Drop?
+	local best: CrateConfig.Drop? = nil
+	local bestOwned = true
+	for _, drop in drops do
+		local owned = owns(player, drop)
+		local better = best == nil
+			or (bestOwned and not owned)
+			or (owned == bestOwned and drop.weight > (best :: CrateConfig.Drop).weight)
+		if better then
+			best, bestOwned = drop, owned
+		end
+	end
+	return best
+end
+
+local function fixedAmount(rolls: { RewardsConfig.CoinRoll }): number
+	local best: RewardsConfig.CoinRoll? = nil
+	for _, roll in rolls do
+		if not best or roll.weight > best.weight then
+			best = roll
+		end
+	end
+	return if best then best.amount else 0
+end
+
+-- `fixed` gives `fixedDrop` every time instead of rolling.
 local function rollDrops(
 	player: Player,
 	drops: { CrateConfig.Drop },
 	count: number,
 	source: string,
-	meterCrate: string?
+	meterCrate: string?,
+	fixed: boolean?
 ): { Reward }
 	local rewards: { Reward } = {}
 	local rolls: { Reward } = {}
 	-- Duplicate Medals are paid as one grant, so a 10-crate open logs one economy event instead of one per duplicate.
 	local owed = { medals = 0 }
 	for _ = 1, count do
-		local drop = CrateRoller.Pick(drops, dropWeight)
+		local drop = if fixed then fixedDrop(player, drops) else CrateRoller.Pick(drops, dropWeight)
 		if drop then
 			local one: { Reward } = {}
-			applyDrop(player, drop, one, source, meterCrate, owed)
+			applyDrop(player, drop, one, source, meterCrate, owed, fixed)
 			for _, reward in one do
 				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
 				table.insert(rolls, table.clone(reward))
@@ -251,12 +297,13 @@ local function unownedPaidSkins(player: Player): { CrateConfig.Drop }
 	return pool
 end
 
-local function openSkinTickets(player: Player, count: number): { Reward }
+local function openSkinTickets(player: Player, count: number, fixed: boolean?): { Reward }
 	local rewards: { Reward } = {}
 	for _ = 1, count do
-		local drop = CrateRoller.Pick(unownedPaidSkins(player), dropWeight)
+		local pool = unownedPaidSkins(player)
+		local drop = if fixed then fixedDrop(player, pool) else CrateRoller.Pick(pool, dropWeight)
 		if drop then
-			applyDrop(player, drop, rewards, "SkinTicket")
+			applyDrop(player, drop, rewards, "SkinTicket", nil, nil, fixed)
 		elseif Loader.InventoryService:AddMedals(player, CrateConfig.SkinTicketFallbackMedals, "CrateDuplicate") then
 			addReward(rewards, "Medals", "SkinTicket", CrateConfig.SkinTicketFallbackMedals, true)
 		end
@@ -289,13 +336,15 @@ local function rollHand(card: { Cards: number, BigCards: number?, Amounts: { Rew
 	return hand
 end
 
-local function openCoinRolls(player: Player, itemId: string, count: number): ({ Reward }, { number }?)
+local function openCoinRolls(player: Player, itemId: string, count: number, fixed: boolean?): ({ Reward }, { number }?)
 	local rewards: { Reward } = {}
 	local unpicked: { number }? = nil
 	for _ = 1, count do
 		local amount: number
 		local card = RewardsConfig.PickCards[itemId]
-		if card then
+		if fixed then
+			amount = fixedAmount(if card then card.Amounts else RewardsConfig.CoinGacha)
+		elseif card then
 			local hand = rollHand(card)
 			amount = table.remove(hand, 1) or 0
 			unpicked = hand
@@ -329,7 +378,7 @@ function CrateService:OpenPaid(player: Player, crateId: string, count: number): 
 		return nil
 	end
 	-- Checked again at grant time: a client can prompt a crate's product id without the shop's checks.
-	if not RandomItemPolicy.IsAllowed(player) then
+	if not RandomItemPolicy.Cached(player) then
 		return nil
 	end
 	local rewards = rollDrops(player, crate.drops, count, `Crate:{crateId}`, crateId)
@@ -354,6 +403,63 @@ function CrateService:OpenWithMedals(player: Player, crateId: string, count: num
 	log:Info("%s opened %d %s crate(s) for medals", player.Name, count, crateId)
 	self:SendResult(player, crateId, rewards, { count = count })
 	return true, nil
+end
+
+-- Gives `count` of crate `crateId`'s fixed prize (fixedDrop) instead of opening it. Never yields.
+function CrateService:OpenFixedCrate(player: Player, crateId: string, count: number): { Reward }?
+	local crate = CrateConfig.Crates[crateId]
+	if not crate or not contentsDefined(crate.drops) or not PlayerProfile.IsLoaded(player) then
+		return nil
+	end
+	return rollDrops(player, crate.drops, count, `FixedCrate:{crateId}`, nil, true)
+end
+
+-- Gives `count` of reward item `itemId`'s fixed prize (its most likely one) without the item ever being held. Never
+-- yields.
+function CrateService:OpenFixedItem(player: Player, itemId: string, count: number): { Reward }?
+	local item = CrateConfig.Items[itemId]
+	if not item or not self:CanOpenItem(itemId) or not PlayerProfile.IsLoaded(player) then
+		return nil
+	end
+	if item.opener == "SkinTicket" then
+		return openSkinTickets(player, count, true)
+	elseif item.opener == "Drops" then
+		return rollDrops(player, item.drops :: { CrateConfig.Drop }, count, `FixedItem:{itemId}`, nil, true)
+	end
+	return (openCoinRolls(player, itemId, count, true))
+end
+
+-- "Kind:id" of what OpenFixedCrate or OpenFixedItem would give right now, for the client to show before a buy.
+function CrateService:FixedPrize(player: Player, id: string): string?
+	local crate = CrateConfig.Crates[id]
+	local item = CrateConfig.Items[id]
+	local drops: { CrateConfig.Drop }? = if crate
+		then crate.drops
+		elseif item and item.opener == "Drops" then item.drops
+		else nil
+	if item and item.opener == "SkinTicket" then
+		local skins = unownedPaidSkins(player)
+		if #skins == 0 then
+			return `Medals:{CrateConfig.SkinTicketFallbackMedals}`
+		end
+		drops = skins
+	elseif item and item.opener then
+		local card = RewardsConfig.PickCards[id]
+		return `Medals:{fixedAmount(if card then card.Amounts else RewardsConfig.CoinGacha)}`
+	end
+	local drop = if drops then fixedDrop(player, drops) else nil
+	if not drop then
+		return nil
+	end
+	local amount = drop.amount or 1
+	return if drop.kind == "Medals" or drop.kind == "Keys" then `{drop.kind}:{amount}` else `{drop.kind}:{drop.id}`
+end
+
+function CrateService:PublishFixedPrizes(player: Player)
+	local restricted = PlayerProfile.IsLoaded(player) and not RandomItemPolicy.Cached(player)
+	for _, id in FIXED_PRIZE_IDS do
+		player:SetAttribute(FIXED_PRIZE_PREFIX .. id, if restricted then self:FixedPrize(player, id) else nil)
+	end
 end
 
 function CrateService:SendMeters(player: Player)
@@ -492,7 +598,17 @@ function CrateService:Start()
 		end
 	end
 	checkReferences()
+	GameEvents.CollectionChanged:Connect(function(player: Player)
+		self:PublishFixedPrizes(player)
+	end)
+	RandomItemPolicy.Changed:Connect(function(player: Player)
+		self:PublishFixedPrizes(player)
+	end)
 	PlayerProfile.OnLoaded(function(player: Player)
+		task.spawn(function()
+			RandomItemPolicy.IsAllowed(player)
+			self:PublishFixedPrizes(player)
+		end)
 		self:SendMeters(player)
 		for _, delay in RESEND_DELAYS do
 			task.delay(delay, function()

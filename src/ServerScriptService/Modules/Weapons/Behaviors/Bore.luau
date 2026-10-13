@@ -2,7 +2,6 @@
 
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
-local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
 
@@ -15,10 +14,8 @@ type Tunnel = { samples: { { number } }, endX: number, endY: number, hitId: numb
 local EMERGE_MARGIN = 0.5
 
 local function struck(ctx: Ctx, x: number, y: number): number?
-	local radius = TankConfig.HitRadius
 	for _, target in PlanCore.Targets(ctx) do
-		local dx, dy = x - target.x, y - target.y
-		if dx * dx + dy * dy <= radius * radius then
+		if Ballistics.HitboxDistance(target, x, y) <= 0 then
 			return target.id
 		end
 	end
@@ -38,7 +35,7 @@ local function drill(ctx: Ctx, shot: Shot): Tunnel
 	local steps = math.max(1, math.floor(tune.length / tune.speed / dt))
 	for step = 1, steps do
 		local nextX, nextY = x + vx * dt, y + vy * dt
-		if nextX < 0 or nextX > Terrain.Width() or nextY < ArenaConfig.MinHeight then
+		if nextX < 0 or nextX > Terrain.Width(ctx.heights) or nextY < ArenaConfig.MinHeight then
 			break
 		end
 		x, y = nextX, nextY

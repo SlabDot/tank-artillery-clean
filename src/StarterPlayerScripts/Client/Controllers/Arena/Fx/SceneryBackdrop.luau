@@ -227,12 +227,18 @@ local function buildTile(
 	return SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder)
 end
 
+-- The art is framed for the base map; a wider map lets the camera pan and zoom further, so the art grows to match.
+local function extraWidth(context: SceneryContext.Context): number
+	return math.max(0, context.width - ArenaConfig.Columns * ArenaConfig.ColumnWidth)
+end
+
 local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
 	local sea = SPRITES.Sea
 	local width = sea.Width
 	local height = width * sea.Source.Y / sea.Source.X
 	local top = sea.Horizon + height * sea.HorizonAt
-	local frame = { context.width / 2 - width / 2, top, width, height }
+	local stretched = width + extraWidth(context)
+	local frame = { context.width / 2 - stretched / 2, top, stretched, height }
 	for index, tile in sea.Tiles do
 		buildTile(context, folder, `SeaArt_{index}`, tile, sea.Source, frame, sea.Depth)
 	end
@@ -287,6 +293,7 @@ end
 
 local function buildLayers(context: SceneryContext.Context, folder: Folder, set: SceneryConfig.LayerSet)
 	local source = set.Source or DEFAULT_SOURCE
+	local extra = extraWidth(context)
 	local bottom = LAYERED.FrameBottom + (set.Offset or 0)
 	local deepest = 0
 	for _, layer in set.Layers do
@@ -295,7 +302,9 @@ local function buildLayers(context: SceneryContext.Context, folder: Folder, set:
 	local taps = FxQuality.Count(context.quality, SOFTEN.Taps)
 	for index, layer in set.Layers do
 		local scale = (LAYERED.EyeDistance + layer.Depth) / LAYERED.EyeDistance
-		local width = LAYERED.FrameWidth * scale
+		local baseWidth = LAYERED.FrameWidth * scale
+		-- Grown evenly from its bottom edge, so the art keeps its shape and its foot stays where it was tuned.
+		local width = baseWidth + extra
 		local height = width / LAYERED.FrameAspect
 		local top = LAYERED.PivotY + (bottom - LAYERED.PivotY) * scale + height
 		local frame = { context.width / 2 - width / 2, top, width, height }

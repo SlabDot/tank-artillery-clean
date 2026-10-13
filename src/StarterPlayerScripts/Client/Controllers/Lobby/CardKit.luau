@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 
 export type Janitor = { Add: (self: any, item: any, method: any?) -> any }
 export type CosmeticKind = "Skin" | "Explosion"
@@ -146,7 +147,7 @@ function CardKit.Picture(icon: Instance?, image: string): boolean
 	end
 	icon.Visible = image ~= ""
 	if image ~= "" then
-		icon.Image = image
+		IconArt.Apply(icon, image)
 	end
 	return image ~= ""
 end

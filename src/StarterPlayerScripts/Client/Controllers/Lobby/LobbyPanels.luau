@@ -3,6 +3,7 @@
 -- closes; the lobby HUD buttons and the panels themselves go through Open/Close here.
 
 local Signal = require("@game/ReplicatedStorage/Packages/Signal")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiFocus = require("../Core/Ui/UiFocus")
 local UiMotion = require("../Core/Ui/UiMotion")
 
@@ -24,6 +25,7 @@ local LobbyPanels = {}
 -- Fires with the open panel's name (nil once none is) whenever that changes.
 LobbyPanels.Changed = Signal.new()
 
+local log = Log.new("LobbyPanels")
 local panels: { [string]: Panel } = {}
 local animated: { [GuiObject]: boolean } = setmetatable({} :: any, { __mode = "k" })
 local current: string? = nil
@@ -32,8 +34,27 @@ local function frameOf(panel: Panel): GuiObject?
 	return if panel.root then panel.root() else nil
 end
 
+-- One-time setup of a panel's frame. A big panel has hundreds of buttons, so this runs when the panel registers
+-- (under the loading screen) rather than as a hitch on its first open.
+local function prepare(frame: GuiObject)
+	if animated[frame] then
+		return
+	end
+	animated[frame] = true
+	-- Panel art does not capture clicks by itself; without this a click on the header or an empty part of the panel
+	-- falls through to the UiFocus shade behind it and closes the panel.
+	frame.Active = true
+	UiMotion.Buttons(frame)
+end
+
 function LobbyPanels.Register(name: string, panel: Panel)
 	panels[name] = panel
+	task.defer(function()
+		local frame = frameOf(panel)
+		if frame then
+			prepare(frame)
+		end
+	end)
 end
 
 function LobbyPanels.Open(name: string)
@@ -51,14 +72,11 @@ function LobbyPanels.Open(name: string)
 	end, panel.sharp)
 	panel.open()
 	local frame = frameOf(panel)
+	if not frame and panel.root then
+		log:WarnOnce(name, "panel %s opened without its authored frame", name)
+	end
 	if frame then
-		if not animated[frame] then
-			animated[frame] = true
-			-- Panel art does not capture clicks by itself; without this a click on the header or an empty part
-			-- of the panel falls through to the UiFocus shade behind it and closes the panel.
-			frame.Active = true
-			UiMotion.Buttons(frame)
-		end
+		prepare(frame)
 		if panel.slides then
 			UiMotion.SlideIn(frame, panel.slides())
 		else

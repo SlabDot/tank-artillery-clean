@@ -4,19 +4,19 @@ local Workspace = game:GetService("Workspace")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
+local LobbyRig = require("./LobbyRig")
 
 local VIEW_NAME = "PlayerAvatarView"
--- Roblox's stock R15 animations; an avatar's own animation packs are package ids the client cannot load.
-local IDLE = "rbxassetid://507766388"
-local WAVE = "rbxassetid://507770239"
-local CHEER = "rbxassetid://507770677"
-local POINT = "rbxassetid://507770453"
-local LAUGH = "rbxassetid://507770818"
-local LOOK_AROUND = "rbxassetid://507766666"
--- Every so often the avatar does one of these beside the tank, waving most of all.
-local GESTURES = { WAVE, WAVE, WAVE, CHEER, POINT, LAUGH, LOOK_AROUND }
-local GESTURE_GAP_MIN = 5
-local GESTURE_GAP_MAX = 9
+local IDLE = LobbyRig.Idle
+local WAVE = LobbyRig.Wave
+local CHEER = LobbyRig.Cheer
+local POINT = LobbyRig.Point
+local LAUGH = LobbyRig.Laugh
+local LOOK_AROUND = LobbyRig.LookAround
+-- Now and then the avatar does one of these beside the tank; mostly it just idles.
+local GESTURES = { WAVE, CHEER, POINT, LAUGH, LOOK_AROUND, LOOK_AROUND }
+local GESTURE_GAP_MIN = 18
+local GESTURE_GAP_MAX = 35
 local FADE_SECONDS = 0.25
 local LOADING_ATTRIBUTE = "LoadingScreenDone"
 local SKIN_ATTRIBUTE = "SkinId"
@@ -38,18 +38,6 @@ local function awaitMarker(): BasePart
 	return found :: BasePart
 end
 
-local function load(animator: Animator, id: string, priority: Enum.AnimationPriority): AnimationTrack?
-	local animation = Instance.new("Animation")
-	animation.AnimationId = id
-	local ok, track = pcall(animator.LoadAnimation, animator, animation)
-	if not ok then
-		warn(`[LobbyAvatarController] could not load {id}: {track}`)
-		return nil
-	end
-	track.Priority = priority
-	return track
-end
-
 -- One gesture at a time, blended over the idle; a new one cuts the last short.
 local function perform(id: string)
 	local track = tracks[id]
@@ -69,44 +57,6 @@ local function busy(): boolean
 	return current ~= nil and current.IsPlaying
 end
 
--- The lobby spawns no character (it is all camera), so the avatar is built locally from your outfit; every player
--- sees only their own, beside their own tank.
-local function build(spot: BasePart): (Model?, Humanoid?)
-	local player = Players.LocalPlayer
-	-- Test players in Studio have negative ids, which have no outfit.
-	local found, description = pcall(Players.GetHumanoidDescriptionFromUserId, Players, math.max(player.UserId, 1))
-	if not found then
-		description = Instance.new("HumanoidDescription")
-	end
-	local made, rig = pcall(Players.CreateHumanoidModelFromDescription, Players, description, Enum.HumanoidRigType.R15)
-	if not made then
-		warn(`[LobbyAvatarController] could not build the avatar: {rig}`)
-		return nil, nil
-	end
-	local humanoid = rig:FindFirstChildOfClass("Humanoid")
-	local root = rig:FindFirstChild("HumanoidRootPart")
-	if not humanoid or not root or not root:IsA("BasePart") then
-		rig:Destroy()
-		return nil, nil
-	end
-	rig.Name = VIEW_NAME
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.PlatformStand = true
-	for _, part in rig:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.CanCollide = false
-			part.CanQuery = false
-			part.CanTouch = false
-		end
-	end
-	-- An anchored root holds it on its spot; the limbs still follow the animations through their joints.
-	root.Anchored = true
-	local hip = humanoid.HipHeight + root.Size.Y / 2
-	rig:PivotTo(spot.CFrame * CFrame.new(0, -spot.Size.Y / 2 + hip, 0))
-	rig.Parent = Workspace
-	return rig, humanoid
-end
-
 local function revealed(): boolean
 	return Players.LocalPlayer:GetAttribute(LOADING_ATTRIBUTE) == true
 end
@@ -116,20 +66,19 @@ function LobbyAvatarController:Init() end
 function LobbyAvatarController:Start()
 	local spot = awaitMarker()
 	spot.Transparency = 1
-	local rig, humanoid = build(spot)
+	local rig, humanoid = LobbyRig.Build(Players.LocalPlayer.UserId, spot, VIEW_NAME)
 	if not rig or not humanoid then
 		return
 	end
 	janitor:Add(rig, "Destroy")
-	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
-	animator.Parent = humanoid
-	local idle = load(animator, IDLE, Enum.AnimationPriority.Idle)
+	local animator = LobbyRig.Animator(humanoid)
+	local idle = LobbyRig.Load(animator, IDLE, Enum.AnimationPriority.Idle)
 	if idle then
 		idle.Looped = true
 		idle:Play()
 	end
 	for _, id in { WAVE, CHEER, POINT, LAUGH, LOOK_AROUND } do
-		local track = load(animator, id, Enum.AnimationPriority.Action)
+		local track = LobbyRig.Load(animator, id, Enum.AnimationPriority.Action)
 		if track then
 			track.Looped = false
 			tracks[id] = track
@@ -155,7 +104,7 @@ function LobbyAvatarController:Start()
 	janitor:Add(task.spawn(function()
 		while true do
 			task.wait(GESTURE_GAP_MIN + math.random() * (GESTURE_GAP_MAX - GESTURE_GAP_MIN))
-			if revealed() and not busy() then
+			if revealed() and not busy() and LobbyRig.ClaimGesture() then
 				perform(GESTURES[math.random(#GESTURES)])
 			end
 		end

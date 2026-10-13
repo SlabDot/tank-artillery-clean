@@ -8,6 +8,7 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaArsenal = require("../View/ArenaArsenal")
 local ArenaContext = require("../View/ArenaContext")
 local HudFx = require("./HudFx")
@@ -240,7 +241,7 @@ local function paintRender(parent: Instance, id: string, fade: number)
 	end
 	local image = ImagesConfig.Weapon(id)
 	picture.Visible = image ~= ""
-	picture.Image = image
+	IconArt.Apply(picture, image)
 	picture.ImageTransparency = fade
 	local ring = parent:FindFirstChild("weapon_icon")
 	if ring and ring:IsA("GuiObject") then

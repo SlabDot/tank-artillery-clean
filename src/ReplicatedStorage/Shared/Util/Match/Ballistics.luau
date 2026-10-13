@@ -5,6 +5,7 @@ local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
+-- `y` is the bottom of the tank's tracks.
 export type Target = { id: number, x: number, y: number }
 
 export type Kind = "Terrain" | "Tank" | "Out" | "Apex" | "Timeout" | "Distance" | "Swallowed"
@@ -68,15 +69,24 @@ function Ballistics.Velocity(angle: number, power: number, speedMul: number): (n
 	return math.cos(radians) * speed, math.sin(radians) * speed
 end
 
+-- How far (x, y) is from a tank's hitbox (TankConfig.Hitbox), 0 inside it.
+function Ballistics.HitboxDistance(target: Target, x: number, y: number): number
+	local box = TankConfig.Hitbox
+	local round = box.Round
+	local halfHeight = box.Height / 2
+	local dx = math.max(math.abs(x - target.x) - (box.HalfWidth - round), 0)
+	local dy = math.max(math.abs(y - (target.y + halfHeight)) - (halfHeight - round), 0)
+	return math.max(0, math.sqrt(dx * dx + dy * dy) - round)
+end
+
 local function struck(options: FlyOptions, x: number, y: number, elapsed: number): number?
-	local radius = options.hitRadius or TankConfig.HitRadius
+	-- A weapon's own hitRadius widens (or narrows) the hitbox by how far it differs from the usual one.
+	local pad = (options.hitRadius or TankConfig.HitRadius) - TankConfig.HitRadius
 	local armed = elapsed >= (options.graceSeconds or 0)
 	local skip = options.skip
 	for _, target in options.targets do
 		if (target.id ~= options.ignoreId or armed) and not (skip and skip[target.id]) then
-			local dx = x - target.x
-			local dy = y - target.y
-			if dx * dx + dy * dy <= radius * radius then
+			if Ballistics.HitboxDistance(target, x, y) <= pad then
 				return target.id
 			end
 		end
@@ -89,7 +99,7 @@ function Ballistics.Fly(heights: Terrain.Heights, options: FlyOptions): Shot
 	local dt = ArenaConfig.SimStep
 	local ax = options.wind * ArenaConfig.WindAcceleration * (options.windMul or 1)
 	local ay = -ArenaConfig.Gravity * (options.gravityMul or 1)
-	local width = Terrain.Width()
+	local width = Terrain.Width(heights)
 	local floor = -TankConfig.KillFloorMargin
 	local maxSteps = math.floor((options.maxSeconds or ArenaConfig.MaxFlightSeconds) / dt)
 	local maxDistance = options.maxDistance
@@ -131,7 +141,7 @@ function Ballistics.Fly(heights: Terrain.Heights, options: FlyOptions): Shot
 			kind = "Tank"
 			break
 		end
-		if not options.ignoreTerrain and y <= Terrain.HeightAt(heights, x) then
+		if not options.ignoreTerrain and Terrain.IsSolid(heights, x, y) then
 			kind = "Terrain"
 			break
 		end

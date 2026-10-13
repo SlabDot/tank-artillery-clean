@@ -90,7 +90,7 @@ local function findSpot(
 ): (number?, number?)
 	local placement = FieldConfig.Placement
 	local heights = Loader.ArenaService:Heights(field.matchId)
-	local width = Terrain.Width()
+	local width = Terrain.Width(heights)
 	for _ = 1, placement.Attempts do
 		local x = rng:NextNumber(placement.EdgeMargin, width - placement.EdgeMargin)
 		if awayFromX and minGap and math.abs(x - awayFromX) < minGap then

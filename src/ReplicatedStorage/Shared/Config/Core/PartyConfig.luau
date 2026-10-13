@@ -1,6 +1,6 @@
 --!strict
 local PartyConfig = {
-	MaxSize = 5,
+	MaxSize = 4,
 	InviteSeconds = 30,
 	InviteCooldownSeconds = 2,
 	SyncGapSeconds = 2,

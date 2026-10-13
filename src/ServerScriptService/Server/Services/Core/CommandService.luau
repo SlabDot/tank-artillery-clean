@@ -15,6 +15,7 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
@@ -53,9 +54,10 @@ end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
-	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
+	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
-	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest"
+	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
+	.. "/supply [add n|match n|fill|all|lock [seconds]|unlock|reroll|reset]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
@@ -312,9 +314,9 @@ end
 -- A tank on ground dug into the void comes back on the nearest solid ground instead.
 local function solidX(heights: any, x: number): number
 	local floor = ArenaConfig.MinHeight + TankConfig.Fall.OutStuds + 1
-	for step = 0, Terrain.Width(), 2 do
+	for step = 0, Terrain.Width(heights), 2 do
 		for _, candidate in { x + step, x - step } do
-			if candidate > 0 and candidate < Terrain.Width() and Terrain.HeightAt(heights, candidate) > floor then
+			if candidate > 0 and candidate < Terrain.Width(heights) and Terrain.HeightAt(heights, candidate) > floor then
 				return candidate
 			end
 		end
@@ -414,6 +416,16 @@ handlers["item"] = function(player, args)
 		end
 	end
 	reply(player, `Unknown item '{query}'. Ids: {itemIds()}`, "error")
+end
+
+-- The lobby Supply Drop: /supply alone shows its state; add n Medals, match n (replays a lobby return after a match
+-- that paid n), fill the next prize, fill all three,
+-- lock [seconds] (the recharge), unlock, reroll the prizes or reset the set.
+handlers["supply"] = function(player, args)
+	local SupplyDrop = Loader.SupplyDropService
+	if not SupplyDrop then reply(player, "SupplyDropService unavailable", "error") return end
+	local text, err = SupplyDrop:Admin(player, (args[1] or ""):lower(), tonumber(args[2]))
+	if text then reply(player, text, "success") else reply(player, err or "Failed", "error") end
 end
 
 handlers["clearitems"] = function(player)
@@ -532,6 +544,48 @@ handlers["party"] = function(player, args)
 	reply(player, Party:Simulate(player, action, tonumber(args[2])), "success")
 end
 
+local LINEUP_ATTRIBUTE = "ShowLobbyMarkers"
+
+-- Where a lobby marker stands, measured from your tank the way the lobby camera sees it.
+local function describeSpot(name: string, part: BasePart, origin: Vector3, right: Vector3, back: Vector3): string
+	local offset = part.Position - origin
+	local at = part.Position
+	return string.format(
+		"%s: right %.1f, back %.1f, up %.1f  (world %.1f, %.1f, %.1f)",
+		name, offset:Dot(right), offset:Dot(back), offset.Y, at.X, at.Y, at.Z
+	)
+end
+
+-- Shows the lobby's tank and avatar markers to the caller (LobbyPartyController) and prints where each one stands.
+handlers["lineup"] = function(player)
+	local shown = player:GetAttribute(LINEUP_ATTRIBUTE) ~= true
+	player:SetAttribute(LINEUP_ATTRIBUTE, shown)
+	local tank, view = Maps.LobbyPlayerTank(), Maps.LobbyCameraView()
+	if not tank or not view then
+		reply(player, "Lobby/PlayerTank or Lobby/CameraView is missing", "error")
+		return
+	end
+	local flat = function(v: Vector3): Vector3
+		return Vector3.new(v.X, 0, v.Z).Unit
+	end
+	local right, back = flat(view.CFrame.RightVector), flat(view.CFrame.LookVector)
+	local origin = tank.Position
+	local lines = { describeSpot("Camera", view, origin, right, back), describeSpot("You (tank)", tank, origin, right, back) }
+	local avatar = Maps.LobbyPlayerAvatar()
+	if avatar then
+		table.insert(lines, describeSpot("You (avatar)", avatar, origin, right, back))
+	end
+	for index, slot in Maps.LobbyPartySlots() do
+		table.insert(lines, describeSpot(`Slot{index} (tank)`, slot, origin, right, back))
+		local spot = slot:FindFirstChild("Avatar")
+		if spot and spot:IsA("BasePart") then
+			table.insert(lines, describeSpot(`Slot{index} (avatar)`, spot, origin, right, back))
+		end
+	end
+	print("[CommandService] lobby lineup:\n  " .. table.concat(lines, "\n  "))
+	reply(player, `Lineup markers {if shown then "ON" else "OFF"} - positions printed to the server log (F9)`, "success")
+end
+
 -- Forces whether a player sees crates (on) or the crate-free shop (off); auto goes back to PolicyService.
 local LOOTBOX_MODES: { [string]: boolean } = { on = true, off = false }
 
@@ -633,10 +687,6 @@ local function announceAdmin(player: Player)
 			reply(player, "Admin commands ON - type /help", "success")
 		end
 	end)
-end
-
-function CommandService:IsAdmin(player: Player): boolean
-	return isAdmin(player)
 end
 
 function CommandService:Init()

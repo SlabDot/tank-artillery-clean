@@ -165,7 +165,7 @@ local function build(data: { [string]: any })
 
 	local context: SceneryContext.Context = {
 		origin = origin,
-		width = Terrain.Width(),
+		width = Terrain.Width(heights),
 		theme = theme,
 		rng = Random.new(seed),
 		quality = FxQuality.Read(),

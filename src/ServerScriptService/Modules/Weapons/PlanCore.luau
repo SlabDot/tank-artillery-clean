@@ -103,7 +103,7 @@ function PlanCore.New(input: Input): Ctx
 		input = input,
 		weapon = input.weapon,
 		tune = input.weapon.tune,
-		heights = table.clone(input.heights),
+		heights = Terrain.Clone(input.heights),
 		tanks = tanks,
 		now = 0,
 		seq = 0,
@@ -128,7 +128,7 @@ function PlanCore.Targets(ctx: Ctx): { Ballistics.Target }
 	local targets = {}
 	for _, tank in ctx.tanks do
 		if tank.alive then
-			table.insert(targets, { id = tank.userId, x = tank.x, y = tank.y + TankConfig.BodySize.Y / 2 })
+			table.insert(targets, { id = tank.userId, x = tank.x, y = tank.y })
 		end
 	end
 	return targets
@@ -144,7 +144,7 @@ function PlanCore.IsEnemy(ctx: Ctx, tank: SimTank): boolean
 end
 
 function PlanCore.Surface(ctx: Ctx, x: number): number
-	return Terrain.HeightAt(ctx.heights, math.clamp(x, 0, Terrain.Width()))
+	return Terrain.HeightAt(ctx.heights, math.clamp(x, 0, Terrain.Width(ctx.heights)))
 end
 
 -- A shell stops once inside a tank's hit radius, which reaches above the roof; its blast belongs on the hull.
@@ -371,8 +371,8 @@ function PlanCore.ImpactFn(share: number?, extra: BlastSpec?): LandFn
 	end
 end
 
-function PlanCore.Inside(x: number): boolean
-	return x >= 0 and x <= Terrain.Width()
+function PlanCore.Inside(ctx: Ctx, x: number): boolean
+	return x >= 0 and x <= Terrain.Width(ctx.heights)
 end
 
 -- Where a landed shell rests: on the hull of the tank it hit, or on the ground.
@@ -380,7 +380,7 @@ function PlanCore.Rest(ctx: Ctx, shot: Ballistics.Shot): (number, number)
 	if shot.kind == "Tank" then
 		return PlanCore.OnHull(ctx, shot.hitId, shot.impactX, shot.impactY)
 	end
-	local x = math.clamp(shot.impactX, 0, Terrain.Width())
+	local x = math.clamp(shot.impactX, 0, Terrain.Width(ctx.heights))
 	return x, math.max(shot.impactY, PlanCore.Surface(ctx, x))
 end
 

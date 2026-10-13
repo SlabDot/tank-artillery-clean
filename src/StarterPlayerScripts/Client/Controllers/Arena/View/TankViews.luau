@@ -7,6 +7,7 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaContext = require("./ArenaContext")
 local TankModel = require("./TankModel")
 local TankPaint = require("./TankPaint")
@@ -21,6 +22,8 @@ local TAG_TEMPLATE = "TankTag"
 local DAMAGE_TEMPLATE = "TankDamage"
 local DAMAGE_SMOKE = "Smoke"
 local TAG_CLEARANCE = 4.2 * TankConfig.Scale
+-- A tank leans to the rock under its track ends, looked for this far above its tracks so a slope up still counts.
+local TILT_REACH = 4
 -- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
@@ -33,16 +36,21 @@ local TAG_REFERENCE_HEIGHT = 720
 local TAG_SCREEN_MIN = 0.9
 local TANK_GLIDE = 12
 local MARKER_BOB = 0.6
-local EDGE_ARROW_INSET = 16
+-- An off-screen tank's name sits on the screen edge it is past (`Assets/EdgeArrow`), this share of the screen in.
+local EDGE_ARROW_TEMPLATE = "EdgeArrow"
+local EDGE_ARROW_INSET = 0.012
+local EDGE_ARROW_TOP = 0.2
+local EDGE_ARROW_BOTTOM = 0.7
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
 -- Which side a tank is on, on its name, health bar and outline: you, a teammate, or an enemy (everyone else in FFA).
-local ME_COLOR = Color3.fromRGB(90, 230, 110)
-local ALLY_COLOR = Color3.fromRGB(110, 175, 255)
+local ME_COLOR = Color3.fromRGB(255, 214, 60)
+local ALLY_COLOR = Color3.fromRGB(90, 230, 110)
 local ENEMY_COLOR = Color3.fromRGB(255, 95, 85)
 local HEALTH_WARN = 0.5
 local HEALTH_LOW = 0.25
-local HEALTH_WARN_COLOR = Color3.fromRGB(255, 206, 70)
+-- Orange, not yellow: yellow is your own side colour.
+local HEALTH_WARN_COLOR = Color3.fromRGB(255, 145, 40)
 local HEALTH_LOW_COLOR = Color3.fromRGB(235, 80, 60)
 local CHIP_DELAY = 0.35
 local CHIP_SECONDS = 0.45
@@ -53,6 +61,7 @@ local DRIVE_SOUND_HOLD = 0.3
 
 local TankViews = {}
 
+local log = Log.new("TankViews")
 local tagLayout = { width = 0, viewport = Vector2.zero }
 local skins = { shown = {} :: { [number]: string }, checkedAt = 0 }
 local engine = { sound = nil :: Sound?, lastDriving = 0 }
@@ -152,8 +161,8 @@ local function placeTank(tank: TankView)
 	TankModel.Pose(
 		model,
 		ArenaContext.WorldPosition(x, tank.displayY),
-		Terrain.HeightAt(heights, x - halfWidth),
-		Terrain.HeightAt(heights, x + halfWidth),
+		Terrain.GroundBelow(heights, x - halfWidth, tank.displayY + TILT_REACH),
+		Terrain.GroundBelow(heights, x + halfWidth, tank.displayY + TILT_REACH),
 		tank.angle,
 		not tank.alive
 	)
@@ -254,6 +263,9 @@ local function paintSide(tank: TankView)
 	if tank.label then
 		tank.label.TextColor3 = color
 	end
+	if tank.marker then
+		tank.marker.TextColor3 = color
+	end
 	local bar = tank.healthBar
 	if bar then
 		bar.color = color
@@ -268,6 +280,7 @@ local function buildDamage(tank: TankView, hull: BasePart)
 	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
 	local template = assets and assets:FindFirstChild(DAMAGE_TEMPLATE)
 	if not template or not template:IsA("Attachment") then
+		log:WarnOnce(DAMAGE_TEMPLATE, "ReplicatedStorage.%s.%s (Attachment) is missing", TAG_ASSETS, DAMAGE_TEMPLATE)
 		return
 	end
 	local fx = template:Clone()
@@ -276,21 +289,18 @@ local function buildDamage(tank: TankView, hull: BasePart)
 end
 
 local function buildArrow(tank: TankView, screen: ScreenGui)
-	local arrow = Instance.new("TextLabel")
+	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
+	local template = assets and assets:FindFirstChild(EDGE_ARROW_TEMPLATE)
+	if not template or not template:IsA("TextLabel") then
+		log:WarnOnce(EDGE_ARROW_TEMPLATE, "ReplicatedStorage.%s.%s (TextLabel) is missing", TAG_ASSETS, EDGE_ARROW_TEMPLATE)
+		return
+	end
+	local arrow = template:Clone()
 	arrow.Name = `Arrow_{tank.userId}`
-	arrow.AnchorPoint = Vector2.new(0.5, 0.5)
-	arrow.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-	arrow.BackgroundTransparency = 0.35
-	arrow.Size = UDim2.fromOffset(130, 30)
-	arrow.Font = Enum.Font.GothamBold
-	arrow.TextSize = 15
-	arrow.TextColor3 = tank.color
-	arrow.TextStrokeTransparency = 0.6
+	arrow.Text = tank.name
+	arrow.TextColor3 = sideColor(tank)
 	arrow.Visible = false
 	arrow.Parent = screen
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = arrow
 	tank.arrow = arrow
 end
 
@@ -359,29 +369,51 @@ local function updateTags()
 	end
 end
 
-local function updateArrow(tank: TankView, arrow: TextLabel, camera: Camera, viewport: Vector2)
-	local top = ArenaContext.WorldPosition(tank.displayX, tank.displayY + TankConfig.BodySize.Y)
-	local point = camera:WorldToViewportPoint(top)
-	local offLeft, offRight = point.X < 0, point.X > viewport.X
-	local visible = tank.alive and (offLeft or offRight)
+type EdgeName = { tank: TankView, arrow: TextLabel, y: number }
+
+local function showArrow(tank: TankView, arrow: TextLabel, visible: boolean)
 	if tank.arrowShown ~= visible then
 		tank.arrowShown = visible
 		arrow.Visible = visible
 	end
-	if not visible then
-		return
+end
+
+-- Names on one edge keep their tank's height where they can, but never overlap: each sits at least a name's height
+-- below the one above it, and the column slides back up if that runs off the bottom of the band.
+local function stack(names: { EdgeName }, viewport: Vector2)
+	table.sort(names, function(a, b)
+		return a.y < b.y
+	end)
+	local top, bottom = viewport.Y * EDGE_ARROW_TOP, viewport.Y * EDGE_ARROW_BOTTOM
+	local function step(entry: EdgeName): number
+		local gap = entry.arrow:GetAttribute("Gap")
+		return entry.arrow.AbsoluteSize.Y + viewport.Y * (if type(gap) == "number" then gap else 0)
 	end
-	local halfWidth = arrow.AbsoluteSize.X / 2 + EDGE_ARROW_INSET
-	local x = if offLeft then halfWidth else viewport.X - halfWidth
-	local y = math.clamp(point.Y, viewport.Y * 0.2, viewport.Y * 0.7)
-	local position = UDim2.fromOffset(x, y)
+	for index, entry in names do
+		entry.y = math.max(entry.y, top)
+		if index > 1 then
+			entry.y = math.max(entry.y, names[index - 1].y + step(entry))
+		end
+	end
+	for index = #names, 1, -1 do
+		local entry = names[index]
+		local below = names[index + 1]
+		entry.y = math.min(entry.y, if below then below.y - step(entry) else bottom)
+	end
+end
+
+local function placeArrow(tank: TankView, entry: EdgeName, left: boolean, viewport: Vector2)
+	local arrow = entry.arrow
+	if tank.arrowLeft ~= left then
+		tank.arrowLeft = left
+		arrow.AnchorPoint = Vector2.new(if left then 0 else 1, 0.5)
+		arrow.TextXAlignment = if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+	end
+	local inset = viewport.X * EDGE_ARROW_INSET
+	local position = UDim2.fromOffset(if left then inset else viewport.X - inset, math.floor(entry.y + 0.5))
 	if tank.arrowPosition ~= position then
 		tank.arrowPosition = position
 		arrow.Position = position
-	end
-	if tank.arrowLeft ~= offLeft then
-		tank.arrowLeft = offLeft
-		arrow.Text = if offLeft then `◀ {tank.name}` else `{tank.name} ▶`
 	end
 end
 
@@ -391,10 +423,25 @@ local function updateArrows()
 		return
 	end
 	local viewport = camera.ViewportSize
+	local sides: { [boolean]: { EdgeName } } = { [true] = {}, [false] = {} }
 	for _, tank in ArenaContext.tankOrder do
 		local arrow = tank.arrow
-		if arrow then
-			updateArrow(tank, arrow, camera, viewport)
+		if not arrow then
+			continue
+		end
+		local top = ArenaContext.WorldPosition(tank.displayX, tank.displayY + TankConfig.BodySize.Y)
+		local point = camera:WorldToViewportPoint(top)
+		local offLeft, offRight = point.X < 0, point.X > viewport.X
+		local visible = tank.alive and (offLeft or offRight)
+		showArrow(tank, arrow, visible)
+		if visible then
+			table.insert(sides[offLeft], { tank = tank, arrow = arrow, y = point.Y })
+		end
+	end
+	for left, names in sides do
+		stack(names, viewport)
+		for _, entry in names do
+			placeArrow(entry.tank, entry, left, viewport)
 		end
 	end
 end

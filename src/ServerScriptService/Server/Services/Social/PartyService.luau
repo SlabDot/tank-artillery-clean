@@ -296,6 +296,28 @@ local function removeMember(player: Player, batch: Batch)
 	dissolveIfLone(party, batch)
 end
 
+-- Tells the ones who stayed who left, who leads now, and whether that left nobody to party with.
+local function announceDeparture(player: Player, party: Party, wasLeader: boolean, how: string)
+	local stayed: { Player } = {}
+	for _, member in party.members do
+		if member ~= player then
+			table.insert(stayed, member)
+		end
+	end
+	local alive = #stayed > 0 and partyOf[stayed[1]] == party
+	for _, member in stayed do
+		if not alive then
+			notify(member, `{player.DisplayName} {how} - your party broke up`, "warn")
+		elseif wasLeader and member == party.leader then
+			notify(member, `{player.DisplayName} {how} - you lead the party now`, "info")
+		elseif wasLeader then
+			notify(member, `{player.DisplayName} {how} - {party.leader.DisplayName} leads now`, "info")
+		else
+			notify(member, `{player.DisplayName} {how}`, "info")
+		end
+	end
+end
+
 local function expire(target: Player, inviter: Player, expiresAt: number)
 	local invites = incoming[target]
 	if not invites or invites[inviter] ~= expiresAt then
@@ -557,10 +579,14 @@ local function onLeave(player: Player, data: any)
 		push(player)
 		return
 	end
+	local party = partyOf[player] :: Party
+	local wasLeader = party.leader == player
 	local batch = newBatch()
 	removeMember(player, batch)
 	flush(batch)
 	pushAll()
+	notify(player, "You left the party", "info")
+	announceDeparture(player, party, wasLeader, "left the party")
 end
 
 -- The leader stays first in `members`: matchmaking reads the first member as the one who queues the party.
@@ -694,9 +720,12 @@ local function joinFromInvite(player: Player)
 	-- Launch data is the joiner's to forge; Roblox only lets a player invite friends, so a stranger naming someone in
 	-- the server is never let into their party.
 	local friends = false
-	pcall(function()
+	local checked, err = pcall(function()
 		friends = player:IsFriendsWithAsync(inviter.UserId)
 	end)
+	if not checked then
+		log:Warn("friend check for %s's invite to %s failed: %s", player.Name, inviter.Name, tostring(err))
+	end
 	if not friends or not PlayerProfile.IsLoaded(inviter) then
 		return
 	end
@@ -791,8 +820,13 @@ local function onLoaded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	local party = partyOf[player]
+	local wasLeader = party ~= nil and party.leader == player
 	local batch = newBatch()
 	removeMember(player, batch)
+	if party then
+		announceDeparture(player, party, wasLeader, "left the game")
+	end
 	dropOutgoing(player, batch)
 	dropIncoming(player, batch)
 	lastInviteAt[player] = nil
@@ -832,7 +866,10 @@ end
 
 -- Admin tools for testing alone (CommandService `/party`). Returns the line to show the admin.
 function PartyService:Simulate(player: Player, action: string, count: number?): string
-	if action == "fake" or action == "add" then
+	if action == "show" then
+		self:Simulate(player, "fake", count or PartyConfig.MaxSize - 1)
+		return self:Simulate(player, "fill", 0)
+	elseif action == "fake" or action == "add" then
 		local added = 0
 		for _, entry in GHOST_POOL do
 			if added >= (count or 3) then
@@ -913,7 +950,7 @@ function PartyService:Simulate(player: Player, action: string, count: number?): 
 		pushAll()
 		return if filled > 0 then `Filled your party with {filled} simulated player(s)` else "No simulated players left; /party fake first"
 	end
-	return "Usage: /party fake [n] | fill | invite | busy | takelead | clear"
+	return "Usage: /party show [n] | fake [n] | fill | invite | busy | takelead | clear"
 end
 
 function PartyService:Init() end

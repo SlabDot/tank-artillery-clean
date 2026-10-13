@@ -6,6 +6,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local Badge = require("../../Core/Ui/Badge")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local WeaponView = require("./WeaponView")
@@ -121,7 +122,7 @@ local function paintShowcase(ui: Details, entry: Entry)
 	local hasIcon = not live and not hasModel and entry.image ~= nil
 	local icon = ui.icon
 	if icon then
-		icon.Image = entry.image or ""
+		IconArt.Apply(icon, entry.image or "")
 		icon.Visible = hasIcon
 		icon.ImageTransparency = if entry.dimmed then Kit.LOCKED_ICON_TRANSPARENCY else 0
 	end
@@ -298,7 +299,7 @@ function WeaponsPanelDetails.Paint(entry: Entry?)
 	end
 	local heroIcon = ui.heroIcon
 	if heroIcon then
-		heroIcon.Image = entry.image or ""
+		IconArt.Apply(heroIcon, entry.image or "")
 		heroIcon.Visible = entry.image ~= nil
 		heroIcon.ImageColor3 = if entry.dimmed then Kit.LOCKED_MODEL_COLOR else Kit.WHITE
 	end

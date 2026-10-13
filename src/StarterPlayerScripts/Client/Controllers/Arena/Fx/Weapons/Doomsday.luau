@@ -26,6 +26,10 @@ local PULLBACK_WIDTH_PER_RADIUS = 9
 local PULLBACK_MIN_WIDTH = 150
 local PULLBACK_SECONDS = 2.4
 local AFTERSHOCK_DELAY = 0.4
+local SHOCKWAVE_REACH = 1.9
+local INNER_REACH = 1.3
+local EMBER_COUNT = 22
+local EMBER_SPEED = 34
 local RUMBLE_DELAY = 0.35
 
 local Kit: FxKitTypes.Kit = {}
@@ -118,11 +122,11 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		math.max(PULLBACK_MIN_WIDTH, radius * PULLBACK_WIDTH_PER_RADIUS),
 		PULLBACK_SECONDS
 	)
-	FxDraw.Ring(x, y, radius * 0.3, radius * 2.6, 0.7, FIRE)
+	FxDraw.Ring(x, y, radius * 0.3, radius * SHOCKWAVE_REACH, 0.7, FIRE)
 	FxDraw.Later(0.12, function()
-		FxDraw.Ring(x, y, radius * 0.2, radius * 1.8, 0.6, HOT)
+		FxDraw.Ring(x, y, radius * 0.2, radius * INNER_REACH, 0.6, HOT)
 	end)
-	FxDraw.Spray(FxDraw.At(x, y), 30, EMBERS, 48, true, 1.6)
+	FxDraw.Spray(FxDraw.At(x, y), EMBER_COUNT, EMBERS, EMBER_SPEED, true, 1.6)
 	FxDraw.Later(AFTERSHOCK_DELAY, function()
 		FxCamera.Shake(radius * 0.5)
 	end)

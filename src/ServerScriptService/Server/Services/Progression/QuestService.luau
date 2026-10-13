@@ -19,7 +19,6 @@ local QuestState = Packet("QuestState")
 local RequestQuests = Packet("RequestQuests")
 local ClaimQuest = Packet("ClaimQuest")
 local SkipQuest = Packet("SkipQuest")
-local CompleteAllQuests = Packet("CompleteAllQuests")
 local ResetDailyQuests = Packet("ResetDailyQuests")
 local Notify = Packet("Notify")
 
@@ -54,7 +53,6 @@ export type QuestRow = {
 export type BoardState = {
 	title: string,
 	quests: { QuestRow },
-	completeAllCost: number,
 	resetsAt: number?,
 	resetCost: number?,
 }
@@ -137,8 +135,9 @@ local function medalBalance(player: Player): number?
 	return if data then tonumber(data.Medals) or 0 else nil
 end
 
+-- The price of swapping a daily quest for another (RefreshDaily); quests are never sold finished.
 local function skipCost(runtime: Runtime, quest: QuestConfig.Quest): number
-	return quest.skipCost or runtime.config.skipCost
+	return quest.skipCost or runtime.config.skipCost or 0
 end
 
 local function row(runtime: Runtime, raw: any, quest: QuestConfig.Quest, locked: boolean): QuestRow
@@ -179,16 +178,6 @@ local function rows(runtime: Runtime, player: Player): { QuestRow }
 		table.insert(list, row(runtime, raw, quest, position > index))
 	end
 	return list
-end
-
-local function completeAllCost(runtime: Runtime, list: { QuestRow }): number
-	local total = 0
-	for _, entry in list do
-		if not entry.complete then
-			total += entry.skipCost
-		end
-	end
-	return math.ceil(total * runtime.config.completeAllDiscount)
 end
 
 local function hasUnclaimed(list: { QuestRow }): boolean
@@ -385,7 +374,6 @@ function QuestService:GetState(player: Player): State?
 		state.boards[id] = {
 			title = runtime.config.title,
 			quests = list,
-			completeAllCost = if hasUnclaimed(list) then completeAllCost(runtime, list) else 0,
 			resetsAt = if id == "Daily" then (today() + 1) * QuestConfig.DaySeconds else nil,
 			resetCost = if id == "Daily" then QuestConfig.DailyResetCost else nil,
 		}
@@ -415,40 +403,53 @@ function QuestService:Claim(player: Player, boardId: string, questId: string): b
 	return true
 end
 
-function QuestService:Skip(player: Player, boardId: string, questId: string): boolean
-	local runtime = boards[boardId]
+-- Swaps one unfinished daily quest for one not on today's board. The Daily board sells fresh quests, never finished
+-- ones: paying to complete a quest made the quest pointless.
+function QuestService:RefreshDaily(player: Player, questId: string): boolean
+	local runtime = boards.Daily
+	local raw = runtime and boardTable("Daily", player)
 	local view = runtime and findView(runtime, player, questId)
-	if not runtime or not view then
+	if not runtime or not raw or not view or view.claimable then
 		self:SendState(player)
 		return false
 	end
-	if view.claimable then
-		return self:Claim(player, boardId, questId)
+	local slot = table.find(raw.Picks, questId)
+	local pool = {}
+	for _, quest in runtime.config.quests do
+		if not table.find(raw.Picks, quest.id) then
+			table.insert(pool, quest.id)
+		end
+	end
+	if not slot or #pool == 0 then
+		self:SendState(player)
+		return false
 	end
 	local cost = skipCost(runtime, runtime.byId[questId])
-	local paid = medals:Spend(player, { Medals = cost }, "QuestSkip")
-	if not paid then
-		notify(player, `You need {cost} Medals to skip this quest.`, "error")
+	if not medals:Spend(player, { Medals = cost }, "QuestRefresh") then
+		notify(player, `You need {cost} Medals for a new quest.`, "error")
 		self:SendState(player)
 		return false
 	end
-	if not runtime.kit:Complete(player, questId) then
-		medals:Grant(player, "Medals", cost, "Refund")
-		self:SendState(player)
-		return false
+	local fresh = pool[math.random(#pool)]
+	raw.Picks[slot] = fresh
+	raw.Claimed[questId] = true
+	raw.Claimed[fresh] = nil
+	raw.Progress[fresh] = nil
+	if type(raw.Weapons) == "table" then
+		raw.Weapons[questId] = nil
+		raw.Weapons[fresh] = nil
 	end
-	log:Info("%s skipped %s/%s for %d medals", player.Name, boardId, questId, cost)
-	return self:Claim(player, boardId, questId)
+	runtime.kit:Refresh(player)
+	log:Info("%s swapped daily quest %s for %s for %d medals", player.Name, questId, fresh, cost)
+	self:SendState(player)
+	return true
 end
 
+-- A whole fresh set of daily quests, any time; finished quests are claimed first so no reward is lost.
 function QuestService:ResetDaily(player: Player, free: boolean?): boolean
 	local runtime = boards.Daily
 	local raw = runtime and boardTable("Daily", player)
 	if not runtime or not raw then
-		return false
-	end
-	if not free and hasUnclaimed(rows(runtime, player)) then
-		self:SendState(player)
 		return false
 	end
 	local cost = if free then 0 else QuestConfig.DailyResetCost
@@ -456,6 +457,11 @@ function QuestService:ResetDaily(player: Player, free: boolean?): boolean
 		notify(player, `You need {cost} Medals for new daily quests.`, "error")
 		self:SendState(player)
 		return false
+	end
+	for _, entry in rows(runtime, player) do
+		if entry.complete and not entry.claimed then
+			self:Claim(player, "Daily", entry.id)
+		end
 	end
 	rollDaily(raw, today(), freshPicks(if type(raw.Picks) == "table" then raw.Picks else {}))
 	runtime.kit:Refresh(player)
@@ -488,19 +494,13 @@ function QuestService:AdminReset(player: Player, boardId: string): boolean
 	return true
 end
 
+-- Admin and Studio tools only (`free`): quests are never sold finished, a daily one is swapped instead (RefreshDaily).
 function QuestService:CompleteAll(player: Player, boardId: string, free: boolean?): boolean
 	local runtime = boards[boardId]
-	if not runtime or not PlayerProfile.IsLoaded(player) then
+	if not free or not runtime or not PlayerProfile.IsLoaded(player) then
 		return false
 	end
-	local list = rows(runtime, player)
-	if not hasUnclaimed(list) then
-		self:SendState(player)
-		return false
-	end
-	local cost = if free then 0 else completeAllCost(runtime, list)
-	if cost > 0 and not medals:Spend(player, { Medals = cost }, "QuestCompleteAll") then
-		notify(player, `You need {cost} Medals to complete every quest.`, "error")
+	if not hasUnclaimed(rows(runtime, player)) then
 		self:SendState(player)
 		return false
 	end
@@ -515,7 +515,7 @@ function QuestService:CompleteAll(player: Player, boardId: string, free: boolean
 			kit:Claim(player, view.quest.id)
 		end
 	end
-	log:Info("%s completed every %s quest for %d medals", player.Name, boardId, cost)
+	log:Info("%s completed every %s quest (admin)", player.Name, boardId)
 	self:SendState(player)
 	return true
 end
@@ -592,16 +592,11 @@ function QuestService:Start()
 			self:Claim(player, runtime.id, questId)
 		end
 	end)
+	-- The row's paid button swaps a daily quest for another; no board sells a quest finished.
 	SkipQuest.OnServerEvent:Connect(function(player: Player, data: any)
 		local runtime, questId = parse(data, true)
-		if runtime and questId and allowAction(player) then
-			self:Skip(player, runtime.id, questId)
-		end
-	end)
-	CompleteAllQuests.OnServerEvent:Connect(function(player: Player, data: any)
-		local runtime = parse(data, false)
-		if runtime and allowAction(player) then
-			self:CompleteAll(player, runtime.id)
+		if runtime and runtime.id == "Daily" and questId and allowAction(player) then
+			self:RefreshDaily(player, questId)
 		end
 	end)
 	ResetDailyQuests.OnServerEvent:Connect(function(player: Player)

@@ -107,6 +107,9 @@ local hudChip: TextLabel? = nil
 local selected: RoundConfig.ModeId = RoundConfig.DefaultMode :: RoundConfig.ModeId
 local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max = 0, startsIn = nil :: number?, since = 0 }
 local allowed: { [string]: boolean } = {}
+-- Whether my whole party fits each mode's seats; only the party leader queues it.
+local fits: { [string]: boolean } = {}
+local party = { size = 1, leader = true }
 local queued: { [string]: number } = {}
 local localQueued: { [string]: number } = {}
 local globalQueued: { [string]: number } = {}
@@ -124,9 +127,17 @@ local function child(parent: Instance?, name: string): any
 	return parent and parent:FindFirstChild(name)
 end
 
+local function playable(mode: string): boolean
+	return allowed[mode] ~= false and fits[mode] ~= false
+end
+
 local function describe(mode: RoundConfig.ModeId): string
 	local config = RoundConfig.Modes[mode]
-	if config.maxLevel then
+	if config.comingSoon then
+		return "COMING SOON"
+	elseif fits[mode] == false then
+		return "PARTY TOO BIG"
+	elseif config.maxLevel then
 		return `LV {config.maxLevel} AND UNDER`
 	elseif config.teamSize > 1 then
 		return `TEAMS OF {config.teamSize}`
@@ -138,7 +149,7 @@ end
 
 local function paintCards()
 	for mode, card in cards do
-		local open = allowed[mode] ~= false
+		local open = playable(mode)
 		-- Tapping a card queues at once, so the only card that stays marked is the one being searched for.
 		local chosen = queue.inQueue and mode == queue.mode
 		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
@@ -186,6 +197,8 @@ local function paintCards()
 		selectedLabel.Text = if queue.inQueue
 			then `SEARCHING: {string.upper(GameModes.Name(queue.mode))}`
 			elseif scope == "Local" and localBusy then "EVERY ARENA HERE IS BUSY - YOURS STARTS NEXT"
+			elseif party.size > 1 and not party.leader then "YOUR PARTY LEADER PICKS THE MODE"
+			elseif party.size > 1 then `PARTY OF {party.size} · YOU PICK THE MODE`
 			else "PICK A MODE TO PLAY"
 	end
 	if scopeToggle then
@@ -362,7 +375,7 @@ local function pickScope(side: string)
 end
 
 local function play()
-	if allowed[selected] == false then
+	if not playable(selected) then
 		return
 	end
 	Sfx.Play("UI_Pop")
@@ -405,12 +418,12 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 		if hovered == mode then
 			return
 		end
-		if allowed[mode] ~= false then
+		if playable(mode) then
 			Sfx.Play("UI_Hover")
 		end
 		hovered = mode
 		local entry = cards[mode]
-		if entry and allowed[mode] ~= false then
+		if entry and playable(mode) then
 			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = HOVER_SCALE }, Enum.EasingStyle.Back)
 			sweep(card)
 		end
@@ -432,14 +445,19 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	janitor:Add(hit.SelectionLost:Connect(leave), "Disconnect")
 	janitor:Add(hit.MouseButton1Down:Connect(function()
 		local entry = cards[mode]
-		if entry and allowed[mode] ~= false then
+		if entry and playable(mode) then
 			UiTheme.Tween(entry.pop, PRESS_SECONDS, { Scale = PRESS_SCALE })
 		end
 	end), "Disconnect")
 	janitor:Add(hit.Activated:Connect(function()
-		if allowed[mode] == false then
+		local follower = party.size > 1 and not party.leader
+		if not playable(mode) or follower then
 			UiMotion.Shake(card)
 			Sfx.Play("ErrorSound")
+			local notifications = Loader.NotificationController
+			if follower and notifications then
+				notifications:Show("Only your party leader can pick the mode", "error")
+			end
 			return
 		end
 		selected = mode
@@ -516,6 +534,16 @@ local function bindModes()
 	if training and training:IsA("GuiButton") then
 		UiMotion.Button(training)
 		janitor:Add(training.Activated:Connect(function()
+			local party = Loader.PartyController
+			if party and party:InParty() then
+				UiMotion.Shake(training)
+				Sfx.Play("ErrorSound")
+				local notifications = Loader.NotificationController
+				if notifications then
+					notifications:Show("Training Camp is solo - leave your party to play", "warn")
+				end
+				return
+			end
 			Sfx.Play("UI_Pop")
 			StartPractice:Fire({ kind = "Bot" })
 			LobbyPanels.Close(PANEL_NAME)
@@ -613,6 +641,13 @@ local function applyQueue(data: any)
 			end
 		end
 	end
+	if type(data.fits) == "table" then
+		for mode, ok in data.fits do
+			fits[mode] = ok == true
+		end
+	end
+	party.size = if type(data.party) == "number" then data.party else 1
+	party.leader = data.leader ~= false
 	canGlobal = data.canGlobal == true
 	localBusy = data.localBusy == true
 	-- The server's choice (where the player is queued, or last queued) until the player picks a side here.

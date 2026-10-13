@@ -8,6 +8,7 @@ local ProfileService = require("@game/ServerScriptService/Packages/ProfileServic
 local ProfileTemplate = require("@game/ServerScriptService/Modules/Core/ProfileTemplate")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 -- PremiumShopConfig is optional; used to sync gamepass ownership on join.
 local PremiumConfig: any = nil
@@ -25,6 +26,7 @@ end
 
 local DataManager = {}
 
+local log = Log.new("DataManager")
 local profiles: { [Player]: any } = {}
 local shuttingDown = false
 
@@ -278,6 +280,7 @@ local function onPlayerAdded(player: Player)
 	local profile = profileStore:LoadProfileAsync("Player_" .. player.UserId)
 	loadingPlayers[player] = nil
 	if not profile then
+		log:Error("profile for %s (%d) could not be loaded; kicking", player.Name, player.UserId)
 		-- Set even on failure: threads parked on the DataLoaded change signal would otherwise hang,
 		-- and false still reads as not loaded to every gate.
 		player:SetAttribute("DataLoaded", false)
@@ -292,6 +295,7 @@ local function onPlayerAdded(player: Player)
 		-- ProfileService also fires this for our own release on leave and shutdown; only a release forced by
 		-- another server means the player has to go.
 		if not shuttingDown and player.Parent then
+			log:Warn("profile for %s was taken by another server; kicking", player.Name)
 			player:Kick("Your data was loaded on another server.")
 		end
 	end)
@@ -327,6 +331,8 @@ local function onPlayerAdded(player: Player)
 						if DataManager:GetValue(player, path) ~= owned then
 							DataManager:SetValue(player, path, owned)
 						end
+					else
+						log:Warn("gamepass %s ownership check for %s failed: %s", passName, player.Name, tostring(owned))
 					end
 				end)
 			end

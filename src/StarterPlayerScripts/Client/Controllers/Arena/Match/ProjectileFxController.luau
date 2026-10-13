@@ -536,6 +536,14 @@ function ProjectileFxController:PlayBlast(id: number, data: any)
 	end
 end
 
+-- Plays `killerId`'s explosion style over tank `userId` on its own, as the Explosions preview shows it.
+function ProjectileFxController:PlayStyleBurst(id: number, userId: number, killerId: number)
+	local spot = FxArena.tankSpots[userId]
+	if self:IsStage(id) and spot then
+		FxBlasts.StyleBurst(spot, killerId)
+	end
+end
+
 function ProjectileFxController:UpdateTank(id: number, row: any)
 	if self:IsStage(id) then
 		rememberTank(row)

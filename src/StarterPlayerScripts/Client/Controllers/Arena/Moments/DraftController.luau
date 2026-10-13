@@ -13,6 +13,7 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local HudWeapons = require("../Hud/HudWeapons")
@@ -429,7 +430,7 @@ local function showModel(card: Card, weaponId: string?)
 	if render then
 		render.Visible = pictured
 		if pictured then
-			render.Image = image
+			IconArt.Apply(render, image)
 		end
 	end
 	local view = card.view

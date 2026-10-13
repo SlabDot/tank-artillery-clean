@@ -1,7 +1,6 @@
 --!strict
 
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
-local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local GroundMotion = require("@game/ServerScriptService/Modules/Weapons/GroundMotion")
 local PlanCore = require("@game/ServerScriptService/Modules/Weapons/PlanCore")
 
@@ -35,12 +34,11 @@ end
 -- The yo-yo passes through tanks: each one it touches on a leg takes one contact hit, nothing explodes.
 -- Returns whether the leg touched any tank.
 local function sweep(ctx: Ctx, samples: { { number } }, leg: number, shareMul: number?): boolean
-	local radius = TankConfig.HitRadius
 	local hit: { [number]: boolean } = {}
 	for index, point in samples do
 		for _, target in PlanCore.Targets(ctx) do
-			local dx, dy = point[1] - target.x, point[2] - target.y
-			if target.id ~= ctx.input.shooterId and not hit[target.id] and dx * dx + dy * dy <= radius * radius then
+			local touching = Ballistics.HitboxDistance(target, point[1], point[2]) <= 0
+			if target.id ~= ctx.input.shooterId and not hit[target.id] and touching then
 				hit[target.id] = true
 				local userId, x, y = target.id, point[1], point[2]
 				PlanCore.At(ctx, (index - 1) * Ballistics.SampleSeconds, function()

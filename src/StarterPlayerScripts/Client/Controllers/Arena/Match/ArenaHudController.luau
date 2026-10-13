@@ -21,6 +21,7 @@ local HudTop = require("../Hud/HudTop")
 local HudTypes = require("../Hud/HudTypes")
 local HudWeapons = require("../Hud/HudWeapons")
 local HudWidgets = require("../Hud/HudWidgets")
+local HudWind = require("../Hud/HudWind")
 local InputMode = require("../../Core/System/InputMode")
 local UiFocus = require("../../Core/Ui/UiFocus")
 
@@ -42,7 +43,7 @@ local PRELOAD_GUIS = {
 local MATCH_ROOT = "HUD_1"
 -- The top of the HUD hugs the screen edge unless it would sit under Roblox's own top-bar buttons; then it drops
 -- just below them. Each listed frame's authored `TopFit` UIPadding takes the drop.
-local TOP_FRAMES = { "Container_Up", "Button_Container" }
+local TOP_FRAMES = { "Container_Up", "Button_Container", "Wind_Container" }
 local TOP_FIT = "TopFit"
 local TOP_GAP = 4
 -- The match header shrinks only as far as it must to fit Roblox's free strip of the top bar and stay at the very top.
@@ -119,6 +120,7 @@ function ArenaHudController:SetVisible(visible: boolean)
 	HudWeapons.SetGridOpen(false)
 	HudWeapons.Reset()
 	HudTop.Reset()
+	HudWind.Reset()
 	HudDock.Reset()
 	HudConfirm.Close()
 	HudSpectate.Reset()
@@ -130,6 +132,7 @@ function ArenaHudController:Update(view: View)
 		return
 	end
 	HudTop.PaintTurn(view)
+	HudWind.Paint(view)
 	HudPlayers.Sync(view.rows, view.meUserId)
 	HudPlayers.Paint(view.rows, view.meUserId)
 	paintPresence(view)
@@ -164,6 +167,12 @@ local function bindMatchHud(): boolean
 			away = UDim2.fromScale(0, -0.5),
 		},
 		{
+			name = "Wind_Container",
+			from = UDim2.fromOffset(-motion.EnterDrop, 0),
+			delay = motion.EnterDelay,
+			away = UDim2.fromScale(-0.3, 0),
+		},
+		{
 			name = "Container_Bottom",
 			from = UDim2.fromOffset(0, motion.EnterRise),
 			delay = motion.EnterDelay,
@@ -178,6 +187,7 @@ local function bindMatchHud(): boolean
 		end
 	end
 	HudTop.Bind(matchHeader)
+	HudWind.Bind(HudWidgets.Find(gui, `{MATCH_ROOT}/Wind_Container/wind_gauge`))
 	HudPlayers.Bind(matchHeader)
 	HudDock.Bind(battle)
 	HudSpectate.Bind(HudWidgets.Find(gui, `{MATCH_ROOT}/spectate`))

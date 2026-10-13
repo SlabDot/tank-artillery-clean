@@ -87,8 +87,13 @@ local function viewAspect(): number
 end
 
 -- The stretch of map the camera may show: all of it but the edge margins, widened over any living tank in them.
+local function arenaWidth(): number
+	local heights = ArenaContext.heights
+	return if #heights > 0 then Terrain.Width(heights) else ArenaConfig.Columns * ArenaConfig.ColumnWidth
+end
+
 local function shownSpan(): (number, number)
-	local arenaWidth = Terrain.Width()
+	local arenaWidth = arenaWidth()
 	local left, right = arenaWidth * CAMERA_EDGE_MARGIN, arenaWidth * (1 - CAMERA_EDGE_MARGIN)
 	for _, tank in ArenaContext.tanks do
 		if tank.alive then
@@ -104,9 +109,11 @@ local function shownWidth(): number
 	return right - left
 end
 
--- Never wider than the map, and on a tall screen never so tall that the view runs past the water below.
+-- Never wider than the map, and on a tall screen never so tall that the view runs past the water below. A wider map
+-- raises the height cap with it, so the widest view still shows the whole map.
 local function maxViewWidth(aspect: number): number
-	return math.min(shownWidth(), CAMERA_MAX_HEIGHT * aspect)
+	local widthShare = arenaWidth() / (ArenaConfig.Columns * ArenaConfig.ColumnWidth)
+	return math.min(shownWidth(), CAMERA_MAX_HEIGHT * math.max(1, widthShare) * aspect)
 end
 
 local function clampViewWidth(width: number, aspect: number): number
@@ -230,7 +237,7 @@ function ArenaCamera.Update(dt: number)
 			followed = Vector2.new(followed.X, followed.Y + (rivals - followed.Y) * CAMERA_RIVAL_PULL)
 		end
 	end
-	local target = framedAt or followed or Vector2.new(Terrain.Width() / 2, ArenaConfig.MaxHeight / 2)
+	local target = framedAt or followed or Vector2.new(arenaWidth() / 2, ArenaConfig.MaxHeight / 2)
 	target = clampFocus(target, halfWidth, halfHeight, floorFraction)
 	if lastTarget and (target - lastTarget).Magnitude > CAMERA.JumpShare * viewWidth then
 		cinematicUntil = now + settle

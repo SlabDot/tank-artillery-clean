@@ -25,7 +25,9 @@ local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TankModel = require("../../Arena/View/TankModel")
+local GaragePad = require("./GaragePad")
 local RangeGround = require("./RangeGround")
+local RangeSun = require("./RangeSun")
 local FxArena = require("../../Arena/Fx/FxArena")
 local FxCamera = require("../../Arena/Fx/FxCamera")
 
@@ -35,6 +37,7 @@ local RoundState = Packet("RoundState")
 
 local RANGE = WeaponRangeConfig
 local SHOWCASE = WeaponRangeConfig.Showcase
+local PAD = SHOWCASE.Pad
 -- The right stick turns the showcase on a gamepad, this many degrees a second when pushed all the way.
 local PAD_SPIN_DEGREES = 220
 local PAD_DEADZONE = 0.2
@@ -56,8 +59,6 @@ end
 local CUT_SECONDS = 0.001
 local DOORS_HOLD = 0.15
 local DOORS_SECONDS = 0.45
--- An explosion is shown on the default weapon's plain shot; an emote pops over your tank on a loop, as in a match.
-local EXPLOSION_WEAPON = WeaponConfig.Default
 -- The range window is half the screen's height, so an emote pops at this share of its match size, kept in frame.
 local EMOTE_SCALE = 0.55
 local EMOTE_HEADROOM = 4
@@ -72,9 +73,6 @@ type RangeTank = {
 	shownY: number,
 	angle: number,
 	alive: boolean,
-	-- Set by the explosion preview's kill so the dummy stays a wreck until the loop resets, whatever the
-	-- simulation's later tank rows say.
-	wrecked: boolean?,
 	recoilAt: number?,
 	knock: number,
 	knockAt: number,
@@ -116,6 +114,7 @@ type Stage = {
 	origin: Vector3,
 	view: BasePart,
 	ground: RangeGround.Ground,
+	pad: GaragePad.Pad,
 	shooter: RangeTank,
 	target: RangeTank,
 	-- Further dummies a weapon's preview needs (a chain to jump to, a row to pierce), by userId.
@@ -344,7 +343,9 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 	local x = tank.shownX + knockOf(tank, now)
 	local model = tank.model
 	model.recoil = recoilOf(tank, now)
-	local base = current.origin + Vector3.new(x, tank.shownY, 0)
+	-- The shooter settles down off the garage pad as it sinks, instead of dropping onto the strip.
+	local lift = if tank == current.shooter then GaragePad.LiftAt(current.pad, x - RANGE.ShooterX) else 0
+	local base = current.origin + Vector3.new(x, tank.shownY + lift, 0)
 	local turning = unturn
 	if tank == current.shooter and turning then
 		local t = (now - turning.at) / SHOWCASE.UnturnSeconds
@@ -358,10 +359,10 @@ local function poseTank(current: Stage, tank: RangeTank, now: number, dt: number
 	TankModel.Pose(
 		model,
 		base,
-		RangeGround.HeightAt(current.ground, x - HALF_BODY),
-		RangeGround.HeightAt(current.ground, x + HALF_BODY),
+		RangeGround.HeightAt(current.ground, x - HALF_BODY) + lift,
+		RangeGround.HeightAt(current.ground, x + HALF_BODY) + lift,
 		tank.angle,
-		not tank.alive or tank.wrecked == true
+		not tank.alive
 	)
 end
 
@@ -407,11 +408,12 @@ local function poseShowcase(current: Stage, show: Showcase, dt: number)
 	local base = current.origin + Vector3.new(RANGE.ShooterX, 0, 0)
 	model.recoil = 0
 	model.origin = CFrame.new(base) * CFrame.Angles(0, math.rad(driveYaw or show.yaw), 0)
+	local lift = GaragePad.LiftAt(current.pad, driveX)
 	TankModel.Pose(
 		model,
-		Vector3.new(driveX, RangeGround.HeightAt(current.ground, x), 0),
-		RangeGround.HeightAt(current.ground, x - HALF_BODY),
-		RangeGround.HeightAt(current.ground, x + HALF_BODY),
+		Vector3.new(driveX, RangeGround.HeightAt(current.ground, x) + lift, 0),
+		RangeGround.HeightAt(current.ground, x - HALF_BODY) + lift,
+		RangeGround.HeightAt(current.ground, x + HALF_BODY) + lift,
 		SHOWCASE.BarrelAngle,
 		false
 	)
@@ -421,12 +423,20 @@ local function poseShowcase(current: Stage, show: Showcase, dt: number)
 	end
 end
 
+local function stepPad(current: Stage, show: Showcase?, dt: number)
+	local x = RANGE.ShooterX
+	local spot = current.origin + Vector3.new(x, RangeGround.HeightAt(current.ground, x), 0)
+	local yaw = if show then show.yaw else 0
+	GaragePad.Step(current.pad, CFrame.new(spot) * CFrame.Angles(0, math.rad(yaw), 0), show ~= nil, dt)
+end
+
 local function animate(dt: number)
 	local current = stage
 	if not current then
 		return
 	end
 	local show = showcase
+	stepPad(current, show, dt)
 	if show then
 		poseShowcase(current, show, dt)
 		return
@@ -533,27 +543,6 @@ local function react(current: Stage, data: { [string]: any }, timeline: Timeline
 	end
 end
 
--- The explosion preview shows a kill: the effects are told the dummy's hit was lethal (the dummy itself lives), so it
--- goes up in the previewed style exactly as a tank killed in a match would.
-local function asKill(data: { [string]: any }): { [string]: any }
-	local hits = {}
-	local found = false
-	for _, hit in if type(data.hits) == "table" then data.hits else {} do
-		if type(hit) == "table" and hit.userId == RANGE.TargetId then
-			hit = table.clone(hit)
-			hit.health = 0
-			found = true
-		end
-		table.insert(hits, hit)
-	end
-	if not found then
-		table.insert(hits, { userId = RANGE.TargetId, damage = 0, health = 0 })
-	end
-	local shown = table.clone(data)
-	shown.hits = hits
-	return shown
-end
-
 local function playBlast(current: Stage, data: any, timeline: Timeline)
 	if type(data) ~= "table" then
 		return
@@ -563,12 +552,7 @@ local function playBlast(current: Stage, data: any, timeline: Timeline)
 		RangeGround.Apply(current.ground, first, last, slice)
 	end
 	applyTanks(current, data.tanks, timeline)
-	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil
-	local shown = if styled then asKill(data) else data
-	if styled then
-		current.target.wrecked = true
-	end
-	Loader.ProjectileFxController:PlayBlast(current.fxId, shown)
+	Loader.ProjectileFxController:PlayBlast(current.fxId, data)
 	react(current, data, timeline)
 end
 
@@ -767,7 +751,6 @@ local function resetStage(current: Stage, timeline: Timeline)
 	syncExtras(current, timeline)
 	for _, tank in { current.shooter, current.target } do
 		tank.alive = true
-		tank.wrecked = nil
 		tank.knock = 0
 		tank.recoilAt = nil
 	end
@@ -819,10 +802,7 @@ local function playLoop(timeline: Timeline, token: number)
 		end
 		current.shooter.recoilAt = os.clock()
 		Loader.ProjectileFxController:PlayShot(fxId, timeline.shot)
-		-- An explosion preview holds on the wreck long enough to watch the whole style play out.
-		local hold = RANGE.HoldSeconds
-			+ (if FxArena.explosionFor[RANGE.ShooterId] then RANGE.ExplosionHoldSeconds else 0)
-		local shotSeconds = (tonumber(timeline.duration) or 0) / RANGE.TimeScale + hold
+		local shotSeconds = (tonumber(timeline.duration) or 0) / RANGE.TimeScale + RANGE.HoldSeconds
 		task.spawn(followKitCamera, current, view, focus, token, shotSeconds)
 		for _, event in timeline.events do
 			if type(event) ~= "table" or type(event.at) ~= "number" then
@@ -897,6 +877,7 @@ local function buildStage(): Stage?
 		origin = origin,
 		view = view,
 		ground = ground,
+		pad = GaragePad.Build(folder),
 		shooter = shooter,
 		target = shooter,
 		extras = {},
@@ -971,6 +952,13 @@ local function enter(): boolean
 	end
 	stage = built
 	homeFov = homeFov or camera.FieldOfView
+	local lobbyView = Maps.LobbyCameraView()
+	if lobbyView then
+		local sun = RangeSun.Match(lobbyView.CFrame, built.view.CFrame)
+		stageJanitor:Add(function()
+			RangeSun.Restore(sun)
+		end, true)
+	end
 	holdFocus()
 	stageJanitor:Add(RunService.RenderStepped:Connect(animate), "Disconnect")
 	stageJanitor:Add(player:GetAttributeChangedSignal(SKIN_ATTRIBUTE):Connect(function()
@@ -1051,6 +1039,35 @@ local function emoteLoop(id: string, token: number)
 	end
 end
 
+local function explosionLoop(token: number)
+	local current = stage
+	if not current then
+		return
+	end
+	if lastTimeline then
+		resetStage(current, lastTimeline)
+	end
+	clearExtras(current)
+	current.shooter.angle = RANGE.RestAngle
+	local target = current.target
+	local bounds = { math.huge, -math.huge, math.huge, -math.huge }
+	addPoint(bounds, current.shooter.x, current.shooter.y + TankConfig.BodySize.Y, RANGE.FitPadding)
+	addPoint(bounds, target.x, target.y + TankConfig.BodySize.Y, ExplosionConfig.DeathRadius)
+	local view, focus = fit(current, bounds, RANGE.MinDistance, RANGE.MaxDistance, nil, RANGE.GroundHeight)
+	aimCamera(view, rangeFov(current.view), RANGE.FitSeconds, focus)
+	local folder = assetFolder("ExplosionFx")
+	local effect = folder and folder:FindFirstChild(FxArena.explosionFor[RANGE.ShooterId] or "")
+	local started = os.clock()
+	preloadWithin(if effect then { effect } else {}, RANGE.PreloadSeconds)
+	task.wait(math.max(RANGE.FitSeconds - (os.clock() - started), 0))
+	while loopToken == token and stage == current do
+		local fx = Loader.ProjectileFxController
+		fx:UpdateTank(current.fxId, { userId = RANGE.TargetId, x = target.x, y = target.y, alive = true })
+		fx:PlayStyleBurst(current.fxId, RANGE.TargetId, RANGE.ShooterId)
+		task.wait(RANGE.ExplosionHoldSeconds + RANGE.RestSeconds)
+	end
+end
+
 -- Puts the shooter back in your equipped skin and the dummy back on the strip for a shot, blast or emote.
 local function endShowcase()
 	local current = stage
@@ -1063,6 +1080,7 @@ local function endShowcase()
 	model.lastX = nil
 	TankModel.SetSkin(model, equippedSkin())
 	current.target.model.instance.Parent = current.folder
+	RangeGround.HideTufts(current.ground, RANGE.ShooterX - PAD.Radius, RANGE.ShooterX + PAD.Radius, false)
 end
 
 -- `who` names the panel asking, so a panel closing late (after the next one opened) cannot end the other's range.
@@ -1177,22 +1195,26 @@ function WeaponRangeController:Show(who: string, weaponId: string, frame: GuiObj
 	if not WeaponConfig.Weapons[weaponId] or not begin(who, frame) then
 		return
 	end
-	-- Coming back from an explosion preview replays at once, so its style never lingers on the next shot.
-	local styled = FxArena.explosionFor[RANGE.ShooterId] ~= nil or showcase ~= nil
+	local fromShowcase = showcase ~= nil
 	endShowcase()
 	FxArena.explosionFor[RANGE.ShooterId] = nil
-	play(weaponId, styled)
+	play(weaponId, fromShowcase)
 end
 
--- Plays the default weapon's shot, then blows the dummy up in explosion `explosionId`'s style, as a kill would.
+-- Sets off explosion `explosionId`'s style over the dummy on a loop: only the effect, with no shot or blast before it.
 function WeaponRangeController:ShowExplosion(who: string, explosionId: string, frame: GuiObject?)
+	if FxArena.explosionFor[RANGE.ShooterId] == explosionId and not showcase and stage then
+		return
+	end
 	if not ExplosionConfig.Get(explosionId) or not begin(who, frame) then
 		return
 	end
-	local changed = FxArena.explosionFor[RANGE.ShooterId] ~= explosionId or showcase ~= nil
 	endShowcase()
 	FxArena.explosionFor[RANGE.ShooterId] = explosionId
-	play(EXPLOSION_WEAPON, changed)
+	stickerId = nil
+	wantedId = nil
+	loopToken += 1
+	task.spawn(explosionLoop, loopToken)
 end
 
 -- Pops sticker `id` over your tank on a loop, with its sound.
@@ -1265,6 +1287,7 @@ function WeaponRangeController:ShowTank(who: string, skinId: string, frame: GuiO
 	}
 	current.target.model.instance.Parent = nil
 	clearExtras(current)
+	RangeGround.HideTufts(current.ground, RANGE.ShooterX - PAD.Radius, RANGE.ShooterX + PAD.Radius, true)
 end
 
 function WeaponRangeController:Hide(who: string)

@@ -3,6 +3,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -13,7 +14,7 @@ local RequestInventory = Packet("RequestInventory")
 local GUI_NAME = "LobbyHud"
 local TICK_SECONDS = 1
 
-type Chip = { frame: GuiObject, text: TextLabel?, label: string, key: string, shown: boolean }
+type Chip = { frame: GuiObject, text: TextLabel?, label: string, key: string, shown: boolean, explain: string }
 
 -- The running 2x Medals / 2x XP boosts above the lobby level plate, counting down.
 local BoostChipController = {}
@@ -44,8 +45,18 @@ end
 
 local function bind(row: Instance)
 	for _, spec in {
-		{ name = "medal_boost", key = "coinBoostLeft", label = `{RewardsConfig.CoinBoost.Multiplier}X MEDALS` },
-		{ name = "xp_boost", key = "xpBoostLeft", label = `{RewardsConfig.XpBoost.Multiplier}X XP` },
+		{
+			name = "medal_boost",
+			key = "coinBoostLeft",
+			label = `{RewardsConfig.CoinBoost.Multiplier}X MEDALS`,
+			explain = `Matches pay {RewardsConfig.CoinBoost.Multiplier}x Medals for`,
+		},
+		{
+			name = "xp_boost",
+			key = "xpBoostLeft",
+			label = `{RewardsConfig.XpBoost.Multiplier}X XP`,
+			explain = `Matches pay {RewardsConfig.XpBoost.Multiplier}x XP for`,
+		},
 	} do
 		local frame = row:FindFirstChild(spec.name)
 		if not frame or not frame:IsA("GuiObject") then
@@ -60,7 +71,17 @@ local function bind(row: Instance)
 			label = spec.label,
 			key = spec.key,
 			shown = false,
+			explain = spec.explain,
 		})
+		-- A tap says what the boost does and how long it has left.
+		UiMotion.Hoverable(frame)
+		frame.InputBegan:Connect(function(input: InputObject)
+			local kind = input.UserInputType
+			local notifications = Loader.NotificationController
+			if notifications and (kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch) then
+				notifications:Show(`{spec.explain} {Format.Clock(secondsLeft(spec.key))} more!`, "info")
+			end
+		end)
 	end
 end
 

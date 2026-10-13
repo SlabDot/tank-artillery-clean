@@ -1,5 +1,6 @@
 --!strict
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -12,6 +13,7 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local LevelTrack = require("./LevelTrack")
 local LobbyPanels = require("../LobbyPanels")
 local RewardFly = require("../../Core/Ui/RewardFly")
@@ -45,6 +47,9 @@ local ENTRANCE_FILL_SECONDS = 0.9
 local BADGE_POP = 1.25
 local CLAIM_SPACING = 0.3
 local CLAIM_SOUND_GAP = 0.25
+local PLATE_HOVER = 1.04
+local PLATE_PRESS = 0.95
+local PLATE_SECONDS = 0.15
 -- Owning VIP or the loot-box policy changing repaints the VIP row.
 local REPAINT_ATTRIBUTES = { "VipPerksActive", "PaidRandomAllowed", "ClubMember" }
 
@@ -69,6 +74,8 @@ local root: GuiObject? = nil
 local xpValue: NumberValue? = nil
 local hud: HudProgress = { road = {} }
 local claimAll: GuiButton? = nil
+-- Badges on the buttons elsewhere that open this panel (the Profile's REWARDS), counting the same rewards.
+local openerBadges: { GuiObject } = {}
 local hint: GuiObject? = nil
 local nextClaimAt = 0
 local shownPending = 0
@@ -159,6 +166,9 @@ local function paintClaims()
 	local count = pendingCount()
 	local waiting = count > 0
 	Badge.Set(hud.newBadge, count)
+	for _, badge in openerBadges do
+		Badge.Set(badge, count)
+	end
 	if claimAll then
 		claimAll.Visible = waiting
 	end
@@ -311,13 +321,50 @@ local function paintHud(animate: boolean?)
 		local reward = level + index
 		node.root.Visible = reward <= LevelConfig.MaxLevel
 		if node.icon then
-			node.icon.Image = rewardArt(reward)
+			IconArt.Apply(node.icon, rewardArt(reward))
 		end
 		if node.level then
 			node.level.Visible = node.root.Visible
 			node.level.Text = `LV {reward}`
 		end
 	end
+end
+
+-- The plate's button is an invisible cover, so its own hover and press feedback showed nothing: the whole plate grows
+-- under the pointer and squashes on a press, and the level star and the next reward pop as it is reached.
+local function plateFeedback(plate: GuiObject, button: GuiButton, pops: { GuiObject })
+	local scale = Instance.new("UIScale")
+	scale.Name = "PlateFeedback"
+	scale.Parent = plate
+	local hovered, pressed = false, false
+	local function settle()
+		local target = if pressed then PLATE_PRESS elseif hovered then PLATE_HOVER else 1
+		local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
+		TweenService:Create(scale, TweenInfo.new(PLATE_SECONDS, style, Enum.EasingDirection.Out), { Scale = target }):Play()
+	end
+	local function enter()
+		hovered = true
+		for _, target in pops do
+			UiMotion.Pop(target)
+		end
+		settle()
+	end
+	local function leave()
+		hovered, pressed = false, false
+		settle()
+	end
+	janitor:Add(button.MouseEnter:Connect(enter), "Disconnect")
+	janitor:Add(button.SelectionGained:Connect(enter), "Disconnect")
+	janitor:Add(button.MouseLeave:Connect(leave), "Disconnect")
+	janitor:Add(button.SelectionLost:Connect(leave), "Disconnect")
+	janitor:Add(button.MouseButton1Down:Connect(function()
+		pressed = true
+		settle()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Up:Connect(function()
+		pressed = false
+		settle()
+	end), "Disconnect")
 end
 
 local function bindHud()
@@ -345,7 +392,6 @@ local function bindHud()
 		local newBadge = plate:FindFirstChild("badge")
 		if newBadge and newBadge:IsA("GuiObject") then
 			newBadge.Visible = false
-			UiMotion.Breathe(newBadge)
 		end
 		hud = {
 			plate = plate,
@@ -361,10 +407,21 @@ local function bindHud()
 		if name then
 			name.Text = string.upper(Players.LocalPlayer.DisplayName)
 		end
-		connectButton(plate:FindFirstChildWhichIsA("GuiButton"), function()
+		local cover = plate:FindFirstChildWhichIsA("GuiButton")
+		connectButton(cover, function()
 			LobbyPanels.Open(PANEL_NAME)
 		end)
 		local next = road[1]
+		if cover and plate:IsA("GuiObject") then
+			local pops: { GuiObject } = {}
+			if hud.badge then
+				table.insert(pops, hud.badge)
+			end
+			if next then
+				table.insert(pops, next.root)
+			end
+			plateFeedback(plate, cover, pops)
+		end
 		if next then
 			UiMotion.Breathe(next.root)
 		end
@@ -390,9 +447,16 @@ local function bindOpeners()
 	for _, opener in OPENERS do
 		task.spawn(function()
 			local gui = ClientReady.WaitForGui(opener.gui)
-			connectButton(gui and find(gui, opener.path), function()
+			local button = gui and find(gui, opener.path)
+			connectButton(button, function()
 				LobbyPanels.Open(PANEL_NAME)
 			end)
+			local badge = button and button:FindFirstChild("badge")
+			if badge and badge:IsA("GuiObject") then
+				badge.Visible = false
+				table.insert(openerBadges, badge)
+				paintClaims()
+			end
 		end)
 	end
 end

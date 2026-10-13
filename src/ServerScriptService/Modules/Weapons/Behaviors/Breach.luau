@@ -11,8 +11,8 @@ type Shot = Ballistics.Shot
 
 -- How far the ground before the first blast stood above the first impact anywhere between the two impacts.
 local function coverHeight(ground: Terrain.Heights, first: Shot, second: Shot): number
-	local fromX = math.clamp(math.min(first.impactX, second.impactX), 0, Terrain.Width())
-	local toX = math.clamp(math.max(first.impactX, second.impactX), 0, Terrain.Width())
+	local fromX = math.clamp(math.min(first.impactX, second.impactX), 0, Terrain.Width(ground))
+	local toX = math.clamp(math.max(first.impactX, second.impactX), 0, Terrain.Width(ground))
 	local highest = Terrain.HeightAt(ground, fromX)
 	local x = fromX
 	while x < toX do

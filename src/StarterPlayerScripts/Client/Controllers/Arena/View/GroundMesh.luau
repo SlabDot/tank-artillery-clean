@@ -52,7 +52,7 @@ local centre = Vector2.zero
 local shown = 0
 
 local function surface(x: number): Vector2
-	return Vector2.new(x, Terrain.HeightAt(ArenaContext.heights, x))
+	return Vector2.new(x, Terrain.HeightAt(ArenaContext.baseHeights, x))
 end
 
 local function normalAt(x: number): Vector2
@@ -62,7 +62,7 @@ local function normalAt(x: number): Vector2
 end
 
 local function dugAt(x: number): boolean
-	return dug[Terrain.ColumnOf(x)] == true
+	return dug[Terrain.ColumnOf(ArenaContext.baseHeights, x)] == true
 end
 
 -- How near a spot is to dug ground: 1 on it, easing to 0 at MESH.Spill studs away. Grass thins out and the crater
@@ -72,7 +72,8 @@ local function heatAt(x: number): number
 		return 1
 	end
 	local nearest = math.huge
-	for column = Terrain.ColumnOf(x - MESH.Spill), Terrain.ColumnOf(x + MESH.Spill) do
+	local heights = ArenaContext.baseHeights
+	for column = Terrain.ColumnOf(heights, x - MESH.Spill), Terrain.ColumnOf(heights, x + MESH.Spill) do
 		if dug[column] then
 			nearest = math.min(nearest, math.abs(Terrain.ColumnCenter(column) - x))
 		end
@@ -246,16 +247,16 @@ end
 -- Pins a mesh's bounds, and so its part's size and place, however the ground changes; every mesh pins the same
 -- box so their parts line up.
 local function pin(m: EditableMesh, spec: SceneryConfig.VectorGround)
-	local width = Terrain.Width()
+	local width = Terrain.Width(ArenaContext.baseHeights)
 	local low = m:AddVertex(toLocal(Vector2.new(-BOUNDS_PAD, spec.Bottom), 0))
 	local high = m:AddVertex(toLocal(Vector2.new(width + BOUNDS_PAD, BOUNDS_TOP), DEPTH.tuft))
 	m:AddTriangle(low, high, high)
 end
 
 local function build(spec: SceneryConfig.VectorGround)
-	local width = Terrain.Width()
+	local width = Terrain.Width(ArenaContext.baseHeights)
 	xs = { 0 }
-	for column = 1, ArenaConfig.Columns do
+	for column = 1, #ArenaContext.baseHeights do
 		table.insert(xs, Terrain.ColumnCenter(column))
 	end
 	table.insert(xs, width)
@@ -376,9 +377,10 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 		meshes[name] = created
 	end
 	style = spec
-	centre = Vector2.new(Terrain.Width() / 2, (spec.Bottom + BOUNDS_TOP) / 2)
+	centre = Vector2.new(Terrain.Width(ArenaContext.baseHeights) / 2, (spec.Bottom + BOUNDS_TOP) / 2)
+	-- Measured from the skyline, so a cave floor reads as dug ground once Build marks it.
 	seen = table.clone(ArenaContext.heights)
-	built = table.clone(ArenaContext.heights)
+	built = table.clone(ArenaContext.baseHeights)
 	build(spec)
 	log:Info("built vector ground: %d samples, %d scallops, %d tufts", #xs, #scallops, #tufts)
 	local folder = Instance.new("Folder")
@@ -423,7 +425,7 @@ function GroundMesh.Dig(first: number, last: number)
 	if not meshes.Dirt then
 		return
 	end
-	local heights = ArenaContext.heights
+	local heights = ArenaContext.baseHeights
 	for column = first, last do
 		local now = heights[column]
 		if (seen[column] or now) - now >= MESH.DigDepth then

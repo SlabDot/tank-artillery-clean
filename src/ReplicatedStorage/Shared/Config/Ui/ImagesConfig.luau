@@ -193,69 +193,84 @@ ImagesConfig.Backdrops = {
 
 -- Card art per tank class (ClassesConfig id) and per weapon (WeaponConfig id). An id missing here
 -- keeps the card template's own authored icon.
+-- Sprite sheets: 1024 x 1024, a 4 x 4 grid of 256px cells, each icon the SpriteSize square at its cell's x, y (with
+-- a clear 8px border so neighbours never bleed). Icons on them read "<sheet>#<x>,<y>"; show them with IconArt.Apply.
+ImagesConfig.SpriteSize = 240
+ImagesConfig.Sheets = {
+	WeaponsA = url(88051299638830),
+	WeaponsB = url(127406966525122),
+	Skins = url(117253721230000),
+	Extra = url(77389307047106),
+	Stickers = url(110889130932411),
+} :: { [string]: string }
+
+local function sprite(sheet: string, x: number, y: number): string
+	return `{ImagesConfig.Sheets[sheet]}#{x},{y}`
+end
+
 ImagesConfig.Tanks = {
-	Standard = url(72890982285532),
-	Heavy = url(111662884253121),
-	Scout = url(102211960926549),
-	Sapper = url(139960498674535),
-	Marksman = url(139035890178693),
+	Standard = sprite("Extra", 776, 264),
+	Heavy = sprite("Extra", 776, 8),
+	Scout = sprite("Extra", 520, 264),
+	Sapper = sprite("Extra", 264, 264),
+	Marksman = sprite("Extra", 8, 264),
 } :: { [string]: string }
 
 ImagesConfig.Weapons = {
-	PopShot = url(85335393583716),
-	TripleScoop = url(127259993484408),
-	TickTock = url(116745056975057),
-	KittyLitter = url(76199844275597),
-	DonutDash = url(75725788854219),
-	DragonSneeze = url(133020646557451),
-	BubbleTrouble = url(90478108565180),
-	YoYo = url(90704266593756),
-	PopcornParty = url(86415284503607),
-	SproutScout = url(108146277579700),
-	BloomBoom = url(115229689426590),
-	KnockKnock = url(129821235144624),
-	PorcuPop = url(74652174643458),
-	ZippyZipper = url(99590514585588),
-	PencilPop = url(126569755502931),
-	GooBoo = url(78671579535382),
-	DirtShark = url(94067116495614),
-	BubblegumBoom = url(89464928549146),
-	DuckDrop = url(121375788735356),
-	SpringChicken = url(88913183863193),
-	CookieCrumble = url(74130683157301),
-	UnicornDart = url(104326112207892),
-	PuppyPatrol = url(106587748815610),
-	WheelieTrio = url(77846718234212),
-	StompStack = url(139885867208494),
-	CrayonRain = url(132536197554909),
-	ZapBug = url(73976045479190),
-	PiggyPlunge = url(93861019453262),
-	SpaceSnacks = url(82603939194325),
-	SpookySurprise = url(112056008186842),
-	SteelStampede = url(125545997624673),
-	WarthogRun = url(94401044324616),
-	BunkerBuster = url(97403872343176),
-	Doomsday = url(78783917779413),
-	Skybreaker = url(113224706107085),
+	PopShot = sprite("WeaponsB", 8, 8),
+	TripleScoop = sprite("WeaponsB", 8, 776),
+	TickTock = sprite("WeaponsB", 776, 520),
+	KittyLitter = sprite("WeaponsA", 8, 776),
+	DonutDash = sprite("WeaponsA", 776, 264),
+	DragonSneeze = sprite("WeaponsA", 264, 520),
+	BubbleTrouble = sprite("WeaponsA", 264, 8),
+	YoYo = sprite("Extra", 8, 8),
+	PopcornParty = sprite("WeaponsB", 264, 8),
+	SproutScout = sprite("WeaponsB", 8, 520),
+	BloomBoom = sprite("WeaponsA", 8, 8),
+	KnockKnock = sprite("WeaponsA", 264, 776),
+	PorcuPop = sprite("WeaponsB", 520, 8),
+	ZippyZipper = sprite("Extra", 520, 8),
+	PencilPop = sprite("WeaponsA", 520, 776),
+	GooBoo = sprite("WeaponsA", 776, 520),
+	DirtShark = sprite("WeaponsA", 520, 264),
+	BubblegumBoom = sprite("WeaponsA", 520, 8),
+	DuckDrop = sprite("WeaponsA", 520, 520),
+	SpringChicken = sprite("WeaponsB", 776, 264),
+	CookieCrumble = sprite("WeaponsA", 8, 264),
+	UnicornDart = sprite("WeaponsB", 264, 776),
+	PuppyPatrol = sprite("WeaponsB", 776, 8),
+	WheelieTrio = sprite("WeaponsB", 776, 776),
+	StompStack = sprite("WeaponsB", 520, 520),
+	CrayonRain = sprite("WeaponsA", 264, 264),
+	ZapBug = sprite("Extra", 264, 8),
+	PiggyPlunge = sprite("WeaponsA", 776, 776),
+	SpaceSnacks = sprite("WeaponsB", 264, 264),
+	SpookySurprise = sprite("WeaponsB", 520, 264),
+	SteelStampede = sprite("WeaponsB", 264, 520),
+	WarthogRun = sprite("WeaponsB", 520, 776),
+	BunkerBuster = sprite("WeaponsA", 776, 8),
+	Doomsday = sprite("WeaponsA", 8, 520),
+	Skybreaker = sprite("WeaponsB", 8, 264),
 } :: { [string]: string }
 
 -- A render of each tank skin (SkinConfig id), for cards that show a skin without its 3D model.
 ImagesConfig.Skins = {
-	Cardboard = url(118714372416573),
-	Scrapyard = url(124343937922035),
-	Wooden = url(120431923262814),
-	Brick = url(120086346766436),
-	Pencil = url(86768247844117),
-	Garden = url(74170507687202),
-	Snow = url(134791052194332),
-	Burger = url(79070493395918),
-	Roadwork = url(127658194548516),
-	Bumper = url(84816975766127),
-	Pirate = url(92688493733938),
-	Balloon = url(127760674875367),
-	Pixel = url(121387259488404),
-	Arcade = url(113096298466526),
-	Dragon = url(117396954822078),
+	Cardboard = sprite("Skins", 264, 264),
+	Scrapyard = sprite("Skins", 8, 776),
+	Wooden = sprite("Skins", 520, 776),
+	Brick = sprite("Skins", 520, 8),
+	Pencil = sprite("Skins", 8, 520),
+	Garden = sprite("Skins", 776, 264),
+	Snow = sprite("Skins", 264, 776),
+	Burger = sprite("Skins", 8, 264),
+	Roadwork = sprite("Skins", 776, 520),
+	Bumper = sprite("Skins", 776, 8),
+	Pirate = sprite("Skins", 264, 520),
+	Balloon = sprite("Skins", 264, 8),
+	Pixel = sprite("Skins", 520, 520),
+	Arcade = sprite("Skins", 8, 8),
+	Dragon = sprite("Skins", 520, 264),
 } :: { [string]: string }
 
 -- Explosion icons by ExplosionConfig id; one without an icon falls back to its glyphs.
@@ -295,6 +310,9 @@ ImagesConfig.Rewards = {
 	LevelUpCrate = url(95305952326098),
 	VictoryCrate = url(114434700111153),
 	MedalBag = url(114205366274240),
+	-- A wheel segment's weapon XP (no weapon chosen yet), and an effect whose own icon is missing.
+	WeaponXp = url(90281836472257),
+	Explosion = url(75201988853855),
 } :: { [string]: string }
 
 -- Shop crate art by CrateConfig.Crates id.

@@ -153,6 +153,7 @@ local function snapshot(arena: Arena): { [string]: any }
 		mode = arena.mode,
 		seed = arena.seed,
 		heights = arena.heights,
+		land = Terrain.LandOf(arena.heights),
 		origin = arena.origin,
 		tanks = views(arena),
 		baseWeapons = arena.baseWeapons,
@@ -289,7 +290,10 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	local level = if player then Arsenal.Level(player) elseif bot then bot.level else 1
 	local skinId = if player then player:GetAttribute("SkinId") elseif bot then bot.skinId else nil
 	local explosionId = if player then player:GetAttribute("ExplosionId") elseif bot then bot.explosionId else nil
-	local maxFuel = baseFuel(level) * perk("FuelMul") * (if player and stage and stage.fuel then stage.fuel else 1)
+	local maxFuel = baseFuel(level)
+		* perk("FuelMul")
+		* Terrain.FuelMul(arena.heights)
+		* (if player and stage and stage.fuel then stage.fuel else 1)
 	local arsenal: { string } = if player then Arsenal.ForPlayer(player) else Arsenal.Unlocked(level)
 	-- A bot's crate weapons (its identity's or a stage's signature ones) join what its level unlocks.
 	local extra = if bot then (bot :: any).weapons else nil
@@ -320,7 +324,7 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		look = if bot then bot.look else nil,
 		x = x,
 		y = Terrain.HeightAt(arena.heights, x),
-		angle = if x < Terrain.Width() / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
+		angle = if x < Terrain.Width(arena.heights) / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
 		power = TankConfig.PowerStart,
 		health = health,
 		maxHealth = maxHealth,
@@ -361,14 +365,16 @@ local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	end
 
 	local step = math.min(tank.moveSpeed * dt, tank.fuel * tank.studsPerFuel)
-	local target = math.clamp(tank.x + tank.moveDir * step, EDGE_MARGIN, Terrain.Width() - EDGE_MARGIN)
-	local ahead = math.clamp(tank.x + tank.moveDir * SLOPE_LOOKAHEAD, 0, Terrain.Width())
-	local rise = Terrain.HeightAt(heights, ahead) - Terrain.HeightAt(heights, tank.x)
-	if rise / SLOPE_LOOKAHEAD > TankConfig.MaxSlope then
+	local target = math.clamp(tank.x + tank.moveDir * step, EDGE_MARGIN, Terrain.Width(heights) - EDGE_MARGIN)
+	local ahead = math.clamp(tank.x + tank.moveDir * SLOPE_LOOKAHEAD, 0, Terrain.Width(heights))
+	local climb = TankConfig.MaxSlope * SLOPE_LOOKAHEAD
+	local headroom = TankConfig.BodySize.Y
+	if not Terrain.Reach(heights, ahead, tank.y, climb, headroom) then
 		return false
 	end
+	local ground = Terrain.Reach(heights, target, tank.y, climb, headroom)
 	-- The void is a hole through the map: a tank stops at its lip rather than driving in.
-	if Terrain.HeightAt(heights, target) <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
+	if not ground or ground <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
 		return false
 	end
 
@@ -378,17 +384,13 @@ local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	end
 	tank.fuel = math.max(0, tank.fuel - moved / tank.studsPerFuel)
 	tank.x = target
-	tank.y = Terrain.HeightAt(heights, tank.x)
+	tank.y = ground
 	return true
 end
 
 local function mayDrive(tank: Tank): boolean
 	local arena = arenas[tank.matchId]
 	return arena ~= nil and tank.alive and (tank == arena.activeTank or arena.freeMove)
-end
-
-function ArenaService:IsBuilt(matchId: number): boolean
-	return arenas[matchId] ~= nil
 end
 
 function ArenaService:Heights(matchId: number): Terrain.Heights
@@ -600,7 +602,27 @@ end
 
 function ArenaService:Init() end
 
+local function checkMapStyles()
+	local landforms: { [string]: boolean } = {}
+	for _, landform in ArenaConfig.Landforms do
+		landforms[landform.id] = true
+	end
+	local seen: { [string]: boolean } = {}
+	for _, style in ArenaConfig.MapStyles do
+		if seen[style.id] then
+			log:Error("MapStyles lists %s twice", style.id)
+		end
+		seen[style.id] = true
+		for _, id in style.landforms or {} do
+			if not landforms[id] then
+				log:Error("MapStyle %s names unknown landform %s", style.id, id)
+			end
+		end
+	end
+end
+
 function ArenaService:Start()
+	checkMapStyles()
 	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil

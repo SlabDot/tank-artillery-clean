@@ -19,8 +19,8 @@ export type Quest = {
 
 export type Board = {
 	title: string,
-	skipCost: number,
-	completeAllDiscount: number,
+	-- Medals to swap a quest for another; only the Daily board offers it, and no board sells a quest finished.
+	skipCost: number?,
 	quests: { Quest },
 }
 
@@ -28,8 +28,6 @@ local QuestConfig = {}
 
 QuestConfig.Beginner = {
 	title = "BEGINNER QUESTS",
-	skipCost = 75,
-	completeAllDiscount = 0.8,
 	quests = {
 		{ id = "b_play1", text = "Play 1 match", kind = "Play", target = 1, rewards = { Medals = 3 } },
 		{ id = "b_shots10", text = "Fire 10 shots", kind = "Shot", target = 10, rewards = { Medals = 6 } },
@@ -51,7 +49,6 @@ QuestConfig.Beginner = {
 QuestConfig.Daily = {
 	title = "DAILY QUESTS",
 	skipCost = 30,
-	completeAllDiscount = 0.8,
 	quests = {
 		{ id = "d_play3", text = "Play 3 matches", kind = "Play", target = 3, rewards = { Medals = 6 } },
 		{ id = "d_play5", text = "Play 5 matches", kind = "Play", target = 5, rewards = { Medals = 6 } },
@@ -80,7 +77,7 @@ QuestConfig.Daily = {
 	},
 } :: Board
 
--- Medals paid instead of an Item reward to an account that may not get random items (quests can be skipped with
+-- Medals paid instead of an Item reward to an account that may not get random items (daily quests can be swapped with
 -- Medals, which are sold for Robux).
 QuestConfig.NoRandomMedals = { UniversalCrate = 12, RareCrate = 27, EpicCrate = 60 } :: { [string]: number }
 

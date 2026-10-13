@@ -17,6 +17,7 @@ local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
@@ -219,6 +220,16 @@ local function refreshArmor(turns: Turns)
 	fire(turns, Notify, { text = ARMOR_REFRESHED_TEXT, kind = "success" })
 end
 
+-- Wind drifts a little from turn to turn so a player can read the trend, with the odd gust that rerolls it outright.
+local function nextWind(turns: Turns, scale: number): number
+	local limit = ArenaConfig.WindMax * scale
+	local roll = math.random() * 2 - 1
+	local raw = if turns.turnNumber <= 1 or math.random() < ArenaConfig.WindGustChance
+		then roll * limit
+		else turns.wind + roll * ArenaConfig.WindShift * scale
+	return math.round(math.clamp(raw, -limit, limit))
+end
+
 local function beginTurn(turns: Turns)
 	if turnsOf[turns.matchId] ~= turns then
 		return
@@ -262,7 +273,7 @@ local function beginTurn(turns: Turns)
 	turns.turnNumber += 1
 	turns.current = tank
 	local windScale = if stage and stage.wind then stage.wind else 1
-	turns.wind = math.round(math.random(-ArenaConfig.WindMax, ArenaConfig.WindMax) * windScale)
+	turns.wind = nextWind(turns, windScale)
 	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
 	-- A new player reading the first match's hints never runs out of time.
 	if tank.player and Loader.RoundService:PracticeKind(turns.matchId) == "First" then
@@ -453,6 +464,7 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 		first = first,
 		last = last,
 		slice = slice,
+		land = if first and last then Terrain.SliceLand(heights, first, last) else nil,
 		hits = rows,
 		tanks = ArenaService:Views(turns.matchId),
 		userId = shot.userId,

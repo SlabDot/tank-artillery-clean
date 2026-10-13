@@ -9,6 +9,7 @@ local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProf
 local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local MasteryState = Packet("MasteryState")
 local ClaimMastery = Packet("ClaimMastery")
@@ -21,6 +22,7 @@ local RESEND_DELAYS = { 3, 10 }
 
 local WeaponMasteryService = {}
 
+local log = Log.new("WeaponMasteryService")
 local lastClaim: { [Player]: number } = {}
 local changed: { [Player]: boolean } = {}
 
@@ -127,7 +129,10 @@ function WeaponMasteryService:_claim(player: Player, weaponId: string): string?
 	if DataManager:SetValue(player, `WeaponStars.{weaponId}`, earned) == nil then
 		return "Try again"
 	end
-	Loader.InventoryService:Grant(player, star.grants, `Mastery:{weaponId}:{earned}`)
+	local paid = Loader.InventoryService:Grant(player, star.grants, `Mastery:{weaponId}:{earned}`)
+	if not paid or #paid < #star.grants then
+		log:Error("%s star %d paid %s of %d grants to %s", weaponId, earned, tostring(paid and #paid), #star.grants, player.Name)
+	end
 	Loader.InventoryService:SendInventory(player)
 	GameEvents.WeaponAscended:Fire(player, weaponId, earned)
 	GameEvents.CollectionChanged:Fire(player)

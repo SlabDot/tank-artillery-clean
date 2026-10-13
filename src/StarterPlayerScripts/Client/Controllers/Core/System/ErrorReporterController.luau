@@ -1,4 +1,5 @@
 --!strict
+local ContentProvider = game:GetService("ContentProvider")
 local ScriptContext = game:GetService("ScriptContext")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -33,6 +34,13 @@ function ErrorReporterController:Start()
 	ScriptContext.Error:Connect(report)
 	Log.SetErrorHook(function(line: string)
 		report(line, debug.traceback("", 3))
+	end)
+	-- Any image, sound or mesh that fails to load on this device (deleted, moderated or not shared with the game),
+	-- wherever it is used, so broken art shows in /errors instead of as a blank on a player's screen.
+	ContentProvider.AssetFetchFailed:Connect(function(assetId: any)
+		local message = `[Asset] failed to load {tostring(assetId)}`
+		warn(message)
+		report(message, "")
 	end)
 end
 

@@ -14,10 +14,10 @@ local function reach(ctx: Ctx, ground: Terrain.Heights, x: number, dir: number):
 	local tune = ctx.tune
 	for index = 1, tune.count - 1 do
 		local fromX, toX = x + dir * tune.step * (index - 1), x + dir * tune.step * index
-		if toX < 0 or toX > Terrain.Width() then
+		if toX < 0 or toX > Terrain.Width(ground) then
 			return index - 1
 		end
-		local rise = Terrain.HeightAt(ground, toX) - Terrain.HeightAt(ground, math.clamp(fromX, 0, Terrain.Width()))
+		local rise = Terrain.HeightAt(ground, toX) - Terrain.HeightAt(ground, math.clamp(fromX, 0, Terrain.Width(ground)))
 		if tune.maxClimb and rise / tune.step > tune.maxClimb then
 			return index - 1
 		end
@@ -37,7 +37,7 @@ return function(ctx: Ctx)
 		if shot.kind == "Out" then
 			return
 		end
-		local x = math.clamp(shot.impactX, 0, Terrain.Width())
+		local x = math.clamp(shot.impactX, 0, Terrain.Width(inner.heights))
 		local teeth = reach(inner, ground, x, dir)
 		local slider = GroundMotion.Skim(inner.heights, {
 			x = x,

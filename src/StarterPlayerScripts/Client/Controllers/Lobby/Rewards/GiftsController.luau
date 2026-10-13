@@ -413,6 +413,8 @@ local function bind(): boolean
 		local gift = bindGift(background, index)
 		if gift then
 			gifts[index] = gift
+		else
+			warn(`[GiftsController] {GUI_NAME}/{ROOT_NAME} has no gift_{index} card; that gift is never shown`)
 		end
 	end
 	local closeButton = background:FindFirstChild("close")

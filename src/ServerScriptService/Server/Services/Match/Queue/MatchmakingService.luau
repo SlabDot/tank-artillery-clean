@@ -72,9 +72,9 @@ local function resetQueues()
 	table.clear(queuedAt)
 end
 
-local function notify(player: Player, text: string)
+local function notify(player: Player, text: string, kind: string?)
 	if player.Parent then
-		Notify:FireClient(player, { text = text, kind = "warn" })
+		Notify:FireClient(player, { text = text, kind = kind or "warn" })
 	end
 end
 
@@ -95,6 +95,9 @@ local function parseMode(data: any): RoundConfig.ModeId
 end
 
 local function canJoin(player: Player, mode: RoundConfig.ModeId): boolean
+	if RoundConfig.Modes[mode].comingSoon then
+		return false
+	end
 	local maxLevel = RoundConfig.Modes[mode].maxLevel
 	if not maxLevel then
 		return true
@@ -203,8 +206,10 @@ local function snapshotFor(player: Player): { [string]: any }
 	local config = RoundConfig.Modes[mode]
 	local group = groupOf(player)
 	local scope = queueScope[player] or lastScope[player] or scopeFor(nil)
-	local sizes, localSizes, globalSizes, allowed = {}, {}, {}, {}
+	local sizes, localSizes, globalSizes, allowed, fits = {}, {}, {}, {}, {}
+	local ticket = ticketOf(group, 0)
 	for _, id in RoundConfig.ModeOrder do
+		fits[id] = Matchmaker.Fits(id, { ticket })
 		localSizes[id] = playersQueued(id, "Local")
 		globalSizes[id] = if global() then Loader.GlobalQueueService:Size(id) or playersQueued(id, "Global") else 0
 		sizes[id] = if scope == "Global" then globalSizes[id] else localSizes[id]
@@ -222,6 +227,8 @@ local function snapshotFor(player: Player): { [string]: any }
 		-- A local match is being played here, so the local queue waits for it to end.
 		localBusy = RoundService ~= nil and not RoundService:CanStart(),
 		allowed = allowed,
+		-- Whether this player's whole party fits in each mode's seats.
+		fits = fits,
 		inQueue = queueMode[player] ~= nil,
 		size = sizes[mode],
 		needed = config.minPlayers,
@@ -329,10 +336,6 @@ function MatchmakingService:IsQueued(player: Player): boolean
 	return queueMode[player] ~= nil
 end
 
-function MatchmakingService:QueueSize(mode: RoundConfig.ModeId?): number
-	return #queues[mode or RoundConfig.DefaultMode]
-end
-
 -- A party queues as one: only its leader may queue it, and every member must be allowed in the mode. `scope` is
 -- "Local" or "Global" (see MatchmakingConfig.DefaultScope); nil takes the default.
 function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope: any): boolean
@@ -372,6 +375,9 @@ function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope
 	broadcast()
 	for _, member in group do
 		GameEvents.QueueJoined:Fire(member)
+		if member ~= player then
+			notify(member, `{player.DisplayName} started a {RoundConfig.Modes[target].name} search`, "info")
+		end
 	end
 	return true
 end
@@ -379,12 +385,20 @@ end
 -- `reason` is why the party left, for analytics: "Cancelled" (the default), "LeftZone", "Disconnected", "Matched".
 function MatchmakingService:Remove(player: Player, reason: string?): boolean
 	local removed = false
-	for _, member in groupOf(player) do
+	local group = groupOf(player)
+	for _, member in group do
 		zoneJoined[member] = nil
 		removed = detach(member, reason or "Cancelled") ~= nil or removed
 	end
 	if not removed then
 		return false
+	end
+	if reason == nil or reason == "Cancelled" then
+		for _, member in group do
+			if member ~= player then
+				notify(member, `{player.DisplayName} stopped the search`, "info")
+			end
+		end
 	end
 	broadcast()
 	return true
@@ -393,19 +407,16 @@ end
 -- A party that changes while queued is no longer the group that queued: everyone whose group changed leaves
 -- the queue (the one who left and the ones who stayed), and is told why.
 function MatchmakingService:_checkParties()
-	local changed = false
 	for player in table.clone(queueMode) do
 		local before = queuedGroup[player]
 		if before and not sameGroup(before, groupOf(player)) then
 			detach(player, "PartyChanged")
 			zoneJoined[player] = nil
-			changed = true
 			notify(player, "Your party changed, so you left the queue")
 		end
 	end
-	if changed then
-		broadcast()
-	end
+	-- Always: the Play menu shows each player's party size and who leads it.
+	broadcast()
 end
 
 -- Why Add would refuse this player for this mode, worded for them; nil when there is nothing to explain.
@@ -448,13 +459,6 @@ function MatchmakingService:WhyNotPractice(player: Player): string?
 		return "A match is being played - try again when it ends"
 	end
 	return nil
-end
-
--- A lobby's queues stay open through a local round: whoever is still queued locally waits for the next one, and
--- the global queue goes on teleporting. A match server never queues anyone: its players go back to a lobby.
-function MatchmakingService:SetOpen(_isOpen: boolean)
-	open = not ServerRole.IsMatchServer()
-	broadcast()
 end
 
 function MatchmakingService:IsOpen(): boolean
@@ -734,6 +738,7 @@ end
 
 function MatchmakingService:Init()
 	resetQueues()
+	-- A match server never queues anyone: its players go back to a lobby.
 	open = not ServerRole.IsMatchServer()
 end
 

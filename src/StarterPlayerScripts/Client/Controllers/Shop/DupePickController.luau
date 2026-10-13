@@ -8,6 +8,7 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local UiMotion = require("../Core/Ui/UiMotion")
 local UiFocus = require("../Core/Ui/UiFocus")
 local PopupShade = require("../Core/Ui/PopupShade")
@@ -87,7 +88,7 @@ local function fill(crate: CrateConfig.Crate)
 		card.Visible = true
 		local icon = find(card, "item_icon")
 		if icon and icon:IsA("ImageLabel") then
-			icon.Image = if drop.kind == "Skin" then ImagesConfig.Skin(drop.id) else ImagesConfig.Explosion(drop.id)
+			IconArt.Apply(icon, if drop.kind == "Skin" then ImagesConfig.Skin(drop.id) else ImagesConfig.Explosion(drop.id))
 		end
 		setText(card, "item_name", string.upper(drop.name))
 		local pick = find(card, "pick_button")

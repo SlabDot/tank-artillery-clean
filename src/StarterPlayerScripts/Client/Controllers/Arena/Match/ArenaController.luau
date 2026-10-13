@@ -7,6 +7,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
@@ -139,6 +140,24 @@ local function includesMe(tankData: { any }): boolean
 	return false
 end
 
+-- The server's rock, column by column, checked before use; nil when it is missing or malformed.
+local function readLand(raw: any, columns: number): Terrain.Land?
+	if type(raw) ~= "table" or #raw ~= columns then
+		return nil
+	end
+	for _, spans in raw do
+		if type(spans) ~= "table" or #spans % 2 ~= 0 then
+			return nil
+		end
+		for _, value in spans do
+			if type(value) ~= "number" then
+				return nil
+			end
+		end
+	end
+	return raw :: Terrain.Land
+end
+
 local function buildArena(data: { [string]: any })
 	clearArena()
 	local heightsData, originData, tankData = data.heights, data.origin, data.tanks
@@ -150,6 +169,12 @@ local function buildArena(data: { [string]: any })
 	end
 
 	context.heights = heightsData
+	local land = readLand(data.land, #heightsData)
+	if land then
+		Terrain.Attach(heightsData, land)
+	end
+	-- The camera was reset before this map's width was known, so it opens on the whole of it again.
+	ArenaCamera.Reset()
 	context.origin = originData
 	context.seed = if type(data.seed) == "number" then data.seed else 0
 	local container = context.janitor:Add(Instance.new("Folder"), "Destroy") :: Folder
@@ -285,6 +310,10 @@ local function onBlast(data: any)
 	if type(data.first) == "number" and type(data.last) == "number" and type(data.slice) == "table" then
 		for offset, height in data.slice do
 			context.heights[data.first + offset - 1] = height
+		end
+		local land = readLand(data.land, #data.slice)
+		if land then
+			Terrain.PatchLand(context.heights, data.first, land)
 		end
 		GroundView.Dig(data.first, data.last)
 	end

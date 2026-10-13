@@ -8,9 +8,11 @@ local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local VipTrackConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/VipTrackConfig")
+local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local RewardFly = require("../../Core/Ui/RewardFly")
 local UiMotion = require("../../Core/Ui/UiMotion")
 
@@ -25,7 +27,8 @@ local NODE_NAME = "node"
 local COLUMN_ATTRIBUTE = "ColumnFraction"
 local DEFAULT_COLUMN = 0.2
 local SCROLL_SECONDS = 0.45
-local CULL_MARGIN = 3
+-- Columns kept painted either side of the view, so a quick scroll never shows an empty one.
+local CULL_MARGIN = 1
 local PAGE_COLUMNS = 4
 local NODE_PULSE = 1.15
 local VIP_ATTRIBUTE = "VipPerksActive"
@@ -67,7 +70,8 @@ local CLAIMED_ICON_FADE = 0.5
 -- A claimed card keeps the reached colour, darkened like an owned shop card.
 local CLAIMED_SHADE = 0.55
 -- A reward waiting to be claimed swells and settles over and over, once the cards have popped in.
-local PULSE_SCALE = 1.05
+-- A waiting card pulses its glow, not its scale: scaling the card would re-fit all its text every frame.
+local PULSE_GLOW = 0.55
 local PULSE_SECONDS = 0.7
 local PULSE_DELAY = 0.45
 local CLAIM_POP = 1.2
@@ -149,11 +153,23 @@ local LevelTrack = {}
 
 local road: ScrollingFrame? = nil
 local trackFill: GuiObject? = nil
-local columns: { Column } = {}
+-- The road is pooled: a handful of column views, each showing whichever level sits at its place, re-filled as the
+-- road scrolls (a column per level was ten thousand instances to lay out on every open).
+type View = { frame: GuiObject, column: Column, level: number? }
+local views: { View } = {}
+local viewOf: { [number]: View } = {}
+local columnCount = 0
+local columnWidths: { number } = {}
+local columnBlank: GuiObject? = nil
+local columnHolder: Instance? = nil
+local baseAspects: { free: number?, vip: number? } = {}
+local glowBases: { [GuiObject]: number } = {}
 -- The column frames in level order, and the level a scroll is heading to (kept shown so the guide can point at it).
-local columnFrames: { GuiObject } = {}
 -- Where each level's column starts along the road (0-1), with one more entry for the road's end.
 local columnStarts: { number } = { 0 }
+-- What the road shows (generation 0 until the first paint); a view given a new level paints it from this.
+local roadPaint = { xp = 0, generation = 0 }
+local paintLater: ((level: number) -> ())? = nil
 local pinnedLevel: number? = nil
 local slots: { Slot } = {}
 local vipSlots: { VipSlot } = {}
@@ -199,8 +215,9 @@ end
 
 -- The level whose column holds `fraction` of the way along the road.
 local function levelAt(fraction: number): number
+	local total = columnStarts[#columnStarts] or 1
 	for level = 1, #columnStarts - 1 do
-		if fraction < columnStarts[level + 1] then
+		if fraction * total < columnStarts[level + 1] then
 			return level
 		end
 	end
@@ -212,7 +229,7 @@ local function centreOf(level: number): number
 	if level > last then
 		return 1
 	end
-	return (columnStarts[level] + columnStarts[level + 1]) / 2
+	return (columnStarts[level] + columnStarts[level + 1]) / 2 / (columnStarts[#columnStarts] or 1)
 end
 
 -- The paid crate a member's claim at `level` also opens (mirrors RewardService.claimLevel).
@@ -371,10 +388,11 @@ local function vipArt(reward: VipTrackConfig.Reward): string
 	return iconAttribute(if reward.kind == "Item" and id then id else "Medals")
 end
 
--- What a Club level's crate is called on its badge, or the Medals it pays an account that may not open it.
+-- What a Club level's crate is called on its badge, or the fixed prize it pays an account that may not open it.
 local function clubBadgeText(crateId: string): string
 	if not randomAllowed() then
-		return `+{SubscriptionConfig.RoadNoRandomMedals} MEDALS`
+		local fixed = FixedPrize.Read(player(), crateId)
+		return if fixed then `+{fixed.label}` else "+PRIZE"
 	end
 	local crate = CrateConfig.Crates[crateId]
 	local name = if crate then string.gsub(crate.name, "^Premium ", "") else "Crate"
@@ -592,32 +610,105 @@ local function bindColumn(column: GuiObject, level: number): Column?
 	return entry
 end
 
--- Stretches a wide column's cards so two prizes fit on each.
-local function widen(column: Instance, factor: number)
-	if factor == 1 then
-		return
-	end
-	for _, name in { "reward_slot", "vip_slot" } do
+-- Stretches a column's cards to its width, so a wide column's two prizes fit on each.
+local function fitCards(column: Instance, factor: number)
+	for name, base in { [SLOT_NAME] = baseAspects.free, [VIP_SLOT_NAME] = baseAspects.vip } do
 		local slot = column:FindFirstChild(name)
 		local aspect = slot and slot:FindFirstChildOfClass("UIAspectRatioConstraint")
-		if aspect then
-			aspect.AspectRatio *= factor
+		if aspect and base then
+			aspect.AspectRatio = base * factor
 		end
 	end
 end
 
--- Shows only the columns in view, plus a few either side so a quick scroll never reveals a gap.
+local function release(view: View)
+	local level = view.level
+	if level then
+		viewOf[level] = nil
+	end
+	view.level = nil
+	view.frame.Visible = false
+	view.column.free.shown = 0
+	if view.column.vip then
+		view.column.vip.shown = 0
+	end
+end
+
+local function newView(): View?
+	local blank, holder = columnBlank, columnHolder
+	if not blank or not holder then
+		return nil
+	end
+	local frame = blank:Clone()
+	frame.AnchorPoint = Vector2.zero
+	frame.Visible = false
+	frame.Parent = holder
+	local column = bindColumn(frame, 0)
+	if not column then
+		frame:Destroy()
+		return nil
+	end
+	local view: View = { frame = frame, column = column, level = nil }
+	table.insert(views, view)
+	return view
+end
+
+local function assign(view: View, level: number)
+	view.level = level
+	viewOf[level] = view
+	local total = columnStarts[#columnStarts] or 1
+	view.frame.Position = UDim2.fromScale(columnStarts[level] / total, 0)
+	view.frame.Size = UDim2.fromScale(columnWidths[level] / total, 1)
+	view.frame.LayoutOrder = level
+	fitCards(view.frame, columnWidths[level])
+	view.column.free.shown = level
+	if view.column.vip then
+		view.column.vip.shown = level
+	end
+	view.frame.Visible = true
+	if paintLater then
+		paintLater(level)
+	end
+end
+
+-- Gives the levels in view (plus a margin, and the pinned one) a column view each, re-using views scrolled away.
 local function cull()
 	local view = road
-	local count = #columnFrames
-	if not view or count == 0 then
+	if not view or columnCount == 0 then
 		return
 	end
 	local canvas = math.max(1, view.AbsoluteCanvasSize.X)
-	local first = levelAt(view.CanvasPosition.X / canvas) - CULL_MARGIN
-	local last = levelAt((view.CanvasPosition.X + view.AbsoluteWindowSize.X) / canvas) + CULL_MARGIN
-	for level, frame in columnFrames do
-		frame.Visible = (level >= first and level <= last) or level == pinnedLevel
+	local first = math.max(1, levelAt(view.CanvasPosition.X / canvas) - CULL_MARGIN)
+	local right = (view.CanvasPosition.X + view.AbsoluteWindowSize.X) / canvas
+	local last = math.min(columnCount, levelAt(right) + CULL_MARGIN)
+	local pinned = pinnedLevel
+	local function wanted(level: number): boolean
+		return (level >= first and level <= last) or level == pinned
+	end
+	local spare: { View } = {}
+	for _, shown in views do
+		local level = shown.level
+		if not level or not wanted(level) then
+			if level then
+				release(shown)
+			end
+			table.insert(spare, shown)
+		end
+	end
+	local function place(level: number)
+		if viewOf[level] then
+			return
+		end
+		local free = table.remove(spare) or newView()
+		if free then
+			assign(free, level)
+		end
+	end
+	for level = first, last do
+		place(level)
+	end
+	if pinned and pinned >= 1 and pinned <= columnCount then
+		place(pinned)
 	end
 end
 
@@ -651,40 +742,34 @@ function LevelTrack.Bind(background: Instance)
 	local count = LevelConfig.MaxLevel
 	local fraction = found:GetAttribute(COLUMN_ATTRIBUTE)
 	local width = if type(fraction) == "number" and fraction > 0 then fraction else DEFAULT_COLUMN
-	local widths: { number } = {}
 	local total = 0
 	for level = 1, count do
-		widths[level] = if isWide(level) then WIDE_COLUMN else 1
-		total += widths[level]
+		columnWidths[level] = if isWide(level) then WIDE_COLUMN else 1
+		total += columnWidths[level]
 	end
+	columnCount = count
 	found.CanvasSize = UDim2.fromScale(total * width, 0)
 	columnStarts = { 0 }
 	for level = 1, count do
-		columnStarts[level + 1] = columnStarts[level] + widths[level] / total
+		columnStarts[level + 1] = columnStarts[level] + columnWidths[level]
 	end
-	-- Each column sits at its own fixed place instead of in a list layout, so the ones far off screen can be hidden
-	-- (a hidden column in a list would close the gap): scrolling then only moves the dozen columns near the view.
+	-- Views sit at fixed places instead of in a list layout, so each can show any level wherever it lies.
 	local layout = holder:FindFirstChildOfClass("UIListLayout")
 	if layout then
 		layout:Destroy()
 	end
-	-- Copies come from an untouched one, as the template itself may be widened as level 1.
-	local blank = template:Clone()
-	for level = 1, count do
-		local column = if level == 1 then template else blank:Clone()
-		column.LayoutOrder = level
-		column.AnchorPoint = Vector2.zero
-		column.Position = UDim2.fromScale(columnStarts[level], 0)
-		column.Size = UDim2.fromScale(widths[level] / total, 1)
-		widen(column, widths[level])
-		column.Parent = holder
-		table.insert(columnFrames, column)
-		local entry = bindColumn(column, level)
-		if entry then
-			table.insert(columns, entry)
+	for _, slotName in { SLOT_NAME, VIP_SLOT_NAME } do
+		local slot = template:FindFirstChild(slotName)
+		local aspect = slot and slot:FindFirstChildOfClass("UIAspectRatioConstraint")
+		if aspect and slotName == SLOT_NAME then
+			baseAspects.free = aspect.AspectRatio
+		elseif aspect then
+			baseAspects.vip = aspect.AspectRatio
 		end
 	end
-	blank:Destroy()
+	columnBlank = template:Clone()
+	columnHolder = holder
+	template:Destroy()
 	found:GetPropertyChangedSignal("CanvasPosition"):Connect(cull)
 	found:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(cull)
 	cull()
@@ -773,7 +858,7 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	local iconFade = if done then CLAIMED_ICON_FADE elseif reached or upNext then 0 else LOCKED_ICON_FADE
 	local doubled = doubleShown(level)
 	if slot.icon then
-		slot.icon.Image = reward.image
+		IconArt.Apply(slot.icon, reward.image)
 		slot.icon.ImageTransparency = iconFade
 		local home = slot.iconHome
 		if home then
@@ -785,7 +870,7 @@ local function paintSlot(slot: Slot, level: number, current: number)
 		slot.double.Visible = doubled
 	end
 	if doubled and slot.doubleIcon then
-		slot.doubleIcon.Image = reward.image
+		IconArt.Apply(slot.doubleIcon, reward.image)
 		slot.doubleIcon.ImageTransparency = if isClubMember() then iconFade else 0
 	end
 	if doubled and slot.doubleText then
@@ -858,7 +943,7 @@ local function paintVipSlot(slot: VipSlot, level: number, current: number)
 	end
 	local crate = clubCrateShown(level)
 	if slot.icon then
-		slot.icon.Image = vipArt(reward)
+		IconArt.Apply(slot.icon, vipArt(reward))
 		slot.icon.ImageTransparency = if done then CLAIMED_ICON_FADE else 0
 		local home = slot.iconHome
 		if home then
@@ -909,35 +994,37 @@ local function stopPulse()
 		playing:Cancel()
 	end
 	table.clear(pulses)
-	for _, slot in slots do
-		if slot.scale then
-			slot.scale.Scale = 1
+	for glow, base in glowBases do
+		if glow:IsA("ImageLabel") then
+			glow.ImageTransparency = base
 		end
 	end
-	for _, slot in vipSlots do
-		if slot.scale then
-			slot.scale.Scale = 1
-		end
-	end
-	for _, column in columns do
-		if column.nodePulse then
-			column.nodePulse.Scale = 1
+	for _, view in views do
+		if view.column.nodePulse then
+			view.column.nodePulse.Scale = 1
 		end
 	end
 end
 
 local function pulseSlot(slot: Slot | VipSlot, delay: number)
-	local scale = slot.scale
-	if not scale then
+	local glow = slot.glow
+	if not glow or not glow:IsA("ImageLabel") then
 		return
+	end
+	local base = glowBases[glow]
+	if not base then
+		base = glow.ImageTransparency
+		glowBases[glow] = base
 	end
 	local token = pulseToken
 	task.delay(delay, function()
 		if pulseToken ~= token then
 			return
 		end
+		glow.ImageTransparency = base
 		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local tween = TweenService:Create(scale, info, { Scale = PULSE_SCALE })
+		-- A newer tween on the same property replaces this one, so a re-used card never pulses twice.
+		local tween = TweenService:Create(glow, info, { ImageTransparency = math.min(1, base + PULSE_GLOW) })
 		tween:Play()
 		table.insert(pulses, tween)
 	end)
@@ -966,7 +1053,7 @@ local function paintNext(xp: number, current: number, animate: boolean)
 	end
 	local level, reward = nextUnlock(current)
 	if card.icon then
-		card.icon.Image = if reward then reward.image else iconAttribute("Default")
+		IconArt.Apply(card.icon, if reward then reward.image else iconAttribute("Default"))
 	end
 	if card.name then
 		card.name.Text = if reward then string.upper(reward.name) else "ALL UNLOCKED!"
@@ -1000,9 +1087,13 @@ local function paintNode(column: Column, level: number, current: number)
 		column.nodeGlow.Visible = level == current
 	end
 	local pulse = column.nodePulse
-	if pulse and level == current then
-		local info = TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local tween = TweenService:Create(pulse, info, { Scale = NODE_PULSE })
+	if pulse then
+		-- A re-used node that was the player's keeps pulsing until a newer tween replaces its one.
+		local mine = level == current
+		local info = if mine
+			then TweenInfo.new(PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+			else TweenInfo.new(0)
+		local tween = TweenService:Create(pulse, info, { Scale = if mine then NODE_PULSE else 1 })
 		tween:Play()
 		table.insert(pulses, tween)
 	end
@@ -1075,29 +1166,48 @@ local function paintVipButton(current: number)
 	end
 end
 
+local function paintColumn(level: number, animate: boolean)
+	local view = viewOf[level]
+	if not view or roadPaint.generation == 0 then
+		return
+	end
+	local column = view.column
+	local current = PlayerLevel.FromXp(roadPaint.xp)
+	local free = column.free
+	local was = free.waiting
+	paintSlot(free, level, current)
+	if free.waiting then
+		pulseSlot(free, if animate then PULSE_DELAY else 0)
+	elseif was then
+		UiMotion.Pop(free.root, CLAIM_POP)
+	end
+	local vip = column.vip
+	if vip then
+		local vipWas = vip.waiting
+		paintVipSlot(vip, level, current)
+		if vip.waiting then
+			pulseSlot(vip, if animate then PULSE_DELAY else 0)
+		elseif vipWas then
+			UiMotion.Pop(vip.root, CLAIM_POP)
+		end
+	end
+	paintNode(column, level, current)
+end
+
+paintLater = function(level: number)
+	paintColumn(level, false)
+end
+
 local function paintRoad(xp: number, animate: boolean)
 	local current = PlayerLevel.FromXp(xp)
 	stopPulse()
-	for level, column in columns do
-		local free = column.free
-		local was = free.waiting
-		paintSlot(free, level, current)
-		if free.waiting then
-			pulseSlot(free, if animate then PULSE_DELAY else 0)
-		elseif was then
-			UiMotion.Pop(free.root, CLAIM_POP)
+	roadPaint.xp = xp
+	roadPaint.generation += 1
+	for _, view in views do
+		local level = view.level
+		if level then
+			paintColumn(level, animate)
 		end
-		local vip = column.vip
-		if vip then
-			local vipWas = vip.waiting
-			paintVipSlot(vip, level, current)
-			if vip.waiting then
-				pulseSlot(vip, if animate then PULSE_DELAY else 0)
-			elseif vipWas then
-				UiMotion.Pop(vip.root, CLAIM_POP)
-			end
-		end
-		paintNode(column, level, current)
 	end
 	paintTrack(xp, current, animate)
 	paintProgress(xp, current, animate)
@@ -1107,7 +1217,7 @@ end
 -- Scrolls so `level`'s column sits in the middle of the road.
 local function scrollTo(level: number, animate: boolean)
 	local view = road
-	if not view or #columns == 0 then
+	if not view or columnCount == 0 then
 		return
 	end
 	pinnedLevel = level
@@ -1131,7 +1241,7 @@ end
 
 -- Opens on the oldest reward still to claim on either row, else on the player's next level.
 function LevelTrack.Paint(xp: number, animate: boolean)
-	if #columns == 0 then
+	if columnCount == 0 then
 		return
 	end
 	local current = PlayerLevel.FromXp(xp)
@@ -1139,12 +1249,12 @@ function LevelTrack.Paint(xp: number, animate: boolean)
 	paintRoad(xp, animate)
 	local free, vip = LevelTrack.Pending(current)[1], LevelTrack.VipPending(current)[1]
 	local focus = if free and vip then math.min(free, vip) else free or vip or current + 1
-	scrollTo(math.clamp(focus, 1, #columns), animate)
+	scrollTo(math.clamp(focus, 1, columnCount), animate)
 end
 
 -- Repaints in place after a claim, keeping the road where the player has scrolled it.
 function LevelTrack.Refresh(xp: number)
-	if #columns == 0 then
+	if columnCount == 0 then
 		return
 	end
 	paintRoad(xp, false)
@@ -1164,14 +1274,14 @@ end
 -- Scrolls the road a few levels left (-1) or right (1), for the arrows and a gamepad's bumpers. False at either end.
 function LevelTrack.Page(direction: number): boolean
 	local view = road
-	if not view or #columns == 0 then
+	if not view or columnCount == 0 then
 		return false
 	end
 	local width = view.AbsoluteWindowSize.X
 	local at = view.CanvasPosition.X + width / 2
 	local level = levelAt(at / math.max(1, view.AbsoluteCanvasSize.X)) + direction * PAGE_COLUMNS
 	local before = view.CanvasPosition.X
-	scrollTo(math.clamp(level, 1, #columns), true)
+	scrollTo(math.clamp(level, 1, columnCount), true)
 	local maxX = math.max(0, view.AbsoluteCanvasSize.X - width)
 	return not ((direction < 0 and before <= 0) or (direction > 0 and before >= maxX - 1))
 end

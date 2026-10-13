@@ -34,13 +34,6 @@ function EffectService:PlayAt(effectId: string, where: any?)
 	pcall(function() PlayEffectPacket:Fire(payload) end)
 end
 
-function EffectService:PlayFor(player: Player, effectId: string, where: any?)
-	if not player or type(effectId) ~= "string" then return end
-	if not EffectRegistry.Effects[effectId] then return end
-	local payload = { id = effectId, pos = resolvePosition(where) }
-	pcall(function() PlayEffectPacket:FireClient(player, payload) end)
-end
-
 function EffectService:Init() end
 function EffectService:Start() end
 

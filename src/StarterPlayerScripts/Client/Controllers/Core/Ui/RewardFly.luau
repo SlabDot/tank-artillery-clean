@@ -55,20 +55,18 @@ local function child(parent: Instance?, name: string, recursive: boolean?): Inst
 	return if parent then parent:FindFirstChild(name, recursive) else nil
 end
 
--- Flies coins for `amount` Medals from `from` (fly-layer space) into the HUD counter.
-function RewardFly.Medals(from: Vector2, amount: number)
+-- Coins for `amount` Medals burst out at `from` (fly-layer space) and fly one by one into `target`, which pops as they
+-- land; `landed` runs once the last one is in.
+function RewardFly.Coins(from: Vector2, amount: number, target: GuiObject, landed: (() -> ())?)
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	local layer = child(playerGui, FLY_GUI)
 	local template = child(layer, COIN_NAME)
-	local part = child(child(child(playerGui, HUD_GUI), HUD_ROOT), COUNTER_PART)
-	local counter = child(part, COUNTER_NAME, true)
 	if not layer or not template or not template:IsA("GuiObject") then
+		if landed then
+			landed()
+		end
 		return
 	end
-	if not part or not part:IsA("GuiObject") or not counter or not counter:IsA("GuiObject") then
-		return
-	end
-	UiFocus.Peek(part, PEEK_SECONDS)
 	local count = math.clamp(math.floor(amount / MEDALS_PER_COIN), MIN_COINS, MAX_COINS)
 	for index = 1, count do
 		local coin = template:Clone()
@@ -78,19 +76,37 @@ function RewardFly.Medals(from: Vector2, amount: number)
 		local scatter = Vector2.new(math.random(-BURST_SPREAD, BURST_SPREAD), math.random(-BURST_SPREAD, BURST_SPREAD) * 0.6)
 		tween(coin, BURST_SECONDS, { Position = UDim2.fromOffset(from.X + scatter.X, from.Y + scatter.Y) }, Enum.EasingDirection.Out)
 		task.delay(BURST_SECONDS + index * FLY_STAGGER, function()
-			-- Aimed when it leaves, since the counter is still sliding in for the first coins.
-			local target = centreOf(counter)
+			-- Aimed when it leaves, since the target may still be sliding in for the first coins.
+			local goal = centreOf(target)
 			tween(coin, FLY_SECONDS, {
-				Position = UDim2.fromOffset(target.X, target.Y),
+				Position = UDim2.fromOffset(goal.X, goal.Y),
 				Size = UDim2.fromOffset(LANDED_SIZE, LANDED_SIZE),
 			}, Enum.EasingDirection.In)
 			task.delay(FLY_SECONDS, function()
 				coin:Destroy()
-				Sfx.Play("MoneyLand", 0.3, 1 + index * 0.04)
-				UiMotion.Pop(counter, COUNTER_POP)
+				UiMotion.Pop(target, COUNTER_POP)
+				-- One landing for the lot: a sound per coin repeated the reveal's own run of pops.
+				if index == count then
+					Sfx.Play("MoneyLand", 0.4)
+					if landed then
+						landed()
+					end
+				end
 			end)
 		end)
 	end
+end
+
+-- Flies coins for `amount` Medals from `from` (fly-layer space) into the HUD counter.
+function RewardFly.Medals(from: Vector2, amount: number)
+	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local part = child(child(child(playerGui, HUD_GUI), HUD_ROOT), COUNTER_PART)
+	local counter = child(part, COUNTER_NAME, true)
+	if not part or not part:IsA("GuiObject") or not counter or not counter:IsA("GuiObject") then
+		return
+	end
+	UiFocus.Peek(part, PEEK_SECONDS)
+	RewardFly.Coins(from, amount, counter)
 end
 
 local function watch()

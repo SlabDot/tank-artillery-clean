@@ -45,6 +45,9 @@ local function getUserName(userId: number): string
 	local ok, name = pcall(function()
 		return Players:GetNameFromUserIdAsync(userId)
 	end)
+	if not ok then
+		log:Debug("name for %d failed: %s", userId, tostring(name))
+	end
 	local result = if ok and type(name) == "string" then name else `Player {userId}`
 	if nameCount >= NAME_CACHE_MAX then
 		table.clear(nameCache)

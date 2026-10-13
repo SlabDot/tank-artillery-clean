@@ -13,6 +13,7 @@ local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/S
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaContext = require("../View/ArenaContext")
 local UiMotion = require("../../Core/Ui/UiMotion")
 
@@ -242,7 +243,7 @@ local function fillGrid()
 		local icon = button:FindFirstChild(ICON_NAME)
 		local iconLabel = if icon and icon:IsA("ImageLabel") then icon else nil
 		if iconLabel then
-			iconLabel.Image = sticker.image
+			IconArt.Apply(iconLabel, sticker.image)
 			iconLabel.ImageTransparency = if dimmed then POP.DimTransparency else 0
 		end
 		-- The authored button ships with Active off, which stops Activated from firing.
@@ -502,8 +503,8 @@ local function popOn(key: number, id: string, hull: BasePart, size: number)
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1, 1),
 		ScaleType = Enum.ScaleType.Fit,
-		Image = image,
 	}, gui) :: ImageLabel
+	IconArt.Apply(label, image)
 	local scale = UiTheme.New("UIScale", { Scale = 0 }, label) :: UIScale
 	gui.Parent = hull
 	pops:Add(gui, "Destroy", key)
@@ -549,7 +550,7 @@ end
 local function preloadStickers()
 	local content: { any } = {}
 	for _, sticker in StickerConfig.List do
-		table.insert(content, sticker.image)
+		table.insert(content, IconArt.Image(sticker.image))
 	end
 	local assets = ReplicatedStorage:WaitForChild(VFX_ASSETS, WAIT_SECONDS)
 	local folder = assets and assets:WaitForChild(VFX_FOLDER, WAIT_SECONDS)

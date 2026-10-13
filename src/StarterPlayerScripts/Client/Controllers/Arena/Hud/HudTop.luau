@@ -2,7 +2,9 @@
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ArenaContext = require("../View/ArenaContext")
 local HudFx = require("./HudFx")
 local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
@@ -11,6 +13,17 @@ local HudWidgets = require("./HudWidgets")
 
 local NO_TIME = "--:--"
 local COUNTDOWN_TITLE = "GET READY"
+-- Whose turn it is pops up big in the middle as each turn starts, in that side's colour: gold for you, green for a
+-- teammate, red for an enemy.
+local CALLOUT = {
+	Mine = { text = "YOUR TURN!", style = "TitleGold" },
+	Ally = { text = "%s'S TURN", style = "TitleGreen" },
+	Enemy = { text = "%s'S TURN", style = "Red" },
+	PopScale = 0.4,
+	PopSeconds = 0.3,
+	HoldSeconds = 1.1,
+	FadeSeconds = 0.3,
+}
 
 local Palette = HudStyle.Palette
 local Timing = HudStyle.Timing
@@ -24,7 +37,10 @@ local ui: {
 	turnText: TextLabel?,
 	timerBox: GuiObject?,
 	timerPulse: UIScale?,
+	callout: TextLabel?,
+	calloutScale: UIScale?,
 } = {}
+local calloutToken = 0
 
 function HudTop.Bind(header: Instance)
 	local timeLabel = HudWidgets.Find(header, "time_label")
@@ -36,6 +52,56 @@ function HudTop.Bind(header: Instance)
 	ui.timeColor = ui.timeText and ui.timeText.TextColor3
 	ui.timerBox = timeLabel
 	ui.timerPulse = UiTheme.New("UIScale", { Name = "Pulse" }, timeLabel)
+	local root = header:FindFirstAncestorWhichIsA("ScreenGui")
+	local callout = root and root:FindFirstChild("turn_callout", true)
+	if callout and callout:IsA("TextLabel") then
+		callout.Visible = false
+		ui.callout = callout
+		ui.calloutScale = UiTheme.New("UIScale", { Name = "Pop" }, callout)
+	end
+end
+
+local function sideOf(userId: number?): "Mine" | "Ally" | "Enemy"
+	if userId == ArenaContext.MyId() then
+		return "Mine"
+	end
+	local mine = ArenaContext.MyTank()
+	local tank = if userId then ArenaContext.tanks[userId] else nil
+	return if mine and tank and tank.team ~= 0 and tank.team == mine.team then "Ally" else "Enemy"
+end
+
+local function popCallout(userId: number?, name: string)
+	local label, scale = ui.callout, ui.calloutScale
+	if not label or not scale then
+		return
+	end
+	local look = CALLOUT[sideOf(userId)]
+	label.Text = string.format(look.text, string.upper(name))
+	TextStyle.Apply(label, look.style)
+	local stroke = label:FindFirstChildOfClass("UIStroke")
+	label.TextTransparency = 0
+	if stroke then
+		stroke.Transparency = 0
+	end
+	label.Visible = true
+	scale.Scale = CALLOUT.PopScale
+	UiTheme.Tween(scale, CALLOUT.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
+	calloutToken += 1
+	local token = calloutToken
+	task.delay(CALLOUT.HoldSeconds, function()
+		if token ~= calloutToken then
+			return
+		end
+		UiTheme.Tween(label, CALLOUT.FadeSeconds, { TextTransparency = 1 })
+		if stroke then
+			UiTheme.Tween(stroke, CALLOUT.FadeSeconds, { Transparency = 1 })
+		end
+		task.delay(CALLOUT.FadeSeconds, function()
+			if token == calloutToken then
+				label.Visible = false
+			end
+		end)
+	end)
 end
 
 local function bounceTimer()
@@ -98,6 +164,9 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	if changed("who", who) or changed("myTurnWho", view.myTurn) then
 		HudState.activeUserId = resolveActive(view, who)
 	end
+	if changed("calloutWho", if isTurn then who else nil) and isTurn then
+		popCallout(HudState.activeUserId, string.match(who, "^(.+)'s turn$") or "")
+	end
 	if ui.turnText then
 		HudWidgets.SetText(ui.turnText, title)
 	end
@@ -128,6 +197,10 @@ end
 
 function HudTop.Reset()
 	setUrgent(false)
+	calloutToken += 1
+	if ui.callout then
+		ui.callout.Visible = false
+	end
 end
 
 return HudTop

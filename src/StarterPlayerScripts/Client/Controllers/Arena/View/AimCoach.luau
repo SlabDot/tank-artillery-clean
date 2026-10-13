@@ -35,7 +35,7 @@ local function targets(): { Ballistics.Target }
 	local list = {}
 	for _, tank in ArenaContext.tankOrder do
 		if tank.alive then
-			table.insert(list, { id = tank.userId, x = tank.x, y = tank.y + TankConfig.BodySize.Y / 2 })
+			table.insert(list, { id = tank.userId, x = tank.x, y = tank.y })
 		end
 	end
 	return list

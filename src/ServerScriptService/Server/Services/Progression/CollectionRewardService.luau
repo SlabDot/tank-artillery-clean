@@ -10,6 +10,7 @@ local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local CollectionConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/CollectionConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local CollectionState = Packet("CollectionState")
 local ClaimCollection = Packet("ClaimCollection")
@@ -21,6 +22,7 @@ local RESEND_DELAYS = { 3, 10 }
 
 local CollectionRewardService = {}
 
+local log = Log.new("CollectionRewardService")
 local lastClaim: { [Player]: number } = {}
 
 local function owned(player: Player, kind: string, items: { any }): number
@@ -90,7 +92,11 @@ function CollectionRewardService:_claim(player: Player): string?
 		if Loader.DataManager:SetValue(player, "CollectionClaimed", nextLevel) == nil then
 			return "Try again"
 		end
-		Loader.InventoryService:Grant(player, CollectionConfig.RewardFor(nextLevel), `Collection:{nextLevel}`)
+		local grants = CollectionConfig.RewardFor(nextLevel)
+		local paid = Loader.InventoryService:Grant(player, grants, `Collection:{nextLevel}`)
+		if not paid or #paid < #grants then
+			log:Error("level %d paid %s of %d grants to %s", nextLevel, tostring(paid and #paid), #grants, player.Name)
+		end
 	end
 	Loader.InventoryService:SendInventory(player)
 	return nil

@@ -48,12 +48,12 @@ local function touching(
 	if not targets then
 		return nil
 	end
-	local radius = TankConfig.HitRadius
 	for _, target in targets do
 		if not (skip and skip[target.id]) then
-			local dx = x - target.x
-			local dy = if columnOnly then 0 else y - target.y
-			if dx * dx + dy * dy <= radius * radius then
+			local touching = if columnOnly
+				then math.abs(x - target.x) <= TankConfig.Hitbox.HalfWidth
+				else Ballistics.HitboxDistance(target, x, y) <= 0
+			if touching then
 				return target.id
 			end
 		end
@@ -70,7 +70,7 @@ end
 function GroundMotion.Skim(heights: Terrain.Heights, options: SkimOptions): Path
 	local dt = ArenaConfig.SimStep
 	local offset = options.offset or WeaponConfig.SurfaceLift
-	local width = Terrain.Width()
+	local width = Terrain.Width(heights)
 	local x = options.x
 	local y = Terrain.HeightAt(heights, x) + offset
 	local samples = { { x, y } }
@@ -98,7 +98,7 @@ function GroundMotion.Roll(heights: Terrain.Heights, options: RollOptions): Path
 	local dt = ArenaConfig.SimStep
 	local run = ArenaConfig.ColumnWidth
 	local lift = WeaponConfig.SurfaceLift
-	local width = Terrain.Width()
+	local width = Terrain.Width(heights)
 	local pull = ArenaConfig.Gravity * WeaponConfig.RollGravityMul
 	local x, vx = options.x, options.vx
 	local y = Terrain.HeightAt(heights, x) + lift

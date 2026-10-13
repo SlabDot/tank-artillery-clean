@@ -8,7 +8,6 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
-local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local MedalPrice = require("@game/ReplicatedStorage/Shared/Util/Data/MedalPrice")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local CardKit = require("../../Lobby/CardKit")
@@ -50,9 +49,23 @@ local function rankOf(kind: MedalPrice.Kind, id: string): number
 	return TIER_RANK[tier] or 0
 end
 
--- Rarest first, then by id.
+-- What each kind sells for Robux, by id.
+local ROBUX_PRODUCTS: { [string]: { [string]: any } } = {
+	Weapon = PremiumShopConfig.WeaponProducts,
+	Explosion = PremiumShopConfig.ExplosionProducts,
+	Skin = PremiumShopConfig.SkinProducts,
+}
+
+-- Only what is sold for Robux, rarest first, then by id. These sections replace the crates, and Medals buy their
+-- contents in the Weapons panel instead.
 local function sorted(kind: MedalPrice.Kind): { string }
-	local list = MedalPrice.Drops(kind)
+	local products = ROBUX_PRODUCTS[kind] or {}
+	local list = {}
+	for _, id in MedalPrice.Drops(kind) do
+		if products[id] then
+			table.insert(list, id)
+		end
+	end
 	table.sort(list, function(a, b)
 		local ra, rb = rankOf(kind, a), rankOf(kind, b)
 		return if ra == rb then a < b else ra > rb
@@ -73,33 +86,23 @@ local function fadePicture(target: Instance?, fade: number)
 	end
 end
 
--- The card's Medal button buys it outright; its own buy button shows the Robux price (or OWNED). Clicking the rest of
--- the card only ever prompts Robux, which Roblox confirms, so Medals are only spent on the Medal button itself.
+-- The card's buy button shows the Robux price (or OWNED); clicking anywhere on the card prompts Robux, which Roblox
+-- confirms. The authored Medal button stays hidden: this shop sells for Robux only.
 local function paintBuy(
 	state: State,
 	card: GuiObject,
 	buttonName: string,
-	kind: string,
-	id: string,
 	owned: boolean,
 	robux: string?,
 	promptRobux: () -> ()
 )
 	local button = child(card, buttonName)
 	local medal = child(card, MEDAL_BUTTON)
-	local price = MedalPrice.Of(kind, id)
-	local medalShown = price ~= nil and not owned
-	ShopKit.Show(medal, medalShown)
-	ShopKit.Show(button, owned or robux ~= nil or price == nil)
+	ShopKit.Show(medal, false)
+	ShopKit.Show(button, true)
 	ShopKit.Price(button, owned, robux or "")
 	ShopKit.Dim(button, owned or robux == nil)
-	ShopKit.Pair(medal, button, medalShown and robux ~= nil)
-	if price and medal then
-		ShopKit.Price(medal, false, Format.Comma(price))
-		ShopKit.Connect(state, medal, function()
-			state.buyWithMedals(kind, id, price)
-		end)
-	end
+	ShopKit.Pair(medal, button, false)
 	ShopKit.ConnectCard(state, card, button, function()
 		if not owned and robux then
 			promptRobux()
@@ -146,7 +149,7 @@ function ShopCards.PaintWeapons(state: State)
 		setText(child(card, "stat_text"), `{weapon.damage}-{weapon.maxDamage} DMG`)
 		local offer = PremiumShopConfig.WeaponProducts[id]
 		local robux = if offer then ShopText.RobuxAmount(offer.Product, offer.Robux) else nil
-		paintBuy(state, card, "but_button", "Weapon", id, owned, robux, function()
+		paintBuy(state, card, "but_button", owned, robux, function()
 			PromptProduct:Fire({ kind = "weapon", id = id })
 		end)
 		state.items[`Weapon:{id}`] = card
@@ -189,7 +192,7 @@ function ShopCards.PaintExplosions(state: State)
 		ShopKit.Show(child(card, "owned_check"), owned)
 		local offer = PremiumShopConfig.ExplosionProducts[id]
 		local robux = if offer then ShopText.RobuxAmount(offer.Product, offer.Robux) else nil
-		paintBuy(state, card, "claim_button", "Explosion", id, owned, robux, function()
+		paintBuy(state, card, "claim_button", owned, robux, function()
 			PromptProduct:Fire({ kind = "explosion", id = id })
 		end)
 		state.items[`Explosion:{id}`] = card
@@ -238,7 +241,7 @@ function ShopCards.PaintSkins(state: State)
 		ShopKit.Show(child(card, "owned_check"), owned)
 		local tier = if offer then PremiumShopConfig.SkinTiers[offer.Tier] else nil
 		local robux = if offer then ShopText.RobuxAmount(offer.Product, if tier then tier.Robux else 0) else nil
-		paintBuy(state, card, "buy_button", "Skin", id, owned, robux, function()
+		paintBuy(state, card, "buy_button", owned, robux, function()
 			PromptProduct:Fire({ kind = "skin", id = id })
 		end)
 		state.items[`Skin:{id}`] = card

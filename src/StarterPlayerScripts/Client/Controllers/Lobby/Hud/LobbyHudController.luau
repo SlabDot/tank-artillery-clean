@@ -37,6 +37,8 @@ local MASK_EDGE = 0.496
 local LOCKED_TEXT = 0.5
 local COUNTER_ROLL_SECONDS = 0.6
 local BADGE_NAME = "badge"
+local SHOP_GUI = "LobbyShop"
+local SHOP_DAILY_TAB = "tab_daily"
 local BADGE_CHECK_SECONDS = 1
 local BADGE_QUIET_SECONDS = 10
 local PLAY_HOVER = 1.1
@@ -55,7 +57,7 @@ local HUD_PARTS: { [string]: UDim2 } = {
 	Button_Container = UDim2.fromScale(0, 0.5),
 	Container_Left = UDim2.fromScale(-0.5, 0),
 	Container_Right = UDim2.fromScale(0.5, 0),
-	Container_Center = UDim2.fromScale(0, 0.5),
+	Container_Center = UDim2.fromScale(0, -0.5),
 }
 
 type TaskRow = {
@@ -178,6 +180,13 @@ local function bindMenu(hud: Instance)
 			openDesigned("TimeRewards")
 		end,
 		training_button = function()
+			local party, notifications = Loader.PartyController, Loader.NotificationController
+			if party and party:InParty() then
+				if notifications then
+					notifications:Show("Training Camp is solo - leave your party to play", "warn")
+				end
+				return
+			end
 			StartPractice:Fire({ kind = "Bot" })
 		end,
 	}
@@ -354,6 +363,11 @@ local function bindTasks(container: Instance?)
 	end
 end
 
+local function shopDailyCount(): number
+	local shop = Loader.LobbyShopController
+	return if shop and shop:DailyReady() then 1 else 0
+end
+
 local function findBadge(button: Instance?): GuiObject?
 	local badge = if button then button:FindFirstChild(BADGE_NAME, true) else nil
 	if not badge or not badge:IsA("GuiObject") then
@@ -381,9 +395,23 @@ local function bindBadges(hud: Instance)
 		local gifts = Loader.GiftsController
 		return if gifts then gifts:ReadyCount() else 0
 	end)
-	add("shop_button", "Your daily reward is ready in the SHOP!", function()
-		local shop = Loader.LobbyShopController
-		return if shop and shop:DailyReady() then 1 else 0
+	add("shop_button", "Your daily reward is ready in the SHOP!", shopDailyCount)
+	add("play_button", nil, function()
+		local campaign = Loader.CampaignController
+		return if campaign then campaign:DailyLeft() else 0
+	end)
+	-- The Shop's own Daily tab lights up with the HUD's SHOP button.
+	task.spawn(function()
+		local shop = ClientReady.WaitForGui(SHOP_GUI)
+		local tab = shop and shop:FindFirstChild(SHOP_DAILY_TAB, true)
+		local badge = findBadge(tab)
+		if badge then
+			table.insert(checks, { badge = badge, count = shopDailyCount })
+		end
+	end)
+	add("career_button", nil, function()
+		local collection = Loader.CollectionController
+		return if collection then collection:Claimable() else 0
 	end)
 	add("tasks_button", nil, function()
 		local quests = Loader.QuestController

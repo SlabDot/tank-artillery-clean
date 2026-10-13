@@ -8,6 +8,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local LeaderboardSnapshot = Packet("LeaderboardSnapshot")
 local RequestLeaderboard = Packet("RequestLeaderboard")
@@ -35,6 +36,7 @@ local BOARDS = {
 
 local LeaderboardService = {}
 
+local log = Log.new("LeaderboardService")
 local DataManager
 local dataStores: { [string]: any } = {}
 local boardCache: { [string]: { list: Instance, templates: { [number]: Instance }, default: Instance } } = {}
@@ -76,6 +78,7 @@ function LeaderboardService:_getStore(boardName: string)
 		dataStores[boardName] = store
 		return store
 	end
+	log:WarnOnce(`store:{boardName}`, "ordered store for %s unavailable: %s", boardName, tostring(store))
 	return nil
 end
 
@@ -90,7 +93,10 @@ function LeaderboardService:_savePlayerStat(player: Player, boardName: string)
 	if lastSaved[key] == math.floor(value) then return end
 	local store = self:_getStore(boardName)
 	if not store then return end
-	local ok = pcall(function() store:SetAsync(player.UserId, math.floor(value)) end)
+	local ok, err = pcall(function() store:SetAsync(player.UserId, math.floor(value)) end)
+	if not ok then
+		log:WarnOnce(`save:{boardName}`, "saving %s failed (further failures are not logged): %s", boardName, tostring(err))
+	end
 	-- The leaving save is the last one, so its entry goes with the player.
 	lastSaved[key] = if ok and player.Parent then math.floor(value) else nil
 end
@@ -132,6 +138,9 @@ function LeaderboardService:_storePage(boardName: string): { { UserId: number, V
 	local store = self:_getStore(boardName)
 	if store then
 		local ok, pages = pcall(function() return store:GetSortedAsync(false, math.max(MAX_DISPLAYED, PANEL_TOP)) end)
+		if not ok then
+			log:WarnOnce(`read:{boardName}`, "reading %s failed (further failures are not logged): %s", boardName, tostring(pages))
+		end
 		if ok and pages then
 			local okPage, page = pcall(function() return pages:GetCurrentPage() end)
 			if okPage and page then
@@ -188,6 +197,9 @@ local nameCount = 0
 local function getUserName(userId: number): string
 	if nameCache[userId] then return nameCache[userId] end
 	local ok, name = pcall(function() return Players:GetNameFromUserIdAsync(userId) end)
+	if not ok then
+		log:Debug("name for %d failed: %s", userId, tostring(name))
+	end
 	local result = (ok and name) or ("Player " .. userId)
 	if nameCount >= USER_CACHE_MAX then
 		table.clear(nameCache)
@@ -259,7 +271,12 @@ function LeaderboardService:_cacheBoard(boardName: string)
 	local folder = workspace:FindFirstChild(BOARDS_FOLDER)
 	local board = folder and folder:FindFirstChild(boardName)
 	local cache = board and buildBoardCache(board)
-	if not cache then return nil end
+	if not cache then
+		if folder then
+			log:WarnOnce(`board:{boardName}`, "%s.%s is missing or has no Leaderboard.PlayerList.PlayerTemplate", BOARDS_FOLDER, boardName)
+		end
+		return nil
+	end
 
 	local caches = { cache }
 	boardCache[boardName] = caches

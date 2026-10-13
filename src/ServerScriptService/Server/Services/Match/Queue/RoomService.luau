@@ -253,7 +253,7 @@ local function create(player: Player, mode: any, friends: any, bots: any, terrai
 		notify(player, reason)
 		return
 	end
-	if type(mode) ~= "string" or not ROOM_MODES[mode] then
+	if type(mode) ~= "string" or not ROOM_MODES[mode] or RoundConfig.Modes[mode :: RoundConfig.ModeId].comingSoon then
 		return
 	end
 	if #group > seatsOf(mode :: RoundConfig.ModeId) then
@@ -282,6 +282,9 @@ local function isFriend(player: Player, other: Player): boolean
 	local ok, result = pcall(function()
 		return player:IsFriendsWithAsync(other.UserId)
 	end)
+	if not ok then
+		log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(result))
+	end
 	return ok and result == true
 end
 

@@ -270,7 +270,9 @@ local function launchOwn(
 			end
 			return true
 		end)
-		if ok and sent then
+		if not ok then
+			log:Error("launching %s's practice match failed: %s", player.Name, tostring(sent))
+		elseif sent then
 			task.wait(LAUNCH_HOLD_SECONDS)
 		end
 		launching[player] = nil

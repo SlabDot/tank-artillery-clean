@@ -1,6 +1,7 @@
 --!strict
 
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
@@ -38,6 +39,9 @@ export type TankLike = { userId: number, x: number, y: number, health: number, a
 
 export type Hit = { tank: TankLike, damage: number, killed: boolean }
 
+-- A tank settles onto the rock at or just under its tracks, so one in a cave stays on the cave floor.
+local SETTLE_LIFT = 0.5
+
 local BlastOps = {}
 
 local function widen(first: number?, last: number?, a: number?, b: number?): (number?, number?)
@@ -50,7 +54,7 @@ end
 function BlastOps.Raise(heights: Terrain.Heights, cx: number, radius: number): (number?, number?)
 	local first: number?
 	local last: number?
-	for column = Terrain.ColumnOf(cx - radius), Terrain.ColumnOf(cx + radius) do
+	for column = Terrain.ColumnOf(heights, cx - radius), Terrain.ColumnOf(heights, cx + radius) do
 		local dx = Terrain.ColumnCenter(column) - cx
 		if math.abs(dx) < radius then
 			local height = heights[column]
@@ -63,13 +67,16 @@ function BlastOps.Raise(heights: Terrain.Heights, cx: number, radius: number): (
 			end
 		end
 	end
+	if first and last then
+		Terrain.SyncTops(heights, first, last)
+	end
 	return first, last
 end
 
 function BlastOps.Settle(heights: Terrain.Heights, tanks: { TankLike })
 	for _, tank in tanks do
 		if tank.alive then
-			tank.y = Terrain.HeightAt(heights, tank.x)
+			tank.y = Terrain.GroundBelow(heights, tank.x, tank.y + SETTLE_LIFT)
 		end
 	end
 end
@@ -94,8 +101,8 @@ function BlastOps.ApplyPull(heights: Terrain.Heights, tanks: { TankLike }, pull:
 		local dx = pull.x - tank.x
 		if tank.alive and math.abs(dx) <= pull.radius and math.abs(dx) > 1e-3 then
 			local step = math.sign(dx) * math.min(math.abs(dx), pull.distance)
-			tank.x = math.clamp(tank.x + step, margin, Terrain.Width() - margin)
-			tank.y = Terrain.HeightAt(heights, tank.x)
+			tank.x = math.clamp(tank.x + step, margin, Terrain.Width(heights) - margin)
+			tank.y = Terrain.GroundBelow(heights, tank.x, tank.y + SETTLE_LIFT)
 			table.insert(moved, tank)
 		end
 	end
@@ -122,8 +129,8 @@ local function peakFor(blast: Blast, tank: TankLike): number?
 		return blast.maxDamage
 	end
 	local dx = tank.x - blast.x
-	local dy = tank.y - blast.y
-	local distance = math.sqrt(dx * dx + dy * dy)
+	-- Measured to the nearest point of the tank's hitbox, so a blast on the turret counts as a direct one.
+	local distance = Ballistics.HitboxDistance({ id = tank.userId, x = tank.x, y = tank.y }, blast.x, blast.y)
 	if blast.shape == "Ring" then
 		local inner = blast.inner or 0
 		if distance < inner or distance > blast.radius then

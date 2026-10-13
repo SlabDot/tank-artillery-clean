@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local PlaytimeRewardUpdate = Packet("PlaytimeRewardUpdate")
@@ -91,7 +92,10 @@ function PlaytimeRewardService:ClaimReward(player: Player): boolean
 		self:SendUpdate(player)
 		return false
 	end
-	Loader.InventoryService:Grant(player, gift.grants, "Playtime")
+	local paid = Loader.InventoryService:Grant(player, gift.grants, "Playtime")
+	if not paid or #paid < #gift.grants then
+		log:Error("gift %d paid %s of %d grants to %s", index, tostring(paid and #paid), #gift.grants, player.Name)
+	end
 	Loader.DataManager:SetValue(player, INDEX_PATH, index + 1)
 	log:Info("%s claimed gift %d", player.Name, index)
 	self:SendUpdate(player)
@@ -121,6 +125,13 @@ end
 function PlaytimeRewardService:Init() end
 
 function PlaytimeRewardService:Start()
+	for index, gift in RewardsConfig.Playtime do
+		for _, grant in gift.grants do
+			if grant.kind == "Item" and not (grant.id and CrateConfig.Items[grant.id]) then
+				log:Error("playtime gift %d grants unknown item %s", index, tostring(grant.id))
+			end
+		end
+	end
 	PacketGuard.connect(RequestPlaytimeData, "RequestPlaytimeData", 1, function(player)
 		self:SendUpdate(player)
 	end)

@@ -24,7 +24,6 @@ local RequestQuests = Packet("RequestQuests")
 local FunnelStep = Packet("FunnelStep")
 local ClaimQuest = Packet("ClaimQuest")
 local SkipQuest = Packet("SkipQuest")
-local CompleteAllQuests = Packet("CompleteAllQuests")
 local ResetDailyQuests = Packet("ResetDailyQuests")
 
 local PANEL_NAME = "Quests"
@@ -69,9 +68,6 @@ local COIN_SPREAD = 60
 local COIN_TARGET = Vector2.new(0.5, 0.04)
 -- Claimed quests leave the list once their coins have flown.
 local LEAVE_SECONDS = 0.8
--- Once every daily quest is claimed, the complete-all bar offers a fresh set instead.
-local RESET_TITLE = "NEW DAILY QUESTS"
-local RESET_SUB = "Swap in a fresh set of daily quests right now"
 
 export type QuestRow = {
 	id: string,
@@ -89,7 +85,6 @@ export type QuestRow = {
 export type BoardState = {
 	title: string,
 	quests: { QuestRow },
-	completeAllCost: number,
 	resetsAt: number?,
 	resetCost: number?,
 }
@@ -121,10 +116,6 @@ local tabs: { Tab } = {}
 local allButton: GuiButton? = nil
 local allText: TextLabel? = nil
 local allLabel: GuiObject? = nil
-local allTitle: TextLabel? = nil
-local allSub: TextLabel? = nil
-local allTitleText = ""
-local allSubText = ""
 local leaving: { [string]: boolean } = {}
 local resetLabel: GuiObject? = nil
 local boardTitle: TextLabel? = nil
@@ -159,9 +150,9 @@ local function hasUnclaimed(quests: { QuestRow }): boolean
 	return false
 end
 
--- The price of a new set of daily quests, while the bar offers one.
+-- The price of a new set of daily quests, which the bar offers on the Daily board.
 local function resetPrice(board: BoardState?): number?
-	if selected ~= "Daily" or not board or type(board.quests) ~= "table" or hasUnclaimed(board.quests) then
+	if selected ~= "Daily" or not board then
 		return nil
 	end
 	return tonumber(board.resetCost)
@@ -325,7 +316,8 @@ local function paintRow(quest: QuestRow, order: number)
 	end
 	local buy = child(frame, "buy_button", "GuiObject")
 	if buy then
-		buy.Visible = not quest.complete and not quest.locked
+		-- Swaps a daily quest for another; no board sells a quest finished.
+		buy.Visible = selected == "Daily" and not quest.complete and not quest.locked
 		if confirming ~= key then
 			setText(child(buy, "money_text", "TextLabel"), Format.Comma(quest.skipCost))
 		end
@@ -382,7 +374,7 @@ local function claimedCount(quests: { QuestRow }): number
 end
 
 -- The Play menu's slider: the tabs share the authored `quest_tabs` track, a green `pill` glides under the open one
--- and the others fade back. CHALLENGES (a link to the Daily Challenges) keeps the last slot.
+-- and the others fade back.
 local function paintSlider(track: Instance, finished: boolean)
 	local slots: { GuiObject } = {}
 	for _, tab in tabs do
@@ -391,10 +383,6 @@ local function paintSlider(track: Instance, finished: boolean)
 		if button.Visible then
 			table.insert(slots, button)
 		end
-	end
-	local link = track:FindFirstChild("challenges_button")
-	if link and link:IsA("GuiObject") then
-		table.insert(slots, link)
 	end
 	local pill = track:FindFirstChild("pill")
 	local info = TweenInfo.new(TAB_SECONDS, Enum.EasingStyle.Quint)
@@ -424,11 +412,6 @@ local function paintSlider(track: Instance, finished: boolean)
 		if badge and badge:IsA("GuiObject") and Badge.Set(badge, claimableCount(questsOf(tab.board))) then
 			Sfx.Play("UI_Pop")
 		end
-	end
-	local challengeBadge = link and link:FindFirstChild("badge")
-	local campaign = Loader.CampaignController
-	if challengeBadge and challengeBadge:IsA("GuiObject") and campaign then
-		Badge.Set(challengeBadge, campaign:DailyLeft())
 	end
 end
 
@@ -577,19 +560,16 @@ local function paint()
 		end
 	end
 
+	-- The bar sells a fresh set of daily quests (finished ones are claimed first); quests are never sold finished.
 	local resetCost = resetPrice(board)
-	local shownBar = hasUnclaimed(quests) or resetCost ~= nil
 	if allButton then
-		allButton.Visible = shownBar
+		allButton.Visible = resetCost ~= nil
 	end
 	if allLabel then
-		allLabel.Visible = shownBar
+		allLabel.Visible = resetCost ~= nil
 	end
-	setText(allTitle, if resetCost then RESET_TITLE else allTitleText)
-	setText(allSub, if resetCost then RESET_SUB else allSubText)
-	local cost = resetCost or (if board then tonumber(board.completeAllCost) or 0 else 0)
-	if confirming ~= `{selected}:{if resetCost then "reset" else "all"}` then
-		setText(allText, Format.Comma(cost))
+	if resetCost and confirming ~= `{selected}:reset` then
+		setText(allText, Format.Comma(resetCost))
 	end
 	paintTimer()
 end
@@ -771,42 +751,15 @@ local function bind(): boolean
 	allLabel = child(background, "complete_all", "GuiObject")
 	allButton = child(allLabel, "buy_button", "GuiButton")
 	allText = allButton and child(allButton, "money_text", "TextLabel")
-	allTitle = child(allLabel, "quests_text", "TextLabel")
-	allSub = child(allLabel, "complete_sub", "TextLabel")
-	allTitleText = if allTitle then allTitle.Text else ""
-	allSubText = if allSub then allSub.Text else ""
 	resetLabel = child(background, "daily_reset_text", "GuiObject")
 	timeLabel = child(background, "time_text", "TextLabel")
 	boardTitle = child(background, "board_title", "TextLabel")
-	-- CHALLENGES leads to the Daily Challenges, on the Play menu's DAILY tab.
-	local slider = background and background:FindFirstChild(SLIDER_NAME)
-	local challenges: GuiButton? = child(slider, "challenges_button", "GuiButton")
-		or child(background, "challenges_button", "GuiButton")
-	if challenges then
-		UiMotion.Button(challenges)
-		janitor:Add(challenges.Activated:Connect(function()
-			Sfx.Play("UI_Pop")
-			local campaign = Loader.CampaignController
-			if campaign then
-				campaign:ShowDaily()
-			end
-		end), "Disconnect")
-	end
-
 	local button = allButton
 	if button then
 		janitor:Add(button.Activated:Connect(function()
-			local board = currentBoard()
-			local resetCost = resetPrice(board)
-			if resetCost then
-				if resetCost <= 0 or confirmed(`{selected}:reset`, allText, resetCost) then
-					ResetDailyQuests:Fire({})
-				end
-				return
-			end
-			local cost = if board then tonumber(board.completeAllCost) or 0 else 0
-			if cost <= 0 or confirmed(`{selected}:all`, allText, cost) then
-				CompleteAllQuests:Fire({ board = selected })
+			local resetCost = resetPrice(currentBoard())
+			if resetCost and (resetCost <= 0 or confirmed(`{selected}:reset`, allText, resetCost)) then
+				ResetDailyQuests:Fire({})
 			end
 		end), "Disconnect")
 	end

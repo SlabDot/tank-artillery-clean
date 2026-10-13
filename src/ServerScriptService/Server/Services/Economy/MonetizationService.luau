@@ -16,6 +16,7 @@ local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapo
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
+local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
 local ReceiptLedger = require("@game/ServerScriptService/Modules/Economy/ReceiptLedger")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
@@ -150,8 +151,9 @@ end
 
 function MonetizationService:_publishStarter(player: Player)
 	if not player.Parent then return end
-	-- The pack holds a Skin Ticket, a paid random item, so it is never offered where those are restricted.
-	local endsAt = if RandomItemPolicy.IsAllowed(player) then self:StarterOfferEndsAt(player) else 0
+	-- Where paid random items are restricted the pack's Skin Ticket is paid as a fixed skin instead (_grantItems),
+	-- which the offer names (CrateService:PublishFixedPrizes).
+	local endsAt = self:StarterOfferEndsAt(player)
 	player:SetAttribute(STARTER_ATTRIBUTE, endsAt)
 	if endsAt > 0 then
 		task.delay(endsAt - os.time() + 1, function()
@@ -193,13 +195,33 @@ function MonetizationService:StartStarterOffer(player: Player)
 	self:_publishStarter(player)
 end
 
+-- A product's reward items. Bought with Robux they are paid random items, so where those are restricted each is
+-- paid as its fixed prize at once instead (CrateService:OpenFixedItem) and shown in the reveal. Never yields.
+function MonetizationService:_grantItems(player: Player, items: { [string]: number }): boolean
+	if RandomItemPolicy.Cached(player) then
+		for itemId, count in items do
+			Loader.InventoryService:AddItem(player, itemId, count)
+		end
+		return true
+	end
+	local Crates = Loader.CrateService
+	for itemId, count in items do
+		local rewards = Crates:OpenFixedItem(player, itemId, count)
+		if not rewards then
+			return false
+		end
+		Crates:SendResult(player, itemId, rewards, { count = count })
+	end
+	Crates:PublishFixedPrizes(player)
+	return true
+end
+
 function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	local product = PremiumConfig.Products[key]
 	if not product then return false end
-	-- A client can prompt any product id itself, so a receipt re-checks the offer: the pack sells once, and only
-	-- where its Skin Ticket (a paid random item) is allowed.
+	-- A client can prompt any product id itself, so a receipt re-checks the offer: the pack sells once.
 	local starter = starterData(player)
-	if key == STARTER_KEY and (not starter or starter.Purchased == true or not RandomItemPolicy.IsAllowed(player)) then
+	if key == STARTER_KEY and (not starter or starter.Purchased == true) then
 		local medals = tonumber(product.Robux) or 0
 		notify(player, `That offer isn't available: +{medals} Medals instead`, "info")
 		return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
@@ -212,8 +234,8 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 		-- Its own sku so bought currency is never summed with earned currency when tuning.
 		if not CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key)) then return false end
 	end
-	for itemId, count in grant.Items or {} do
-		Loader.InventoryService:AddItem(player, itemId, count)
+	if grant.Items and not self:_grantItems(player, grant.Items) then
+		return false
 	end
 	local weapon = grant.Weapon and WeaponConfig.Weapons[grant.Weapon]
 	if weapon and not Loader.InventoryService:GrantWeapon(player, weapon.id) then
@@ -341,6 +363,15 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		-- The bot was destroyed or the round ended before the receipt; the Robux comes back as Medals.
 		notify(player, `No bot left to take over: +{takeover.Robux} Medals instead`, "info")
 		return Loader.InventoryService:AddMedals(player, takeover.Robux, "BotTakeoverRefund")
+	end
+	if productKey == SupplyDropConfig.SkipProduct then
+		if Loader.SupplyDropService:Skip(player) then
+			notify(player, "Supply Drop unlocked!", "success")
+			return true
+		end
+		-- The recharge ended between the prompt and the receipt; the Robux comes back as Medals.
+		notify(player, `The recharge already ended: +{SupplyDropConfig.SkipRobux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, SupplyDropConfig.SkipRobux, "SupplySkipRefund")
 	end
 	if productKey == StageConfig.DailySkipProduct then
 		if Loader.StageService:GrantSkip(player) then
@@ -499,6 +530,8 @@ function MonetizationService:_economyKey(data: any): string?
 		return MatchOffersConfig.DoubleMedals.Product
 	elseif data.kind == "botTakeover" then
 		return MatchOffersConfig.BotTakeover.Product
+	elseif data.kind == "supplySkip" then
+		return SupplyDropConfig.SkipProduct
 	elseif data.kind == "draft" then
 		for key, draft in DRAFT_PRODUCTS do
 			if draft.action == data.action then
@@ -530,6 +563,8 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "That match's Medals can't be doubled any more."
 	elseif data.kind == "botTakeover" and not Loader.RoundService:CanTakeOver(player) then
 		return "There's no bot teammate to take over."
+	elseif data.kind == "supplySkip" and not Loader.SupplyDropService:CanSkip(player) then
+		return "There's nothing locked to open."
 	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
 		return "That roll has moved on."
 	end
@@ -615,11 +650,6 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 		if refusal then notify(player, refusal, "info"); return end
 		if data.kind == "dailySkip" then Loader.StageService:SetSkipTarget(player, tostring(data.id)) end
 	end
-	-- A receipt for a prompt opened in time still grants; only a new prompt is refused.
-	if type(data) == "table" and data.key == STARTER_KEY and not RandomItemPolicy.IsAllowed(player) then
-		notify(player, "That offer is not available for your account.", "info")
-		return
-	end
 	if type(data) == "table" and data.key == STARTER_KEY and self:StarterOfferEndsAt(player) == 0 then
 		notify(player, "That offer has ended.", "info")
 		return
@@ -691,6 +721,7 @@ function MonetizationService:_buildReverseMaps()
 	table.insert(economyKeys, StageConfig.DailySkipProduct)
 	table.insert(economyKeys, MatchOffersConfig.DoubleMedals.Product)
 	table.insert(economyKeys, MatchOffersConfig.BotTakeover.Product)
+	table.insert(economyKeys, SupplyDropConfig.SkipProduct)
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
 		if pid > 0 then productIdToEconomyKey[pid] = key end

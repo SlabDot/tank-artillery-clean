@@ -4,6 +4,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local DevProducts = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 
@@ -93,7 +94,8 @@ function ShopText.DropName(id: string): string
 		end
 	end
 	local item = CrateConfig.Items[id]
-	return if item then item.name else id
+	local sticker = StickerConfig.Get(id)
+	return if item then item.name elseif sticker then sticker.name else id
 end
 
 function ShopText.SourceName(id: string): string
@@ -111,6 +113,8 @@ function ShopText.Reward(reward: { [string]: any }): string
 		return `{ShopText.DropName(id)} skin!`
 	elseif kind == "Explosion" then
 		return `{ShopText.DropName(id)} explosion!`
+	elseif kind == "Sticker" then
+		return `{ShopText.DropName(id)} sticker!`
 	elseif kind == "Weapon" then
 		local weapon = WeaponConfig.Weapons[id]
 		return `{if weapon then weapon.name else id} weapon!`

@@ -96,7 +96,7 @@ local function applyDrop(
 	if drop.kind == "WeaponXp" then
 		return grantWeaponXp(player, drop.amount or 0, rewards)
 	end
-	if drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Weapon" then
+	if drop.kind == "Skin" or drop.kind == "Explosion" or drop.kind == "Sticker" or drop.kind == "Weapon" then
 		local granted = if drop.kind == "Weapon"
 			then Inventory:GrantWeapon(player, drop.id)
 			else Inventory:GrantCosmetic(player, drop.kind, drop.id)

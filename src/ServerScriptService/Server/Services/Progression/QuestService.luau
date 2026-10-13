@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Signal = require("@game/ReplicatedStorage/Packages/Signal")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local QuestKit = require("@game/ServerScriptService/Modules/QuestKit")
 local WalletKit = require("@game/ServerScriptService/Modules/Economy/WalletKit")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
@@ -47,7 +48,7 @@ export type QuestRow = {
 	claimed: boolean,
 	locked: boolean,
 	skipCost: number,
-	rewards: { medals: number },
+	rewards: { medals: number, item: string? },
 }
 
 export type BoardState = {
@@ -153,7 +154,7 @@ local function row(runtime: Runtime, raw: any, quest: QuestConfig.Quest, locked:
 		claimed = claimed,
 		locked = locked and not claimed,
 		skipCost = skipCost(runtime, quest),
-		rewards = { medals = quest.rewards.Medals or 0 },
+		rewards = { medals = quest.rewards.Medals or 0, item = quest.rewards.Item },
 	}
 end
 
@@ -289,6 +290,14 @@ local function bindKinds(runtime: Runtime)
 	kit:DefineReward("Medals", function(player: Player, value: any)
 		local amount = math.floor(tonumber(value) or 0)
 		return amount <= 0 or Loader.InventoryService:AddMedals(player, amount, "Quest")
+	end)
+	kit:DefineReward("Item", function(player: Player, value: any)
+		local id = tostring(value)
+		if not RandomItemPolicy.IsAllowed(player) then
+			local medals = QuestConfig.NoRandomMedals[id] or 0
+			return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "Quest")
+		end
+		return Loader.InventoryService:GrantOne(player, { kind = "Item", id = id, amount = 1 }, "Quest")
 	end)
 end
 

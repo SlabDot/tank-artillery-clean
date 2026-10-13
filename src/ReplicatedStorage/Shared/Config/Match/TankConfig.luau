@@ -35,6 +35,10 @@ TankConfig.StudsPerFuel = 0.05 * TankConfig.BodySize.X
 -- Steepest rise over run a tank can climb; anything steeper blocks movement. Set so every hill can be driven: only
 -- a near-vertical crater wall stops a tank.
 TankConfig.MaxSlope = 6
+-- A tank whose ground is blown away drops onto what is left and is hurt by the fall: nothing for the first SafeStuds,
+-- then DamagePerStud for every stud more, up to MaxDamage. Ground blasted down to within OutStuds of the bottom of
+-- the map (ArenaConfig.MinHeight) drops the tank out of the map: it is destroyed. Standing still on a dug-out spot costs.
+TankConfig.Fall = { SafeStuds = 3, DamagePerStud = 3, MaxDamage = 35, OutStuds = 1 }
 -- Seconds of full-rate fuel a tank can hold; keeps the server from trusting a long held-key packet.
 TankConfig.MoveIntentTimeout = 0.5
 

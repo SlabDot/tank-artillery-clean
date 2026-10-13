@@ -4,9 +4,10 @@
 -- shown odds are always the odds the server rolls. See docs/ECONOMY.md for the rules.
 
 local P = require("@game/ReplicatedStorage/Shared/Config/Economy/DevProducts").Pending
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 
 -- "WeaponXp" goes to one random weapon the player has; "Weapon" is any weapon, owned from then on whatever the level.
-export type DropKind = "Skin" | "Explosion" | "Weapon" | "WeaponXp" | "Medals" | "Keys" | "Unknown"
+export type DropKind = "Skin" | "Explosion" | "Sticker" | "Weapon" | "WeaponXp" | "Medals" | "Keys" | "Unknown"
 
 export type Drop = {
 	kind: DropKind,
@@ -14,7 +15,7 @@ export type Drop = {
 	name: string,
 	weight: number,
 	amount: number?,
-	-- Medals paid instead when the player already has this Skin, Explosion or Weapon (by level or by owning it).
+	-- Medals paid instead when the player already has this Skin, Explosion, Sticker or Weapon (by level or by owning it).
 	duplicateMedals: number?,
 	-- Weapon XP for that weapon instead, when the player already has this Weapon.
 	duplicateXp: number?,
@@ -175,6 +176,27 @@ local WEAPON_XP_DROPS: { Drop } = {
 	{ kind = "WeaponXp", id = "Xp2500", name = "2,500 Weapon XP", weight = 5, amount = 2500 },
 }
 
+-- Every sticker that isn't free, weighted by its tier; a duplicate pays Medals.
+local STICKER_ODDS: { [string]: { weight: number, duplicateMedals: number } } = {
+	Common = { weight = 20, duplicateMedals = 8 },
+	Rare = { weight = 10, duplicateMedals = 15 },
+	Epic = { weight = 4, duplicateMedals = 30 },
+	Legendary = { weight = 1, duplicateMedals = 60 },
+}
+local STICKER_DROPS: { Drop } = {}
+for _, sticker in StickerConfig.List do
+	local odds = STICKER_ODDS[sticker.tier]
+	if odds and not sticker.free then
+		table.insert(STICKER_DROPS, {
+			kind = "Sticker",
+			id = sticker.id,
+			name = sticker.name,
+			weight = odds.weight,
+			duplicateMedals = odds.duplicateMedals,
+		})
+	end
+end
+
 -- A copy of `drops` whose weights add up to `share`. `flatten` below 1 evens the odds out, so the rare drops in the
 -- list turn up more often (weight ^ flatten before scaling).
 local function scaled(drops: { Drop }, share: number, flatten: number): { Drop }
@@ -200,7 +222,7 @@ end
 type UniversalTier = {
 	medals: { { number } },
 	xp: { { number } },
-	items: { Skin: number, Explosion: number, Weapon: number },
+	items: { Skin: number, Explosion: number, Sticker: number, Weapon: number },
 	flatten: number,
 }
 
@@ -208,27 +230,27 @@ type UniversalTier = {
 -- Higher tiers pay more Medals and weapon XP, hold an item more often, and lean that item toward the rare ones.
 local UNIVERSAL_TIERS: { [string]: UniversalTier } = {
 	UniversalCrate = {
-		medals = { { 10, 26 }, { 20, 18 }, { 40, 8 }, { 100, 2 } },
+		medals = { { 10, 22 }, { 20, 18 }, { 40, 8 }, { 100, 2 } },
 		xp = { { 250, 18 }, { 500, 10 }, { 1000, 4 } },
-		items = { Skin = 6, Explosion = 5, Weapon = 3 },
+		items = { Skin = 6, Explosion = 5, Sticker = 4, Weapon = 3 },
 		flatten = 1,
 	},
 	RareCrate = {
-		medals = { { 25, 22 }, { 50, 15 }, { 100, 7 }, { 250, 2 } },
+		medals = { { 25, 16 }, { 50, 15 }, { 100, 7 }, { 250, 2 } },
 		xp = { { 500, 16 }, { 1000, 9 }, { 2500, 4 } },
-		items = { Skin = 10, Explosion = 9, Weapon = 6 },
+		items = { Skin = 10, Explosion = 9, Sticker = 6, Weapon = 6 },
 		flatten = 0.75,
 	},
 	EpicCrate = {
-		medals = { { 60, 18 }, { 120, 12 }, { 250, 6 }, { 600, 2 } },
+		medals = { { 60, 10 }, { 120, 12 }, { 250, 6 }, { 600, 2 } },
 		xp = { { 1000, 14 }, { 2500, 8 }, { 5000, 3 } },
-		items = { Skin = 15, Explosion = 12, Weapon = 10 },
+		items = { Skin = 15, Explosion = 12, Sticker = 8, Weapon = 10 },
 		flatten = 0.5,
 	},
 	LegendaryCrate = {
-		medals = { { 150, 14 }, { 300, 10 }, { 600, 5 }, { 1500, 1 } },
+		medals = { { 150, 4 }, { 300, 10 }, { 600, 5 }, { 1500, 1 } },
 		xp = { { 2500, 12 }, { 5000, 6 }, { 10000, 2 } },
-		items = { Skin = 20, Explosion = 15, Weapon = 15 },
+		items = { Skin = 20, Explosion = 15, Sticker = 10, Weapon = 15 },
 		flatten = 0.3,
 	},
 }
@@ -246,6 +268,7 @@ local function universalDrops(tier: UniversalTier): { Drop }
 	for _, list in {
 		scaled(FREE_SKIN_DROPS, tier.items.Skin, tier.flatten),
 		scaled(FREE_EXPLOSION_DROPS, tier.items.Explosion, tier.flatten),
+		scaled(STICKER_DROPS, tier.items.Sticker, tier.flatten),
 		scaled(FREE_WEAPON_DROPS, tier.items.Weapon, tier.flatten),
 	} do
 		table.move(list, 1, #list, #drops + 1, drops)

@@ -33,6 +33,7 @@ local TICK_SECONDS = 0.5
 -- Bots standing in for players who never arrived take ids below the queue-fill bots'.
 local STAND_IN_FIRST_ID = -200
 local DATA_WAIT_SECONDS = 10
+local IN_PARTY_ATTRIBUTE = "InParty"
 local RESEND_SECONDS = 2
 
 type Seat = {
@@ -67,6 +68,11 @@ local rematch = {
 	ready = {} :: { [Player]: boolean },
 	votes = {} :: { [Player]: string },
 	since = nil :: number?,
+	-- Server time (for clients' countdowns) the ready-up ends at.
+	readyEndsAt = 0,
+	voting = false,
+	voteEnds = 0,
+	voteEndsAt = 0,
 	starting = false,
 }
 local mapStyle: string? = nil
@@ -379,6 +385,21 @@ end
 -- only travels together (one teleport lands it in one lobby), so a member who chose waits for the rest of the party
 -- here, and the round's close takes whoever never chose.
 function MatchServerService:SendHome(players: { Player })
+	-- A party leader leaving takes the party along, as their PLAY AGAIN would have.
+	local followers: { Player } = {}
+	for _, player in players do
+		rematch.ready[player] = nil
+		if partyOf(player) == player.UserId then
+			for _, other in Players:GetPlayers() do
+				if other ~= player and partyOf(other) == player.UserId and not table.find(players, other) then
+					table.insert(followers, other)
+				end
+			end
+		end
+	end
+	if #followers > 0 then
+		Loader.RoundService:LeaveEnding(followers)
+	end
 	local ready: { Player } = {}
 	local parties: { [number]: boolean } = {}
 	for _, player in players do
@@ -430,28 +451,47 @@ local function validStyle(styleId: any): boolean
 	return false
 end
 
+local function rosterHumans(): number
+	local count = 0
+	for _, seat in seats do
+		count += if seat.userId then 1 else 0
+	end
+	return count
+end
+
+-- A VIP's terrain vote counts VipVoteWeight times: a small perk, since no ground favours anyone.
+local function voteWeight(player: Player): number
+	local perks = Loader.VipPerksService
+	return if perks and perks:IsVip(player) then GLOBAL.VipVoteWeight else 1
+end
+
 local function pushRematch()
 	local here = humansHere()
-	local ready, counts = 0, {}
+	local ready, counts, list = 0, {}, {}
 	for _, player in here do
-		ready += if rematch.ready[player] then 1 else 0
+		local isReady = rematch.ready[player] == true
+		ready += if isReady then 1 else 0
+		table.insert(list, { userId = player.UserId, ready = isReady })
 		local vote = rematch.votes[player]
 		if vote then
-			counts[vote] = (counts[vote] or 0) + 1
+			counts[vote] = (counts[vote] or 0) + voteWeight(player)
 		end
 	end
 	local options = {}
 	for _, style in ArenaConfig.MapStyles do
-		table.insert(options, { id = style.id, name = style.name })
+		table.insert(options, { id = style.id, name = style.name, blurb = style.blurb })
 	end
 	for _, player in here do
 		RematchState:FireClient(player, {
+			stage = if rematch.voting then "Vote" else "Ready",
 			ready = ready,
 			total = #here,
 			mine = rematch.ready[player] == true,
+			players = list,
+			endsAt = if rematch.voting then rematch.voteEndsAt elseif rematch.since then rematch.readyEndsAt else nil,
 			votes = counts,
 			myVote = rematch.votes[player],
-			current = mapStyle,
+			myWeight = voteWeight(player),
 			options = options,
 		})
 	end
@@ -461,8 +501,8 @@ end
 local function chosenStyle(): string?
 	local counts: { [string]: number } = {}
 	local best = 0
-	for _, vote in rematch.votes do
-		counts[vote] = (counts[vote] or 0) + 1
+	for player, vote in rematch.votes do
+		counts[vote] = (counts[vote] or 0) + voteWeight(player)
 		best = math.max(best, counts[vote])
 	end
 	if best == 0 then
@@ -478,10 +518,18 @@ local function chosenStyle(): string?
 	return tied[math.random(1, #tied)]
 end
 
+local function resetRematch()
+	table.clear(rematch.ready)
+	table.clear(rematch.votes)
+	rematch.since = nil
+	rematch.voting = false
+end
+
 local function startRematch()
 	rematch.starting = true
 	local staying = table.clone(rematch.ready)
 	local style = chosenStyle()
+	resetRematch()
 	local others = {}
 	for _, player in humansHere() do
 		if not staying[player] then
@@ -489,9 +537,6 @@ local function startRematch()
 		end
 	end
 	sendGroupsHome(others)
-	table.clear(rematch.ready)
-	table.clear(rematch.votes)
-	rematch.since = nil
 	local RoundService = Loader.RoundService
 	if roundMatchId then
 		RoundService:Close(roundMatchId)
@@ -511,24 +556,63 @@ local function startRematch()
 	log:Info("match server started a %s rematch on %s ground", mode, style or "default")
 end
 
--- PLAY AGAIN on a match server: stay for a rematch here instead of going back through a lobby. False when this
--- server has no result screen up (or it is a first match, which goes back to the lobby guide).
+-- The ready-up is over: the players in for it vote on the ground and everyone else goes home. A real match that
+-- only one of its players wants again goes back through the queue instead, to meet new players rather than bots.
+local function beginVote()
+	local staying = {}
+	for player in rematch.ready do
+		if player.Parent and not sentHome[player] then
+			table.insert(staying, player)
+		end
+	end
+	local minimum = GLOBAL.RematchMinPlayers
+	if not practiceKind() and #staying < minimum and rosterHumans() >= minimum then
+		resetRematch()
+		for _, player in staying do
+			Loader.MatchmakingService:QueueAgain(player)
+		end
+		return
+	end
+	local others = {}
+	for _, player in humansHere() do
+		if not rematch.ready[player] then
+			table.insert(others, player)
+		end
+	end
+	sendGroupsHome(others)
+	rematch.voting = true
+	rematch.voteEnds = os.clock() + GLOBAL.RematchVoteSeconds
+	rematch.voteEndsAt = workspace:GetServerTimeNow() + GLOBAL.RematchVoteSeconds
+	pushRematch()
+end
+
+-- PLAY AGAIN on a match server: stay for a rematch here instead of going back through a lobby. A party leader's
+-- press counts for the whole party. False when this server has no ready-up running (or it is a first match, which
+-- goes back to the lobby guide).
 function MatchServerService:Rematch(player: Player): boolean
 	local RoundService = Loader.RoundService
-	if phase ~= "Playing" or kind == "First" or RoundService:GetPhase(roundMatchId) ~= "Ending" then
+	if phase ~= "Playing" or kind == "First" or rematch.voting or RoundService:GetPhase(roundMatchId) ~= "Ending" then
 		return false
 	end
 	if RoundService:MatchOf(player) == nil or sentHome[player] then
 		return false
 	end
-	rematch.ready[player] = true
-	rematch.since = rematch.since or os.clock()
+	local leader = partyOf(player)
+	for _, other in humansHere() do
+		if other == player or (leader == player.UserId and partyOf(other) == leader) then
+			rematch.ready[other] = true
+		end
+	end
+	if not rematch.since then
+		rematch.since = os.clock()
+		rematch.readyEndsAt = workspace:GetServerTimeNow() + GLOBAL.RematchWaitSeconds
+	end
 	pushRematch()
 	return true
 end
 
-local function rematchDue(): boolean
-	if not rematch.since or rematch.starting then
+local function readyDue(): boolean
+	if not rematch.since or rematch.voting or rematch.starting then
 		return false
 	end
 	if os.clock() - rematch.since >= GLOBAL.RematchWaitSeconds then
@@ -536,6 +620,18 @@ local function rematchDue(): boolean
 	end
 	for _, player in humansHere() do
 		if not rematch.ready[player] then
+			return false
+		end
+	end
+	return true
+end
+
+local function voteDue(): boolean
+	if os.clock() >= rematch.voteEnds then
+		return true
+	end
+	for player in rematch.ready do
+		if player.Parent and not rematch.votes[player] then
 			return false
 		end
 	end
@@ -582,11 +678,19 @@ function MatchServerService:Start()
 		kind = roster.kind
 		stage = if type(roster.stage) == "string" then roster.stage else nil
 		seats = seatsOf(roster)
+		-- Only the roster knows who came as a party here; the leave prompt warns that leaving alone splits it.
+		local function markParty(player: Player)
+			player:SetAttribute(IN_PARTY_ATTRIBUTE, if partyOf(player) then true else nil)
+		end
+		for _, player in Players:GetPlayers() do
+			markParty(player)
+		end
 		Players.PlayerAdded:Connect(function(player)
 			if ServerRole.CanTeleport() and not inRoster(player) then
 				sendHome({ player })
 				return
 			end
+			markParty(player)
 			MatchWaiting:FireClient(player, payload())
 		end)
 		runWaitingRoom()
@@ -595,7 +699,10 @@ function MatchServerService:Start()
 	MapVote.OnServerEvent:Connect(function(player: Player, data: any)
 		local styleId = if type(data) == "table" then data.style else nil
 		local RoundService = Loader.RoundService
-		if not validStyle(styleId) or not RoundService or RoundService:GetPhase(roundMatchId) ~= "Ending" then
+		if not validStyle(styleId) or not rematch.voting or not rematch.ready[player] then
+			return
+		end
+		if not RoundService or RoundService:GetPhase(roundMatchId) ~= "Ending" then
 			return
 		end
 		rematch.votes[player] = styleId
@@ -617,8 +724,13 @@ function MatchServerService:Start()
 				pushRematch()
 			end
 			lastPhase = current
-			if current == "Ending" and rematchDue() then
-				startRematch()
+			if current == "Ending" and rematch.voting then
+				if voteDue() then
+					startRematch()
+				end
+				continue
+			elseif current == "Ending" and readyDue() then
+				beginVote()
 				continue
 			end
 			if current ~= "Lobby" then

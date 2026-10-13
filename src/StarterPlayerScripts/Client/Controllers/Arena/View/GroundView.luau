@@ -3,6 +3,7 @@
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
 local GroundMesh = require("./GroundMesh")
@@ -20,6 +21,8 @@ local LAYER_STEP = 0.35
 local FLAT_EPSILON = 0.01
 local ROCK_DEPTH = 320
 local FRINGE_Z = GROUND_FRONT_Z + 0.05
+-- In front of the part ground, its fringe and the mesh ground's layers; behind the grass caps.
+local VOID_Z = GROUND_FRONT_Z + 0.08
 local CAP_Z = GROUND_FRONT_Z + 0.1
 local CAP_OVERLAP = 0.12
 local BEAM_SEGMENTS = 2
@@ -59,6 +62,8 @@ local caps: { Cap } = {}
 local capSpec: SceneryConfig.GrassCap? = nil
 local capPoints: { Attachment } = {}
 local dirtSpec: SceneryConfig.DirtArt? = nil
+local voidFolder: Folder? = nil
+local voidParts: { [number]: Part } = {}
 
 local function lastColumnPoint(): number
 	return ArenaConfig.Columns + 2
@@ -299,8 +304,37 @@ local function markDug(layer: Layer, index: number)
 	end
 end
 
--- Flat, full-width strata under the playfield. Ground can never be dug below ArenaConfig.MinHeight,
--- so nothing here ever needs repainting.
+-- A column dug down to the bottom of the map shows the void instead of the strata under it (paintVoid).
+local function paintVoid(column: number)
+	local height = ArenaContext.heights[column]
+	local open = height ~= nil and height <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds
+	local part = voidParts[column]
+	if not open then
+		if part then
+			part.Transparency = 1
+		end
+		return
+	end
+	local folder = voidFolder
+	if not part and folder then
+		local made = ArenaContext.MakePart(
+			Vector3.new(ArenaConfig.ColumnWidth + SEAM_OVERLAP * 2, ROCK_DEPTH, GROUND_SHEET),
+			GROUND.VoidColor,
+			folder
+		)
+		made.Name = "Void"
+		voidParts[column] = made
+		part = made
+	end
+	if part then
+		part.Transparency = 0
+		local x = Terrain.ColumnCenter(column)
+		part.Position = ArenaContext.origin + Vector3.new(x, height - ROCK_DEPTH / 2, VOID_Z)
+	end
+end
+
+-- Flat, full-width strata under the playfield, covered column by column by the void where the ground is dug
+-- through.
 local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum }, start: number)
 	local folder = ArenaContext.MakeFolder("Bedrock", ground)
 	local origin = ArenaContext.origin
@@ -546,6 +580,7 @@ end
 function GroundView.Build(container: Instance, seed: number)
 	local theme = SceneryConfig.MapForSeed(seed)
 	local ground = ArenaContext.MakeFolder("Ground", container)
+	voidFolder = ArenaContext.MakeFolder("Void", ground)
 	log:Info(
 		"building %s ground (vector %s, mesh wanted %s)",
 		theme.name,
@@ -600,6 +635,9 @@ end
 -- A column's height also moves the curve's tangents at its neighbours, so one more column segment
 -- each side is repainted.
 function GroundView.Dig(first: number, last: number)
+	for column = math.max(1, first - 1), math.min(ArenaConfig.Columns, last + 1) do
+		paintVoid(column)
+	end
 	if GroundMesh.Active() then
 		GroundMesh.Dig(first, last)
 		return
@@ -647,6 +685,8 @@ function GroundView.Reset()
 	table.clear(capPoints)
 	capSpec = nil
 	dirtSpec = nil
+	voidFolder = nil
+	table.clear(voidParts)
 end
 
 return GroundView

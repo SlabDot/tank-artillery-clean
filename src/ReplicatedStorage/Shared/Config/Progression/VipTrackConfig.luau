@@ -27,7 +27,7 @@ local VipTrackConfig = {}
 VipTrackConfig.Medals = { Base = 10, PerStep = 5, StepLevels = 5 }
 
 VipTrackConfig.ItemEvery = 5
-VipTrackConfig.ItemCycle = { "PickCard", "WheelSpin", "CoinGacha", "SkinTicket" }
+VipTrackConfig.ItemCycle = { "RareCrate", "PickCard", "EpicCrate", "WheelSpin", "SkinTicket" }
 
 -- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux), effects and two War weapons.
 -- Rewards placed here are taken off the free row.
@@ -39,19 +39,23 @@ VipTrackConfig.Milestones = {
 	[26] = { kind = "Skin", id = "Garden", amount = 1 },
 	[33] = { kind = "Item", id = "SkinTicket", amount = 1 },
 	[38] = { kind = "Skin", id = "Snow", amount = 1 },
+	[40] = { kind = "Item", id = "LegendaryCrate", amount = 1 },
 	[45] = { kind = "Skin", id = "Balloon", amount = 1 },
 	[46] = { kind = "Explosion", id = "PartyPoof", amount = 1 },
 	[50] = { kind = "Item", id = "SkinTicket", amount = 3 },
 	[52] = { kind = "Skin", id = "Burger", amount = 1 },
 	[58] = { kind = "Explosion", id = "GalaxyGulp", amount = 1 },
 	[60] = { kind = "Weapon", id = "WarthogRun", amount = 1 },
+	[65] = { kind = "Item", id = "LegendaryCrate", amount = 1 },
 	[70] = { kind = "Skin", id = "Roadwork", amount = 1 },
 	[75] = { kind = "Medals", amount = 1500 },
 	[77] = { kind = "Item", id = "SkinTicket", amount = 1 },
+	[80] = { kind = "Item", id = "LegendaryCrate", amount = 1 },
 	[85] = { kind = "Weapon", id = "SteelStampede", amount = 1 },
 	[88] = { kind = "Explosion", id = "JackpotJamboree", amount = 1 },
 	[90] = { kind = "Skin", id = "Bumper", amount = 1 },
 	[95] = { kind = "Skin", id = "Pixel", amount = 1 },
+	[99] = { kind = "Item", id = "LegendaryCrate", amount = 2 },
 	[100] = { kind = "Medals", amount = 5000 },
 } :: { [number]: { kind: string, id: string?, amount: number } }
 
@@ -64,6 +68,10 @@ VipTrackConfig.NoRandomMedals = {
 	WheelSpin = 40,
 	CoinGacha = 20,
 	SkinTicket = 600,
+	UniversalCrate = 25,
+	RareCrate = 60,
+	EpicCrate = 120,
+	LegendaryCrate = 250,
 } :: { [string]: number }
 
 local function medalsAt(level: number): number

@@ -289,6 +289,7 @@ local function onShot(data: any)
 	if owner == "arena" and combo then
 		combo:Reset(if type(data.userId) == "number" then data.userId else nil)
 	end
+	FxHits.NewShot()
 	local sound = soundOf(data.weaponId)
 	playSound(
 		sound.fire or SOUNDS.DefaultFire,
@@ -379,7 +380,7 @@ local function playTankHit(rows: { FxHits.HitRow })
 	end
 end
 
-local function addCombo(rows: { FxHits.HitRow }, direct: boolean)
+local function addCombo(rows: { FxHits.HitRow }, perfect: FxArena.TankSpot?)
 	local combo = Loader.ComboController
 	if owner ~= "arena" or not combo then
 		return
@@ -390,7 +391,7 @@ local function addCombo(rows: { FxHits.HitRow }, direct: boolean)
 			enemies += 1
 		end
 	end
-	combo:Add(enemies, direct)
+	combo:Add(enemies, if perfect then FxHits.PerfectPosition(perfect) else nil)
 end
 
 local function onBlast(data: any)
@@ -402,7 +403,7 @@ local function onBlast(data: any)
 		return
 	end
 
-	local rows, hitIds, direct = FxHits.Read(data.hits, x, y)
+	local rows, hitIds, direct, perfect = FxHits.Read(data.hits, x, y)
 	-- A cone's x, y is the shooter's muzzle, so a radius check around it would call the shooter's own neighbours close.
 	local closeSpots = if data.shape == "Cone" then {} else FxHits.CloseCalls(x, y, radius, hitIds)
 	applySlice(data)
@@ -441,11 +442,11 @@ local function onBlast(data: any)
 	playTankHit(rows)
 
 	if hitstop > 0 then
-		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct, drawn)
-		task.delay(hitstop, addCombo, rows, direct)
+		task.delay(hitstop, FxHits.Feedback, x, y, rows, closeSpots, direct, drawn, perfect)
+		task.delay(hitstop, addCombo, rows, perfect)
 	else
-		FxHits.Feedback(x, y, rows, closeSpots, direct, drawn)
-		addCombo(rows, direct)
+		FxHits.Feedback(x, y, rows, closeSpots, direct, drawn, perfect)
+		addCombo(rows, perfect)
 	end
 end
 

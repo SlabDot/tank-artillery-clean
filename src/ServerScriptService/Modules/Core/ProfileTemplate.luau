@@ -62,6 +62,8 @@ return {
 	-- { [explosionId] = true }, same rule as OwnedSkins (ExplosionConfig).
 	OwnedExplosions = {},
 	EquippedExplosion = "ClassicKaboom",
+	-- { [stickerId] = true } for stickers won from crates; free ones need no entry (StickerConfig).
+	OwnedStickers = {},
 	-- { ["<Kind>:<id>"] = true } for weapons, skins and explosions whose card has been opened (SeenService); "_" once
 	-- the collection owned before this key existed has been marked. Owned and unseen reads as NEW.
 	SeenItems = {},

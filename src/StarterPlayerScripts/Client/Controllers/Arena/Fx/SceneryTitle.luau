@@ -3,7 +3,6 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
-local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiFocus = require("../../Core/Ui/UiFocus")
@@ -216,7 +215,7 @@ end
 
 -- Shown once the match is live and the start splash and first weapon roll are gone; the janitor hides it if the
 -- match ends first.
-function SceneryTitle.Show(theme: SceneryConfig.Theme, janitor: typeof(Janitor.new()), mode: string?)
+function SceneryTitle.Show(theme: SceneryConfig.Theme, janitor: typeof(Janitor.new()), modeLabel: string?)
 	local current = if parts and parts.root.Parent then parts else bind()
 	parts = current
 	if not current then
@@ -233,9 +232,8 @@ function SceneryTitle.Show(theme: SceneryConfig.Theme, janitor: typeof(Janitor.n
 	end, true, JANITOR_KEY)
 	UiFocus.Focus(FOCUS_KEY, nil, true)
 
-	local modeInfo = if mode then RoundConfig.Modes[mode :: any] else nil
 	setLineText(current.name, string.upper(theme.name))
-	setLineText(current.detail, if modeInfo then string.upper(modeInfo.name) else "")
+	setLineText(current.detail, string.upper(modeLabel or ""))
 	local lines: { Line? } = { current.name, current.caption, current.detail }
 	root.Position = current.home
 	for _, target in lines do
@@ -262,7 +260,7 @@ function SceneryTitle.Show(theme: SceneryConfig.Theme, janitor: typeof(Janitor.n
 		end
 	end)
 	task.delay(DETAIL_DELAY, function()
-		if showToken == token and modeInfo then
+		if showToken == token and modeLabel then
 			popLine(current.detail)
 		end
 	end)

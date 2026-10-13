@@ -130,7 +130,7 @@ local function render()
 	if currentTab == "Explosions" then
 		entries, count = WeaponsPanelEntries.Explosions(cosmetics)
 	elseif currentTab == "Emotes" then
-		entries, count = WeaponsPanelEntries.Emotes()
+		entries, count = WeaponsPanelEntries.Emotes(cosmetics)
 	elseif currentTab == "Tanks" then
 		entries, count = WeaponsPanelEntries.Tanks(cosmetics)
 	else

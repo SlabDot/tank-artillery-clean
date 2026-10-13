@@ -8,6 +8,8 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
@@ -39,20 +41,29 @@ local QUEUE_SCOPE_ATTRIBUTE = "QueueScope"
 local ROOM_ATTRIBUTE = "RoomId"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 local WATCHED = { IN_MATCH_ATTRIBUTE, QUEUE_MODE_ATTRIBUTE, QUEUE_SCOPE_ATTRIBUTE, ROOM_ATTRIBUTE, GUIDE_ATTRIBUTE }
-local PICKED = Color3.fromRGB(29, 255, 93)
 local UNPICKED = Color3.fromRGB(110, 116, 132)
 local BOTS_ON = Color3.fromRGB(170, 95, 255)
+-- In the create popup every choice reads the same way: the picked one blue, the rest grey, green kept for CREATE.
+local CREATE_PICKED = Color3.fromRGB(60, 150, 255)
 -- The tab bar is a slider: a green `pill` glides under the open tab, the closed ones fade back.
 local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily" }
 local TAB_IDS: { [string]: string } = { tab_here = "Here", tab_online = "Online", tab_campaign = "Campaign", tab_daily = "Daily" }
-local TAB_FADE = 0.35
+local TAB_FADE = 0.5
+local EVEN_SIZE = "EvenSize"
+-- Row text fills this share of its box, on one line, so every row's names and lines match in size.
+local ROW_TEXT_FILL = 0.72
+-- A room row's name and player count reach to its buttons: past JOIN on others' rooms, short of LEAVE/BOTS/START on
+-- your own.
+local ROOM_TEXT_WIDE = 0.54
+local ROOM_TEXT_NARROW = 0.3
+local ROW_TEXT = { "title_text", "info_text", "name_text", "status_text" }
 local PILL_SECONDS = 0.22
 local SEAT_FILLED = Color3.fromRGB(46, 50, 68)
 local SEAT_OPEN = Color3.fromRGB(32, 34, 46)
 local SEAT_RING = Color3.fromRGB(120, 126, 150)
 local SIDE_ONE = Color3.fromRGB(60, 150, 255)
 local SIDE_TWO = Color3.fromRGB(255, 80, 70)
-local TEXT_WIDTH = 0.25
+local TEXT_WIDTH = 0.38
 local TEXT_WIDE = 0.65
 local THUMB = Enum.ThumbnailType.HeadShot
 local THUMB_SIZE = Enum.ThumbnailSize.Size100x100
@@ -93,7 +104,9 @@ local offerRoom: number? = nil
 local thumbs: { [number]: string } = {}
 local watching: { [Player]: { RBXScriptConnection } } = {}
 local tab = "Here"
-local pick = { mode = "Teams", friends = false, bots = true }
+local TERRAIN_UNPICKED_FADE = 0.35
+-- `terrain` indexes ArenaConfig.MapStyles.
+local pick = { mode = "Teams", friends = false, bots = true, terrain = 1 }
 local offerFrom: number? = nil
 local offerUntil = 0
 
@@ -280,6 +293,28 @@ local function paintRoomView(room: RoomView)
 	setText(view, "hint_text", if #room.members < room.max then "INVITE PLAYERS FROM THE LIST →" else "ALL SEATS FULL!")
 end
 
+-- Scaled text shrinks to fit, so a long name came out smaller than a short one (and wrapped onto two tiny lines).
+-- Each row label is sized from its box instead, and a name too long for it ends in "...".
+local function fitRowText(row: Instance)
+	for _, name in ROW_TEXT do
+		local label = row:FindFirstChild(name, true)
+		if not label or not label:IsA("TextLabel") then
+			continue
+		end
+		local function fit()
+			local height = label.AbsoluteSize.Y
+			if height > 0 then
+				label.TextSize = math.floor(height * ROW_TEXT_FILL)
+			end
+		end
+		label.TextScaled = false
+		label.TextWrapped = false
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
+	end
+end
+
 local function paintRooms()
 	local holder, template = roomList, roomTemplate
 	if not holder or not template then
@@ -301,6 +336,7 @@ local function paintRooms()
 		local row = template:Clone()
 		row.Name = "room_row"
 		row.Visible = true
+		fitRowText(row)
 		local isMine = mine ~= nil and mine.id == room.id
 		local host = room.hostId == me.UserId
 		row.LayoutOrder = if isMine then 0 else index
@@ -311,6 +347,12 @@ local function paintRooms()
 		end
 		local owner = if host then "YOUR" else `{string.upper(room.hostName)}'S`
 		setText(row, "title_text", `{owner} {modeName(room.mode)}`)
+		for _, name in { "title_text", "info_text" } do
+			local label = find(row, name)
+			if label and label:IsA("GuiObject") then
+				label.Size = UDim2.fromScale(if isMine then ROOM_TEXT_NARROW else ROOM_TEXT_WIDE, label.Size.Y.Scale)
+			end
+		end
 		setText(row, "info_text", `{#room.members} / {room.max} PLAYERS{if room.friends then "  FRIENDS ONLY" else ""}`)
 		show(row, "friends_icon", false)
 		headshot(room.hostId, find(row, "avatar"))
@@ -403,6 +445,7 @@ local function paintPeople()
 		row.Name = "player_row"
 		row.LayoutOrder = index
 		row.Visible = true
+		fitRowText(row)
 		local status = statusOf(player)
 		setText(row, "name_text", string.upper(player.DisplayName))
 		setText(row, "status_text", status.text, status.style)
@@ -461,7 +504,7 @@ local function paintHere()
 	paintPeople()
 end
 
-local function paintTabs()
+local function paintTabs(instant: boolean?)
 	local root = background
 	if not root then
 		return
@@ -492,14 +535,52 @@ local function paintTabs()
 		end
 		if open and pill and pill:IsA("GuiObject") then
 			local goal = UDim2.fromScale((index - 0.5) / #TAB_ORDER, pill.Position.Y.Scale)
-			TweenService:Create(pill, TweenInfo.new(PILL_SECONDS, Enum.EasingStyle.Quint), { Position = goal }):Play()
+			if instant then
+				pill.Position = goal
+			else
+				TweenService:Create(pill, TweenInfo.new(PILL_SECONDS, Enum.EasingStyle.Quint), { Position = goal }):Play()
+			end
 		end
 	end
 end
 
-local function setTab(next: string)
+-- Each tab label fits its own box, so a short word comes out bigger and reads as the open tab. Every label is capped
+-- at the size the tightest one fits, measured again whenever the bar is resized.
+local function evenTabText(bar: Instance)
+	local labels: { TextLabel } = {}
+	for _, name in TAB_ORDER do
+		local button = bar:FindFirstChild(name)
+		local label = button and button:FindFirstChild("button_text")
+		if label and label:IsA("TextLabel") then
+			table.insert(labels, label)
+			local cap = label:FindFirstChild(EVEN_SIZE)
+			if cap then
+				cap:Destroy()
+			end
+		end
+	end
+	task.defer(function()
+		local smallest = math.huge
+		for _, label in labels do
+			if label.TextBounds.Y > 0 then
+				smallest = math.min(smallest, label.TextBounds.Y)
+			end
+		end
+		if smallest == math.huge then
+			return
+		end
+		for _, label in labels do
+			local cap = Instance.new("UITextSizeConstraint")
+			cap.Name = EVEN_SIZE
+			cap.MaxTextSize = math.max(1, math.floor(smallest))
+			cap.Parent = label
+		end
+	end)
+end
+
+local function setTab(next: string, instant: boolean?)
 	tab = next
-	paintTabs()
+	paintTabs(instant)
 	paintHere()
 	local campaign = Loader.CampaignController
 	if campaign and (next == "Campaign" or next == "Daily") then
@@ -518,38 +599,61 @@ function PlayHereController:ShowTab(name: string)
 	LobbyPanels.Open(MODES_PANEL)
 end
 
+local function paintChoice(button: Instance?, picked: boolean)
+	if not button or not button:IsA("ImageButton") then
+		return
+	end
+	button.ImageColor3 = if picked then CREATE_PICKED else UNPICKED
+end
+
 local function paintCreate()
 	local panel = createPanel
 	if not panel then
 		return
 	end
 	for _, mode in CREATE_MODES do
-		local button = find(panel, `mode_{mode}`)
-		if button and button:IsA("ImageButton") then
-			button.ImageColor3 = if pick.mode == mode then PICKED else UNPICKED
+		paintChoice(find(panel, `mode_{mode}`), pick.mode == mode)
+	end
+	paintChoice(find(panel, "who_public"), not pick.friends)
+	paintChoice(find(panel, "who_friends"), pick.friends)
+	paintChoice(find(panel, "bots_on"), pick.bots)
+	paintChoice(find(panel, "bots_off"), not pick.bots)
+	for index, style in ArenaConfig.MapStyles do
+		local card = find(panel, `terrain_{style.id}`)
+		if not card or not card:IsA("ImageButton") then
+			continue
 		end
-	end
-	local public, friends = find(panel, "who_public"), find(panel, "who_friends")
-	if public and public:IsA("ImageButton") then
-		public.ImageColor3 = if pick.friends then UNPICKED else PICKED
-	end
-	if friends and friends:IsA("ImageButton") then
-		friends.ImageColor3 = if pick.friends then PICKED else UNPICKED
-	end
-	local bots = find(panel, "bots_toggle")
-	if bots and bots:IsA("ImageButton") then
-		bots.ImageColor3 = if pick.bots then BOTS_ON else UNPICKED
-		setText(bots, "button_text", if pick.bots then "BOTS FILL EMPTY SEATS: ON" else "BOTS FILL EMPTY SEATS: OFF")
+		local picked = index == pick.terrain
+		card.ImageTransparency = if picked then 0 else TERRAIN_UNPICKED_FADE
+		local outline = card:FindFirstChild("picked")
+		if outline and outline:IsA("GuiObject") then
+			outline.Visible = picked
+		end
 	end
 end
 
 local function bindCreate(page: Instance)
-	local panel = find(page, "create_panel")
+	-- The create popup sits at the gui's top level so its shade covers the whole screen, tabs included; it closes
+	-- with the page or the menu around it.
+	local gui = page:FindFirstAncestorOfClass("ScreenGui")
+	local panel = find(gui, "create_panel")
 	if not panel or not panel:IsA("GuiObject") then
 		return
 	end
 	createPanel = panel
 	panel.Visible = false
+	local holder: Instance? = page
+	while holder and holder ~= gui do
+		local shown = holder
+		if shown:IsA("GuiObject") then
+			janitor:Add(shown:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not shown.Visible then
+					panel.Visible = false
+				end
+			end), "Disconnect")
+		end
+		holder = holder.Parent
+	end
 	connect(find(page, "create_button"), function()
 		if blocked(true) then
 			return
@@ -592,13 +696,39 @@ local function bindCreate(page: Instance)
 		pick.friends = true
 		paintCreate()
 	end)
-	connect(find(panel, "bots_toggle"), function()
-		pick.bots = not pick.bots
+	connect(find(panel, "bots_on"), function()
+		pick.bots = true
 		paintCreate()
 	end)
+	connect(find(panel, "bots_off"), function()
+		pick.bots = false
+		paintCreate()
+	end)
+	-- One `terrain_<style id>` picture card per ArenaConfig map style; the art comes from ImagesConfig.Terrain.
+	for index, style in ArenaConfig.MapStyles do
+		local card = find(panel, `terrain_{style.id}`)
+		if card and card:IsA("ImageButton") then
+			local art = ImagesConfig.TerrainCard(style.id)
+			if art ~= "" then
+				card.Image = art
+			end
+			setText(card, "name_text", style.name)
+		end
+		connect(card, function()
+			pick.terrain = index
+			paintCreate()
+		end)
+	end
 	connect(find(panel, "create_go"), function()
 		Sfx.Play("UI_Pop")
-		RoomAction:Fire({ action = "create", mode = pick.mode, friends = pick.friends, bots = pick.bots })
+		local style = ArenaConfig.MapStyles[pick.terrain]
+		RoomAction:Fire({
+			action = "create",
+			mode = pick.mode,
+			friends = pick.friends,
+			bots = pick.bots,
+			terrain = if style then style.id else nil,
+		})
 		panel.Visible = false
 	end)
 end
@@ -777,6 +907,13 @@ local function bind(): boolean
 		Sfx.Play("UI_Pop")
 		setTab("Daily")
 	end)
+	local tabs = find(root, "tabs")
+	if tabs and tabs:IsA("GuiObject") then
+		evenTabText(tabs)
+		janitor:Add(tabs:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			evenTabText(tabs)
+		end), "Disconnect")
+	end
 	-- Every visit opens on PLAY HERE (or the tab asked for), with the create panel folded away.
 	janitor:Add(LobbyPanels.Changed:Connect(function(name: string?)
 		if name == MODES_PANEL then
@@ -784,11 +921,11 @@ local function bind(): boolean
 				createPanel.Visible = false
 			end
 			RequestRooms:Fire({})
-			setTab(opening or "Here")
+			setTab(opening or "Here", true)
 			opening = nil
 		end
 	end), "Disconnect")
-	setTab("Here")
+	setTab("Here", true)
 	return true
 end
 

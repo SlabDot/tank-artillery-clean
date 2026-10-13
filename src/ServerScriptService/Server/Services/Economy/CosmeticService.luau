@@ -8,6 +8,7 @@ local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard"
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
@@ -22,7 +23,10 @@ local FORMER_LEVEL_SKINS: { [string]: number } = { Wooden = 6, Pencil = 18, Snow
 -- Former level skins that the level now pays as a crate: whoever still holds the crate gets the skin by opening it.
 local LEVEL_CRATES: { [string]: string } = { Scrapyard = "LevelUpCrate" }
 
-export type Kind = "Skin" | "Explosion"
+export type Kind = "Skin" | "Explosion" | "Sticker"
+type SlotKind = "Skin" | "Explosion"
+
+local STICKERS_KEY = "OwnedStickers"
 
 type Slot = {
 	owned: string,
@@ -33,7 +37,7 @@ type Slot = {
 	exists: (id: any) -> boolean,
 }
 
-local SLOTS: { [Kind]: Slot } = {
+local SLOTS: { [SlotKind]: Slot } = {
 	Skin = {
 		owned = "OwnedSkins",
 		equipped = "EquippedSkin",
@@ -53,6 +57,7 @@ local SLOTS: { [Kind]: Slot } = {
 }
 
 local WATCHED_ROOTS = {
+	OwnedStickers = true,
 	OwnedSkins = true,
 	OwnedExplosions = true,
 	EquippedSkin = true,
@@ -101,13 +106,34 @@ local function listFor(data: any, slot: Slot, equipped: string): { any }
 	return rows
 end
 
+-- Stickers have no equip slot: every owned one can be sent in a match.
+local function ownsSticker(data: any, id: string): boolean
+	local sticker = StickerConfig.Get(id)
+	if not sticker then
+		return false
+	end
+	local owned = data[STICKERS_KEY]
+	return sticker.free == true or (type(owned) == "table" and owned[id] == true)
+end
+
+local function stickerRows(data: any): { any }
+	local rows = {}
+	for _, sticker in StickerConfig.List do
+		table.insert(rows, { id = sticker.id, owned = ownsSticker(data, sticker.id) })
+	end
+	return rows
+end
+
 function CosmeticService:Owns(player: Player, kind: Kind, id: string): boolean
 	local data = PlayerProfile.Get(player)
-	local slot = SLOTS[kind]
+	if kind == "Sticker" then
+		return data ~= nil and ownsSticker(data, id)
+	end
+	local slot = SLOTS[kind :: SlotKind]
 	return data ~= nil and slot ~= nil and ownsIn(data, slot, id)
 end
 
-function CosmeticService:Equipped(player: Player, kind: Kind): string
+function CosmeticService:Equipped(player: Player, kind: SlotKind): string
 	local data = PlayerProfile.Get(player)
 	local slot = SLOTS[kind]
 	return if data then equippedIn(data, slot) else slot.default
@@ -123,6 +149,7 @@ function CosmeticService:SendSnapshot(player: Player)
 	CosmeticsSnapshot:FireClient(player, {
 		skins = listFor(data, SLOTS.Skin, skin),
 		explosions = listFor(data, SLOTS.Explosion, explosion),
+		stickers = stickerRows(data),
 		equippedSkin = skin,
 		equippedExplosion = explosion,
 	})
@@ -159,7 +186,7 @@ function CosmeticService:_queueSync(player: Player)
 end
 
 function CosmeticService:Equip(player: Player, kind: any, id: any): (boolean, string?)
-	local slot = if type(kind) == "string" then SLOTS[kind :: Kind] else nil
+	local slot = if type(kind) == "string" then SLOTS[kind :: SlotKind] else nil
 	if not slot or type(id) ~= "string" or #id > 64 then
 		return false, "Unknown item"
 	end

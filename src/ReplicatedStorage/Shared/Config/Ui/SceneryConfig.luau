@@ -377,7 +377,7 @@ SceneryConfig.LayerSets = {
 	MoonPop = {
 		Sky = "MoonPopSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 30,
+		Offset = 38,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "MoonPopSkyArtT1", Depth = 1100, Rect = { 0, 179, 836, 1120 } },
@@ -405,7 +405,7 @@ SceneryConfig.LayerSets = {
 	TropicalTumble = {
 		Sky = "TropicalSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 20,
+		Offset = 25,
 		Layers = {
 			{ Image = "TropicalSeaT1", Depth = 950, Rect = { 0, 685, 836, 1283 } },
 			{ Image = "TropicalSeaT2", Depth = 950, Rect = { 836, 685, 1672, 1283 } },
@@ -428,7 +428,7 @@ SceneryConfig.LayerSets = {
 	CandyCanyon = {
 		Sky = "CandySky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 40,
+		Offset = 50,
 		Layers = {
 			{ Image = "CandyMesasT1", Depth = 950, Rect = { 0, 723, 836, 1302 } },
 			{ Image = "CandyMesasT2", Depth = 950, Rect = { 836, 723, 1672, 1302 } },
@@ -455,7 +455,7 @@ SceneryConfig.LayerSets = {
 	FrostyFizz = {
 		Sky = "FrostySky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 16,
+		Offset = 20,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "FrostySkyArtT1", Depth = 1100, Rect = { 0, 96, 836, 1037 } },
@@ -495,10 +495,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 156,
-			HeightMax = 196,
-			WidthMin = 80,
-			WidthMax = 150,
+			HeightMin = 195,
+			HeightMax = 245,
+			WidthMin = 100,
+			WidthMax = 188,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -506,7 +506,7 @@ SceneryConfig.LayerSets = {
 	DinoDig = {
 		Sky = "DinoSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 40,
+		Offset = 50,
 		Layers = {
 			-- Sky art rows are shifted down by Offset so the sky stays framed while the land layers rise.
 			{ Image = "DinoSkyArtT1", Depth = 1100, Rect = { 0, 239, 836, 1180 } },
@@ -541,10 +541,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 156,
-			HeightMax = 196,
-			WidthMin = 80,
-			WidthMax = 150,
+			HeightMin = 195,
+			HeightMax = 245,
+			WidthMin = 100,
+			WidthMax = 188,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -552,7 +552,7 @@ SceneryConfig.LayerSets = {
 	SunnyMeadow = {
 		Sky = "SunnyMeadowSky",
 		Source = Vector2.new(3344, 1882),
-		Offset = 30,
+		Offset = 38,
 		Layers = {
 			{ Image = "Meadow2xFarHillsT1", Depth = 950, Rect = { 81, 605, 877, 1023 } },
 			{ Image = "Meadow2xFarHillsT2", Depth = 950, Rect = { 877, 605, 1673, 1023 } },
@@ -597,10 +597,10 @@ SceneryConfig.LayerSets = {
 			Count = 8,
 			DepthMin = 450,
 			DepthMax = 680,
-			HeightMin = 156,
-			HeightMax = 196,
-			WidthMin = 100,
-			WidthMax = 170,
+			HeightMin = 195,
+			HeightMax = 245,
+			WidthMin = 125,
+			WidthMax = 212,
 			SpeedMin = 1.5,
 			SpeedMax = 4,
 		},
@@ -1053,6 +1053,8 @@ SceneryConfig.Scenery = {
 		MaxVoices = 2,
 	},
 	Ground = {
+		-- Ground dug out to the bottom of the map is drawn as a hole of this colour (the void a tank falls into).
+		VoidColor = Color3.fromRGB(14, 10, 24),
 		EdgeBand = 0.8,
 		GrassBand = 2.2,
 		-- Columns per drawn span. Columns are 0.5 studs, so the ground is drawn every 1.5 studs while the
@@ -1109,7 +1111,7 @@ SceneryConfig.Scenery = {
 			},
 			Source = Vector2.new(1920, 720),
 			Depth = 118,
-			Width = 620,
+			Width = 775,
 			-- Fraction of the image, from its top, where the sea meets the sky; it lands on Horizon.
 			HorizonAt = 417 / 720,
 			Horizon = 62,
@@ -1126,11 +1128,11 @@ SceneryConfig.Scenery = {
 	-- (EyeDistance + Depth) / EyeDistance, so at the widest zoom every layer lines up as the source frame.
 	-- EyeDistance is the camera's distance at the widest zoom, so these grow with the map's width.
 	Layered = {
-		FrameWidth = 560,
+		FrameWidth = 700,
 		FrameAspect = 16 / 9,
-		FrameBottom = -60,
-		PivotY = 60,
-		EyeDistance = 766,
+		FrameBottom = -75,
+		PivotY = 75,
+		EyeDistance = 958,
 		-- The art is softened so it reads as background: each tile is redrawn Taps times around itself, Pixels
 		-- (on its 1024-wide card) away for the deepest layer and proportionally less for nearer ones. More than
 		-- 4 taps on a 20-tile map overflows Roblox's SurfaceGui budget and whole tiles stop drawing.
@@ -1600,6 +1602,10 @@ SceneryConfig.Fx = {
 	},
 	Hits = {
 		DirectStuds = 3.5,
+		-- A perfect shot (the crosshair and PERFECT SHOT!) is rarer than a direct hit: this close to an enemy hull, at
+		-- most once per shot and never twice within PerfectCooldown seconds.
+		PerfectStuds = 2,
+		PerfectCooldown = 12,
 		CloseStuds = 10,
 		MissWordChance = 0.35,
 	},
@@ -1609,6 +1615,8 @@ SceneryConfig.Fx = {
 		MinHits = 2,
 		Seconds = 1.8,
 		PerfectSeconds = 1.6,
+		-- Pixels between the bottom of the perfect-shot crosshair and the PERFECT SHOT! banner under it.
+		PerfectGap = 6,
 		PopScale = 1.6,
 		PopSeconds = 0.3,
 		HideSeconds = 0.2,

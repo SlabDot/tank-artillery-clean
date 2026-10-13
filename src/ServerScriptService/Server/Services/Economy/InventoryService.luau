@@ -16,7 +16,7 @@ local RequestInventory = Packet("RequestInventory")
 
 local PUSH_DELAY = 0.1
 local WATCHED_ROOTS = { Medals = true, Keys = true, Items = true, CoinBoostUntil = true, XpBoostUntil = true }
-local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions" }
+local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions", Sticker = "OwnedStickers" }
 
 export type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 

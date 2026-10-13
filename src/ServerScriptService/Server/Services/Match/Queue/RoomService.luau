@@ -6,6 +6,8 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
@@ -43,6 +45,8 @@ type Room = {
 	mode: RoundConfig.ModeId,
 	friends: boolean,
 	bots: boolean,
+	-- The host's ArenaConfig.MapStyles pick.
+	mapStyle: string?,
 	members: { Player },
 }
 
@@ -54,6 +58,9 @@ local lastAction: { [Player]: number } = {}
 local lastChallenge: { [Player]: number } = {}
 -- challenges[target][challenger] = when the offer runs out
 local challenges: { [Player]: { [Player]: number } } = {}
+-- How each custom game in play was set up, by match id, so PLAY AGAIN can start it again.
+type Setup = { mode: RoundConfig.ModeId, bots: boolean, mapStyle: string? }
+local setups: { [number]: Setup } = {}
 -- roomInvites[target][room id] = when the invite runs out
 local roomInvites: { [Player]: { [number]: number } } = {}
 
@@ -227,7 +234,16 @@ local function whyNotGroup(group: { Player }): string?
 	return nil
 end
 
-local function create(player: Player, mode: any, friends: any, bots: any)
+local function validStyle(styleId: any): string?
+	for _, style in ArenaConfig.MapStyles do
+		if style.id == styleId then
+			return style.id
+		end
+	end
+	return nil
+end
+
+local function create(player: Player, mode: any, friends: any, bots: any, terrain: any)
 	if leaderOnly(player) then
 		return
 	end
@@ -251,6 +267,7 @@ local function create(player: Player, mode: any, friends: any, bots: any)
 		mode = mode :: RoundConfig.ModeId,
 		friends = friends == true,
 		bots = bots ~= false,
+		mapStyle = validStyle(terrain),
 		members = {},
 	}
 	rooms[room.id] = room
@@ -356,36 +373,42 @@ local function answerInvite(player: Player, roomId: any, accept: any)
 	join(player, roomId, true)
 end
 
+-- Bots in whatever seats `members` leave in `mode`, at the members' average level, evening out the teams.
+local function addBots(seats: { any }, mode: RoundConfig.ModeId, members: { Player })
+	local open = seatsOf(mode) - #members
+	if open <= 0 then
+		return
+	end
+	local total = 0
+	for _, member in members do
+		total += levelOf(member)
+	end
+	local level = math.max(1, math.floor(total / math.max(1, #members)))
+	local counts = { 0, 0 }
+	for _, seat in seats do
+		if seat.team > 0 then
+			counts[seat.team] += 1
+		end
+	end
+	for _, bot in BotIdentity.Make(open, level, FIRST_BOT_ID) do
+		local team = 0
+		if GameModes.IsTeams(mode) then
+			team = if counts[1] <= counts[2] then 1 else 2
+			counts[team] += 1
+		end
+		table.insert(seats, { bot = bot, team = team })
+	end
+end
+
 -- The seats of a room's match: players split across two teams in team modes, bots in whatever seats are left.
 local function seatsFor(room: Room): { any }
-	local mode = room.mode
-	local teams = GameModes.IsTeams(mode)
 	local sides = teamsOf(room)
 	local seats: { any } = {}
 	for _, member in room.members do
 		table.insert(seats, { player = member, team = sides[member] or 0 })
 	end
-	local open = seatsOf(mode) - #room.members
-	if room.bots and open > 0 then
-		local total = 0
-		for _, member in room.members do
-			total += levelOf(member)
-		end
-		local level = math.max(1, math.floor(total / math.max(1, #room.members)))
-		local counts = { 0, 0 }
-		for _, seat in seats do
-			if seat.team > 0 then
-				counts[seat.team] += 1
-			end
-		end
-		for _, bot in BotIdentity.Make(open, level, FIRST_BOT_ID) do
-			local team = 0
-			if teams then
-				team = if counts[1] <= counts[2] then 1 else 2
-				counts[team] += 1
-			end
-			table.insert(seats, { bot = bot, team = team })
-		end
+	if room.bots then
+		addBots(seats, room.mode, room.members)
 	end
 	return seats
 end
@@ -414,12 +437,14 @@ local function start(player: Player)
 	local members = table.clone(room.members)
 	close(room)
 	broadcast()
-	if not RoundService:StartMatch(room.mode, seats, "Custom") then
+	local started, matchId = RoundService:StartMatch(room.mode, seats, "Custom", nil, room.mapStyle)
+	if not started or not matchId then
 		for _, member in members do
 			notify(member, "Couldn't start the game - try again")
 		end
 		return
 	end
+	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle }
 	log:Info("%s started their %s room with %d player(s)", player.Name, room.mode, #members)
 end
 
@@ -493,15 +518,65 @@ local function respond(player: Player, fromId: any, accept: any)
 	end
 	local RoundService = Loader.RoundService
 	local seats = { { player = from, team = 0 }, { player = player, team = 0 } }
-	if not RoundService:CanStart() or not RoundService:StartMatch("Duel", seats, "Custom") then
+	local started, matchId = false, nil
+	if RoundService:CanStart() then
+		started, matchId = RoundService:StartMatch("Duel", seats, "Custom")
+	end
+	if not started or not matchId then
 		notify(player, "The arena is busy - try again in a moment")
 		notify(from, "The arena is busy - try again in a moment")
+		return
 	end
+	setups[matchId] = { mode = "Duel", bots = false }
+end
+
+-- PLAY AGAIN on a custom game: the same game again straight away, with everyone still on its result screen in their
+-- teams and bots (if it had them) in the empty seats. False when it was not a custom game, or nobody is left.
+function RoomService:Rematch(matchId: number): boolean
+	local setup = setups[matchId]
+	local RoundService = Loader.RoundService
+	local match = RoundService:Get(matchId)
+	if not setup or not match or match.phase ~= "Ending" then
+		return false
+	end
+	local players: { Player } = {}
+	local seats: { any } = {}
+	for player, entry in match.players do
+		if player.Parent and RoundService:MatchOf(player) == match then
+			table.insert(players, player)
+			table.insert(seats, { player = player, team = entry.team })
+		end
+	end
+	if #players == 0 then
+		return false
+	end
+	if setup.bots then
+		addBots(seats, setup.mode, players)
+	end
+	if #seats < 2 then
+		return false
+	end
+	RoundService:Close(matchId)
+	local started, nextId = RoundService:StartMatch(setup.mode, seats, "Custom", nil, setup.mapStyle)
+	if not started or not nextId then
+		for _, player in players do
+			notify(player, "Couldn't start the game again - try again")
+		end
+		return true
+	end
+	setups[nextId] = setup
+	log:Info("custom %s game %d played again as %d with %d player(s)", setup.mode, matchId, nextId, #players)
+	return true
 end
 
 function RoomService:Init() end
 
 function RoomService:Start()
+	GameEvents.MatchClosed:Connect(function(matchId: number)
+		task.defer(function()
+			setups[matchId] = nil
+		end)
+	end)
 	if ServerRole.IsMatchServer() then
 		return
 	end
@@ -515,7 +590,7 @@ function RoomService:Start()
 		end
 		lastAction[player] = now
 		if data.action == "create" then
-			create(player, data.mode, data.friends, data.bots)
+			create(player, data.mode, data.friends, data.bots, data.terrain)
 		elseif data.action == "join" then
 			join(player, data.roomId)
 		elseif data.action == "leave" then

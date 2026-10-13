@@ -16,6 +16,7 @@ local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/Fi
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
@@ -364,6 +365,10 @@ local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	local ahead = math.clamp(tank.x + tank.moveDir * SLOPE_LOOKAHEAD, 0, Terrain.Width())
 	local rise = Terrain.HeightAt(heights, ahead) - Terrain.HeightAt(heights, tank.x)
 	if rise / SLOPE_LOOKAHEAD > TankConfig.MaxSlope then
+		return false
+	end
+	-- The void is a hole through the map: a tank stops at its lip rather than driving in.
+	if Terrain.HeightAt(heights, target) <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
 		return false
 	end
 

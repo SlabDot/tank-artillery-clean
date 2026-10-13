@@ -513,7 +513,8 @@ end
 
 -- The single owner of the click sound.
 function SFXController:_bindButton(inst: Instance)
-	if inst:IsA("GuiButton") then
+	-- A menu's ClickBlock is a blank button behind its content that only stops clicks reaching buttons beneath.
+	if inst:IsA("GuiButton") and not inst:GetAttribute("ClickBlock") then
 		-- A reparented button fires DescendantAdded again.
 		if inst:GetAttribute("_SfxBound") then
 			return

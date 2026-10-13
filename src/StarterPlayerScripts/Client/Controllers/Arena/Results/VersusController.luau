@@ -570,8 +570,9 @@ local function stage(data: { [string]: any })
 	stagedMatch = data.matchId
 	local allies, enemies = split(entries(data))
 	shown = { fillSide(view.sides[1], allies, true, view.bars), fillSide(view.sides[2], enemies, false, view.bars) }
-	local mode = RoundConfig.Modes[data.mode]
-	local modeName = if mode then string.upper(mode.name) else ""
+	local modeName = if RoundConfig.Modes[data.mode]
+		then string.upper(RoundView.ModeLabel(data, Players.LocalPlayer.UserId))
+		else ""
 	local map = mapName()
 	if view.mode then
 		setText(view.mode, modeName)

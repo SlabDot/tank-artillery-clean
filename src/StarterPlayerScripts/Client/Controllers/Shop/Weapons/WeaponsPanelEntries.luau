@@ -434,24 +434,37 @@ function WeaponsPanelEntries.Tanks(cosmetics: { [string]: any }): ({ Entry }, st
 	return list, `{ownedCount}/{#list} TANKS`
 end
 
-function WeaponsPanelEntries.Emotes(): ({ Entry }, string)
+-- Free stickers are always owned; the rest come from the universal crates (Universal, Rare, Epic, Legendary).
+function WeaponsPanelEntries.Emotes(cosmetics: { [string]: any }): ({ Entry }, string)
+	local owns: { [string]: boolean } = {}
+	for _, row in if type(cosmetics.stickers) == "table" then cosmetics.stickers else {} do
+		if type(row) == "table" and type(row.id) == "string" then
+			owns[row.id] = row.owned == true
+		end
+	end
 	local list: { Entry } = {}
+	local ownedCount = 0
 	for _, sticker in StickerConfig.List do
+		local owned = sticker.free == true or owns[sticker.id] == true
+		if owned then
+			ownedCount += 1
+		end
+		local tier = string.upper(sticker.tier)
 		table.insert(list, {
 			id = sticker.id,
 			name = sticker.name,
-			status = "OWNED",
-			color = WeaponConfig.Rarities[1].color,
-			dimmed = false,
+			status = tier,
+			color = SkinConfig.TierColors[sticker.tier :: any] or WeaponConfig.Rarities[1].color,
+			dimmed = not owned,
 			image = sticker.image,
 			info = {
-				subtitle = "EMOTE",
+				subtitle = `{tier} EMOTE`,
 				blurb = sticker.blurb,
-				detail = "OWNED",
+				detail = if owned then "OWNED" else "FIND IT IN REWARD CRATES",
 			},
 		})
 	end
-	return list, `{#list} EMOTES`
+	return list, `{ownedCount}/{#list} EMOTES`
 end
 
 return WeaponsPanelEntries

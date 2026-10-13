@@ -2,6 +2,8 @@
 -- Reads of a RoundState payload, in one place: three controllers ask it the same two questions
 -- about a packet whose rows are never trusted until they are checked.
 
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+
 local RoundView = {}
 
 export type Payload = { [string]: any }
@@ -35,6 +37,39 @@ function RoundView.AliveUserIds(data: Payload?, except: number?): { number }
 	end
 	table.sort(alive)
 	return alive
+end
+
+-- Team sizes from the roster (team 0 is no team), the team holding `userId` first, then biggest first.
+function RoundView.TeamSizes(data: Payload?, userId: number): { number }
+	local counts: { [number]: number } = {}
+	local mine: number? = nil
+	for _, row in rows(data) do
+		local team = if type(row) == "table" then row.team else nil
+		if type(team) == "number" and team > 0 then
+			counts[team] = (counts[team] or 0) + 1
+			if row.userId == userId then
+				mine = team
+			end
+		end
+	end
+	local others: { number } = {}
+	for team, count in counts do
+		if team ~= mine then
+			table.insert(others, count)
+		end
+	end
+	table.sort(others, function(a, b)
+		return a > b
+	end)
+	if mine then
+		table.insert(others, 1, counts[mine])
+	end
+	return others
+end
+
+-- The match's label for this viewer: "1v3" for an uneven team match, else the mode's own name.
+function RoundView.ModeLabel(data: Payload?, userId: number): string
+	return GameModes.Label(if data then data.mode else nil, RoundView.TeamSizes(data, userId))
 end
 
 return RoundView

@@ -51,11 +51,6 @@ ResultsConfig.Stage = {
 	LevelText = "LEVEL %d",
 }
 
-ResultsConfig.Timer = {
-	Text = "LOBBY IN %d",
-	Done = "RETURNING...",
-}
-
 -- Buying the team back into a lost round needs a server rule that does not exist yet, so the
 -- button stays hidden. Turning it on is this flag plus a service that honours the request.
 ResultsConfig.Revive = {
@@ -72,6 +67,8 @@ ResultsConfig.PlayAgain = {
 	Retry = "RETRY",
 	Queued = "QUEUED (%d)",
 	Again = "READY!",
+	-- On a match server, the bar over the buttons while players ready up: ready, players here, seconds left.
+	Rematch = "READY %d/%d  ·  %d",
 	Leader = "WAITING FOR LEADER",
 }
 

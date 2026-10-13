@@ -44,6 +44,7 @@ local modeLabel: TextLabel? = nil
 local rowTemplate: GuiObject? = nil
 local rows: { [number]: Row } = {}
 local latest: { [string]: any }? = nil
+local matchLabel: string? = nil
 local inMatch = false
 local closing = false
 
@@ -100,7 +101,7 @@ local function paint()
 	end
 	if modeLabel then
 		local mode = RoundConfig.Modes[data.mode]
-		modeLabel.Text = string.upper(if mode then mode.name else "Free for all")
+		modeLabel.Text = string.upper(matchLabel or if mode then mode.name else "Free for all")
 	end
 	local seen: { [number]: boolean } = {}
 	for rank, entry in sorted(data) do
@@ -237,6 +238,7 @@ function MatchStatsController:Start()
 			return
 		end
 		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		matchLabel = if inMatch then RoundView.ModeLabel(data, Players.LocalPlayer.UserId) else nil
 		if not inMatch then
 			self:Close()
 		end

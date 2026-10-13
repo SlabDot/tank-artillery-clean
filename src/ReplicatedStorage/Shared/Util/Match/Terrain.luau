@@ -31,8 +31,10 @@ end
 -- Where ArenaService seats `count` tanks, left to right, before any shuffle.
 function Terrain.SpawnSlots(count: number): { number }
 	local width = Terrain.Width()
-	local inset = width * ArenaConfig.SpawnInset
-	local span = width - inset * 2
+	local usable = width * (1 - ArenaConfig.SpawnInset * 2)
+	local spawnSpan = ArenaConfig.SpawnSpan
+	local span = math.min(usable, spawnSpan.Duel + spawnSpan.PerExtraTank * math.max(0, count - 2))
+	local inset = (width - span) / 2
 	local slots = table.create(count, 0)
 	for index = 1, count do
 		slots[index] = inset + span * (index - 0.5) / count

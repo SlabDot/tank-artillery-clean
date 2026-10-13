@@ -343,16 +343,16 @@ end
 
 -- Binds every button under `root`, including ones cloned in later.
 function UiMotion.Buttons(root: Instance)
-	for _, item in root:GetDescendants() do
-		if item:IsA("GuiButton") then
+	-- ClickBlock buttons only catch clicks behind a menu's content; they never move.
+	local function bind(item: Instance)
+		if item:IsA("GuiButton") and not item:GetAttribute("ClickBlock") then
 			UiMotion.Button(item)
 		end
 	end
-	root.DescendantAdded:Connect(function(item)
-		if item:IsA("GuiButton") then
-			UiMotion.Button(item)
-		end
-	end)
+	for _, item in root:GetDescendants() do
+		bind(item)
+	end
+	root.DescendantAdded:Connect(bind)
 end
 
 -- Pops visible items in one after another, in the order given.

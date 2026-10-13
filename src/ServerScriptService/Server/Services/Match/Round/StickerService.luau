@@ -36,7 +36,7 @@ local function onSend(player: Player, data: any)
 	if type(data) ~= "table" or type(data.id) ~= "string" or not known[data.id] then
 		return
 	end
-	if not canSend(player) then
+	if not canSend(player) or not Loader.CosmeticService:Owns(player, "Sticker", data.id) then
 		return
 	end
 	local now = os.clock()

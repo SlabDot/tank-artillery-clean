@@ -14,6 +14,7 @@ local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/Fi
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -51,7 +52,7 @@ local TIERS = { "Common", "Rare", "Epic", "Legendary" }
 local RARE_CHANCE = 0.3
 local EPIC_CHANCE = 0.12
 local LEGENDARY_CHANCE = 0.05
-local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Fuel = true }
+local UNLOCK_KINDS: { [string]: boolean } = { Skin = true, Weapon = true, Explosion = true, Sticker = true, Fuel = true }
 -- The TextStyle each tier's name is written in, by TIERS index.
 local TIER_TEXT = { "ComicSilver", "ComicBlue", "ComicPurple", "Fire" }
 -- Cards of a tier above Common take its colour, a shade darker so their white text stays readable.
@@ -282,12 +283,20 @@ local function tierColor(tier: number): Color3
 	return if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
 end
 
+local function stickerArt(id: string): string
+	local sticker = StickerConfig.Get(id)
+	return if sticker then sticker.image else ""
+end
+
 local function iconFor(reward: { [string]: any }): string
 	local kind, id = tostring(reward.kind), tostring(reward.id)
 	local art = ""
-	-- A duplicate shows the skin or blast it was, not a pile of Medals: the player sees what they rolled.
+	-- A duplicate shows the skin, blast or sticker it was, not a pile of Medals: the player sees what they rolled.
 	if (kind == "Medals" or kind == "XpBoost") and reward.duplicate == true then
-		art = if SkinConfig.Exists(id) then ImagesConfig.Skin(id) else ImagesConfig.Explosion(id)
+		art = if SkinConfig.Exists(id)
+			then ImagesConfig.Skin(id)
+			elseif StickerConfig.Get(id) then stickerArt(id)
+			else ImagesConfig.Explosion(id)
 		if art ~= "" then
 			return art
 		end
@@ -298,6 +307,8 @@ local function iconFor(reward: { [string]: any }): string
 		art = ImagesConfig.Skin(id)
 	elseif kind == "Explosion" then
 		art = ImagesConfig.Explosion(id)
+	elseif kind == "Sticker" then
+		art = stickerArt(id)
 	elseif kind == "Item" then
 		local item = ImagesConfig.Reward(id)
 		art = if item ~= "" then item else tostring(attribute(`Icon_{id}`) or "")
@@ -367,6 +378,9 @@ local function rewardLines(reward: { [string]: any }): (string, string)
 		return "NEW!", string.upper(if weapon then weapon.name else id)
 	elseif kind == "Skin" or kind == "Explosion" then
 		return "NEW!", string.upper(ShopText.DropName(id))
+	elseif kind == "Sticker" then
+		local sticker = StickerConfig.Get(id)
+		return "NEW STICKER!", string.upper(if sticker then sticker.name else id)
 	elseif kind == "Item" then
 		local item = CrateConfig.Items[id]
 		return "", string.upper(if item then item.name else id)
@@ -1454,7 +1468,11 @@ function Rolls.itemColor(reward: any): Color3?
 	if kind == "Weapon" and WeaponConfig.Weapons[id] then
 		return Rolls.rarityColor(id)
 	end
-	local item: any = if kind == "Skin" then SkinConfig.Get(id) elseif kind == "Explosion" then ExplosionConfig.Get(id) else nil
+	local item: any = if kind == "Skin"
+		then SkinConfig.Get(id)
+		elseif kind == "Explosion" then ExplosionConfig.Get(id)
+		elseif kind == "Sticker" then StickerConfig.Get(id)
+		else nil
 	return if item then SkinConfig.TierColors[item.tier] else nil
 end
 
@@ -1487,6 +1505,10 @@ function Rolls.allOfKind(kind: string): { any }
 	elseif kind == "Explosion" then
 		for _, explosion in ExplosionConfig.Explosions do
 			table.insert(list, { kind = kind, id = explosion.id })
+		end
+	elseif kind == "Sticker" then
+		for _, sticker in StickerConfig.List do
+			table.insert(list, { kind = kind, id = sticker.id })
 		end
 	end
 	return list

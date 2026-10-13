@@ -307,6 +307,17 @@ ImagesConfig.Crates = {
 	Explosion = url(110401460050127),
 } :: { [string]: string }
 
+-- Terrain vote cards by ArenaConfig.MapStyles id.
+ImagesConfig.Terrain = {
+	Classic = url(79654344117110),
+	Mountains = url(127135407549696),
+	Spiky = url(127124027040425),
+} :: { [string]: string }
+
+function ImagesConfig.TerrainCard(styleId: string): string
+	return ImagesConfig.Terrain[styleId] or ""
+end
+
 function ImagesConfig.Reward(key: string): string
 	return ImagesConfig.Rewards[key] or ""
 end

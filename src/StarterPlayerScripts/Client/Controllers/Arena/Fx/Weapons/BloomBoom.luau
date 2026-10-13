@@ -154,6 +154,7 @@ local function bud(x: number, radius: number)
 	local center = ground + Vector3.new(0, size * 0.9, 0.6)
 	local seconds = BUD_GROW + BUD_HOLD + BUD_WILT + 0.2
 	local droop = Vector3.new(0, -size * 0.8, 0)
+	FxSound.Cue("BloomBoom", "Bud", center)
 	local heart = FxKitArt.Piece("Bud", Vector3.one * 0.1, HEART, CFrame.new(center), seconds, {
 		shape = Enum.PartType.Ball,
 	})

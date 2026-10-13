@@ -1,5 +1,6 @@
 --!strict
--- The VIP track: a gold reward on every level of the level road, claimable by VIP owners (the gamepass) up to the
+-- The VIP track: a gold reward on every level of the level road, claimable by VIP owners (the gamepass, or Tank Club,
+-- which includes VIP) up to the
 -- level they have reached, Pass Royale style. Every level pays Medals; every ItemEvery-th level an item from
 -- CrateConfig.Items instead, cycling through ItemCycle; Milestones override single levels, and can be a skin, a
 -- weapon or an explosion (paid as DuplicateMedals when already owned). VIP is bought with Robux, so the items (all
@@ -24,17 +25,23 @@ export type Reward = {
 local VipTrackConfig = {}
 
 -- Medals on an ordinary level: Base, plus PerStep for every StepLevels levels reached.
-VipTrackConfig.Medals = { Base = 10, PerStep = 5, StepLevels = 5 }
+VipTrackConfig.Medals = { Base = 20, PerStep = 10, StepLevels = 5 }
 
-VipTrackConfig.ItemEvery = 5
+VipTrackConfig.ItemEvery = 3
 VipTrackConfig.ItemCycle = { "RareCrate", "PickCard", "EpicCrate", "WheelSpin", "SkinTicket" }
 
 -- Skins (still in the Skin Crate too, Balloon and Pixel also sold for Robux), effects and two War weapons.
--- Rewards placed here are taken off the free row.
+-- Rewards placed here are taken off the free row. The first ten levels are packed, so buying VIP pays off at once.
 VipTrackConfig.Milestones = {
-	[8] = { kind = "Skin", id = "Wooden", amount = 1 },
-	[18] = { kind = "Skin", id = "Pencil", amount = 1 },
-	[22] = { kind = "Explosion", id = "PetalPop", amount = 1 },
+	[1] = { kind = "Skin", id = "Wooden", amount = 1 },
+	[2] = { kind = "Medals", amount = 100 },
+	[4] = { kind = "Explosion", id = "PetalPop", amount = 1 },
+	[5] = { kind = "Item", id = "EpicCrate", amount = 1 },
+	[7] = { kind = "Medals", amount = 200 },
+	[8] = { kind = "Skin", id = "Pencil", amount = 1 },
+	[10] = { kind = "Item", id = "LegendaryCrate", amount = 1 },
+	[18] = { kind = "Item", id = "EpicCrate", amount = 1 },
+	[22] = { kind = "Item", id = "EpicCrate", amount = 1 },
 	[25] = { kind = "Medals", amount = 500 },
 	[26] = { kind = "Skin", id = "Garden", amount = 1 },
 	[33] = { kind = "Item", id = "SkinTicket", amount = 1 },

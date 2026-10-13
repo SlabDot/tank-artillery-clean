@@ -1,8 +1,9 @@
 --!strict
 -- There is no inventory screen: whatever reward item the player is given (a crate from a level-up, a daily reward's
--- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal. It waits for the
--- lobby: nothing opens over a match, its result screen, the doors back, a reveal already up, an open panel or the
--- lobby guide (which opens its own crates at its own steps). Opening goes through the same OpenCrate request as
+-- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal, even while a lobby
+-- menu is open (the reveal hides the menu and brings it back). It waits for the lobby: nothing opens over a match, its
+-- result screen, the doors back, a reveal or other popup already up, or the lobby guide (which opens its own crates at
+-- its own steps). Opening goes through the same OpenCrate request as
 -- ever, so the server still checks every item is owned.
 local Players = game:GetService("Players")
 
@@ -24,6 +25,9 @@ local BETWEEN_SECONDS = 0.6
 -- How long an open waits for the server's answer before trying again.
 local ANSWER_SECONDS = 6
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+local PANEL_PREFIX = "Panel:"
+-- Focus keys of plain menus, which a reveal may open over.
+local MENU_KEYS: { [string]: boolean } = { Collection = true, Mastery = true, CodePanel = true }
 
 local AutoOpenController = {}
 
@@ -34,12 +38,21 @@ local running = true
 -- that can't open yet never retries (and shows its refusal) over and over.
 local refused: { [string]: number } = {}
 
+local function isMenu(key: string): boolean
+	return MENU_KEYS[key] == true or string.sub(key, 1, #PANEL_PREFIX) == PANEL_PREFIX
+end
+
+-- Something other than a menu has the screen: a reveal, the cards, a popup.
+local function busy(): boolean
+	return UiFocus.HeldBeyond(isMenu)
+end
+
 local function inLobby(): boolean
 	local doors = Loader.TransitionController
 	return player:GetAttribute("InMatch") ~= true
 		and player:GetAttribute(GUIDE_ATTRIBUTE) == nil
 		and not ArenaContext.inArena
-		and not UiFocus.IsFocused()
+		and not busy()
 		and (doors == nil or doors:IsOpen())
 end
 
@@ -83,9 +96,9 @@ local function open(itemId: string)
 		return
 	end
 	-- Its reveal (or the cards) takes the screen; the next one waits until it is claimed.
-	waitUntil(UiFocus.IsFocused, 1)
+	waitUntil(busy, 1)
 	waitUntil(function()
-		return not UiFocus.IsFocused()
+		return not busy()
 	end, math.huge)
 	task.wait(BETWEEN_SECONDS)
 end

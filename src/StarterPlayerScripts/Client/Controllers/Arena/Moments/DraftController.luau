@@ -16,6 +16,7 @@ local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local HudWeapons = require("../Hud/HudWeapons")
+local ArenaContext = require("../View/ArenaContext")
 local WeaponView = require("../../Shop/Weapons/WeaponView")
 
 local DraftOffer = Packet("DraftOffer")
@@ -802,6 +803,8 @@ local function pick(index: number)
 	end
 	Sfx.Play("Weapon_ConfirmedSelected")
 	DraftPick:Fire({ weaponId = weaponId })
+	-- The picked card is the weapon the player fires next, so it is selected at once.
+	ArenaContext.weaponId = weaponId
 end
 
 local function refuse(target: GuiObject)

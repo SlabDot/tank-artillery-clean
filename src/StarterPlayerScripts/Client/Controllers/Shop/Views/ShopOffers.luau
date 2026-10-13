@@ -172,9 +172,10 @@ function ShopOffers.PaintGamepasses(state: State)
 	if club then
 		local function paintClub()
 			local member = player:GetAttribute(CLUB_ATTRIBUTE) == true
+			-- Tank Club includes VIP (VipPerksService), which leads; the daily Medals are left to the VIP panel.
 			local rewards: { OfferReward } = {
+				{ icon = "Tag", label = "VIP!", count = "INCLUDED" },
 				{ icon = "Rewards", label = "Rewards!", count = `x{SubscriptionConfig.LevelRewardTimes}` },
-				{ icon = "Medals", label = "Daily!", count = `+{SubscriptionConfig.DailyMedals}` },
 				{ icon = "Crate", label = "Crates!", count = `x{levelRoadCrates()}` },
 			}
 			fillOffer(state, club, "Tank Club", rewards, if member then "MEMBER" else "JOIN", if member then nil else function()

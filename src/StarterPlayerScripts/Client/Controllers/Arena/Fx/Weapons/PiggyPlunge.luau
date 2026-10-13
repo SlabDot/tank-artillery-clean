@@ -166,6 +166,7 @@ end
 
 -- The piggy bank bursts: pink shards and a fountain of gold coins that rain back down and settle.
 local function coins(center: Vector3)
+	FxSound.Cue("PiggyPlunge", "Coins", center)
 	local rng = FxArena.rng
 	for _ = 1, FxArena.Count(COINS) do
 		local theta = math.rad(rng:NextNumber(55, 125))

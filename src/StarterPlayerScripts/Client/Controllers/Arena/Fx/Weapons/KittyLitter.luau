@@ -165,6 +165,7 @@ local function capsule(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 				furBurst(position)
 				FxKitArt.Paw(position, LAVENDER, 1.2, 0.5, false)
 				FxSound.Cue(info.weaponId, "Open", position)
+				FxSound.Cue(info.weaponId, "Mew", position)
 			end
 		end,
 	}

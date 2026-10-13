@@ -14,6 +14,10 @@ local SubscriptionConfig = {
 	RoadEvery = 10,
 	RoadCrates = { "Skin", "Explosion", "War" },
 	RoadNoRandomMedals = 150,
+	-- Levels whose free card also shows the member's second copy of its prize, on a wide card: these early ones so a
+	-- new player sees it soon, then every ShowcaseEvery-th level.
+	ShowcaseLevels = { 2, 5, 8 },
+	ShowcaseEvery = 5,
 }
 
 -- Whether the Club can be bought yet; until then nothing advertises it.
@@ -28,6 +32,12 @@ function SubscriptionConfig.RoadCrate(level: number): string?
 	end
 	local crates = SubscriptionConfig.RoadCrates
 	return crates[(level // SubscriptionConfig.RoadEvery - 1) % #crates + 1]
+end
+
+-- Whether `level`'s free card shows the member's second copy of its prize.
+function SubscriptionConfig.Showcase(level: number): boolean
+	return table.find(SubscriptionConfig.ShowcaseLevels, level) ~= nil
+		or (level >= 1 and level % SubscriptionConfig.ShowcaseEvery == 0)
 end
 
 return SubscriptionConfig

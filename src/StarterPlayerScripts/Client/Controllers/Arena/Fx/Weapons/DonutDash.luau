@@ -160,6 +160,7 @@ local function holeEscapes(center: Vector3, radius: number, direction: number)
 			return
 		end
 		travel(hole, from, from.X + direction * radius * leg.reach, radius * leg.height, leg.seconds, function()
+			FxSound.Cue("DonutDash", "Hop", hole.Position, 1 + (index - 1) * 0.15)
 			step(index + 1, hole.Position)
 		end)
 	end

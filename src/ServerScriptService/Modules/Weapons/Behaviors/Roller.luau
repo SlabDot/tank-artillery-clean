@@ -10,6 +10,18 @@ type Shot = Ballistics.Shot
 
 local MIN_ROLL_SECONDS = 0.1
 
+-- "Snooze": a roller that runs out its fuse at the bottom of a dip (the ground at least `snoozeDepth` higher
+-- `snoozeReach` studs to each side of where it stopped) blows with its radius times `snoozeRadiusMul`.
+local function snoozing(ctx: Ctx, path: GroundMotion.Path): boolean
+	local tune = ctx.tune
+	if not tune.snoozeRadiusMul or path.hitId or path.out then
+		return false
+	end
+	local floor = PlanCore.Surface(ctx, path.endX) + tune.snoozeDepth
+	return PlanCore.Surface(ctx, path.endX - tune.snoozeReach) >= floor
+		and PlanCore.Surface(ctx, path.endX + tune.snoozeReach) >= floor
+end
+
 -- The fuse starts at the first touch of the ground; an optional hop (`hop` = its upward speed) spends part of it.
 return function(ctx: Ctx)
 	local tune = ctx.tune
@@ -29,6 +41,16 @@ return function(ctx: Ctx)
 		})
 		PlanCore.Follow(inner, path.samples, "Roll", function()
 			local bonus = if tune.fullSpeed > 0 then path.peakSpeed / tune.fullSpeed else 0
+			if snoozing(inner, path) then
+				PlanCore.Blast(inner, {
+					x = path.endX,
+					y = path.endY,
+					bonus = bonus,
+					radiusMul = tune.snoozeRadiusMul,
+					fx = { snooze = true },
+				})
+				return
+			end
 			PlanCore.PathEnd(inner, path, 1, bonus)
 		end)
 	end

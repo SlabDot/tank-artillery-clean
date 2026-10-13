@@ -150,6 +150,9 @@ local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 		if beats[index] ~= beat then
 			beats[index] = beat
 			hoof(at, dir, studs)
+			if index == 0 and beat % 2 == 0 then
+				FxSound.Cue(WEAPON_ID, "Hoof", at)
+			end
 		end
 		return CFrame.new(at) * turn * CFrame.Angles(0, 0, lean)
 	end

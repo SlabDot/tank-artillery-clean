@@ -190,7 +190,15 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 6,
 		behavior = "Roller",
-		tune = { fuse = 1.5, hop = 12, stopWhenSlow = 0, fullSpeed = 0 },
+		tune = {
+			fuse = 1.5,
+			hop = 12,
+			stopWhenSlow = 0,
+			fullSpeed = 0,
+			snoozeRadiusMul = 1.15,
+			snoozeReach = 5,
+			snoozeDepth = 1,
+		},
 	},
 	KittyLitter = {
 		id = "KittyLitter",
@@ -265,7 +273,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 5,
 		behavior = "YoYo",
-		tune = { distance = 30, speed = 45, share = 0.5 },
+		tune = { distance = 30, speed = 45, share = 0.5, missBonus = 1.5 },
 	},
 	PopcornParty = {
 		id = "PopcornParty",
@@ -280,7 +288,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 5,
 		behavior = "Sequence",
-		tune = { count = 5, gap = 0.2, share = 0.2 },
+		tune = { count = 5, gap = 0.2, share = 0.2, stackRadius = 3, stackBonus = 0.25 },
 	},
 	SproutScout = {
 		id = "SproutScout",
@@ -325,7 +333,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 4,
 		behavior = "Breach",
-		tune = { gap = 0.35, firstShare = 0.35, secondShare = 0.65, secondCraterMul = 0.7 },
+		tune = { gap = 0.35, firstShare = 0.35, secondShare = 0.65, secondCraterMul = 0.7, directBonus = 0.1 },
 	},
 	PorcuPop = {
 		id = "PorcuPop",
@@ -370,7 +378,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1.45,
 		ammo = 3,
 		behavior = "Impact",
-		tune = { windMul = 0.4 },
+		tune = { windMul = 0.4, powerBonusFrom = 0.75, powerBonus = 0.15 },
 	},
 	GooBoo = {
 		id = "GooBoo",
@@ -430,7 +438,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 3,
 		behavior = "Drops",
-		tune = { count = 5, spacing = 9, delay = 0.5, height = 40, fallSpeed = 13, share = 0.4 },
+		tune = { count = 5, spacing = 9, delay = 0.5, height = 40, fallSpeed = 13, windMul = 0.3, share = 0.4 },
 	},
 	SpringChicken = {
 		id = "SpringChicken",
@@ -588,7 +596,7 @@ WeaponConfig.Weapons = {
 	SpaceSnacks = {
 		id = "SpaceSnacks",
 		name = "Space Snacks",
-		blurb = "Marks three strips. Pairs of snack meteors hit them in turn: left, centre, then right.",
+		blurb = "Marks three strips. Pairs of snack meteors hit them in turn, sweeping the way you fired.",
 		rarity = "Mythic",
 		unlockLevel = 98,
 		damage = 88,
@@ -609,6 +617,7 @@ WeaponConfig.Weapons = {
 			height = 58,
 			slant = 10,
 			share = 0.4,
+			followShot = 1,
 		},
 	},
 	SpookySurprise = {
@@ -640,7 +649,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 1,
 		behavior = "Zipper",
-		tune = { count = 5, step = 6, gap = 0.26, share = 0.3 },
+		tune = { count = 5, step = 6, gap = 0.26, share = 0.3, maxClimb = 1 },
 	},
 	WarthogRun = {
 		id = "WarthogRun",
@@ -672,7 +681,14 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 1,
 		behavior = "Breach",
-		tune = { gap = 0.6, firstShare = 0.3, secondShare = 0.7, secondCraterMul = 0.8 },
+		tune = {
+			gap = 0.6,
+			firstShare = 0.3,
+			secondShare = 0.7,
+			secondCraterMul = 0.8,
+			coverMin = 5,
+			openRadiusMul = 0.75,
+		},
 	},
 	Doomsday = {
 		id = "Doomsday",
@@ -688,7 +704,7 @@ WeaponConfig.Weapons = {
 		speedMul = 0.9,
 		ammo = 1,
 		behavior = "Impact",
-		tune = {},
+		tune = { windMul = 1.5 },
 	},
 	Skybreaker = {
 		id = "Skybreaker",

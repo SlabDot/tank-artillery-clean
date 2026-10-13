@@ -132,6 +132,28 @@ function LevelRewardsController:HasClaimable(): boolean
 	return pendingCount() > 0
 end
 
+function LevelRewardsController:PendingCount(): number
+	return pendingCount()
+end
+
+-- Every reward waiting, as "free:<level>" / "vip:<level>", so a caller can tell the new ones from those already shown.
+function LevelRewardsController:PendingKeys(): { string }
+	local current = currentLevel()
+	local keys: { string } = {}
+	for _, level in LevelTrack.Pending(current) do
+		table.insert(keys, `free:{level}`)
+	end
+	for _, level in LevelTrack.VipPending(current) do
+		table.insert(keys, `vip:{level}`)
+	end
+	return keys
+end
+
+-- The player's level, or nil until their XP has arrived.
+function LevelRewardsController:Level(): number?
+	return if xpValue then currentLevel() else nil
+end
+
 -- The HUD plate's badge counts what is waiting and the panel's CLAIM ALL follows it, taking the hint line's spot.
 local function paintClaims()
 	local count = pendingCount()
@@ -323,6 +345,7 @@ local function bindHud()
 		local newBadge = plate:FindFirstChild("badge")
 		if newBadge and newBadge:IsA("GuiObject") then
 			newBadge.Visible = false
+			UiMotion.Breathe(newBadge)
 		end
 		hud = {
 			plate = plate,
@@ -472,9 +495,14 @@ function LevelRewardsController:Start()
 			if gained > 0 and hud.bar then
 				XpPop.Play(hud.bar, gained)
 			end
+			local before = hud.shownLevel
 			paintHud(true)
 			shownPending = pendingCount()
 			paintClaims()
+			local prompt = Loader.LevelRoadPromptController
+			if before and currentLevel() > before and prompt then
+				prompt:Prompt()
+			end
 			if self:IsOpen() then
 				LevelTrack.Paint(found.Value, false)
 			end

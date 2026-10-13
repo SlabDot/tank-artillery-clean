@@ -91,8 +91,13 @@ local function showOff(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 	local flipStart = apex - FLIP_SECONDS / 2
 	local direction = if info.samples[#info.samples][1] >= info.samples[1][1] then -1 else 1
 	local scale: number? = nil
+	local twirled = false
 	return {
-		Step = function(elapsed: number, _position: Vector3, body: Model?)
+		Step = function(elapsed: number, position: Vector3, body: Model?)
+			if flips and not twirled and elapsed >= flipStart then
+				twirled = true
+				FxSound.Cue(info.weaponId, "Twirl", position)
+			end
 			if not body then
 				return
 			end

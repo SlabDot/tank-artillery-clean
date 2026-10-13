@@ -181,6 +181,7 @@ local function bone(position: Vector3)
 	end
 	model.PrimaryPart = shaft
 	model.Parent = folder
+	FxSound.Cue("PuppyPatrol", "Bone", position)
 	task.delay(FxArena.Real(BONE_SECONDS) + 0.1, model.Destroy, model)
 	local spin = if FxArena.rng:NextNumber() < 0.5 then -1 else 1
 	FxKitArt.Fly(model, BONE_SECONDS, function(t: number): CFrame

@@ -1,5 +1,8 @@
 --!strict
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
@@ -53,6 +56,11 @@ local CHARGE_RING_SECONDS = 0.45
 -- The authored laser (Assets/WeaponFx/SkybreakerBeam): Origin sits on the satellite, End on the ground and the
 -- AreaBeam column, built lying along its X axis, is stretched between them.
 local BEAM_FX = "SkybreakerBeam"
+-- The laser hums for as long as it is on: an existing SFXController sound looped low, faded out when the beam ends.
+local LASER_HUM = "Energy_Surge"
+local LASER_HUM_PITCH = 0.6
+local LASER_HUM_VOLUME = 0.8
+local LASER_HUM_FADE = 0.3
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -155,6 +163,7 @@ local function deployDrone(userId: number, landing: Vector3, seconds: number)
 	local arena = landing - FxArena.origin
 	for index = 0, math.floor(seconds / PING_EVERY) do
 		FxDraw.Later(index * PING_EVERY, function()
+			FxSound.Cue(WEAPON_ID, "Ping", landing)
 			FxDraw.Ring(arena.X, arena.Y, 0.5, 6, PING_EVERY, CYAN)
 		end)
 	end
@@ -248,8 +257,26 @@ local function placeAt(part: Instance?, at: Vector3)
 	end
 end
 
+local function startHum(): Sound?
+	local sfx = Loader.SFXController
+	local hum = if sfx then sfx:PlayLoop(LASER_HUM) else nil
+	if hum then
+		hum.PlaybackSpeed = LASER_HUM_PITCH
+		hum.Volume *= LASER_HUM_VOLUME
+	end
+	return hum
+end
+
+local function stopHum(hum: Sound?)
+	if not hum then
+		return
+	end
+	TweenService:Create(hum, TweenInfo.new(LASER_HUM_FADE), { Volume = 0 }):Play()
+	task.delay(LASER_HUM_FADE, hum.Destroy, hum)
+end
+
 -- The authored laser, reaching down from the satellite with the first strike and held until the last one lands.
-local function holdLaser(userId: number, satellite: Satellite, firing: Firing): boolean
+local function holdLaser(userId: number, satellite: Satellite, firing: Firing, finished: () -> ()): boolean
 	local folder = FxDraw.Folder()
 	local laser = FxVfx.Hold(BEAM_FX, CFrame.new(satellite.emitter()))
 	if not folder or not laser then
@@ -270,6 +297,7 @@ local function holdLaser(userId: number, satellite: Satellite, firing: Firing): 
 		local now = FxArena.Clock()
 		if not FxArena.active or FxDraw.Folder() ~= folder or now > firing.last + BEAM_HOLD then
 			(connection :: RBXScriptConnection):Disconnect()
+			finished()
 			FxVfx.Release(laser)
 			if firings[userId] == firing then
 				firings[userId] = nil
@@ -291,7 +319,11 @@ end
 -- The laser: straight out of the satellite's emitter onto the marked spot, flickering, until the last strike lands.
 -- Drawn in code only when effects are turned down and the authored one is not shown.
 local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
-	if holdLaser(userId, satellite, firing) then
+	local hum = startHum()
+	local function finished()
+		stopHum(hum)
+	end
+	if holdLaser(userId, satellite, firing, finished) then
 		return
 	end
 	local folder = FxDraw.Folder()
@@ -306,6 +338,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 		transparency = 1,
 	})
 	if not folder or not beam or not core or not hotspot then
+		finished()
 		return
 	end
 	local nextSpark = 0
@@ -315,6 +348,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 		local endAt = firing.last + BEAM_HOLD
 		if not FxArena.active or FxDraw.Folder() ~= folder or now > endAt + BEAM_FADE then
 			(connection :: RBXScriptConnection):Disconnect()
+			finished()
 			beam:Destroy()
 			core:Destroy()
 			hotspot:Destroy()

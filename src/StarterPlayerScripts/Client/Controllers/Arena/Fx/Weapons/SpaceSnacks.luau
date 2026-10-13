@@ -191,6 +191,7 @@ local function jellySplat(position: Vector3)
 	task.delay(seconds + 0.1, blob.Destroy, blob)
 	task.delay(popAt, function()
 		if FxArena.active then
+			FxSound.Cue(WEAPON_ID, "Jelly", position, FxArena.rng:NextNumber(0.95, 1.1))
 			FxKitArt.Stars(position + Vector3.new(0, 1, 0), 4, SPRINKLES, 0.6, 4, 0.25)
 		end
 	end)

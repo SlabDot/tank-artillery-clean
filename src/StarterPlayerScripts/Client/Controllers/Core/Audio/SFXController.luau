@@ -8,9 +8,11 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
+local SoundMixConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SoundMixConfig")
 local SfxDebugOverlay = require("./SfxDebugOverlay")
 local SfxThrottle = require("./SfxThrottle")
 
@@ -23,51 +25,10 @@ local OVERLAY_REFRESH_SECONDS = 0.2
 local CLEANUP_SECONDS = 10
 local WORLD_ROLLOFF_MIN = 10
 local WORLD_ROLLOFF_MAX = 70
+local ARENA_SOURCE = "arena"
+local LIMITER_NAME = "PeakLimiter"
 -- The place file may author SoundService.SoundEffects; when it doesn't, the DEFINED clips are built locally.
 local SOUND_FOLDER_WAIT = 5
-
--- "npc" cues: any lower and the 3D falloff makes them inaudible at normal camera range.
-local SOURCE_VOLUME_SCALE: { [string]: number } = {
-	npc = 0.8,
-}
-
--- Authored-volume outliers, normalized before props so an explicit props.Volume still wins.
-local VOLUME_NORMALIZE: { [string]: number } = {
-	Claim = 0.5,
-	Prize = 0.6,
-	ButtonClick = 0.5,
-	UI_Hover = 0.2,
-	UI_Open = 0.35,
-	UI_Close = 0.3,
-	UI_Pop = 0.5,
-	Success = 0.5,
-	ErrorSound = 0.45,
-	Turn_Start = 0.5,
-	Timer_Tick = 0.4,
-	Countdown_Beep = 0.35,
-	Transition_Close = 0.4,
-	Transition_Slam = 0.5,
-	Transition_Open = 0.4,
-	Tank_Hit = 0.45,
-	Mine_Beep = 0.3,
-	Pierce_Ding = 0.35,
-	Ghost_Wail = 0.35,
-	Drill = 0.35,
-	Pop_Small = 0.6,
-	Shell_Whoosh = 0.2,
-	Reveal_Chime = 0.45,
-	Reveal_Burst = 0.6,
-	Reveal_Jackpot = 0.5,
-	Wheel_Win = 0.5,
-	Jet_Pass = 0.7,
-	Doom_Boom = 0.8,
-	Rock_Burst = 0.6,
-	Metal_Clang = 0.5,
-	Orbital_Whoosh = 0.5,
-	Energy_Surge = 0.5,
-	Reveal_Spin = 0.5,
-	Card_Flip = 0.6,
-}
 
 -- Multiple takes; a random one is picked per play so repeats aren't identical.
 local VARIANTS: { [string]: { string } } = {
@@ -227,9 +188,21 @@ function SFXController:GetGroup(): SoundGroup?
 		g.Parent = SoundService
 		sfxGroup = g
 	end
+	local group = sfxGroup :: SoundGroup
 	-- The group can be created after the toggle already resolved to OFF.
-	sfxGroup.Volume = self:SfxEnabled() and self:SfxVolume() or 0
-	return sfxGroup
+	local volume: number = self:SfxVolume()
+	group.Volume = if self:SfxEnabled() then volume * SoundMixConfig.SfxHeadroom else 0
+	local limiter = SoundMixConfig.SfxLimiter
+	if limiter.Enabled and not group:FindFirstChild(LIMITER_NAME) then
+		local compressor = Instance.new("CompressorSoundEffect")
+		compressor.Name = LIMITER_NAME
+		compressor.Threshold = limiter.Threshold
+		compressor.Ratio = limiter.Ratio
+		compressor.Attack = limiter.Attack
+		compressor.Release = limiter.Release
+		compressor.Parent = group
+	end
+	return group
 end
 
 local function routeToGroup(sound: Sound)
@@ -241,6 +214,33 @@ local function routeToGroup(sound: Sound)
 	end
 end
 
+-- The mix level for one play: the name's level (or the caller's explicit Volume), its bus, the caller's scale and the
+-- throttle's duck, capped so no stack of multipliers can clip.
+local function mixVolume(soundName: string, props: PlayProps?, source: string?, duck: number): number
+	local level = SoundMixConfig.Levels[soundName]
+	local volume = if props and props.Volume then props.Volume elseif level then level.volume else SoundMixConfig.DefaultLevel
+	if props and props.VolumeScale then
+		volume *= props.VolumeScale
+	end
+	local bus: string = if source == ARENA_SOURCE
+		then "Arena"
+		else (level and level.bus) or SoundMixConfig.DefaultBus
+	volume *= (SoundMixConfig.Buses[bus] or 1) * duck
+	return math.min(volume, SoundMixConfig.MaxClipVolume)
+end
+
+local function duckMusic(soundName: string)
+	if not SoundMixConfig.MusicDuckOn[soundName] then
+		return
+	end
+	local music = Loader.BGMusicController
+	if music and typeof(music.Duck) == "function" then
+		pcall(function()
+			music:Duck()
+		end)
+	end
+end
+
 local function prepareClone(sound: Sound, soundName: string, props: PlayProps?, source: string?, duck: number): Sound
 	local variants = VARIANTS[soundName]
 	if variants and #variants > 0 then
@@ -248,27 +248,12 @@ local function prepareClone(sound: Sound, soundName: string, props: PlayProps?, 
 	end
 
 	local clone = sound:Clone()
-	local normalized = VOLUME_NORMALIZE[soundName]
-	if normalized then
-		clone.Volume = normalized
+	clone.Volume = mixVolume(soundName, props, source, duck)
+	if props and props.PlaybackSpeed then
+		clone.PlaybackSpeed = props.PlaybackSpeed
 	end
-	if props then
-		if props.Volume then
-			clone.Volume = props.Volume
-		end
-		if props.PlaybackSpeed then
-			clone.PlaybackSpeed = props.PlaybackSpeed
-		end
-		if props.VolumeScale then
-			clone.Volume *= props.VolumeScale
-		end
-	end
-	local scale = source and SOURCE_VOLUME_SCALE[source]
-	if scale then
-		clone.Volume = clone.Volume * scale
-	end
-	clone.Volume = clone.Volume * duck
 	routeToGroup(clone)
+	duckMusic(soundName)
 	return clone
 end
 
@@ -293,10 +278,10 @@ local function register(clone: Sound, soundName: string, sourceLabel: string, on
 		end
 	end)
 	clone.Destroying:Once(unregister)
-	-- Ended never fires for a clip whose asset hasn't streamed in, and the live count gates future plays,
-	-- so release on the clip's own length too. unregister is idempotent; the first path to run wins.
+	-- Ended never fires for a clip whose asset hasn't streamed in, and the live count gates future plays, so release
+	-- after the clip's attack too (its tail no longer stacks). unregister is idempotent; the first path to run wins.
 	local playLength = clone.TimeLength > 0 and clone.TimeLength / math.max(clone.PlaybackSpeed, 0.1) or 1
-	task.delay(math.clamp(playLength, 0.2, CLEANUP_SECONDS), unregister)
+	task.delay(math.clamp(playLength, 0.2, SoundMixConfig.Throttle.HoldSeconds), unregister)
 	Debris:AddItem(clone, CLEANUP_SECONDS)
 end
 
@@ -435,6 +420,7 @@ function SFXController:PlayLoop(soundName: string): Sound?
 	end
 	local clone = sound:Clone()
 	clone.Looped = true
+	clone.Volume = mixVolume(soundName, nil, ARENA_SOURCE, 1)
 	routeToGroup(clone)
 	clone.Parent = soundEffects
 	clone:Play()

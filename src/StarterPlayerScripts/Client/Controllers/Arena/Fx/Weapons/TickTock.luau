@@ -125,6 +125,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				nextTick = elapsed + TICK_SLOW + (TICK_FAST - TICK_SLOW) * progress
 				FxSound.Cue(info.weaponId, "Tick", position, 1 + TICK_PITCH_RISE * progress)
 				if alarm > 0 then
+					FxSound.Cue(info.weaponId, "Ring", position, 1 + 0.1 * alarm)
 					ringDashes(position, radius * 1.8)
 				end
 			end
@@ -186,6 +187,7 @@ local function faceFliesOff(center: Vector3, radius: number)
 	end
 	local side = if FxArena.rng:NextNumber() < 0.5 then -1 else 1
 	local toX = center.X + side * radius * 0.9
+	FxSound.Cue("TickTock", "Sproing", center)
 	local landY = FxArena.origin.Y + Terrain.HeightAt(FxArena.heights, toX - FxArena.origin.X) + diameter / 2
 	local front = Vector3.new(0, 0, 0.2)
 	animate(FACE_FLY_SECONDS, function(t: number): boolean

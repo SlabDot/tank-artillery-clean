@@ -185,6 +185,16 @@ function UiFocus.Holds(key: string): boolean
 	return holders[key] ~= nil
 end
 
+-- True when something holds focus that `allowed` does not pass (focus held only by allowed keys counts as clear).
+function UiFocus.HeldBeyond(allowed: (key: string) -> boolean): boolean
+	for key in holders do
+		if not allowed(key) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Runs `callback` now, or once the last panel closes and the HUD starts sliding back.
 function UiFocus.WhenClear(callback: () -> ())
 	if not focused and next(holders) == nil then

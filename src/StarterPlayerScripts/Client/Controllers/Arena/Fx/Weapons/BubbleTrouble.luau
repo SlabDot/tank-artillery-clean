@@ -214,6 +214,7 @@ local function floaters(position: Vector3, radius: number)
 				local sway = math.sin(risen * 9 + floater.phase) * FLOAT_SWAY
 				part.CFrame = CFrame.new(floater.start + Vector3.new(sway, FLOAT_RISE * risen, 0))
 				if risen >= 1 then
+					FxSound.Cue("BubbleTrouble", "Floater", part.Position, 0.9 + floater.life * 0.3)
 					FxDraw.Spray(part.Position, 3, WATER, 8, false, 0.4)
 					part:Destroy()
 				end

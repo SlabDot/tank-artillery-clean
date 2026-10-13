@@ -198,8 +198,10 @@ local function cherryHop(center: Vector3, radius: number)
 	end
 	local side = if FxArena.rng:NextNumber() < 0.5 then -1 else 1
 	local first = center.X + side * radius * 0.7
+	FxSound.Cue("TripleScoop", "Cherry", center)
 	hop(cherry, center, first, radius * 0.6, CHERRY_HOP, function()
 		local landed = cherry.Position
+		FxSound.Cue("TripleScoop", "Cherry", landed, 0.8)
 		hop(cherry, landed, first + side * radius * 0.25, radius * 0.18, CHERRY_BOUNCE, function()
 			FxArena.Tween(cherry, 0.35, { Transparency = 1 }, nil, nil, CHERRY_REST)
 		end)

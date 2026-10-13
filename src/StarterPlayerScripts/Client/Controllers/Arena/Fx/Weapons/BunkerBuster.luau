@@ -227,6 +227,7 @@ end
 -- The after-beat: rocks thrown up by the eruption rain back down around the hole and settle.
 local function rockRain(x: number, radius: number)
 	FxDraw.Later(RAIN_DELAY, function()
+		FxSound.Cue(WEAPON_ID, "Rocks", FxDraw.At(x, Terrain.HeightAt(FxArena.heights, x)))
 		local rng = FxArena.rng
 		for _ = 1, FxArena.Count(RAIN_ROCKS) do
 			local dropX = x + rng:NextNumber(-1, 1) * radius * RAIN_SPREAD

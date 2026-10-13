@@ -26,6 +26,7 @@ local PULLBACK_WIDTH_PER_RADIUS = 9
 local PULLBACK_MIN_WIDTH = 150
 local PULLBACK_SECONDS = 2.4
 local AFTERSHOCK_DELAY = 0.4
+local RUMBLE_DELAY = 0.35
 
 local Kit: FxKitTypes.Kit = {}
 
@@ -100,6 +101,17 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	if not x or not y or not radius or radius <= 0 then
 		return
 	end
+	local center = FxDraw.At(x, y)
+	FxSound.Cue(WEAPON_ID, "Boom", center)
+	FxDraw.Later(0.05, function()
+		FxSound.Cue(WEAPON_ID, "Body", center)
+	end)
+	FxDraw.Later(RUMBLE_DELAY, function()
+		FxSound.Cue(WEAPON_ID, "Rumble", center)
+	end)
+	FxDraw.Later(AFTERSHOCK_DELAY + 0.1, function()
+		FxSound.Cue(WEAPON_ID, "Aftershock", center)
+	end)
 	FxCamera.Flash()
 	FxCamera.Frame(
 		FxDraw.At(x, y + radius * CLOUD_HEIGHT * 0.55),

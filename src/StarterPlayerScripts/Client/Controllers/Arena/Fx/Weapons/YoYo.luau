@@ -89,6 +89,7 @@ local function sleeper(body: Model, position: Vector3)
 		local spin = CFrame.Angles(0, 0, -seconds * SLEEP_SPIN)
 		copy:PivotTo(CFrame.new(position + Vector3.new(0, lift, 0)) * spin * FACE_TURN)
 		if t >= 1 then
+			FxSound.Cue("YoYo", "Twinkle", position + Vector3.new(0, lift, 0))
 			FxDraw.Spray(position + Vector3.new(0, lift, 0), 5, TWINKLES, 10, true, 0.22)
 		end
 		return true

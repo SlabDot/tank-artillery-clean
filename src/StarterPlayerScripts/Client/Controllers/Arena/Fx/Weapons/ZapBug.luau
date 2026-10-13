@@ -22,6 +22,7 @@ local CRACKLE_DELAY = 0.12
 local BUZZ_SPEED = 38
 local BUZZ_WIGGLE = 0.45
 local STATIC_EVERY = 0.14
+local BUZZ_SOUND_EVERY = 0.35
 local STATIC_REACH = 2.2
 local STATIC_SECONDS = 0.08
 local CAGE_BOLTS = 5
@@ -62,8 +63,13 @@ end
 local function buzz(): FxKitTypes.Rider
 	local last: Vector3? = nil
 	local nextStatic = 0
+	local nextBuzz = 0
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
+			if elapsed >= nextBuzz then
+				nextBuzz = elapsed + BUZZ_SOUND_EVERY
+				FxSound.Cue("ZapBug", "Buzz", position, FxArena.rng:NextNumber(0.9, 1.1))
+			end
 			local previous = last or position
 			last = position
 			local heading = position - previous

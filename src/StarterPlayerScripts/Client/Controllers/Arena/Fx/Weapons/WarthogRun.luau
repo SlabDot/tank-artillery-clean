@@ -146,6 +146,7 @@ local function gunBurst(plane: Model?, x: number)
 				FxArena.Tween(tracer, TRACER_SECONDS, { Transparency = 1 })
 			end
 			FxDraw.Spray(to, 3, BLAST_DIRT, 16, false, 0.3)
+			FxSound.Cue(WEAPON_ID, "Guns", to, rng:NextNumber(0.9, 1.1))
 		end)
 	end
 end

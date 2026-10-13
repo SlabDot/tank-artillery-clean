@@ -13,11 +13,12 @@ local FxSound = require("../FxSound")
 local SceneryParts = require("../SceneryParts")
 
 local DUCK_MODEL = "DuckDrop"
-local DUCK_SIZE = 1.3
+local DUCK_SIZE = 4
+local DUCK_SCALE = 2.2
 local DUCK_YELLOW = Color3.fromRGB(255, 222, 40)
-local CANOPY_WIDTH = 2.8
-local CANOPY_HEIGHT = 2.1
-local CORD_WIDTH = 0.08
+local CANOPY_WIDTH = 8.5
+local CANOPY_HEIGHT = 6.4
+local CORD_WIDTH = 0.22
 local CANOPY_COLORS = {
 	Color3.fromRGB(255, 96, 96),
 	Color3.fromRGB(90, 190, 255),
@@ -28,9 +29,9 @@ local CANOPY_COLORS = {
 local SWAY = 0.18
 local SWAY_SPEED = 3
 local TARGET_RINGS = {
-	{ size = 4.4, color = Color3.fromRGB(255, 140, 30) },
-	{ size = 3.1, color = Color3.fromRGB(255, 255, 255) },
-	{ size = 1.6, color = Color3.fromRGB(255, 200, 30) },
+	{ size = 8, color = Color3.fromRGB(255, 140, 30) },
+	{ size = 5.6, color = Color3.fromRGB(255, 255, 255) },
+	{ size = 2.9, color = Color3.fromRGB(255, 200, 30) },
 }
 local TARGET_POP_SECONDS = 0.25
 local TARGET_FADE_SECONDS = 0.2
@@ -47,10 +48,10 @@ local BREATHE = 0.1
 -- Every so often a duck gives a startled flap: a little hop, a wiggle and a couple of loose feathers.
 local FLAP_EVERY = 0.9
 local FLAP_SECONDS = 0.2
-local FLAP_HOP = 0.5
+local FLAP_HOP = 1.5
 local FLAP_ANGLE = math.rad(22)
 local FLAP_FEATHERS = 2
-local FEATHER_SIZE = Vector3.new(0.3, 0.6, 0.15)
+local FEATHER_SIZE = Vector3.new(0.9, 1.8, 0.45)
 local FEATHER_COLORS = { DUCK_YELLOW, Color3.fromRGB(255, 244, 200) }
 local CANOPY_FALL_SECONDS = 0.5
 local CANOPY_REST_SECONDS = 0.6
@@ -168,6 +169,9 @@ function Kit.Look(info: FxKitTypes.ShellInfo): FxKitTypes.Look?
 		build = function(): Model
 			return parachuteDuck(variant)
 		end,
+		-- The whole parachute is fitted to this many shell widths: about 15 studs tall, so the duck reads on the
+		-- wide strike camera.
+		scale = DUCK_SCALE,
 		spin = 0,
 		trail = false,
 		emitters = false,
@@ -241,6 +245,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				nextFlap = elapsed + FLAP_EVERY
 				flappedAt = elapsed
 				shed(position)
+				FxSound.Cue(WEAPON_ID, "Flap", position, 1 + phase * CHUTE_PITCH_STEP)
 			end
 			if not body then
 				return
@@ -290,6 +295,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	local x, y = FxDraw.Number(data.x), FxDraw.Number(data.y)
 	if x and y then
 		local at = FxDraw.At(x, y)
+		FxSound.Cue(WEAPON_ID, "Squeak", at, FxArena.rng:NextNumber(0.95, 1.15))
 		FxDraw.Spray(at, SPLASH_DROPS, SPLASH_COLORS, SPLASH_SPEED, false, 1)
 		FxKitArt.Stars(at + Vector3.new(0, 1.5, 0), SQUEAK_STARS, { WHITE, DUCK_YELLOW }, 0.6, 4, 0.25)
 	end

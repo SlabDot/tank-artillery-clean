@@ -49,6 +49,7 @@ local function erase(path: { Vector3 })
 	end
 	local model = eraserModel()
 	model.Parent = folder
+	FxSound.Cue("PencilPop", "Erase", path[#path])
 	local nextCrumb = 0
 	FxKitArt.Fly(model, ERASER_SECONDS, function(t: number): CFrame
 		local along = 1 + (#path - 1) * (1 - t)

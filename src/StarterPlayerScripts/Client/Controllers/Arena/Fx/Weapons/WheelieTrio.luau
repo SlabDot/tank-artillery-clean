@@ -210,6 +210,7 @@ local function hubcap(center: Vector3, color: Color3)
 	model.Parent = folder
 	local dir = if FxArena.rng:NextNumber() < 0.5 then -1 else 1
 	local start = center + Vector3.new(0, 0, FxDraw.FrontZ)
+	FxSound.Cue("WheelieTrio", "Hubcap", center, FxArena.rng:NextNumber(0.95, 1.1))
 	FxKitArt.Fly(model, HUBCAP_SECONDS, function(t: number): CFrame
 		local bounce = math.abs(math.sin(t * math.pi * 2)) * (1 - t * 0.5)
 		local offset = Vector3.new(dir * HUBCAP_REACH * t, HUBCAP_RISE * bounce, 0)

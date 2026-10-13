@@ -54,6 +54,14 @@ local TIER_RANK: { [string]: number } = { Common = 1, Uncommon = 2, Rare = 3, Ep
 local MILESTONE_EVERY = 10
 local BIG_MEDALS = 50
 local LOCKED_DIM = 0.4
+-- A level with two prizes on a card (the Tank Club's beside the row's own) gets a column this many times wider, its
+-- cards stretched to match, and the row's prize moves left to make room.
+local WIDE_COLUMN = 1.6
+local SPLIT_ICON_SIZE = UDim2.fromScale(0.44, 0.6)
+local SPLIT_ICON_POSITION = UDim2.fromScale(0.27, 0.39)
+local VIP_SPLIT_ICON_POSITION = UDim2.fromScale(0.27, 0.45)
+local SPLIT_CHECK_POSITION = UDim2.fromScale(0.27, 0.45)
+local CLUB_CLAIMED_FADE = 0.5
 local LOCKED_ICON_FADE = 0.45
 local CLAIMED_ICON_FADE = 0.5
 -- A claimed card keeps the reached colour, darkened like an owned shop card.
@@ -85,6 +93,12 @@ type Slot = {
 	club: GuiObject?,
 	clubText: TextLabel?,
 	clubHit: GuiButton?,
+	-- The Tank Club's second copy of the free prize, sharing the card like the VIP row's club crate.
+	double: GuiObject?,
+	doubleIcon: ImageLabel?,
+	doubleText: TextLabel?,
+	iconHome: { size: UDim2, position: UDim2 }?,
+	checkHome: UDim2?,
 	shown: number,
 	waiting: boolean,
 }
@@ -102,6 +116,12 @@ type VipSlot = {
 	hit: GuiButton?,
 	glow: GuiObject?,
 	baseColor: Color3,
+	-- On a level with a Tank Club crate the card shows two prizes, Pass Royale style: the VIP one on the left and the
+	-- club's (`club_card`) on the right.
+	club: GuiObject?,
+	clubIcon: ImageLabel?,
+	clubText: TextLabel?,
+	iconHome: { size: UDim2, position: UDim2 }?,
 	shown: number,
 	waiting: boolean,
 }
@@ -132,6 +152,8 @@ local trackFill: GuiObject? = nil
 local columns: { Column } = {}
 -- The column frames in level order, and the level a scroll is heading to (kept shown so the guide can point at it).
 local columnFrames: { GuiObject } = {}
+-- Where each level's column starts along the road (0-1), with one more entry for the road's end.
+local columnStarts: { number } = { 0 }
 local pinnedLevel: number? = nil
 local slots: { Slot } = {}
 local vipSlots: { VipSlot } = {}
@@ -156,6 +178,41 @@ local asked: { [number]: number } = {}
 
 local function isClubMember(): boolean
 	return Players.LocalPlayer:GetAttribute(CLUB_ATTRIBUTE) == true
+end
+
+local function clubCrateShown(level: number): string?
+	return if SubscriptionConfig.IsLive() then SubscriptionConfig.RoadCrate(level) else nil
+end
+
+local function doubleShown(level: number): boolean
+	local reward = RewardsConfig.LevelRewards[level]
+	return SubscriptionConfig.IsLive()
+		and SubscriptionConfig.Showcase(level)
+		and reward ~= nil
+		and reward.grants ~= nil
+		and #reward.grants > 0
+end
+
+local function isWide(level: number): boolean
+	return doubleShown(level) or clubCrateShown(level) ~= nil
+end
+
+-- The level whose column holds `fraction` of the way along the road.
+local function levelAt(fraction: number): number
+	for level = 1, #columnStarts - 1 do
+		if fraction < columnStarts[level + 1] then
+			return level
+		end
+	end
+	return math.max(1, #columnStarts - 1)
+end
+
+local function centreOf(level: number): number
+	local last = #columnStarts - 1
+	if level > last then
+		return 1
+	end
+	return (columnStarts[level] + columnStarts[level + 1]) / 2
 end
 
 -- The paid crate a member's claim at `level` also opens (mirrors RewardService.claimLevel).
@@ -324,8 +381,8 @@ local function clubBadgeText(crateId: string): string
 	return `+{string.upper(name)}`
 end
 
--- The extra a non-member just went without on this level's claim.
-local function missedClubBonus(level: number): string
+-- What a Tank Club member gets on top of this level's free reward.
+local function clubExtra(level: number): string
 	local reward = RewardsConfig.LevelRewards[level]
 	local grants: { RewardsConfig.Grant } = if reward and reward.grants then reward.grants else {}
 	local extra = 0
@@ -334,7 +391,11 @@ local function missedClubBonus(level: number): string
 			extra += grant.amount * (SubscriptionConfig.LevelRewardTimes - 1)
 		end
 	end
-	return if extra > 0 then `+{extra} WITH TANK CLUB` else `x{SubscriptionConfig.LevelRewardTimes} WITH TANK CLUB`
+	return if extra > 0 then `+{extra}` else `x{SubscriptionConfig.LevelRewardTimes}`
+end
+
+local function missedClubBonus(level: number): string
+	return `{clubExtra(level)} WITH TANK CLUB`
 end
 
 local function bindVipSlot(slot: GuiObject): VipSlot
@@ -352,9 +413,28 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 		hit = buttonChild(slot, "hit_button"),
 		glow = guiChild(slot, "glow"),
 		baseColor = if slot:IsA("ImageLabel") then slot.ImageColor3 else Color3.new(1, 1, 1),
+		club = guiChild(slot, "club_card"),
+		clubIcon = nil,
+		clubText = nil,
+		iconHome = if icon and icon:IsA("ImageLabel") then { size = icon.Size, position = icon.Position } else nil,
 		shown = 0,
 		waiting = false,
 	}
+	local club = entry.club
+	if club then
+		local clubIcon = club:FindFirstChild("icon")
+		entry.clubIcon = if clubIcon and clubIcon:IsA("ImageLabel") then clubIcon else nil
+		entry.clubText = textChild(club, "club_text")
+		-- A non-member's tap on the club's prize sells the club.
+		local clubHit = buttonChild(club, "hit_button")
+		if clubHit then
+			clubHit.Activated:Connect(function()
+				if not isClubMember() and onVipLocked then
+					onVipLocked()
+				end
+			end)
+		end
+	end
 	table.insert(vipSlots, entry)
 	local function press()
 		local level = entry.shown
@@ -418,13 +498,35 @@ local function bindSlot(slot: GuiObject): Slot
 		club = guiChild(slot, "club_badge"),
 		clubText = nil,
 		clubHit = nil,
+		double = guiChild(slot, "club_card"),
+		doubleIcon = nil,
+		doubleText = nil,
+		iconHome = if icon and icon:IsA("ImageLabel") then { size = icon.Size, position = icon.Position } else nil,
+		checkHome = nil,
 		shown = 0,
 		waiting = false,
 	}
+	if entry.check then
+		entry.checkHome = entry.check.Position
+	end
 	local club = entry.club
 	if club then
 		entry.clubText = textChild(club, "badge_text")
 		entry.clubHit = buttonChild(club, "hit_button")
+	end
+	local double = entry.double
+	if double then
+		local doubleIcon = double:FindFirstChild("icon")
+		entry.doubleIcon = if doubleIcon and doubleIcon:IsA("ImageLabel") then doubleIcon else nil
+		entry.doubleText = textChild(double, "club_text")
+		local doubleHit = buttonChild(double, "hit_button")
+		if doubleHit then
+			doubleHit.Activated:Connect(function()
+				if not isClubMember() and onVipLocked then
+					onVipLocked()
+				end
+			end)
+		end
 	end
 	table.insert(slots, entry)
 	local function claim()
@@ -485,6 +587,20 @@ local function bindColumn(column: GuiObject, level: number): Column?
 	return entry
 end
 
+-- Stretches a wide column's cards so two prizes fit on each.
+local function widen(column: Instance, factor: number)
+	if factor == 1 then
+		return
+	end
+	for _, name in { "reward_slot", "vip_slot" } do
+		local slot = column:FindFirstChild(name)
+		local aspect = slot and slot:FindFirstChildOfClass("UIAspectRatioConstraint")
+		if aspect then
+			aspect.AspectRatio *= factor
+		end
+	end
+end
+
 -- Shows only the columns in view, plus a few either side so a quick scroll never reveals a gap.
 local function cull()
 	local view = road
@@ -493,9 +609,8 @@ local function cull()
 		return
 	end
 	local canvas = math.max(1, view.AbsoluteCanvasSize.X)
-	local column = canvas / count
-	local first = math.floor(view.CanvasPosition.X / column) + 1 - CULL_MARGIN
-	local last = math.ceil((view.CanvasPosition.X + view.AbsoluteWindowSize.X) / column) + CULL_MARGIN
+	local first = levelAt(view.CanvasPosition.X / canvas) - CULL_MARGIN
+	local last = levelAt((view.CanvasPosition.X + view.AbsoluteWindowSize.X) / canvas) + CULL_MARGIN
 	for level, frame in columnFrames do
 		frame.Visible = (level >= first and level <= last) or level == pinnedLevel
 	end
@@ -531,19 +646,32 @@ function LevelTrack.Bind(background: Instance)
 	local count = LevelConfig.MaxLevel
 	local fraction = found:GetAttribute(COLUMN_ATTRIBUTE)
 	local width = if type(fraction) == "number" and fraction > 0 then fraction else DEFAULT_COLUMN
-	found.CanvasSize = UDim2.fromScale(count * width, 0)
+	local widths: { number } = {}
+	local total = 0
+	for level = 1, count do
+		widths[level] = if isWide(level) then WIDE_COLUMN else 1
+		total += widths[level]
+	end
+	found.CanvasSize = UDim2.fromScale(total * width, 0)
+	columnStarts = { 0 }
+	for level = 1, count do
+		columnStarts[level + 1] = columnStarts[level] + widths[level] / total
+	end
 	-- Each column sits at its own fixed place instead of in a list layout, so the ones far off screen can be hidden
 	-- (a hidden column in a list would close the gap): scrolling then only moves the dozen columns near the view.
 	local layout = holder:FindFirstChildOfClass("UIListLayout")
 	if layout then
 		layout:Destroy()
 	end
+	-- Copies come from an untouched one, as the template itself may be widened as level 1.
+	local blank = template:Clone()
 	for level = 1, count do
-		local column = if level == 1 then template else template:Clone()
+		local column = if level == 1 then template else blank:Clone()
 		column.LayoutOrder = level
 		column.AnchorPoint = Vector2.zero
-		column.Position = UDim2.fromScale((level - 1) / count, 0)
-		column.Size = UDim2.fromScale(1 / count, 1)
+		column.Position = UDim2.fromScale(columnStarts[level], 0)
+		column.Size = UDim2.fromScale(widths[level] / total, 1)
+		widen(column, widths[level])
 		column.Parent = holder
 		table.insert(columnFrames, column)
 		local entry = bindColumn(column, level)
@@ -551,6 +679,7 @@ function LevelTrack.Bind(background: Instance)
 			table.insert(columns, entry)
 		end
 	end
+	blank:Destroy()
 	found:GetPropertyChangedSignal("CanvasPosition"):Connect(cull)
 	found:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(cull)
 	cull()
@@ -626,18 +755,36 @@ local function paintSlot(slot: Slot, level: number, current: number)
 		local shade = if done then CLAIMED_SHADE elseif reached or upNext then 0 else LOCKED_DIM
 		root.ImageColor3 = tierColor(level):Lerp(Color3.new(0, 0, 0), shade)
 	end
+	local iconFade = if done then CLAIMED_ICON_FADE elseif reached or upNext then 0 else LOCKED_ICON_FADE
+	local doubled = doubleShown(level)
 	if slot.icon then
 		slot.icon.Image = reward.image
-		slot.icon.ImageTransparency = if done
-			then CLAIMED_ICON_FADE
-			elseif reached or upNext then 0
-			else LOCKED_ICON_FADE
+		slot.icon.ImageTransparency = iconFade
+		local home = slot.iconHome
+		if home then
+			slot.icon.Size = if doubled then SPLIT_ICON_SIZE else home.size
+			slot.icon.Position = if doubled then SPLIT_ICON_POSITION else home.position
+		end
+	end
+	if slot.double then
+		slot.double.Visible = doubled
+	end
+	if doubled and slot.doubleIcon then
+		slot.doubleIcon.Image = reward.image
+		slot.doubleIcon.ImageTransparency = if isClubMember() then iconFade else 0
+	end
+	if doubled and slot.doubleText then
+		slot.doubleText.Text = clubExtra(level)
 	end
 	if slot.lock then
 		slot.lock.Visible = not reached and not upNext
 	end
 	if slot.check then
 		slot.check.Visible = done
+		local home = slot.checkHome
+		if home then
+			slot.check.Position = if doubled then SPLIT_CHECK_POSITION else home
+		end
 	end
 	if slot.glow then
 		slot.glow.Visible = waiting
@@ -653,8 +800,9 @@ local function paintSlot(slot: Slot, level: number, current: number)
 	end
 	local crate = SubscriptionConfig.RoadCrate(level)
 	local member = isClubMember()
+	-- The club's crate shows on the VIP card above now (two prizes on one card); the free card no longer badges it.
 	if slot.club then
-		slot.club.Visible = SubscriptionConfig.IsLive() and crate ~= nil and not (member and done)
+		slot.club.Visible = false
 	end
 	if slot.clubText and crate then
 		slot.clubText.Text = clubBadgeText(crate)
@@ -693,9 +841,25 @@ local function paintVipSlot(slot: VipSlot, level: number, current: number)
 	if slot.root:IsA("ImageLabel") then
 		slot.root.ImageColor3 = slot.baseColor:Lerp(Color3.new(0, 0, 0), if done then CLAIMED_SHADE else 0)
 	end
+	local crate = clubCrateShown(level)
 	if slot.icon then
 		slot.icon.Image = vipArt(reward)
 		slot.icon.ImageTransparency = if done then CLAIMED_ICON_FADE else 0
+		local home = slot.iconHome
+		if home then
+			slot.icon.Size = if crate then SPLIT_ICON_SIZE else home.size
+			slot.icon.Position = if crate then VIP_SPLIT_ICON_POSITION else home.position
+		end
+	end
+	if slot.club then
+		slot.club.Visible = crate ~= nil
+	end
+	if crate and slot.clubIcon then
+		slot.clubIcon.Image = ImagesConfig.Crate(crate)
+		slot.clubIcon.ImageTransparency = if isClubMember() and level <= current and done then CLUB_CLAIMED_FADE else 0
+	end
+	if crate and slot.clubText then
+		slot.clubText.Text = clubBadgeText(crate)
 	end
 	if slot.lock then
 		slot.lock.Visible = not vip or not reached
@@ -831,11 +995,14 @@ end
 
 -- How far along the road the track is lit: to the player's node, then on by the share of the next level earned.
 local function trackFraction(xp: number, current: number): number
-	local count = math.max(1, #columns)
+	if current < 1 then
+		return 0
+	end
 	local here = PlayerLevel.XpToReach(current)
 	local span = PlayerLevel.XpToReach(current + 1) - here
 	local earned = if span > 0 and current < LevelConfig.MaxLevel then math.clamp((xp - here) / span, 0, 1) else 0
-	return math.clamp((current - 0.5 + earned) / count, 0, 1)
+	local from = centreOf(current)
+	return math.clamp(from + (centreOf(current + 1) - from) * earned, 0, 1)
 end
 
 local function paintProgress(xp: number, current: number, animate: boolean)
@@ -932,7 +1099,7 @@ local function scrollTo(level: number, animate: boolean)
 	cull()
 	local canvas = view.AbsoluteCanvasSize.X
 	local width = view.AbsoluteWindowSize.X
-	local x = math.clamp((level - 0.5) / #columns * canvas - width / 2, 0, math.max(0, canvas - width))
+	local x = math.clamp(centreOf(level) * canvas - width / 2, 0, math.max(0, canvas - width))
 	if scrollTween then
 		scrollTween:Cancel()
 	end
@@ -985,10 +1152,9 @@ function LevelTrack.Page(direction: number): boolean
 	if not view or #columns == 0 then
 		return false
 	end
-	local column = view.AbsoluteCanvasSize.X / #columns
 	local width = view.AbsoluteWindowSize.X
 	local at = view.CanvasPosition.X + width / 2
-	local level = math.floor(at / math.max(1, column)) + 1 + direction * PAGE_COLUMNS
+	local level = levelAt(at / math.max(1, view.AbsoluteCanvasSize.X)) + direction * PAGE_COLUMNS
 	local before = view.CanvasPosition.X
 	scrollTo(math.clamp(level, 1, #columns), true)
 	local maxX = math.max(0, view.AbsoluteCanvasSize.X - width)

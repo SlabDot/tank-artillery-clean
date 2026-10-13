@@ -159,6 +159,9 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			while lit < #times and elapsed >= times[lit + 1] do
 				lit += 1
 				FxSound.Cue(info.weaponId, "Bounce", position, 1 + (lit - 1) * BOUNCE_PITCH_STEP)
+				if lit == 1 then
+					FxSound.Cue(info.weaponId, "Cluck", position)
+				end
 				local feather = SceneryParts.Part("Feather", FEATHER_SIZE, GOLD, CFrame.new(position), folder)
 				table.insert(feathers, feather)
 				puffFeathers(position, BOUNCE_FEATHERS, FEATHER_SPEED * 0.5)
@@ -205,6 +208,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		FxArena.Tween(flash, FLASH_SECONDS, { Size = Vector3.one * radius * 1.4, Transparency = 1 })
 	end
 	puffFeathers(center, BLAST_FEATHERS, FEATHER_SPEED)
+	FxSound.Cue(data.weaponId, "Squawk", center)
 	FxDraw.Later(DRIFT_DELAY, function()
 		driftFeather(center)
 	end)

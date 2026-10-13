@@ -197,6 +197,7 @@ local function tada(x: number, radius: number)
 	end
 	local sprout = newSprout(folder)
 	local height = radius * SPROUT_HEIGHT
+	FxSound.Cue("SproutScout", "Tada", FxDraw.At(x, Terrain.HeightAt(FxArena.heights, x)))
 	local total = SPROUT_GROW + SPROUT_WAVE + SPROUT_SINK
 	animate(total, function(t: number): boolean
 		if not sprout.stem.Parent then

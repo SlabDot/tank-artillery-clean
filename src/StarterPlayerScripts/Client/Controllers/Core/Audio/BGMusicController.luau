@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
+local SoundMixConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SoundMixConfig")
 local ArenaContext = require("../../Arena/View/ArenaContext")
 
 -- Each Sound in SoundService.Bgmusic names its playlist in this attribute; one without it plays in the lobby.
@@ -16,6 +17,11 @@ local LOAD_TIMEOUT = 10
 local SWITCH_FADE = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local BGMusicController = {}
+
+local duckValue = Instance.new("NumberValue")
+duckValue.Value = 1
+local duckTween: Tween? = nil
+local duckToken = 0
 
 local function reportMusic(name: string?)
 	local mgr = Loader.SFXController
@@ -39,6 +45,25 @@ local function shuffle(list: { Sound })
 		local j = math.random(1, i)
 		list[i], list[j] = list[j], list[i]
 	end
+end
+
+-- Dips the music under a big boom, holds, then eases it back; another boom while ducked restarts the hold.
+function BGMusicController:Duck()
+	duckToken += 1
+	local token = duckToken
+	if duckTween then
+		duckTween:Cancel()
+	end
+	duckValue.Value = SoundMixConfig.MusicDuck
+	task.delay(SoundMixConfig.MusicDuckHold, function()
+		if token ~= duckToken then
+			return
+		end
+		local info = TweenInfo.new(SoundMixConfig.MusicDuckRelease, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+		local tween = TweenService:Create(duckValue, info, { Value = 1 })
+		duckTween = tween
+		tween:Play()
+	end)
 end
 
 function BGMusicController:Init() end
@@ -86,8 +111,12 @@ function BGMusicController:Start()
 				local value = volumes[key]
 				return SettingsConfig.VolumeFraction(key, value and value.Value)
 			end
-			musicGroup.Volume = fraction("MasterVolume") * fraction("MusicVolume")
+			musicGroup.Volume = fraction("MasterVolume")
+				* fraction("MusicVolume")
+				* SoundMixConfig.MusicHeadroom
+				* duckValue.Value
 		end
+		duckValue.Changed:Connect(applyVolume)
 		for _, key in { "MasterVolume", "MusicVolume" } do
 			local value = settingsFolder and settingsFolder:FindFirstChild(key)
 			if value and value:IsA("NumberValue") then
@@ -107,7 +136,7 @@ function BGMusicController:Start()
 		ocean.Name = "OceanAmbience"
 		ocean.SoundId = "rbxassetid://78025480791776"
 		ocean.Looped = true
-		ocean.Volume = 0.18
+		ocean.Volume = SoundMixConfig.OceanVolume
 		ocean.SoundGroup = musicGroup
 		ocean.Parent = SoundService
 		ocean:Play()

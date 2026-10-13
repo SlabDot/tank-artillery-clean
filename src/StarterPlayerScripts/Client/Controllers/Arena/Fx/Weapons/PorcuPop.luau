@@ -69,6 +69,7 @@ local function stick(position: Vector3, heading: Vector3)
 		return
 	end
 	FxArena.Tween(shaft, TWANG_SECONDS, { CFrame = rest }, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out)
+	FxSound.Cue("PorcuPop", "Twang", position, FxArena.rng:NextNumber(0.9, 1.15))
 	FxArena.Tween(shaft, STUCK_FADE, { Transparency = 1 }, nil, nil, STUCK_SECONDS - STUCK_FADE)
 end
 

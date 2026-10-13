@@ -74,6 +74,9 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			while travelled >= (laid + 1) * TRACK_STEP and laid < FxArena.Count(40) do
 				laid += 1
 				trackTooth(position, if laid % 2 == 0 then 1 else -1)
+				if laid % 3 == 1 then
+					FxSound.Cue(info.weaponId, "Zip", position, 1 + (laid % 6) * 0.04)
+				end
 			end
 		end,
 	}

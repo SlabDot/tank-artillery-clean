@@ -5,6 +5,8 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 local VIP_ATTR = "VipPerksActive"
 local VIP_KEY = "VIP"
+-- Set by SubscriptionService; joining or leaving the Tank Club turns VIP on or off at once.
+local CLUB_ATTR = "ClubMember"
 
 local VipPerksService = {}
 
@@ -12,6 +14,11 @@ local DataManager: any
 local MonetizationService: any
 
 local function ownsVip(player: Player): boolean
+	-- Tank Club includes VIP: every VIP perk and the VIP row of the level road.
+	local club = Loader.SubscriptionService
+	if club and club:IsMember(player) then
+		return true
+	end
 	MonetizationService = MonetizationService or Loader.MonetizationService
 	if MonetizationService and typeof(MonetizationService.OwnsGamepass) == "function" then
 		local ok, owns = pcall(function()
@@ -44,6 +51,9 @@ function VipPerksService:Refresh(player: Player)
 end
 
 function VipPerksService:_bootstrap(player: Player)
+	player:GetAttributeChangedSignal(CLUB_ATTR):Connect(function()
+		self:Refresh(player)
+	end)
 	task.spawn(function()
 		local t = 0
 		while player.Parent and not player:GetAttribute("DataLoaded") and t < 30 do

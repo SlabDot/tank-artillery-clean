@@ -16,7 +16,17 @@ local function dropOptions(ctx: Ctx, x: number): Ballistics.FlyOptions
 		options.vy = -tune.fallSpeed
 		options.gravityMul = 0
 	end
+	options.windMul = tune.windMul or 0
 	return options
+end
+
+-- With a `windMul` tune the drops drift, so each target is wherever its drop would come down on today's ground.
+local function drifted(ctx: Ctx, spot: number): (number?, number)
+	local shot = Ballistics.Fly(ctx.heights, dropOptions(ctx, spot))
+	if shot.kind == "Out" then
+		return nil, shot.flightSeconds
+	end
+	return shot.impactX, shot.flightSeconds
 end
 
 local function fallSeconds(tune: { [string]: number }): number
@@ -31,7 +41,13 @@ end
 local function mark(ctx: Ctx, x: number, y: number, spots: { number }, releases: { number }, fall: number)
 	local marks = {}
 	for index, spot in spots do
-		table.insert(marks, { spot, releases[index] + fall })
+		local landX: number?, seconds = spot, fall
+		if ctx.tune.windMul then
+			landX, seconds = drifted(ctx, spot)
+		end
+		if landX then
+			table.insert(marks, { landX, releases[index] + seconds })
+		end
 	end
 	PlanCore.Blast(ctx, {
 		x = x,

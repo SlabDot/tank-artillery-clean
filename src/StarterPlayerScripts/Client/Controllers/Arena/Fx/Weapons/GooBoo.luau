@@ -142,6 +142,7 @@ local function wisp(position: Vector3)
 	SceneryParts.Ball("Mouth", 0.5, GOO[3], Vector3.new(0, -0.3, WISP_SIZE.Z / 2), model)
 	model.WorldPivot = CFrame.new()
 	model.Parent = folder
+	FxSound.Cue("GooBoo", "Boo", position)
 	FxKitArt.FadeModel(model, WISP_SECONDS)
 	FxKitArt.Fly(model, WISP_SECONDS, function(t: number): CFrame
 		local sway = math.sin(t * math.pi * 3) * WISP_SWAY

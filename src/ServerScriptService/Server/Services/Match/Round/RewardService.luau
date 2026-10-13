@@ -182,6 +182,11 @@ local function addStat(player: Player, stat: string, amount: number)
 	end
 end
 
+-- Account XP from outside a match (an admin command), with the usual level-ups.
+function RewardService:GrantXp(player: Player, amount: number)
+	grantAccountXp(player, amount)
+end
+
 -- Tops account XP up to the start of `level`, for a guide that needs that level's road reward to exist.
 function RewardService:RaiseToLevel(player: Player, level: number)
 	local xp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0

@@ -16,6 +16,8 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
 
 local NotifyPacket = Packet("Notify", Packet.Any)
 -- Commands arrive over a packet because this game uses TextChatService, where
@@ -51,7 +53,7 @@ end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
-	.. "/boost [minutes], /xpboost [minutes], /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
+	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party fake [n]|fill|invite|busy|takelead|clear, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
 	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest"
 
@@ -457,6 +459,43 @@ handlers["xpboost"] = function(player, args)
 	reply(player, `XP boost +{minutes} min`, "success")
 end
 
+handlers["xp"] = function(player, args)
+	local n = tonumber(args[1])
+	if not n or n <= 0 then reply(player, "Usage: /xp <amount>", "error") return end
+	Loader.RewardService:GrantXp(player, math.floor(n))
+	reply(player, `+{math.floor(n)} XP`, "success")
+end
+
+-- Up plays the level-ups (rewards on the road, the lobby's level-up); down just sets the XP, keeping claims.
+handlers["level"] = function(player, args)
+	local n = tonumber(args[1])
+	if not n then reply(player, "Usage: /level <number>", "error") return end
+	local level = math.clamp(math.floor(n), 1, LevelConfig.MaxLevel)
+	local current = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+	if level > current then
+		Loader.RewardService:RaiseToLevel(player, level)
+	else
+		Loader.DataManager:SetValue(player, "Xp", PlayerLevel.XpToReach(level))
+	end
+	reply(player, `Level {level}`, "success")
+end
+
+-- Every level road claim, free and VIP, made claimable again.
+handlers["unclaim"] = function(player)
+	local data = Loader.DataManager
+	local count = 0
+	for _, key in { "ClaimedLevelRewards", "ClaimedVipRewards" } do
+		local claimed = data:GetValue(player, key)
+		if type(claimed) == "table" then
+			for level in claimed do
+				data:SetValue(player, `{key}.{level}`, nil)
+				count += 1
+			end
+		end
+	end
+	reply(player, `Unclaimed {count} level reward(s)`, "success")
+end
+
 local QUEST_BOARDS: { [string]: string } = { daily = "Daily", beginner = "Beginner" }
 
 handlers["quests"] = function(player, args)
@@ -581,6 +620,21 @@ local function onChat(player: Player, message: string)
 	end
 end
 
+-- An admin joining is logged on the server and told their commands are on, so a live server shows the list works.
+local ADMIN_NOTICE_WAIT = 30
+local function announceAdmin(player: Player)
+	print(`[CommandService] admin {player.Name} ({player.UserId}) joined; commands enabled`)
+	task.spawn(function()
+		local giveUp = os.clock() + ADMIN_NOTICE_WAIT
+		while player.Parent and player:GetAttribute("DataLoaded") ~= true and os.clock() < giveUp do
+			task.wait(0.5)
+		end
+		if player.Parent then
+			reply(player, "Admin commands ON - type /help", "success")
+		end
+	end)
+end
+
 function CommandService:IsAdmin(player: Player): boolean
 	return isAdmin(player)
 end
@@ -601,6 +655,9 @@ function CommandService:Start()
 		player.Chatted:Connect(function(message)
 			onChat(player, message)
 		end)
+		if isAdmin(player) then
+			announceAdmin(player)
+		end
 	end
 	Players.PlayerAdded:Connect(hook)
 	for _, player in ipairs(Players:GetPlayers()) do

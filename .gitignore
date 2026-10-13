@@ -46,3 +46,6 @@ $RECYCLE.BIN/
 
 # Logs
 *.log
+
+__pycache__/
+*.pyc

@@ -33,11 +33,9 @@ local PRELOAD_GUIS = {
 	"MatchWeaponGrid",
 	"MatchVersus",
 	"MatchRoundWon",
-	"MatchRoundLost",
-	"MatchWeaponDraft",
+	"MatchWeaponRoll",
 	"MatchScoreboard",
 	"MatchStickers",
-	"MatchTeamHeader",
 	"MatchLeaveConfirm",
 	"MatchResults",
 }

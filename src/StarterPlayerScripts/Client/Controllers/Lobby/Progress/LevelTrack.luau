@@ -421,19 +421,12 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 		waiting = false,
 	}
 	local club = entry.club
+	local clubHit: GuiButton? = nil
 	if club then
 		local clubIcon = club:FindFirstChild("icon")
 		entry.clubIcon = if clubIcon and clubIcon:IsA("ImageLabel") then clubIcon else nil
 		entry.clubText = textChild(club, "club_text")
-		-- A non-member's tap on the club's prize sells the club.
-		local clubHit = buttonChild(club, "hit_button")
-		if clubHit then
-			clubHit.Activated:Connect(function()
-				if not isClubMember() and onVipLocked then
-					onVipLocked()
-				end
-			end)
-		end
+		clubHit = buttonChild(club, "hit_button")
 	end
 	table.insert(vipSlots, entry)
 	local function press()
@@ -455,6 +448,16 @@ local function bindVipSlot(slot: GuiObject): VipSlot
 	if entry.claim then
 		UiMotion.Button(entry.claim)
 		entry.claim.Activated:Connect(press)
+	end
+	-- A non-member's tap on the club's prize sells the club; a member's claims the card like the rest of it.
+	if clubHit then
+		clubHit.Activated:Connect(function()
+			if not isClubMember() and onVipLocked then
+				onVipLocked()
+			else
+				press()
+			end
+		end)
 	end
 	if entry.hit then
 		entry.hit.Activated:Connect(press)
@@ -519,15 +522,8 @@ local function bindSlot(slot: GuiObject): Slot
 		local doubleIcon = double:FindFirstChild("icon")
 		entry.doubleIcon = if doubleIcon and doubleIcon:IsA("ImageLabel") then doubleIcon else nil
 		entry.doubleText = textChild(double, "club_text")
-		local doubleHit = buttonChild(double, "hit_button")
-		if doubleHit then
-			doubleHit.Activated:Connect(function()
-				if not isClubMember() and onVipLocked then
-					onVipLocked()
-				end
-			end)
-		end
 	end
+	local doubleHit = if double then buttonChild(double, "hit_button") else nil
 	table.insert(slots, entry)
 	local function claim()
 		local level = entry.shown
@@ -556,6 +552,15 @@ local function bindSlot(slot: GuiObject): Slot
 	-- The whole card claims too, so the tap target is never just the pill.
 	if entry.hit then
 		entry.hit.Activated:Connect(claim)
+	end
+	if doubleHit then
+		doubleHit.Activated:Connect(function()
+			if not isClubMember() and onVipLocked then
+				onVipLocked()
+			else
+				claim()
+			end
+		end)
 	end
 	return entry
 end
@@ -688,6 +693,16 @@ function LevelTrack.Bind(background: Instance)
 		vipButton = button
 		vipCount = textChild(button, "count_text")
 		button.Activated:Connect(function()
+			if onVipLocked then
+				onVipLocked()
+			end
+		end)
+	end
+	-- The VIP tab at the row's side opens the VIP and Club offer too.
+	local header = background:FindFirstChild("vip_header")
+	local headerHit = header and header:FindFirstChild("hit_button")
+	if headerHit and headerHit:IsA("GuiButton") then
+		headerHit.Activated:Connect(function()
 			if onVipLocked then
 				onVipLocked()
 			end

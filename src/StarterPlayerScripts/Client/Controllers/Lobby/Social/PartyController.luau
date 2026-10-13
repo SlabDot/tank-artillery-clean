@@ -56,6 +56,9 @@ local LABELS = {
 	NoFriends = "NO FRIENDS ONLINE RIGHT NOW",
 	Loading = "LOADING FRIENDS...",
 	CantInvite = "Invites aren't available here",
+	LeaveAsk = "LEAVE YOUR PARTY?",
+	LeaveHeir = "LEAVE? %s WILL LEAD THE PARTY",
+	LeaveBreak = "LEAVE? YOUR PARTY WILL BREAK UP",
 }
 
 type Row = { userId: number, name: string, ghost: boolean? }
@@ -135,6 +138,9 @@ local panel: Panel? = nil
 local prompt: Prompt? = nil
 local promptInvite: Invite? = nil
 local confirm: GuiObject? = nil
+local confirmText: TextLabel? = nil
+-- The panel opened from the Play menu replaces it; closing the panel brings this one back.
+local returnTo: string? = nil
 
 local paintPanel: () -> ()
 
@@ -478,8 +484,25 @@ function paintPanel()
 	end
 end
 
+-- The leader's heir is the next real member (PartyService hands the lead on in member order); simulated ones never lead.
+local function leaveQuestion(): string
+	if not state.isLeader then
+		return LABELS.LeaveAsk
+	end
+	local me = Players.LocalPlayer.UserId
+	for _, member in state.members do
+		if member.userId ~= me and not member.ghost then
+			return string.format(LABELS.LeaveHeir, string.upper(member.name))
+		end
+	end
+	return LABELS.LeaveBreak
+end
+
 local function openConfirm()
 	local frame = confirm
+	if confirmText then
+		confirmText.Text = leaveQuestion()
+	end
 	if frame and not frame.Visible then
 		frame.Visible = true
 		UiMotion.Open(frame)
@@ -556,6 +579,13 @@ local function openToInvite()
 	LobbyPanels.Open(PANEL_NAME)
 end
 
+local function fromPlayMenu(open: () -> ()): () -> ()
+	return function()
+		returnTo = LobbyPanels.Current()
+		open()
+	end
+end
+
 -- Tapping anywhere on a party card or strip: straight to inviting while there is room and I may invite, otherwise the
 -- panel as it is (members, LEAVE). A full party or a member has no `+` to tap, so this is their way in.
 local function openFromCard()
@@ -568,7 +598,7 @@ end
 
 -- Fills `container` with the party's headshots (the leader's wears its `crown`), then open `+` slots for whoever
 -- can invite.
-local function paintTiles(owner: Janitor.Janitor, container: Instance, icon: GuiObject, add: GuiButton)
+local function paintTiles(owner: Janitor.Janitor, container: Instance, icon: GuiObject, add: GuiButton, onAdd: () -> ())
 	owner:Cleanup()
 	local members = shownMembers()
 	for index, member in members do
@@ -604,14 +634,14 @@ local function paintTiles(owner: Janitor.Janitor, container: Instance, icon: Gui
 		UiMotion.Button(button)
 		button.Parent = container
 		owner:Add(button, "Destroy")
-		owner:Add(button.Activated:Connect(openToInvite), "Disconnect")
+		owner:Add(button.Activated:Connect(onAdd), "Disconnect")
 	end
 end
 
 local function paintStrip()
 	local current = strip
 	if current then
-		paintTiles(current.tiles, current.container, current.icon, current.add)
+		paintTiles(current.tiles, current.container, current.icon, current.add, fromPlayMenu(openToInvite))
 	end
 end
 
@@ -633,7 +663,7 @@ local function paintCard()
 			then LABELS.Queued
 			else string.format(LABELS.Count, #shownMembers(), state.maxSize)
 	end
-	paintTiles(cardTiles, current.members, current.icon, current.add)
+	paintTiles(cardTiles, current.members, current.icon, current.add, openToInvite)
 end
 
 local function repaint()
@@ -692,6 +722,7 @@ local function applyRound(data: any)
 	end
 	inMatch = IN_MATCH_PHASES[data.phase] == true and RoundView.InMatch(data, Players.LocalPlayer.UserId)
 	if inMatch then
+		returnTo = nil
 		LobbyPanels.Close(PANEL_NAME)
 		closeConfirm()
 	end
@@ -800,7 +831,7 @@ local function bindStrip(gui: Instance)
 	strip = { container = bar, icon = icon, add = add, tiles = tiles }
 	local open = gui:FindFirstChild("party_open", true)
 	if open and open:IsA("GuiButton") then
-		janitor:Add(open.Activated:Connect(openFromCard))
+		janitor:Add(open.Activated:Connect(fromPlayMenu(openFromCard)))
 	end
 	paintStrip()
 end
@@ -912,6 +943,15 @@ local function bindPanel(gui: Instance)
 			root.Visible = false
 			rows:Cleanup()
 			slotTiles:Cleanup()
+			local back = returnTo
+			returnTo = nil
+			if back and back ~= PANEL_NAME then
+				task.defer(function()
+					if not inMatch and LobbyPanels.Current() == nil then
+						LobbyPanels.Open(back)
+					end
+				end)
+			end
 		end,
 		tabs = function(step: number)
 			local nextTab = LobbyPanels.Step({ LOBBY_TAB, FRIENDS_TAB }, tab, step)
@@ -953,6 +993,8 @@ local function bindPopups(gui: Instance)
 		leaveConfirm.Visible = false
 		UiMotion.Buttons(leaveConfirm)
 		confirm = leaveConfirm
+		local question = find(leaveConfirm, "confirm_text")
+		confirmText = if question and question:IsA("TextLabel") then question else nil
 		bindButton(leaveConfirm, "leave_button", function()
 			PartyLeave:Fire({})
 			closeConfirm()

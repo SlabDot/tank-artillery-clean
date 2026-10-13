@@ -1,6 +1,8 @@
 --!strict
 local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -17,6 +19,7 @@ local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local Badge = require("../../Core/Ui/Badge")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local RewardFly = require("../../Core/Ui/RewardFly")
 local HudMenuMotion = require("./HudMenuMotion")
 
 local RoundState = Packet("RoundState")
@@ -36,6 +39,10 @@ local TASK_BAR_MASK = NumberSequence.new({
 local MASK_EDGE = 0.496
 local LOCKED_TEXT = 0.5
 local COUNTER_ROLL_SECONDS = 0.6
+-- Back from a match: wait for the HUD to slide in, then roll the Medals gained up over this long.
+local GAIN_DELAY_SECONDS = 0.8
+local GAIN_ROLL_SECONDS = 1.2
+local GAIN_MAX = 1000000
 local BADGE_NAME = "badge"
 local SHOP_GUI = "LobbyShop"
 local SHOP_DAILY_TAB = "tab_daily"
@@ -58,6 +65,7 @@ local HUD_PARTS: { [string]: UDim2 } = {
 	Container_Left = UDim2.fromScale(-0.5, 0),
 	Container_Right = UDim2.fromScale(0.5, 0),
 	Container_Center = UDim2.fromScale(0, -0.5),
+	Container_Boosts = UDim2.fromScale(-0.5, 0),
 }
 
 type TaskRow = {
@@ -76,6 +84,8 @@ local log = Log.new("LobbyHudController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
+local medalsView: { shown: NumberValue?, counter: GuiObject?, medals: NumberValue?, celebrating: boolean } =
+	{ celebrating = false }
 local taskHeader: TextLabel? = nil
 local taskRows: { TaskRow } = {}
 
@@ -195,26 +205,75 @@ local function bindMenu(hud: Instance)
 	end
 end
 
+-- Medals the match server says this player gained there, carried home in the teleport. Display only.
+local function gainedAway(): number
+	local ok, data = pcall(function()
+		return TeleportService:GetLocalPlayerTeleportData()
+	end)
+	local gained = if ok and type(data) == "table" then (data :: any).medalsGained else nil
+	local amount = if type(gained) == "table" then gained[tostring(Players.LocalPlayer.UserId)] else nil
+	return if type(amount) == "number" and amount == amount then math.clamp(math.floor(amount), 0, GAIN_MAX) else 0
+end
+
+-- Medals earned in a match land while the HUD is hidden, so the counter holds the old number until the HUD is back,
+-- then coins fly in from the middle of the screen, the counter rolls up and a "+N" pops under it.
+local function celebrateMedals()
+	local view = medalsView
+	local shown, counter, medals = view.shown, view.counter, view.medals
+	if not shown or not counter or not medals or view.celebrating or not root or not root.Visible then
+		return
+	end
+	local from, to = shown.Value, medals.Value
+	if to <= from then
+		shown.Value = to
+		return
+	end
+	view.celebrating = true
+	local camera = Workspace.CurrentCamera
+	local middle = if camera then camera.ViewportSize / 2 else Vector2.new(400, 300)
+	RewardFly.Medals(middle, to - from, function()
+		view.celebrating = false
+		UiTheme.Tween(shown, GAIN_ROLL_SECONDS, { Value = medals.Value })
+		RewardFly.Gain(counter, medals.Value - from)
+	end)
+end
+
 local function bindMedals(container: Instance?, data: Instance)
 	local counter = container and container:FindFirstChild("number_background", true)
 	local label = child(counter, "number_text")
 	local medals = data:WaitForChild("Medals", 10)
-	if label and medals and medals:IsA("NumberValue") then
+	if label and medals and medals:IsA("NumberValue") and counter and counter:IsA("GuiObject") then
 		local shown = janitor:Add(Instance.new("NumberValue"), "Destroy") :: NumberValue
 		janitor:Add(shown.Changed:Connect(function(value: number)
 			label.Text = Format.Comma(math.floor(value + 0.5))
 		end), "Disconnect")
-		shown.Value = medals.Value
-		label.Text = Format.Comma(medals.Value)
+		local away = gainedAway()
+		shown.Value = math.max(0, medals.Value - away)
+		label.Text = Format.Comma(shown.Value)
+		medalsView.shown, medalsView.counter, medalsView.medals = shown, counter, medals
 		local last = medals.Value
 		janitor:Add(medals.Changed:Connect(function(value: number)
+			local rose = value > last
+			last = value
+			if not root or not root.Visible or medalsView.celebrating then
+				return
+			end
 			UiTheme.Tween(shown, COUNTER_ROLL_SECONDS, { Value = value })
-			if value > last and counter and counter:IsA("GuiObject") then
+			if rose then
 				UiMotion.Pop(counter)
 				Sfx.Play("UI_Pop")
 			end
-			last = value
 		end), "Disconnect")
+		if away > 0 then
+			task.spawn(function()
+				local player = Players.LocalPlayer
+				if player:GetAttribute("LoadingScreenDone") ~= true then
+					player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
+				end
+				task.wait(GAIN_DELAY_SECONDS)
+				celebrateMedals()
+			end)
+		end
 	end
 	connect(child(counter and counter.Parent, "add_button"), function()
 		openDesigned("Shop")
@@ -532,11 +591,15 @@ function LobbyHudController:Start()
 		end
 		local inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, player.UserId)
 		local showing = not inMatch
-		if showing and not root.Visible then
+		local back = showing and not root.Visible
+		if back then
 			UiFocus.SlideIn()
 			cascadeMenu()
 		end
 		root.Visible = showing
+		if back then
+			task.delay(GAIN_DELAY_SECONDS, celebrateMedals)
+		end
 	end), "Disconnect")
 
 	ClientReady.BindPlayerData(function(data: Folder)

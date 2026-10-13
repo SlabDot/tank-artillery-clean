@@ -62,6 +62,7 @@ export type TankView = {
 	recoilAt: number?,
 	shownAlive: boolean?,
 	markerShown: boolean?,
+	aimingTag: boolean?,
 	arrowShown: boolean?,
 	arrowLeft: boolean?,
 	arrowPosition: UDim2?,

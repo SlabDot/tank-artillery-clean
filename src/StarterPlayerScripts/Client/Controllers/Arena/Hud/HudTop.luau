@@ -1,6 +1,8 @@
 --!strict
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
@@ -21,9 +23,12 @@ local CALLOUT = {
 	Enemy = { text = "%s'S TURN", style = "Red" },
 	PopScale = 0.4,
 	PopSeconds = 0.3,
-	HoldSeconds = 1.1,
+	HoldSeconds = 0.9,
+	-- Clear space between the timer and the callout, in callout heights (room for the timer's "N LEFT").
+	GapShare = 0.6,
 	FadeSeconds = 0.3,
 }
+local HURRY = { At = RoundConfig.Turn.HurryAt, Text = "HURRY UP! %s LEFT", Style = "Red" }
 
 local Palette = HudStyle.Palette
 local Timing = HudStyle.Timing
@@ -70,14 +75,24 @@ local function sideOf(userId: number?): "Mine" | "Ally" | "Enemy"
 	return if mine and tank and tank.team ~= 0 and tank.team == mine.team then "Ally" else "Enemy"
 end
 
-local function popCallout(userId: number?, name: string)
+-- The timer is sized per device (bigger on touch), so the callout is placed under wherever it ended up.
+local function placeCallout(label: TextLabel)
+	local box, parent = ui.timerBox, label.Parent
+	if not box or not parent or not parent:IsA("GuiObject") then
+		return
+	end
+	local below = box.AbsolutePosition.Y + box.AbsoluteSize.Y - parent.AbsolutePosition.Y
+	label.Position = UDim2.new(0.5, 0, 0, below + label.AbsoluteSize.Y * (0.5 + CALLOUT.GapShare))
+end
+
+local function popCallout(text: string, style: string)
 	local label, scale = ui.callout, ui.calloutScale
 	if not label or not scale then
 		return
 	end
-	local look = CALLOUT[sideOf(userId)]
-	label.Text = string.format(look.text, string.upper(name))
-	TextStyle.Apply(label, look.style)
+	placeCallout(label)
+	label.Text = text
+	TextStyle.Apply(label, style)
 	local stroke = label:FindFirstChildOfClass("UIStroke")
 	label.TextTransparency = 0
 	if stroke then
@@ -165,7 +180,12 @@ function HudTop.PaintTurn(view: HudTypes.View)
 		HudState.activeUserId = resolveActive(view, who)
 	end
 	if changed("calloutWho", if isTurn then who else nil) and isTurn then
-		popCallout(HudState.activeUserId, string.match(who, "^(.+)'s turn$") or "")
+		local look = CALLOUT[sideOf(HudState.activeUserId)]
+		popCallout(string.format(look.text, string.upper(string.match(who, "^(.+)'s turn$") or "")), look.style)
+	end
+	if isTurn and view.myTurn and count and changed("hurryCount", count) and table.find(HURRY.At, count) then
+		popCallout(string.format(HURRY.Text, Format.Clock(count)), HURRY.Style)
+		Sfx.Play("Timer_Tick")
 	end
 	if ui.turnText then
 		HudWidgets.SetText(ui.turnText, title)

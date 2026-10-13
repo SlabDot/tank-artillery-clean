@@ -1,6 +1,8 @@
 --!strict
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -28,9 +30,21 @@ local MAX_SCALE = 2.5
 -- One-shot attachments: played as the object appears and as it goes (collected or expired).
 local START_ATTACHMENT = "startup"
 local END_ATTACHMENT = "ENd"
+-- Roblox stops drawing particles far from the camera, and the zoomed-out arena camera sits well past that. Effects
+-- farther than this are drawn this far away instead, shrunk to match, so they look the same on screen.
+local PULL_DISTANCE = 400
+local RESCALE_STEP = 0.02
+local PULL_BIND = "FieldFxPull"
 
-
-type View = { kind: string, folder: Folder, effects: { BasePart } }
+type Emitter = { emitter: ParticleEmitter, size: NumberSequence, speed: NumberRange, acceleration: Vector3 }
+type Effect = {
+	part: BasePart,
+	rest: Vector3,
+	emitters: { Emitter },
+	shown: number,
+	dropStart: number?,
+}
+type View = { kind: string, folder: Folder, effects: { Effect } }
 
 local FieldController = {}
 
@@ -39,6 +53,7 @@ local log = Log.new("FieldController")
 local latest: { [string]: any }? = nil
 local fieldFolder: Folder? = nil
 local views: { [number]: View } = {}
+local pulled: { Effect } = {}
 
 local function ball(parent: Instance, x: number, y: number, radius: number, color: Color3, transparency: number): Part
 	local part = ArenaContext.MakePart(Vector3.one * radius * 2, color, parent)
@@ -101,7 +116,53 @@ local function burst(effect: BasePart, attachmentName: string): number
 	return longest
 end
 
-local function placeEffect(view: View, name: string, x: number, y: number, radius: number): BasePart?
+local function rescale(effect: Effect, shown: number)
+	effect.shown = shown
+	for _, entry in effect.emitters do
+		local emitter = entry.emitter
+		emitter.Size = scaled(entry.size, shown)
+		emitter.Speed = NumberRange.new(entry.speed.Min * shown, entry.speed.Max * shown)
+		emitter.Acceleration = entry.acceleration * shown
+	end
+end
+
+local function dropLift(effect: Effect, now: number): number
+	local started = effect.dropStart
+	if not started then
+		return 0
+	end
+	local alpha = (now - started) / FieldConfig.DropSeconds
+	if alpha >= 1 then
+		effect.dropStart = nil
+		return 0
+	end
+	local eased = TweenService:GetValue(alpha, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out)
+	return FieldConfig.DropHeight * (1 - eased)
+end
+
+local function pull()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local eye = camera.CFrame.Position
+	local now = os.clock()
+	for index = #pulled, 1, -1 do
+		local effect = pulled[index]
+		if not effect.part.Parent then
+			table.remove(pulled, index)
+			continue
+		end
+		local at = effect.rest + Vector3.new(0, dropLift(effect, now), 0)
+		local shown = math.min(1, PULL_DISTANCE / math.max((at - eye).Magnitude, 1))
+		if math.abs(shown - effect.shown) > RESCALE_STEP or (shown == 1 and effect.shown ~= 1) then
+			rescale(effect, shown)
+		end
+		effect.part.CFrame = CFrame.new(eye + (at - eye) * effect.shown)
+	end
+end
+
+local function placeEffect(view: View, name: string, x: number, y: number, radius: number): Effect?
 	local source = template(name)
 	if not source then
 		return nil
@@ -118,19 +179,29 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 			part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
 		end
 	end
-	effect.CFrame = CFrame.new(ArenaContext.WorldPosition(x, y))
+	local rest = ArenaContext.WorldPosition(x, y)
+	effect.CFrame = CFrame.new(rest)
+	local emitters: { Emitter } = {}
 	for _, emitter in effect:GetDescendants() do
 		if emitter:IsA("ParticleEmitter") then
-			emitter.Size = scaled(emitter.Size, scale)
-			emitter.Speed = NumberRange.new(emitter.Speed.Min * scale, emitter.Speed.Max * scale)
-			emitter.Acceleration *= scale
+			table.insert(emitters, {
+				emitter = emitter,
+				size = scaled(emitter.Size, scale),
+				speed = NumberRange.new(emitter.Speed.Min * scale, emitter.Speed.Max * scale),
+				acceleration = emitter.Acceleration * scale,
+			})
+			-- The effect is moved every frame by pull(); locked particles move with it instead of smearing.
+			emitter.LockedToPart = true
 			emitter.Enabled = not isOneShot(emitter)
 		end
 	end
+	local placed: Effect = { part = effect, rest = rest, emitters = emitters, shown = 1 }
+	rescale(placed, 1)
 	effect.Parent = view.folder
 	burst(effect, START_ATTACHMENT)
-	table.insert(view.effects, effect)
-	return effect
+	table.insert(view.effects, placed)
+	table.insert(pulled, placed)
+	return placed
 end
 
 -- The authored effect for this kind, or false when it has none and is drawn as before.
@@ -171,11 +242,9 @@ end
 
 -- Pickups like the Repair Orb fall in from the sky and bounce to rest, so a new one is noticed.
 local function dropIn(view: View)
-	local fall = TweenInfo.new(FieldConfig.DropSeconds, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out)
+	local now = os.clock()
 	for _, effect in view.effects do
-		local rest = effect.CFrame
-		effect.CFrame = rest + Vector3.new(0, FieldConfig.DropHeight, 0)
-		TweenService:Create(effect, fall, { CFrame = rest }):Play()
+		effect.dropStart = now
 	end
 end
 
@@ -207,13 +276,14 @@ local function vanish(view: View)
 	end
 	local linger = 0
 	for _, effect in view.effects do
-		for _, emitter in effect:GetDescendants() do
-			if emitter:IsA("ParticleEmitter") and emitter.Enabled then
+		for _, entry in effect.emitters do
+			local emitter = entry.emitter
+			if emitter.Enabled then
 				emitter.Enabled = false
 				linger = math.max(linger, emitter.Lifetime.Max)
 			end
 		end
-		linger = math.max(linger, burst(effect, END_ATTACHMENT))
+		linger = math.max(linger, burst(effect.part, END_ATTACHMENT))
 	end
 	task.delay(linger, function()
 		view.folder:Destroy()
@@ -278,6 +348,7 @@ function FieldController:Start()
 		latest = data
 		render(0)
 	end)
+	RunService:BindToRenderStep(PULL_BIND, Enum.RenderPriority.Camera.Value + 2, pull)
 end
 
 return FieldController

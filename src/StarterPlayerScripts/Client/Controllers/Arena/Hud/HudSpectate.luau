@@ -5,6 +5,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local ShopText = require("../../Shop/Views/ShopText")
+local ArenaContext = require("../View/ArenaContext")
 local HudConfirm = require("./HudConfirm")
 local HudFx = require("./HudFx")
 local HudState = require("./HudState")
@@ -97,12 +98,31 @@ function HudSpectate.Bind(root: Instance?)
 	end)
 end
 
+-- Whether tanks of at least two sides are still alive, so there is a fight left to watch.
+local function fightGoesOn(view: HudTypes.View): boolean
+	local firstSide: string? = nil
+	for _, row in view.rows do
+		if row.alive then
+			local side = if row.team ~= 0 then `team{row.team}` else `tank{row.userId}`
+			if firstSide == nil then
+				firstSide = side
+			elseif side ~= firstSide then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function HudSpectate.Paint(view: HudTypes.View)
 	local root = ui.root
 	if not root then
 		return
 	end
-	local out = view.participant and not view.alive
+	local out = view.participant
+		and not view.alive
+		and ArenaContext.roundPhase == "Active"
+		and fightGoesOn(view)
 	if root.Visible ~= out then
 		root.Visible = out
 		if out then

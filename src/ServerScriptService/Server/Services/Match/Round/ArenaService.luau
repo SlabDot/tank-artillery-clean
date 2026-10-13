@@ -14,6 +14,7 @@ local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
@@ -281,6 +282,7 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	local stage = Loader.RoundService:Stage(arena.matchId)
 	local maxHealth = if rookie then FirstMatchConfig.Bot.Health
 		elseif bot and type((bot :: any).health) == "number" then (bot :: any).health
+		elseif player and stage then math.floor(TankConfig.MaxHealth * perk("HealthMul") * StageConfig.PlayerHealthMul)
 		else math.floor(TankConfig.MaxHealth * perk("HealthMul"))
 	-- A stage's twists only ever handicap the player: a start on part health, a smaller fuel tank.
 	local health = if player and stage and stage.startHealth

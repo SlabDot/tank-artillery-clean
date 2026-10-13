@@ -436,6 +436,9 @@ function MatchmakingService:WhyNotQueue(player: Player, mode: RoundConfig.ModeId
 	if queueMode[player] == mode then
 		return nil
 	end
+	if config.comingSoon then
+		return `{config.name} is coming soon`
+	end
 	for _, member in group do
 		if not canJoin(member, mode) then
 			return `{config.name} is only for players up to level {config.maxLevel}`

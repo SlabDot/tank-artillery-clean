@@ -5,8 +5,8 @@ local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 
--- `y` is the bottom of the tank's tracks.
-export type Target = { id: number, x: number, y: number }
+-- `y` is the bottom of the tank's tracks; `pad` widens its hitbox by that many studs.
+export type Target = { id: number, x: number, y: number, pad: number? }
 
 export type Kind = "Terrain" | "Tank" | "Out" | "Apex" | "Timeout" | "Distance" | "Swallowed"
 
@@ -72,11 +72,10 @@ end
 -- How far (x, y) is from a tank's hitbox (TankConfig.Hitbox), 0 inside it.
 function Ballistics.HitboxDistance(target: Target, x: number, y: number): number
 	local box = TankConfig.Hitbox
-	local round = box.Round
 	local halfHeight = box.Height / 2
-	local dx = math.max(math.abs(x - target.x) - (box.HalfWidth - round), 0)
-	local dy = math.max(math.abs(y - (target.y + halfHeight)) - (halfHeight - round), 0)
-	return math.max(0, math.sqrt(dx * dx + dy * dy) - round)
+	local dx = math.max(math.abs(x - target.x) - box.HalfWidth, 0)
+	local dy = math.max(math.abs(y - (target.y + halfHeight)) - halfHeight, 0)
+	return math.max(0, math.sqrt(dx * dx + dy * dy) - (target.pad or 0))
 end
 
 local function struck(options: FlyOptions, x: number, y: number, elapsed: number): number?

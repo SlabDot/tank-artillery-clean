@@ -69,12 +69,16 @@ BotConfig.Styles = {
 -- rests on a perfect number.
 BotConfig.MissStuds = 22
 BotConfig.AimWobble = 0.25
+-- A queue or practice bot's factor on MissStuds (a stage bot's comes from its StageConfig skill), and the least share
+-- of the miss distance every miss keeps, so bots land fewer dead-on hits.
+BotConfig.Miss = 1.3
+BotConfig.MissFloor = 0.25
 
 -- Comeback, for shots at a player only: a factor on the miss distance that drifts each bot turn, by Smoothing of the
 -- gap, toward 1 + (the other side's average health share - the player's) * Strength, kept between Min and Max. A
 -- player far behind sees bots miss a little wider; one far ahead sees them tighten. Slow, so it never reads as a
 -- switch.
-BotConfig.Comeback = { Strength = 1.2, Smoothing = 0.3, Min = 0.5, Max = 1.8 }
+BotConfig.Comeback = { Strength = 2, Smoothing = 0.4, Min = 0.6, Max = 2.6 }
 
 -- In free-for-all, at most this share of the other bots aim at the same player (rounded up, at least one).
 BotConfig.MaxShareOnOne = 0.5

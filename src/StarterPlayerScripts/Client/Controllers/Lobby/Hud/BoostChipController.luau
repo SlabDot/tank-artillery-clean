@@ -1,4 +1,6 @@
 --!strict
+local TweenService = game:GetService("TweenService")
+
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
@@ -13,10 +15,23 @@ local RequestInventory = Packet("RequestInventory")
 
 local GUI_NAME = "LobbyHud"
 local TICK_SECONDS = 1
+local GLOW_SPIN = TweenInfo.new(8, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1)
+local LOW_SECONDS = 60
+local LOW_COLOR = Color3.fromRGB(196, 40, 40)
 
-type Chip = { frame: GuiObject, text: TextLabel?, label: string, key: string, shown: boolean, explain: string }
+type Chip = {
+	frame: GuiObject,
+	text: TextLabel?,
+	timer: GuiObject?,
+	timerColor: Color3,
+	glow: GuiObject?,
+	icon: GuiObject?,
+	key: string,
+	shown: boolean,
+	tweens: { Tween },
+}
 
--- The running 2x Medals / 2x XP boosts above the lobby level plate, counting down.
+-- The running 2x Medals / 2x XP boosts as icon tiles in the lobby's bottom-left corner, counting down.
 local BoostChipController = {}
 
 local chips: { Chip } = {}
@@ -28,50 +43,95 @@ local function secondsLeft(key: string): number
 	return math.max(0, left - (os.clock() - snapshotAt))
 end
 
+local function animate(chip: Chip, on: boolean)
+	for _, tween in chip.tweens do
+		tween:Cancel()
+	end
+	table.clear(chip.tweens)
+	if chip.glow then
+		chip.glow.Rotation = 0
+	end
+	if not on then
+		return
+	end
+	if chip.glow then
+		table.insert(chip.tweens, TweenService:Create(chip.glow, GLOW_SPIN, { Rotation = 360 }))
+	end
+	for _, tween in chip.tweens do
+		tween:Play()
+	end
+	if chip.icon then
+		table.insert(chip.tweens, UiMotion.Breathe(chip.icon))
+	end
+end
+
 local function paint()
 	for _, chip in chips do
 		local left = secondsLeft(chip.key)
 		local show = left > 0
 		chip.frame.Visible = show
-		if show and not chip.shown then
-			UiMotion.Pop(chip.frame)
+		if show ~= chip.shown then
+			animate(chip, show)
+			if show then
+				UiMotion.Pop(chip.frame)
+			end
 		end
 		chip.shown = show
-		if chip.text and show then
-			chip.text.Text = `{chip.label} {Format.Clock(left)}`
+		if not show then
+			continue
+		end
+		if chip.text then
+			chip.text.Text = Format.Clock(left)
+		end
+		if chip.timer then
+			chip.timer.BackgroundColor3 = if left <= LOW_SECONDS then LOW_COLOR else chip.timerColor
 		end
 	end
+end
+
+local function guiChild(parent: Instance?, name: string): GuiObject?
+	local found = parent and parent:FindFirstChild(name)
+	return if found and found:IsA("GuiObject") then found else nil
 end
 
 local function bind(row: Instance)
 	for _, spec in {
 		{
-			name = "medal_boost",
-			key = "coinBoostLeft",
-			label = `{RewardsConfig.CoinBoost.Multiplier}X MEDALS`,
-			explain = `Matches pay {RewardsConfig.CoinBoost.Multiplier}x Medals for`,
-		},
-		{
 			name = "xp_boost",
 			key = "xpBoostLeft",
-			label = `{RewardsConfig.XpBoost.Multiplier}X XP`,
+			multiplier = RewardsConfig.XpBoost.Multiplier,
 			explain = `Matches pay {RewardsConfig.XpBoost.Multiplier}x XP for`,
 		},
+		{
+			name = "medal_boost",
+			key = "coinBoostLeft",
+			multiplier = RewardsConfig.CoinBoost.Multiplier,
+			explain = `Matches pay {RewardsConfig.CoinBoost.Multiplier}x Medals for`,
+		},
 	} do
-		local frame = row:FindFirstChild(spec.name)
-		if not frame or not frame:IsA("GuiObject") then
+		local frame = guiChild(row, spec.name)
+		if not frame then
 			warn(`[BoostChipController] {GUI_NAME} boosts/{spec.name} is missing`)
 			continue
 		end
-		local text = frame:FindFirstChild("text")
+		local tile = guiChild(frame, "tile")
+		local timer = guiChild(frame, "timer")
+		local text = timer and timer:FindFirstChild("text")
+		local tag = tile and tile:FindFirstChild("tag")
+		if tag and tag:IsA("TextLabel") then
+			tag.Text = `{spec.multiplier}X`
+		end
 		frame.Visible = false
 		table.insert(chips, {
 			frame = frame,
 			text = if text and text:IsA("TextLabel") then text else nil,
-			label = spec.label,
+			timer = timer,
+			timerColor = if timer then timer.BackgroundColor3 else LOW_COLOR,
+			glow = guiChild(frame, "glow"),
+			icon = guiChild(tile, "icon"),
 			key = spec.key,
 			shown = false,
-			explain = spec.explain,
+			tweens = {},
 		})
 		-- A tap says what the boost does and how long it has left.
 		UiMotion.Hoverable(frame)

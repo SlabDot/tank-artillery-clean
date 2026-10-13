@@ -21,12 +21,12 @@ local InputMode = require("../../Core/System/InputMode")
 local SHINE_NAME = "shine"
 -- The stats card is authored as a share of the WEAPONS button, which leaves its text unreadable on a phone. It opens
 -- at this share of the screen's height instead, within these pixel bounds, and is kept this far inside the edges.
-local STATS_SCREEN_SHARE = 0.3
-local STATS_MIN_HEIGHT = 170
+local STATS_SCREEN_SHARE = 0.27
+local STATS_MIN_HEIGHT = 130
 local STATS_MAX_HEIGHT = 260
 local STATS_EDGE = 8
 -- The blurb wraps at this share of the card's height: scaled to fit, a long one shrank past reading.
-local BLURB_TEXT_SHARE = 0.075
+local BLURB_TEXT_SHARE = 0.062
 
 local Palette = HudStyle.Palette
 local Inventory = HudStyle.Inventory
@@ -454,7 +454,7 @@ local function fitStats(stats: GuiObject)
 	if blurb and blurb:IsA("TextLabel") then
 		blurb.TextScaled = false
 		blurb.TextWrapped = true
-		blurb.TextSize = math.max(12, math.floor(height * BLURB_TEXT_SHARE))
+		blurb.TextSize = math.max(9, math.floor(height * BLURB_TEXT_SHARE))
 	end
 end
 

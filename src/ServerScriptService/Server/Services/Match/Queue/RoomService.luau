@@ -141,6 +141,47 @@ local function teamsOf(room: Room): { [Player]: number }
 	return teams
 end
 
+-- A party keeps to one side in team modes, so it fits only if that side has room for all of it.
+local function partySeats(mode: RoundConfig.ModeId): number
+	local config = RoundConfig.Modes[mode]
+	return if config.teamSize > 0 then config.teamSize else config.maxPlayers
+end
+
+-- Why `group` (one party, none of it in `room` yet) can't join `room`, or nil.
+local function whyNoSeats(room: Room, group: { Player }): string?
+	local full = if #group > 1 then "Not enough seats for your party" else "That game is full"
+	if #room.members + #group > seatsOf(room.mode) then
+		return full
+	end
+	if not GameModes.IsTeams(room.mode) then
+		return nil
+	end
+	local counts = { 0, 0 }
+	for _, side in teamsOf(room) do
+		counts[side] += 1
+	end
+	return if math.min(counts[1], counts[2]) + #group > partySeats(room.mode) then full else nil
+end
+
+-- True when one more of `leader`'s party fits on the side their party already holds.
+local function mateFits(room: Room, leader: Player): boolean
+	if #room.members >= seatsOf(room.mode) then
+		return false
+	end
+	local sides = teamsOf(room)
+	local side = sides[leader]
+	if not side then
+		return true
+	end
+	local count = 0
+	for _, other in sides do
+		if other == side then
+			count += 1
+		end
+	end
+	return count < partySeats(room.mode)
+end
+
 local function snapshot(): { [string]: any }
 	local list = {}
 	for _, room in rooms do
@@ -228,7 +269,7 @@ local function whyNotGroup(group: { Player }): string?
 	for _, member in group do
 		local reason = whyNot(member)
 		if reason then
-			return if #group > 1 and member ~= group[1] then `{member.DisplayName}: {reason}` else reason
+			return if #group > 1 and member ~= group[1] then `{member.DisplayName} can't come along right now` else reason
 		end
 	end
 	return nil
@@ -253,10 +294,14 @@ local function create(player: Player, mode: any, friends: any, bots: any, terrai
 		notify(player, reason)
 		return
 	end
-	if type(mode) ~= "string" or not ROOM_MODES[mode] or RoundConfig.Modes[mode :: RoundConfig.ModeId].comingSoon then
+	if type(mode) ~= "string" or not ROOM_MODES[mode] then
 		return
 	end
-	if #group > seatsOf(mode :: RoundConfig.ModeId) then
+	if RoundConfig.Modes[mode :: RoundConfig.ModeId].comingSoon then
+		notify(player, `{RoundConfig.Modes[mode :: RoundConfig.ModeId].name} is coming soon`)
+		return
+	end
+	if #group > partySeats(mode :: RoundConfig.ModeId) then
 		notify(player, `Your party of {#group} doesn't fit in that mode`)
 		return
 	end
@@ -303,15 +348,18 @@ local function join(player: Player, roomId: any, invited: boolean?)
 	if not room or roomOf[player] == room then
 		return
 	end
-	if #room.members + #group > seatsOf(room.mode) then
-		notify(player, if #group > 1 then "Not enough seats for your party" else "That game is full")
+	local full = whyNoSeats(room, group)
+	if full then
+		notify(player, full)
 		return
 	end
 	if room.friends and not invited and not isFriend(player, room.host) then
 		notify(player, `Only {room.host.DisplayName}'s friends can join that game`)
 		return
 	end
-	if not rooms[room.id] or #room.members + #group > seatsOf(room.mode) then
+	-- The friend check yields, so the room and the party may have changed meanwhile.
+	group = groupOf(player)
+	if not rooms[room.id] or roomOf[player] == room or group[1] ~= player or whyNotGroup(group) or whyNoSeats(room, group) then
 		return
 	end
 	for _, member in group do
@@ -513,6 +561,12 @@ local function respond(player: Player, fromId: any, accept: any)
 		notify(player, `{from.DisplayName} is busy now`)
 		return
 	end
+	-- Either of them may have joined a party since the challenge was sent.
+	if #groupOf(player) > 1 or #groupOf(from) > 1 then
+		notify(player, "A 1v1 is just you - one of you is in a party now")
+		notify(from, `{player.DisplayName} can't duel - one of you is in a party now`)
+		return
+	end
 	for _, who in { player, from } do
 		RoomService:Leave(who)
 		if Loader.MatchmakingService:IsQueued(who) then
@@ -572,6 +626,36 @@ function RoomService:Rematch(matchId: number): boolean
 	return true
 end
 
+-- After any party change: a party member never sits in a room their leader isn't in, and the leader's room takes
+-- in members who joined the party later (when there is a seat on the party's side).
+local function followParties()
+	for player, room in table.clone(roomOf) do
+		local leader = groupOf(player)[1]
+		if leader ~= player and roomOf[leader] ~= room then
+			RoomService:Leave(player)
+			notify(player, "You left that game to stay with your party")
+		end
+	end
+	for player, room in table.clone(roomOf) do
+		local group = groupOf(player)
+		if group[1] ~= player or #group <= 1 then
+			continue
+		end
+		for _, mate in group do
+			if roomOf[mate] == room or not free(mate) then
+				continue
+			end
+			if mateFits(room, player) then
+				enter(mate, room)
+			else
+				notify(player, `No seat for {mate.DisplayName} in your game`)
+				notify(mate, `No seat for you in {player.DisplayName}'s game`)
+			end
+		end
+	end
+	broadcast()
+end
+
 function RoomService:Init() end
 
 function RoomService:Start()
@@ -582,6 +666,12 @@ function RoomService:Start()
 	end)
 	if ServerRole.IsMatchServer() then
 		return
+	end
+	local PartyService = Loader.PartyService
+	if PartyService then
+		PartyService.Changed:Connect(function()
+			task.defer(followParties)
+		end)
 	end
 	PacketGuard.connect(RequestRooms, "RequestRooms", 1, function(player)
 		RoomState:FireClient(player, snapshot())

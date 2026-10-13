@@ -42,9 +42,13 @@ RoundConfig.Phases = {
 }
 
 RoundConfig.Turn = {
-	Seconds = 25,
+	Seconds = 30,
 	-- Every tank's first turn is shorter: the pre-game already let it get into position.
-	FirstTurnSeconds = 20,
+	FirstTurnSeconds = 25,
+	-- A player's turn against bots only (practice duels, Daily Challenges, the Campaign), where nobody waits on them.
+	PracticeSeconds = 150,
+	-- Your own turn shows a HURRY UP! callout at these seconds left.
+	HurryAt = { 60, 15 },
 	-- After the Versus intro, every tank may drive (not aim or fire) for this long before turn 1.
 	PreGameSeconds = 6,
 	-- Pause after a blast settles before the next turn starts.

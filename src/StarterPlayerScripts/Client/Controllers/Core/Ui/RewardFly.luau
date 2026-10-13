@@ -7,7 +7,9 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiFocus = require("./UiFocus")
 local UiMotion = require("./UiMotion")
 
@@ -36,6 +38,11 @@ local NUDGE_POP = 1.3
 local NUDGE_DELAY = 1.1
 local NUDGE_SECONDS = 0.6
 local NUDGE_RISE = 50
+local GAIN_NAME = "gain_text"
+local GAIN_STYLE = "ComicGold"
+local GAIN_POP = 1.4
+local GAIN_HOLD = 1.2
+local GAIN_SECONDS = 0.45
 
 local RewardFly = {}
 
@@ -97,16 +104,50 @@ function RewardFly.Coins(from: Vector2, amount: number, target: GuiObject, lande
 	end
 end
 
--- Flies coins for `amount` Medals from `from` (fly-layer space) into the HUD counter.
-function RewardFly.Medals(from: Vector2, amount: number)
+-- Flies coins for `amount` Medals from `from` (fly-layer space) into the HUD counter; `landed` runs once they are in.
+function RewardFly.Medals(from: Vector2, amount: number, landed: (() -> ())?)
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	local part = child(child(child(playerGui, HUD_GUI), HUD_ROOT), COUNTER_PART)
 	local counter = child(part, COUNTER_NAME, true)
 	if not part or not part:IsA("GuiObject") or not counter or not counter:IsA("GuiObject") then
+		if landed then
+			landed()
+		end
 		return
 	end
 	UiFocus.Peek(part, PEEK_SECONDS)
-	RewardFly.Coins(from, amount, counter)
+	RewardFly.Coins(from, amount, counter, landed)
+end
+
+-- A gold "+N" springs out just under `target`, holds, then rises into it and fades: a copy of the authored
+-- `LobbyCoinFly.gain_text`.
+function RewardFly.Gain(target: GuiObject, amount: number)
+	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local layer = child(playerGui, FLY_GUI)
+	local template = child(layer, GAIN_NAME)
+	if not layer or not template or not template:IsA("TextLabel") then
+		return
+	end
+	local label = template:Clone()
+	label.Text = `+{Format.Comma(amount)}`
+	TextStyle.Apply(label, GAIN_STYLE)
+	local at = centreOf(target)
+	local below = at.Y + target.AbsoluteSize.Y / 2 + label.AbsoluteSize.Y * 0.6
+	label.Position = UDim2.fromOffset(at.X, below)
+	label.Visible = true
+	label.Parent = layer
+	UiMotion.Pop(label, GAIN_POP)
+	task.delay(GAIN_HOLD, function()
+		local info = TweenInfo.new(GAIN_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		TweenService:Create(label, info, { Position = UDim2.fromOffset(at.X, at.Y), TextTransparency = 1 }):Play()
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			TweenService:Create(stroke, info, { Transparency = 1 }):Play()
+		end
+		task.delay(GAIN_SECONDS, function()
+			label:Destroy()
+		end)
+	end)
 end
 
 local function watch()

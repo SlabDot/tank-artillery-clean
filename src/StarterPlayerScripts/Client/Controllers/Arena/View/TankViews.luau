@@ -8,6 +8,7 @@ local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local ArenaContext = require("./ArenaContext")
 local TankModel = require("./TankModel")
 local TankPaint = require("./TankPaint")
@@ -29,13 +30,12 @@ local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
 -- The tag's size against its authored one, before zoom and screen size bend it.
 local TAG_SIZE = 1.3
-local TAG_MIN_SCALE = 0.8
+local TAG_MIN_SCALE = 0.45
 local TAG_MAX_SCALE = 1.45
 local TAG_COMPACT_ZOOM = 1.7
-local TAG_REFERENCE_HEIGHT = 720
-local TAG_SCREEN_MIN = 0.9
 local TANK_GLIDE = 12
-local MARKER_BOB = 0.6
+local MARKER_BOB = 1
+local YOUR_TURN_TAG = "YOU - YOUR TURN"
 -- An off-screen tank's name sits on the screen edge it is past (`Assets/EdgeArrow`), this share of the screen in.
 local EDGE_ARROW_TEMPLATE = "EdgeArrow"
 local EDGE_ARROW_INSET = 0.012
@@ -121,7 +121,7 @@ local function paintTagBars(tank: TankView)
 	paintBar(tank.healthBar, tank.health, tank.maxHealth, true)
 	local armor = tank.armorBar
 	if armor then
-		armor.holder.Visible = tank.maxArmor > 0
+		armor.holder.Visible = tank.maxArmor > 0 and not tank.aimingTag
 		paintBar(armor, tank.armor, tank.maxArmor, false)
 	end
 end
@@ -166,8 +166,16 @@ local function placeTank(tank: TankView)
 		tank.angle,
 		not tank.alive
 	)
-	-- The player's own tag steps aside while they aim, so it never hides the shot; the header still shows it.
-	local shown = tank.alive and not (isMe(tank) and ArenaContext.CanAim())
+	-- While the player aims, their own bars step aside so they never hide the shot, but the tag and turn marker stay
+	-- so it is always clear which tank is theirs.
+	local aiming = isMe(tank) and ArenaContext.CanAim()
+	if tank.aimingTag ~= aiming then
+		tank.aimingTag = aiming
+		if tank.healthBar then
+			tank.healthBar.holder.Visible = not aiming
+		end
+	end
+	local shown = tank.alive
 	local billboard = tank.billboard
 	if billboard and tank.shownAlive ~= shown then
 		tank.shownAlive = shown
@@ -187,7 +195,10 @@ local function layoutTag(tank: TankView, scale: number, compact: boolean, studsP
 	end
 	local mine = isMe(tank)
 	label.Visible = not compact or mine
-	label.Text = if not mine then tank.name elseif compact then "You" else `{tank.name} (You)`
+	label.Text = if not mine then tank.name
+		elseif tank.aimingTag then YOUR_TURN_TAG
+		elseif compact then "You"
+		else `{tank.name} (You)`
 	local width, height = root.Size.X.Offset, root.Size.Y.Offset
 	uiScale.Scale = scale
 	billboard.Size = UDim2.fromOffset(width * scale, height * scale)
@@ -360,8 +371,7 @@ local function updateTags()
 	tagLayout.width, tagLayout.viewport = viewWidth, viewport
 	local baseWidth = ArenaContext.BaseViewWidth
 	local zoom = math.sqrt(baseWidth / viewWidth)
-	local screen = math.clamp(viewport.Y / TAG_REFERENCE_HEIGHT, TAG_SCREEN_MIN, 1)
-	local scale = math.clamp(TAG_SIZE * zoom * screen, TAG_MIN_SCALE, TAG_MAX_SCALE)
+	local scale = math.clamp(TAG_SIZE * zoom * ScreenFit.Scale(), TAG_MIN_SCALE, TAG_MAX_SCALE)
 	local compact = viewWidth > baseWidth * TAG_COMPACT_ZOOM
 	local studsPerPixel = viewWidth / math.max(1, viewport.X)
 	for _, tank in ArenaContext.tankOrder do

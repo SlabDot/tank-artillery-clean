@@ -14,8 +14,17 @@ local MAX_CONTINUES = 4
 local MAX_EVENTS = 400
 local MAX_BUBBLE_DAMAGE = 3
 
-export type SimTank =
-	{ userId: number, team: number, x: number, y: number, health: number, armor: number, alive: boolean }
+-- `pad` widens the tank's hitbox by that many studs.
+export type SimTank = {
+	userId: number,
+	team: number,
+	x: number,
+	y: number,
+	health: number,
+	armor: number,
+	alive: boolean,
+	pad: number?,
+}
 
 -- `variant` tells clients which look a projectile gets among its siblings (scoop flavour, wheel colour, ...).
 export type Projectile =
@@ -128,7 +137,7 @@ function PlanCore.Targets(ctx: Ctx): { Ballistics.Target }
 	local targets = {}
 	for _, tank in ctx.tanks do
 		if tank.alive then
-			table.insert(targets, { id = tank.userId, x = tank.x, y = tank.y })
+			table.insert(targets, { id = tank.userId, x = tank.x, y = tank.y, pad = tank.pad })
 		end
 	end
 	return targets

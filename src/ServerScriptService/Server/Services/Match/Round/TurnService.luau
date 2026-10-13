@@ -16,6 +16,7 @@ local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
@@ -275,9 +276,12 @@ local function beginTurn(turns: Turns)
 	local windScale = if stage and stage.wind then stage.wind else 1
 	turns.wind = nextWind(turns, windScale)
 	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
+	local practice = Loader.RoundService:PracticeKind(turns.matchId)
 	-- A new player reading the first match's hints never runs out of time.
-	if tank.player and Loader.RoundService:PracticeKind(turns.matchId) == "First" then
+	if tank.player and practice == "First" then
 		seconds = FirstMatchConfig.TurnSeconds
+	elseif tank.player and (practice == "Bot" or practice == "Stage" or practice == "Solo") then
+		seconds = RoundConfig.Turn.PracticeSeconds
 	end
 	if testRange then
 		seconds = if tank.player then BotConfig.TestRange.TurnSeconds else 0
@@ -300,6 +304,7 @@ end
 
 local function simTanks(turns: Turns): { PlanCore.SimTank }
 	local list = {}
+	local botPad = if Loader.RoundService:Stage(turns.matchId) then StageConfig.BotHitboxPad else nil
 	for _, tank in tanksOf(turns) do
 		table.insert(list, {
 			userId = tank.userId,
@@ -309,6 +314,7 @@ local function simTanks(turns: Turns): { PlanCore.SimTank }
 			health = tank.health,
 			armor = tank.armor,
 			alive = tank.alive,
+			pad = if tank.bot then botPad else nil,
 		})
 	end
 	return list

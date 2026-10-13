@@ -63,6 +63,8 @@ local seats: { Seat } = {}
 local phase: Phase = "Waiting"
 local startsAt = 0
 local sentHome: { [Player]: boolean } = {}
+-- Each player's Medals when their data loaded here, so the trip home can tell the lobby what they gained.
+local arrivedWith: { [Player]: number } = {}
 -- Players who chose LOBBY or PLAY AGAIN on the result screen (SendHome).
 local chosen: { [Player]: boolean } = {}
 -- PLAY AGAIN on this server: who is in for the rematch, their map votes, and when the first said so.
@@ -129,6 +131,19 @@ local function broadcast()
 	MatchWaiting:Fire(payload())
 end
 
+local function noteArrival(player: Player)
+	task.spawn(function()
+		local giveUp = os.clock() + DATA_WAIT_SECONDS
+		while player.Parent and player:GetAttribute("DataLoaded") ~= true and os.clock() < giveUp do
+			task.wait(0.5)
+		end
+		local medals = if player.Parent then tonumber(Loader.DataManager:GetValue(player, "Medals")) else nil
+		if medals and arrivedWith[player] == nil then
+			arrivedWith[player] = medals
+		end
+	end)
+end
+
 local function sendHome(players: { Player }, data: { [string]: any }?)
 	local leaving = {}
 	for _, player in players do
@@ -139,6 +154,21 @@ local function sendHome(players: { Player }, data: { [string]: any }?)
 	end
 	if #leaving == 0 or not ServerRole.CanTeleport() then
 		return
+	end
+	-- One teleport carries one table for the whole group, so the Medals each gained go keyed by user id; the lobby
+	-- only uses them to animate its counter.
+	local gained: { [string]: number } = {}
+	for _, player in leaving do
+		local before = arrivedWith[player]
+		local now = tonumber(Loader.DataManager:GetValue(player, "Medals"))
+		if before and now and now > before then
+			gained[tostring(player.UserId)] = now - before
+		end
+	end
+	if next(gained) then
+		local carried = table.clone(data or {})
+		carried.medalsGained = gained
+		data = carried
 	end
 	task.spawn(function()
 		-- A failed teleport must not strand them here: the round's close sends them again.
@@ -709,6 +739,7 @@ function MatchServerService:Start()
 		end
 		for _, player in Players:GetPlayers() do
 			markParty(player)
+			noteArrival(player)
 		end
 		Players.PlayerAdded:Connect(function(player)
 			if ServerRole.CanTeleport() and not inRoster(player) then
@@ -716,6 +747,7 @@ function MatchServerService:Start()
 				return
 			end
 			markParty(player)
+			noteArrival(player)
 			MatchWaiting:FireClient(player, payload())
 		end)
 		runWaitingRoom()
@@ -773,6 +805,7 @@ function MatchServerService:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		sentHome[player] = nil
+		arrivedWith[player] = nil
 		chosen[player] = nil
 		rematch.ready[player] = nil
 		rematch.votes[player] = nil

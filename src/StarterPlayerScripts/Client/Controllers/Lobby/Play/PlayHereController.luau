@@ -98,6 +98,8 @@ local rooms: { RoomView } = {}
 local localSizes: { [string]: number } = {}
 local partyIds: { [number]: boolean } = {}
 local partyLeader = true
+-- Simulated party members (`/party fill`) never take a seat, so only real ones count towards a game's free seats.
+local partyReal = 1
 local roomView: GuiObject? = nil
 local seatTemplate: GuiObject? = nil
 local offerRoom: number? = nil
@@ -170,6 +172,11 @@ local function partySize(): number
 		count += 1
 	end
 	return count
+end
+
+-- A party member the leader brings along: the leader makes, joins, leaves and invites for the whole party.
+local function follower(): boolean
+	return partySize() > 1 and not partyLeader
 end
 
 -- Says straight away why a game can't be made, joined or left; the server checks again (and says why) for the rest.
@@ -285,12 +292,15 @@ local function paintRoomView(room: RoomView)
 	show(view, "bots_button", host)
 	show(view, "start_button", host)
 	show(view, "waiting_text", not host)
+	show(view, "leave_button", not follower())
 	local bots = find(view, "bots_button")
 	if bots and bots:IsA("ImageButton") then
 		bots.ImageColor3 = if room.bots then BOTS_ON else UNPICKED
 		setText(bots, "button_text", if room.bots then "BOTS: ON" else "BOTS: OFF")
 	end
-	setText(view, "hint_text", if #room.members < room.max then "INVITE PLAYERS FROM THE LIST →" else "ALL SEATS FULL!")
+	setText(view, "hint_text", if follower() then "YOUR PARTY LEADER RUNS THIS GAME"
+		elseif #room.members < room.max then "INVITE PLAYERS FROM THE LIST →"
+		else "ALL SEATS FULL!")
 end
 
 -- Scaled text shrinks to fit, so a long name came out smaller than a short one (and wrapped onto two tiny lines).
@@ -356,10 +366,10 @@ local function paintRooms()
 		setText(row, "info_text", `{#room.members} / {room.max} PLAYERS{if room.friends then "  FRIENDS ONLY" else ""}`)
 		show(row, "friends_icon", false)
 		headshot(room.hostId, find(row, "avatar"))
-		show(row, "join_button", not isMine and #room.members < room.max)
+		show(row, "join_button", not isMine and not follower() and room.max - #room.members >= partyReal)
 		show(row, "start_button", isMine and host)
 		show(row, "bots_button", isMine and host)
-		show(row, "leave_button", isMine)
+		show(row, "leave_button", isMine and not follower())
 		local bots = find(row, "bots_button")
 		if bots and bots:IsA("ImageButton") then
 			bots.ImageColor3 = if room.bots then BOTS_ON else UNPICKED
@@ -460,8 +470,8 @@ local function paintPeople()
 		end
 		-- In a game of your own, INVITE asks them into it; otherwise it asks them into your party.
 		local inRoom = roomOfMine() ~= nil
-		show(row, "challenge_button", status.free and not inRoom)
-		show(row, "invite_button", status.free and (inRoom or not partyIds[player.UserId]))
+		show(row, "challenge_button", status.free and not inRoom and not follower())
+		show(row, "invite_button", status.free and not follower() and (inRoom or not partyIds[player.UserId]))
 		show(row, "join_button", status.join ~= nil)
 		local userId, mode = player.UserId, status.join
 		connect(find(row, "challenge_button"), function()
@@ -955,13 +965,19 @@ end
 local function onParty(data: any)
 	table.clear(partyIds)
 	partyLeader = type(data) ~= "table" or data.isLeader ~= false
+	partyReal = 0
 	local members = if type(data) == "table" and type(data.members) == "table" then data.members else {}
 	for _, member in members do
 		local id = if type(member) == "table" then member.userId else member
 		if type(id) == "number" then
 			partyIds[id] = true
+			if not (type(member) == "table" and member.ghost == true) then
+				partyReal += 1
+			end
 		end
 	end
+	partyReal = math.max(1, partyReal)
+	repaint()
 end
 
 function PlayHereController:Init() end

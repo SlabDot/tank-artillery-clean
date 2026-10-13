@@ -51,12 +51,19 @@ local styles: { [Tank]: BotConfig.Style } = setmetatable({}, { __mode = "k" }) :
 local targetOf: { [Tank]: Tank } = setmetatable({}, { __mode = "k" }) :: any
 local comebackOn: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
 
-type Tuning = { ThinkSeconds: number, AngleJitter: number, PowerJitter: number, SpecialChance: number }
+type Tuning = {
+	ThinkSeconds: number,
+	AngleJitter: number,
+	PowerJitter: number,
+	SpecialChance: number,
+	Miss: number?,
+	ZeroInFloor: number?,
+}
 
 -- The rookie bot in a new player's first match plays the easier hand; a stage's bots play their skill's.
 local function tuning(tank: Tank): Tuning
 	if Loader.RoundService:PracticeKind(tank.matchId) == "First" then
-		return FirstMatchConfig.Bot
+		return FirstMatchConfig.Bot :: any
 	end
 	local skill = tank.skill and (StageConfig.Skills :: any)[tank.skill]
 	return skill or BotConfig
@@ -486,13 +493,14 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 	local rookie = Loader.RoundService:PracticeKind(tank.matchId) == "First"
 	local shots = shotsFired[tank] or 0
 	shotsFired[tank] = shots + 1
-	local spread = if rookie then 1 else math.max(BotConfig.ZeroInFloor, BotConfig.ZeroIn ^ shots)
+	local spread = if rookie then 1 else math.max(hand.ZeroInFloor or BotConfig.ZeroInFloor, BotConfig.ZeroIn ^ shots)
 	local aimPoint = target
 	if rookie then
 		aimPoint = shortOf(tank, target)
 	else
-		local scale = spread * (hand.AngleJitter / BotConfig.AngleJitter) * (if style then style.aim else 1)
-		aimPoint = missPoint(tank, target, BotConfig.MissStuds * scale * comeback(tank, target) * math.random())
+		local scale = spread * (hand.Miss or BotConfig.Miss) * (if style then style.aim else 1)
+		local roll = BotConfig.MissFloor + (1 - BotConfig.MissFloor) * math.random()
+		aimPoint = missPoint(tank, target, BotConfig.MissStuds * scale * comeback(tank, target) * roll)
 	end
 	local angle, power, landsOff = aim(tank, aimPoint, weapon)
 	-- No aim gets near (a hill in the way): drive toward the target and try again, instead of wasting the shot.

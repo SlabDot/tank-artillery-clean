@@ -37,6 +37,8 @@ local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 
 local BLAST_HOLD_SECONDS = 1.2
+local SHELL_LEAD_SECONDS = 0.5
+local SHELL_LEAD_SHARE = 0.5
 local CAMERA_BIND = "ArenaCamera"
 local SCENERY_FOLDER = "ArenaScenery"
 
@@ -59,12 +61,13 @@ local function bannerText(): (string, number)
 	if current.pregame then
 		return `Starting in {math.ceil(TimerKit.Remaining(current.timer))}`, 0
 	end
-	if context.shotActive then
-		return "Incoming...", 0
-	end
-	local seconds = math.max(0, math.ceil(TimerKit.Remaining(current.timer)))
 	local shooter = context.tanks[current.userId]
 	local who = if current.userId == context.MyId() then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
+	-- Once the shot is fired the clock stops showing until the next turn, so the shooter's callout never pops again.
+	if context.shotActive or context.turnSpent then
+		return who, 0
+	end
+	local seconds = math.max(0, math.ceil(TimerKit.Remaining(current.timer)))
 	local fraction = TimerKit.Remaining(current.timer) / math.max(0.001, current.timer.duration)
 	return `{who} · {seconds}s`, math.clamp(fraction, 0, 1)
 end
@@ -235,12 +238,14 @@ local function pointAt(samples: { { number } }, elapsed: number): Vector2
 	return Vector2.new(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
 end
 
--- The camera follows the earliest projectile still moving; between launches it holds on the last one.
+-- The camera follows the earliest projectile still moving, a little ahead along its path so the shell never trails
+-- off the edge of the view; between launches it holds on the last one.
 local function leadFocus(flights: { Flight }, elapsed: number): Vector2?
 	for _, flight in flights do
 		local t = elapsed - flight.delay
 		if t >= 0 and t < flight.seconds then
-			return pointAt(flight.samples, t)
+			local at = pointAt(flight.samples, t)
+			return at:Lerp(pointAt(flight.samples, t + SHELL_LEAD_SECONDS), SHELL_LEAD_SHARE)
 		end
 	end
 	return nil

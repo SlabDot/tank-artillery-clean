@@ -125,6 +125,13 @@ local PICK_FAN = { -7, 0, 7 }
 local PICK_LIFT = 0.07
 local PICK_SHAKE_SECONDS = 0.45
 local PICK_DEAL_STEP = 0.12
+local PICK_SWAPS = 2
+local PICK_SWAP_SECONDS = 0.42
+local PICK_SWAP_GAP = 0.08
+local PICK_SWAP_ARC = 0.12
+local PICK_SWAP_GROW = 0.12
+local PICK_Z = 12
+local PICK_EXIT_SECONDS = 0.3
 local FLIP_SECONDS = 0.13
 local OTHERS_FLIP_DELAY = 0.7
 local OTHERS_FLIP_STEP = 0.2
@@ -1124,11 +1131,22 @@ claim = function()
 		end)
 	end
 	if view.picks.Visible then
-		for _, button in pickButtons do
+		-- The cards left behind fold away edge-on; the picked one (a shown card) pops and spins out with the rest.
+		local step = 0
+		for index, button in pickButtons do
+			if index == pickedIndex then
+				tween(button, 0.25 + TEXT_FADE_SECONDS, { Rotation = 25 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+				continue
+			end
 			textAlpha(button, 1, TEXT_FADE_SECONDS)
-			after(TEXT_FADE_SECONDS, function()
-				tween(button, 0.3, { Position = homes[button] + UDim2.fromScale(0, 1) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			local size = sizes[button]
+			after(step * 0.06, function()
+				tween(button, PICK_EXIT_SECONDS, { Size = UDim2.new(0, 0, size.Y.Scale, size.Y.Offset) }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+				if button:IsA("ImageButton") then
+					tween(button, PICK_EXIT_SECONDS, { ImageTransparency = 1 })
+				end
 			end)
+			step += 1
 		end
 	end
 	textAlpha(view.subtitle, 1, 0.2)
@@ -1994,7 +2012,11 @@ local function resetPicks()
 		button.Size = sizes[button]
 		button.Position = homes[button]
 		button.Rotation = PICK_FAN[index] or 0
+		button.ZIndex = PICK_Z
 		button.Active = true
+		if button:IsA("ImageButton") then
+			button.ImageTransparency = 0
+		end
 		scaleOf(button).Scale = 1
 		textAlpha(button, 0)
 	end
@@ -2002,6 +2024,60 @@ local function resetPicks()
 end
 
 local choosing = false
+
+-- Carries a card from one slot to another along an arc: over the others (lifted, bigger, on top) or under them.
+local function hopPick(card: GuiButton, from: number, to: number, over: boolean)
+	local start, finish = homes[pickButtons[from]], homes[pickButtons[to]]
+	local turnFrom, turnTo = PICK_FAN[from] or 0, PICK_FAN[to] or 0
+	local lift = if over then PICK_SWAP_ARC else -PICK_SWAP_ARC * 0.5
+	local grow = if over then PICK_SWAP_GROW else -PICK_SWAP_GROW * 0.5
+	local scale = scaleOf(card)
+	card.ZIndex = if over then PICK_Z + 1 else PICK_Z
+	local began = os.clock()
+	local moving: RBXScriptConnection
+	moving = RunService.RenderStepped:Connect(function()
+		local alpha = math.min(1, (os.clock() - began) / PICK_SWAP_SECONDS)
+		local t = TweenService:GetValue(alpha, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+		local arc = math.sin(math.pi * t)
+		card.Position = start:Lerp(finish, t) - UDim2.fromScale(0, arc * lift)
+		card.Rotation = turnFrom + (turnTo - turnFrom) * t + arc * (if over then -8 else 8)
+		scale.Scale = 1 + arc * grow
+		if alpha >= 1 then
+			moving:Disconnect()
+		end
+	end)
+	flow:Add(moving, "Disconnect")
+end
+
+-- The cards are all alike face down, so after each swap they quietly take back their own slots: the server rolls on
+-- the pick, so the shuffle is only for show.
+local function shufflePicks(done: () -> ())
+	showSubtitle("SHUFFLING...")
+	local function swap(left: number)
+		if left == 0 or #pickButtons < 2 then
+			done()
+			return
+		end
+		local a = math.random(1, #pickButtons)
+		local b = (a + math.random(1, #pickButtons - 1) - 1) % #pickButtons + 1
+		hopPick(pickButtons[a], a, b, true)
+		hopPick(pickButtons[b], b, a, false)
+		play("Shell_Whoosh", 1.1 + math.random() * 0.3, 0.45)
+		after(PICK_SWAP_SECONDS, function()
+			for index, card in pickButtons do
+				card.Position = homes[card]
+				card.Rotation = PICK_FAN[index] or 0
+				card.ZIndex = PICK_Z
+				scaleOf(card).Scale = 1
+			end
+			play("Card_Flip", 1.2, 0.5)
+			after(PICK_SWAP_GAP, function()
+				swap(left - 1)
+			end)
+		end)
+	end
+	swap(PICK_SWAPS)
+end
 
 local function choosePick(index: number)
 	local view = parts :: Parts
@@ -2069,14 +2145,16 @@ function RewardRevealController:PickCard(itemId: string?)
 		end), "Disconnect")
 	end
 	after(#pickButtons * PICK_DEAL_STEP + 0.4, function()
-		if pickedIndex then
-			return
-		end
-		choosing = true
-		for index, button in pickButtons do
-			startBob(button, homes[button], index, 0)
-		end
-		showSubtitle("PICK A CARD!")
+		shufflePicks(function()
+			if pickedIndex then
+				return
+			end
+			choosing = true
+			for index, button in pickButtons do
+				startBob(button, homes[button], index, 0)
+			end
+			showSubtitle("PICK A CARD!")
+		end)
 	end)
 end
 

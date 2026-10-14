@@ -8,14 +8,14 @@ export type Level = { volume: number, bus: Bus? }
 local SoundMixConfig = {}
 
 SoundMixConfig.SfxHeadroom = 0.5
-SoundMixConfig.MusicHeadroom = 0.4
+SoundMixConfig.MusicHeadroom = 0.2
 SoundMixConfig.OceanVolume = 0.12
 SoundMixConfig.MaxClipVolume = 0.75
 SoundMixConfig.DefaultLevel = 0.4
 SoundMixConfig.DefaultBus = "Ui"
 
 SoundMixConfig.Buses = {
-	Ui = 0.6,
+	Ui = 1,
 	Arena = 1,
 	Reward = 0.8,
 	Sticker = 0.7,
@@ -44,8 +44,8 @@ SoundMixConfig.MusicDuckOn = {
 }
 
 SoundMixConfig.Levels = {
-	ButtonClick = { volume = 0.45 },
-	UI_Hover = { volume = 0.15 },
+	ButtonClick = { volume = 0.55 },
+	UI_Hover = { volume = 0.3 },
 	UI_Open = { volume = 0.35 },
 	UI_Close = { volume = 0.3 },
 	UI_Pop = { volume = 0.4 },
@@ -101,7 +101,8 @@ SoundMixConfig.Levels = {
 	Rock_Burst = { volume = 0.45, bus = "Arena" },
 	Tank_Kill = { volume = 0.45, bus = "Arena" },
 	Tank_Hit = { volume = 0.4, bus = "Arena" },
-	Tank_Moving = { volume = 0.25, bus = "Arena" },
+	-- The engine loop is a quiet recording; at the cue level it was lost under the music.
+	Tank_Moving = { volume = 0.65, bus = "Arena" },
 	Metal_Clang = { volume = 0.4, bus = "Arena" },
 	Jet_Pass = { volume = 0.5, bus = "Arena" },
 	Orbital_Whoosh = { volume = 0.45, bus = "Arena" },

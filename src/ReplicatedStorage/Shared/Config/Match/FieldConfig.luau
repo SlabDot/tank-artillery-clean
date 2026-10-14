@@ -50,6 +50,8 @@ FieldConfig.MaxBubbleDamage = 3
 FieldConfig.Lifetime = 2
 -- Damage bubbles never stack: only one (x2 or x3) may be on the field.
 FieldConfig.MaxDamageBubbles = 1
+-- Only one Warp Gate pair may be on the field at a time.
+FieldConfig.MaxWarpGates = 1
 
 FieldConfig.Order = {
 	"GravityOrb",
@@ -88,7 +90,7 @@ FieldConfig.Objects = {
 		name = "Warp Gates",
 		short = "WARP",
 		earliest = 3,
-		weight = 14,
+		weight = 6,
 		color = rgb(255, 150, 40),
 		collectible = false,
 		radius = 6,

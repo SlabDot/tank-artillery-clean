@@ -13,6 +13,7 @@ local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfi
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local SoundMixConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SoundMixConfig")
+local InputMode = require("../System/InputMode")
 local SfxDebugOverlay = require("./SfxDebugOverlay")
 local SfxThrottle = require("./SfxThrottle")
 
@@ -27,6 +28,9 @@ local WORLD_ROLLOFF_MIN = 10
 local WORLD_ROLLOFF_MAX = 70
 local ARENA_SOURCE = "arena"
 local LIMITER_NAME = "PeakLimiter"
+-- A button covering more than this share of the screen both ways is a backdrop or a tap-anywhere catcher, not
+-- something to point at, so it makes no hover sound.
+local HOVER_MAX_SCREEN_SHARE = 0.5
 -- The place file may author SoundService.SoundEffects; when it doesn't, the DEFINED clips are built locally.
 local SOUND_FOLDER_WAIT = 5
 
@@ -498,7 +502,18 @@ function SFXController:ToggleDebugOverlay()
 	end
 end
 
--- The single owner of the click sound.
+local function hoverable(button: GuiButton): boolean
+	if not button.Active or InputMode.IsTouch() then
+		return false
+	end
+	local camera = Workspace.CurrentCamera
+	local screen = if camera then camera.ViewportSize else Vector2.zero
+	local size = button.AbsoluteSize
+	return not (size.X > screen.X * HOVER_MAX_SCREEN_SHARE and size.Y > screen.Y * HOVER_MAX_SCREEN_SHARE)
+end
+
+-- The single owner of the click sound, and of the hover sound on every button (pointer or gamepad selection; a
+-- touch has no hover). UiMotion's own hover sound on the same button lands inside the throttle's gap and is dropped.
 function SFXController:_bindButton(inst: Instance)
 	-- A menu's ClickBlock is a blank button behind its content that only stops clicks reaching buttons beneath.
 	if inst:IsA("GuiButton") and not inst:GetAttribute("ClickBlock") then
@@ -507,9 +522,17 @@ function SFXController:_bindButton(inst: Instance)
 			return
 		end
 		inst:SetAttribute("_SfxBound", true)
-		inst.Activated:Connect(function()
+		local button = inst :: GuiButton
+		button.Activated:Connect(function()
 			self:Play("ButtonClick", nil, "ui-button")
 		end)
+		local function hover()
+			if hoverable(button) then
+				self:Play("UI_Hover", nil, "ui-hover")
+			end
+		end
+		button.MouseEnter:Connect(hover)
+		button.SelectionGained:Connect(hover)
 	end
 end
 

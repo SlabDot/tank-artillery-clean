@@ -49,6 +49,8 @@ local CRATE_FOLDER = "AirdropCrates"
 local CRATE_REST = 0.5
 local CRATE_POP = 1.4
 local CRATE_POP_SECONDS = 0.3
+-- The crate models face Roblox's front (-Z), but the arena camera looks from +Z: turned round, their fronts face it.
+local CRATE_FACING = CFrame.Angles(0, math.pi, 0)
 local PICKUP_RISE = 4
 
 type Emitter = { emitter: ParticleEmitter, size: NumberSequence, speed: NumberRange, acceleration: Vector3 }
@@ -67,6 +69,7 @@ type Effect = {
 	beacon: BasePart?,
 	top: number?,
 	fullSize: Vector3?,
+	facing: CFrame?,
 }
 type View = { kind: string, folder: Folder, effects: { Effect }, labels: { BillboardGui } }
 
@@ -187,7 +190,7 @@ local function place()
 			end
 		end
 		local frame = CFrame.new(ArenaScale.Out(at))
-		effect.part.CFrame = frame * CFrame.Angles(0, 0, roll)
+		effect.part.CFrame = frame * CFrame.Angles(0, 0, roll) * (effect.facing or CFrame.identity)
 		for _, glow in effect.glow do
 			glow.CFrame = frame
 		end
@@ -362,7 +365,7 @@ local function drawCrate(view: View, object: { [string]: any })
 	end
 	local top = size.Y / 2
 	local rest = crateRest(object, top)
-	crate.CFrame = CFrame.new(ArenaScale.Out(rest))
+	crate.CFrame = CFrame.new(ArenaScale.Out(rest)) * CRATE_FACING
 	local arrival = if type(object.droppedAt) == "number"
 		then FxAirdrop.Start(object.x, object.y, object.droppedAt, view.folder, object.paused == true)
 		else nil
@@ -375,6 +378,7 @@ local function drawCrate(view: View, object: { [string]: any })
 		arrival = arrival,
 		top = top,
 		fullSize = size,
+		facing = CRATE_FACING,
 	}
 	local beam = AirdropConfig.Beacon
 	local beacon = ArenaContext.MakePart(Vector3.new(beam.Width, beam.Height, beam.Width), look.Color, view.folder)

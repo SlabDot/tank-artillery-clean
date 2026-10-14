@@ -91,6 +91,10 @@ local HUB_BREATHE = 0.05
 local DIMMED_DISC = Color3.fromRGB(125, 125, 140)
 -- The tap that hurried the reveal along must not also collect it.
 local COLLECT_GUARD_SECONDS = 0.35
+-- Taps spammed through a reveal keep landing after it goes: for this long no crate button under it opens another.
+local REOPEN_GUARD_SECONDS = 1
+-- A crate asked for but not yet answered blocks another request for at most this long.
+local REQUEST_WAIT_SECONDS = 2
 local WIN_GLOW = 0.4
 local WIN_GLOW_PULSE = 0.15
 local PRIZE_FLY_SECONDS = 0.6
@@ -233,6 +237,8 @@ local sizes: { [GuiObject]: UDim2 } = {}
 local tapHandler: (() -> ())? = nil
 local queue: { { [string]: any } } = {}
 local showing = false
+local quietUntil = 0
+local requestedAt = -math.huge
 local fast = false
 -- The wheel plays its own finish sting, so the tier sound after its prize would only pile on top.
 local stingPlayed = false
@@ -1143,6 +1149,7 @@ local function close()
 	tapHandler = nil
 	pickedIndex = nil
 	showing = false
+	quietUntil = os.clock() + REOPEN_GUARD_SECONDS
 	if parts then
 		parts.root.Visible = false
 		resetParts()
@@ -1171,6 +1178,7 @@ claim = function()
 	end
 	claiming = true
 	tapHandler = nil
+	quietUntil = os.clock() + REOPEN_GUARD_SECONDS
 	view.collect.Visible = false
 	if view.preview then
 		view.preview.Visible = false
@@ -2559,12 +2567,24 @@ function RewardRevealController:ShowLevelUp(level: number, rewards: { any })
 	onResult({ ok = true, crateId = LEVEL_UP_ID, title = `LEVEL {level}!`, rewards = rewards })
 end
 
+-- For the crate buttons under the reveal: false while one is showing, just after it goes, or while a request is
+-- unanswered; true marks a new request as sent.
+function RewardRevealController:TryOpen(): boolean
+	local now = os.clock()
+	if showing or now < quietUntil or now - requestedAt < REQUEST_WAIT_SECONDS then
+		return false
+	end
+	requestedAt = now
+	return true
+end
+
 function RewardRevealController:Init() end
 
 function RewardRevealController:Start()
 	janitor:Add(flow, "Destroy")
 	janitor:Add(idle, "Destroy")
 	janitor:Add(CrateResult.OnClientEvent:Connect(function(data: any)
+		requestedAt = -math.huge
 		onResult(data)
 	end), "Disconnect")
 	bind()

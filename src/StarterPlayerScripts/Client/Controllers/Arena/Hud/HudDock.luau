@@ -59,6 +59,7 @@ local ui: {
 	powerText: TextLabel?,
 	angleText: TextLabel?,
 	driveButtons: { GuiObject },
+	dialPanels: { GuiObject },
 	fireButton: ImageButton?,
 	fireText: TextLabel?,
 	fireTextColor: Color3?,
@@ -67,7 +68,7 @@ local ui: {
 	firePress: NumberValue?,
 	firePulse: NumberValue?,
 	fireTween: Tween?,
-} = { driveButtons = {} }
+} = { driveButtons = {}, dialPanels = {} }
 local fireReady = false
 local fireState = ""
 local refusedAt = -math.huge
@@ -227,12 +228,15 @@ local function bindMeter(battle: Instance, name: string): HudTypes.Meter?
 	return meter
 end
 
--- The drive arrows are touch controls; a mouse and keyboard or a gamepad has its own. Following the preferred input
--- keeps a touch laptop right whichever way it is being used. The POWER and ANGLE panels show on every input, so the
--- power is always readable.
+-- The drive arrows and the POWER and ANGLE panels are touch controls; a mouse and keyboard or a gamepad has its own,
+-- and the aim guide's readout shows the power and angle. Following the preferred input keeps a touch laptop right
+-- whichever way it is being used.
 local function showDriveButtons(touch: boolean)
 	for _, button in ui.driveButtons do
 		button.Visible = touch
+	end
+	for _, panel in ui.dialPanels do
+		panel.Visible = touch
 	end
 	local fuel, home = ui.fuelGauge, ui.fuelHome
 	local desk = if fuel then fuel:GetAttribute(FUEL_DESK_ATTRIBUTE) else nil
@@ -255,6 +259,12 @@ function HudDock.Bind(battle: Instance)
 	bindFuel(battle)
 	ui.powerText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[1]), "power", -1)
 	ui.angleText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[2]), "angle", 1)
+	for _, name in DIAL_PANELS do
+		local panel = HudWidgets.Find(battle, name)
+		if panel and panel:IsA("GuiObject") then
+			table.insert(ui.dialPanels, panel)
+		end
+	end
 	for name, direction in DRIVE_BUTTONS do
 		local button = HudWidgets.Find(battle, name)
 		if button and button:IsA("GuiButton") then
@@ -326,7 +336,9 @@ local function paintMeter(meter: HudTypes.Meter?, key: string, value: number, ma
 	end
 	local shown = math.max(0, math.ceil(value))
 	local previous = HudState.cache[key]
-	if not changed(key, shown) and not changed(`{key}Max`, maxValue) then
+	local valueChanged = changed(key, shown)
+	local maxChanged = changed(`{key}Max`, maxValue)
+	if not valueChanged and not maxChanged then
 		return
 	end
 	local fraction = if maxValue > 0 then math.clamp(value / maxValue, 0, 1) else 0

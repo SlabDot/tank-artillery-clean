@@ -1,5 +1,6 @@
 --!strict
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
@@ -104,6 +105,10 @@ local function crateCard(list: ScrollingFrame, crate: CrateConfig.Crate, order: 
 			layoutOrder = index,
 			onClick = function()
 				if medals then
+					local reveal = Loader.RewardRevealController
+					if reveal and not reveal:TryOpen() then
+						return
+					end
 					OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
 				else
 					PromptProduct:Fire({ kind = "crate", crateId = crate.id, count = pack.count })

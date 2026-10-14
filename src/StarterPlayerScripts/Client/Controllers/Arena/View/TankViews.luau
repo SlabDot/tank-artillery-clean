@@ -16,6 +16,7 @@ local ArenaScale = require("../Fx/ArenaScale")
 local FxArena = require("../Fx/FxArena")
 local FxKitArt = require("../Fx/FxKitArt")
 local FxLabels = require("../Fx/FxLabels")
+local HudStyle = require("../Hud/HudStyle")
 
 type TankView = ArenaContext.TankView
 type TagBar = ArenaContext.TagBar
@@ -46,10 +47,9 @@ local EDGE_ARROW_TOP = 0.2
 local EDGE_ARROW_BOTTOM = 0.7
 local RECOIL_STUDS = 1.2
 local RECOIL_SECONDS = 0.25
--- Which side a tank is on, on its name, health bar and outline: you, a teammate, or an enemy (everyone else in FFA).
-local ME_COLOR = Color3.fromRGB(255, 214, 60)
-local ALLY_COLOR = Color3.fromRGB(90, 230, 110)
-local ENEMY_COLOR = Color3.fromRGB(255, 95, 85)
+local ME_COLOR = HudStyle.Palette.Me
+local ALLY_COLOR = HudStyle.Palette.Ally
+local ENEMY_COLOR = HudStyle.Palette.Enemy
 local HEALTH_WARN = 0.5
 local HEALTH_LOW = 0.25
 -- Orange, not yellow: yellow is your own side colour.
@@ -206,6 +206,8 @@ local function placeTank(tank: TankView)
 	local aiming = isMe(tank) and ArenaContext.CanAim()
 	if tank.aimingTag ~= aiming then
 		tank.aimingTag = aiming
+		-- The tag's text is only rewritten on a relayout, which otherwise waits for the zoom to change.
+		tagLayout.width = 0
 		if tank.healthBar then
 			tank.healthBar.holder.Visible = not aiming
 		end

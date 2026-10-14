@@ -116,8 +116,12 @@ function Field.Touch(
 				elseif within(x, y, object.x2, object.y2, radius) then
 					fromX, fromY, toX, toY = object.x2, object.y2, object.x, object.y
 				end
+				-- Turned round sideways on the way out: a shell fired into a gate comes back out of the other one toward
+				-- the side it came from, so a gate beyond an enemy hits them from behind their cover. It leaves from the
+				-- edge it entered by, which now faces its way out, so it never crosses the exit gate again.
 				if toX and toY and fromX and fromY then
 					x, y = toX + (x - fromX), toY + (y - fromY)
+					vx = -vx
 					flight.warpCooldown = WARP_COOLDOWN
 				end
 			end

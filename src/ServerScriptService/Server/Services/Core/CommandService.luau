@@ -811,14 +811,9 @@ end
 local DUPLICATE_SECONDS = 1
 local lastCommand: { [Player]: { text: string, at: number } } = {}
 
--- Any player may run these on their own save (for now); the args are dropped so only admins can target others.
-local SELF_COMMANDS: { [string]: boolean } = { reset = true, wipe = true, unlockweapons = true }
-
 local function onChat(player: Player, message: string)
 	if type(message) ~= "string" or message:sub(1, 1) ~= "/" then return end
-	local admin = isAdmin(player)
-	local word = (message:match("^/(%S+)") or ""):lower()
-	if not admin and not SELF_COMMANDS[word] then return end
+	if not isAdmin(player) then return end
 	local last = lastCommand[player]
 	local now = os.clock()
 	if last and last.text == message and now - last.at < DUPLICATE_SECONDS then return end
@@ -830,7 +825,7 @@ local function onChat(player: Player, message: string)
 	end
 	local cmd = parts[1]:sub(2):lower()
 	local args = {}
-	for i = 2, if admin then #parts else 1 do
+	for i = 2, #parts do
 		table.insert(args, parts[i])
 	end
 

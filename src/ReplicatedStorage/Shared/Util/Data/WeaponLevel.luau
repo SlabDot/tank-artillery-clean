@@ -60,4 +60,23 @@ function WeaponLevel.XpForNext(level: number): number?
 	return if level < WeaponUpgradeConfig.MaxLevel and step then step.xp else nil
 end
 
+-- Shots that land several blasts, each dealing `share` of the damage; nil for one blast.
+local function hitCount(weapon: WeaponConfig.Weapon): number?
+	local tune = weapon.tune
+	local count = if weapon.behavior == "Waves"
+		then (tune.waves or 1) * (tune.perWave or 1)
+		elseif weapon.behavior == "Drops" or weapon.behavior == "Zipper" then tune.count
+		else nil
+	return if count and count > 1 and tune.share then count else nil
+end
+
+-- A weapon's top damage at `level`, as cards show it. A multi-hit weapon's maxDamage is never dealt by one blast, so
+-- it reads as each hit and how many there are ("48 x6").
+function WeaponLevel.DamageText(weapon: WeaponConfig.Weapon, level: number): string
+	local damageMul = WeaponLevel.Multipliers(weapon.id, level)
+	local damage = math.floor(weapon.maxDamage * damageMul + 0.5)
+	local hits = hitCount(weapon)
+	return if hits then string.format("%d x%d", math.floor(damage * weapon.tune.share + 0.5), hits) else tostring(damage)
+end
+
 return WeaponLevel

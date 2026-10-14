@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local ContentProvider = game:GetService("ContentProvider")
@@ -18,6 +19,8 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 pcall(function() ReplicatedFirst:RemoveDefaultLoadingScreen() end)
+-- The game has no Roblox tools: the backpack hotbar (and its ` key) only gets in the way.
+pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) end)
 
 local template = ReplicatedFirst:WaitForChild("Loading", 10)
 if not template then

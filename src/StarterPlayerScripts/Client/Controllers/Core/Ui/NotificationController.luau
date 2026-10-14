@@ -64,12 +64,13 @@ type Queued = { text: string, kind: string?, bottom: boolean?, action: string?, 
 local NotificationController = {}
 
 local janitor = Janitor.new()
-local ui: { top: GuiObject?, bottom: GuiObject?, templates: { [string]: GuiObject } } = {
+local ui: { top: GuiObject?, bottom: GuiObject?, match: GuiObject?, templates: { [string]: GuiObject } } = {
 	top = nil,
 	bottom = nil,
+	match = nil,
 	templates = {},
 }
-local live: { top: { GuiObject }, bottom: { GuiObject } } = { top = {}, bottom = {} }
+local live: { top: { GuiObject }, bottom: { GuiObject }, match: { GuiObject } } = { top = {}, bottom = {}, match = {} }
 local order = 0
 -- A repeated message re-pops the toast already showing it instead of stacking a copy.
 local shown: { [GuiObject]: { text: string, token: number } } = {}
@@ -83,8 +84,10 @@ local lastShownAt = 0
 local pumping = false
 -- While the player's own round is being played, everything else waits for it to end.
 local holding = false
--- In a match the top of the screen belongs to the match header, kill feed and hints, so every toast uses the bottom.
+-- In a match toasts sit in their own stack just under the match header; in the tutorial match its hints have the top,
+-- so they use the bottom.
 local inMatch = false
+local tutorial = false
 
 local function dismiss(toast: GuiObject)
 	if not toast.Parent then
@@ -118,11 +121,12 @@ local function bindScreen(gui: Instance)
 	if root:IsA("GuiObject") then
 		root.Visible = true
 	end
-	local top, bottom = root:FindFirstChild("top"), root:FindFirstChild("bottom")
+	local top, bottom, match = root:FindFirstChild("top"), root:FindFirstChild("bottom"), root:FindFirstChild("match")
 	ui.top = if top and top:IsA("GuiObject") then top else nil
 	ui.bottom = if bottom and bottom:IsA("GuiObject") then bottom else ui.top
+	ui.match = if match and match:IsA("GuiObject") then match else ui.bottom
 	-- Toasts are authored in pixels so the plate can 9-slice and grow with its text; the stacks scale with the screen.
-	for _, stack in { ui.top, ui.bottom } do
+	for _, stack in { ui.top, ui.bottom, ui.match } do
 		if stack and not stack:FindFirstChild("ViewScale") then
 			UiTheme.BindScale(stack)
 		end
@@ -171,8 +175,12 @@ local function findShown(toasts: { GuiObject }, text: string): GuiObject?
 end
 
 local function present(text: string, kind: string?, bottom: boolean?, action: string?, custom: Action?)
-	bottom = bottom or inMatch
-	local container = if bottom then ui.bottom else ui.top
+	local container, toasts = ui.top, live.top
+	if bottom or (inMatch and tutorial) then
+		container, toasts = ui.bottom, live.bottom
+	elseif inMatch then
+		container, toasts = ui.match, live.match
+	end
 	local spec: Action? = custom or (if action then ACTIONS[action] else nil)
 	local template = if spec then ui.templates[ACTION_TEMPLATE] or templateFor(kind) else templateFor(kind)
 	if not container or not template then
@@ -180,7 +188,6 @@ local function present(text: string, kind: string?, bottom: boolean?, action: st
 	end
 	Sfx.Play(KIND_SOUNDS[kind or ""] or "Notification")
 	lastShownAt = os.clock()
-	local toasts = if bottom then live.bottom else live.top
 	local repeated = findShown(toasts, text)
 	if repeated then
 		UiMotion.Pop(repeated, ENTER_FROM)
@@ -339,6 +346,7 @@ function NotificationController:Start()
 			return
 		end
 		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
+		tutorial = inMatch and data.practice == "First"
 		holding = data.phase == "Active" and inMatch
 		if not inMatch and #forLobby > 0 then
 			for _, item in forLobby do

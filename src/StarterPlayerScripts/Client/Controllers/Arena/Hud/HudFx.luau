@@ -12,6 +12,8 @@ local HudFx = {}
 local homes: { [GuiObject]: UDim2 } = {}
 local shakeTokens: { [GuiObject]: number } = {}
 local scaleFactors: { [GuiObject]: { [string]: NumberValue } } = {}
+-- Each counting label's latest format, so a count started before a max changed still ends on the new one.
+local countFormats: { [TextLabel]: (number) -> string } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Roblox applies only one UIScale per object, so every effect is a factor multiplied into a single shared one.
 function HudFx.Factor(target: GuiObject, name: string): NumberValue
@@ -160,15 +162,20 @@ end
 
 -- Rolls a number label from its current value to `target`, so changes read as a count instead of a jump.
 function HudFx.CountTo(label: TextLabel, target: number, format: (number) -> string)
+	countFormats[label] = format
 	local counter = label:FindFirstChild("FxCount")
-	if not counter then
+	if not counter or not counter:IsA("NumberValue") then
 		local value = Instance.new("NumberValue")
 		value.Name = "FxCount"
 		value.Value = target
 		value.Parent = label
 		value.Changed:Connect(function(current: number)
-			label.Text = format(math.floor(current + 0.5))
+			label.Text = (countFormats[label] or format)(math.floor(current + 0.5))
 		end)
+		label.Text = format(target)
+		return
+	end
+	if counter.Value == target then
 		label.Text = format(target)
 		return
 	end

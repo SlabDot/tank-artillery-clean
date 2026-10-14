@@ -52,12 +52,21 @@ local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
 local PARTY_GUI = "LobbyParty"
 local CLOSE_BUTTON = "close"
+local GARAGE_GUI = "LobbyWeapons"
+local SHOP_GUI = "LobbyShop"
+local SHOP_CLOSE = "Close_button"
 -- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]), and the mirrored
 -- folder of claimed level rewards.
 local GUIDE_LEVEL = 2
 local CLAIMED_LEVELS = "ClaimedLevelRewards"
--- Hints over an open panel that ring its close button: the panel is the point, so it is never greyed out.
+-- Hints over an open panel that is the point, so it is never greyed out.
 local UNDIMMED: { [string]: boolean } = { InviteParty = true }
+-- Hints over a panel that sit at the top of the screen, over its header, rather than beside what they ring, so they
+-- never cover the panel's content.
+local TOP_HINTS: { [string]: boolean } = { InviteParty = true, Close = true }
+-- Steps that never offer SKIP: claiming what the player has earned is no chore to skip.
+local NO_SKIP: { [string]: boolean } = { Complete = true }
+local PARTY_INVITE = "invite_friends_button"
 -- The HUD party card, and the clear button over it that opens the party panel.
 local PARTY_CARD = "party_background"
 local PARTY_OPEN = "open_button"
@@ -149,6 +158,11 @@ local function placeHint(view: Parts)
 	end
 	local size = root.AbsoluteSize
 	local gap = size.Y * CALLOUT_GAP
+	if shownArgs.name and TOP_HINTS[shownArgs.name] then
+		root.AnchorPoint = Vector2.new(0.5, 0)
+		root.Position = UDim2.fromOffset(screen.X / 2, GuiService.TopbarInset.Max.Y + gap * 0.25)
+		return
+	end
 	local hud = player:WaitForChild("PlayerGui"):FindFirstChild(HUD_GUI)
 	local safe = hud and hud:FindFirstChild(HUD_ROOT)
 	local x = GuidePointer.ClampX(
@@ -172,7 +186,8 @@ end
 local function skipWanted(): boolean
 	local counted = shownArgs.number ~= nil and shownArgs.number <= COUNTED_STEPS
 	local centred = not (pointer and pointer.hole) and LobbyPanels.Current() == nil
-	return current() == skipStep or (counted and centred)
+	local step = current()
+	return not (step and NO_SKIP[step]) and (step == skipStep or (counted and centred))
 end
 
 -- Each frame the hint is up. SKIP rides on the hint's far side from what it rings (a hint anchored by its bottom sits
@@ -411,6 +426,45 @@ local function claimLevelCrate(number: number): boolean
 	return true
 end
 
+-- Lets the player look around an open panel: true once they have gone idle there, stayed too long in all, or `done`
+-- turned true, with the panel still open.
+local function lingered(open: () -> boolean, done: (() -> boolean)?): boolean
+	local lastInput = os.clock()
+	local giveUp = lastInput + FirstMatchConfig.CloseNudgeMaxSeconds
+	local connection = UserInputService.InputBegan:Connect(function()
+		lastInput = os.clock()
+	end)
+	waitUntil(function()
+		local now = os.clock()
+		return not open()
+			or (done ~= nil and done())
+			or now - lastInput >= FirstMatchConfig.CloseNudgeSeconds
+			or now >= giveUp
+	end)
+	connection:Disconnect()
+	return running and open()
+end
+
+-- ALL DONE HERE! rings the panel's close button until it closes, so the next step (which starts from the lobby) is
+-- never held up by a panel nobody closes.
+local function ringClose(open: () -> boolean, guiName: string, closeName: string, number: number?)
+	show("Close", findIn(guiName, closeName), number)
+	waitUntil(function()
+		return not open()
+	end)
+	show(nil)
+end
+
+-- A step done with its panel still open: once the player has looked around it a while, they are shown how to close it.
+local function closeWhenDone(panel: string, guiName: string, closeName: string, number: number)
+	local function open(): boolean
+		return LobbyPanels.Current() == panel and wanted()
+	end
+	if open() and lingered(open) then
+		ringClose(open, guiName, closeName, number)
+	end
+end
+
 -- The garage on the crate's skin, with EQUIP spotlighted until it is on their tank.
 local function equipSkin(number: number): boolean
 	if not pressButton("Tanks", TANKS_BUTTON, GARAGE_PANEL, number) then
@@ -436,6 +490,7 @@ local function equipSkin(number: number): boolean
 	if equipped() then
 		nice()
 	end
+	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
 	return true
 end
 
@@ -475,6 +530,7 @@ local function upgradeWeapon(number: number): boolean
 	if upgraded then
 		nice()
 	end
+	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
 	return true
 end
 
@@ -512,6 +568,7 @@ local function buyCrate(number: number): boolean
 		awaitReveal()
 		nice()
 	end
+	closeWhenDone(SHOP_PANEL, SHOP_GUI, SHOP_CLOSE, number)
 	return true
 end
 
@@ -574,10 +631,24 @@ local function invite(): boolean
 	if LobbyPanels.Current() ~= PARTY_PANEL then
 		return false
 	end
-	show("InviteParty", findIn(PARTY_GUI, CLOSE_BUTTON))
-	waitUntil(function()
-		return LobbyPanels.Current() ~= PARTY_PANEL
-	end)
+	-- INVITE A FRIEND first; once they have invited someone, or looked around a while, how to close it.
+	local function partyOpen(): boolean
+		return LobbyPanels.Current() == PARTY_PANEL and wanted()
+	end
+	local inviteButton = findIn(PARTY_GUI, PARTY_INVITE)
+	local invited = false
+	if inviteButton and inviteButton:IsA("GuiButton") then
+		stepJanitor:Add(inviteButton.Activated:Connect(function()
+			invited = true
+		end), "Disconnect")
+	end
+	show("InviteParty", inviteButton)
+	if lingered(partyOpen, function()
+		return invited
+	end) then
+		ringClose(partyOpen, PARTY_GUI, CLOSE_BUTTON)
+	end
+	stepJanitor:Cleanup()
 	show(nil)
 	report("Invite")
 	return true

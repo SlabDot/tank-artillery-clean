@@ -137,6 +137,10 @@ type Screen = {
 	play: ImageButton?,
 	playText: { TextLabel },
 	lobby: ImageButton?,
+	-- LOBBY's authored size, and PLAY AGAIN's, which LOBBY takes when it is the only button.
+	lobbySize: UDim2,
+	playSize: UDim2,
+	choiceTitle: { TextLabel },
 	strip: PlayerChips.Strip?,
 	timerBar: GuiObject?,
 	timerText: { TextLabel },
@@ -287,6 +291,11 @@ local function paintPlayAgain()
 		return
 	end
 	current.play.Visible = not tutorialRound
+	if current.lobby then
+		current.lobby.Size = if tutorialRound then current.playSize else current.lobbySize
+	end
+	local labels = ResultsConfig.PlayAgain
+	setTexts(current.choiceTitle, if tutorialRound then labels.DoneTitle else labels.Title)
 	local open = canPress()
 	current.play.ImageColor3 = if open then Color3.new(1, 1, 1) else QUEUED_TINT
 	setPulse(current.play, open and current.root.Visible)
@@ -1069,6 +1078,9 @@ local function bindScreen(gui: Instance)
 		play = if play and play:IsA("ImageButton") then play else nil,
 		playText = textsAt(play, "play_text"),
 		lobby = if lobby and lobby:IsA("ImageButton") then lobby else nil,
+		lobbySize = if lobby then lobby.Size else UDim2.new(),
+		playSize = if play then play.Size else UDim2.new(),
+		choiceTitle = textsAt(find(choice, "header_bar"), "report_text"),
 		strip = if players and players:IsA("GuiObject") then PlayerChips.Bind(players) else nil,
 		timerBar = if timerBar and timerBar:IsA("GuiObject") then timerBar else nil,
 		timerText = textsAt(timerBar, "timer_text"),

@@ -65,6 +65,9 @@ ResultsConfig.Revive = {
 -- The result screen's choice (RematchService): PLAY AGAIN with how many are in, the bar's countdown, and what
 -- happens next. In a party only the leader chooses PLAY AGAIN, for everyone.
 ResultsConfig.PlayAgain = {
+	-- The choice card's title; the first match offers only LOBBY, so it says this instead.
+	Title = "PLAY AGAIN?",
+	DoneTitle = "WELL PLAYED!",
 	Label = "PLAY AGAIN",
 	-- Players in for it, out of everyone still choosing.
 	Count = "PLAY AGAIN %d/%d",

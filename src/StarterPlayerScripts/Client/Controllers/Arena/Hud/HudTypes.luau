@@ -64,6 +64,8 @@ export type Tile = {
 	root: ImageLabel,
 	name: TextLabel,
 	count: TextLabel,
+	-- The tile's top damage at the player's level of the weapon.
+	damage: TextLabel?,
 	pop: NumberValue,
 	pips: { Pip },
 }

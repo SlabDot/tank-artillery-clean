@@ -6,6 +6,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
@@ -19,6 +20,7 @@ local HudWidgets = require("./HudWidgets")
 local InputMode = require("../../Core/System/InputMode")
 
 local SHINE_NAME = "shine"
+local DAMAGE_PREFIX = "DMG "
 -- The stats card is authored as a share of the WEAPONS button, which leaves its text unreadable on a phone. It opens
 -- at this share of the screen's height instead, within these pixel bounds, and is kept this far inside the edges.
 local STATS_SCREEN_SHARE = 0.27
@@ -127,7 +129,11 @@ end
 
 local function paintLevels()
 	for id, tile in tiles do
-		showLevel(tile.pips, levelOf(id))
+		local level = levelOf(id)
+		showLevel(tile.pips, level)
+		if tile.damage then
+			tile.damage.Text = DAMAGE_PREFIX .. WeaponLevel.DamageText(WeaponConfig.Weapons[id], level)
+		end
 	end
 end
 
@@ -285,6 +291,12 @@ local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 	end
 	name.Text = string.upper(weapon.name)
 	name.TextScaled = true
+	local damage = root:FindFirstChild("damage_label")
+	local damageLabel = if damage and damage:IsA("TextLabel") then damage else nil
+	if damageLabel then
+		damageLabel.Text = DAMAGE_PREFIX .. WeaponLevel.DamageText(weapon, levelOf(id))
+		damageLabel.TextColor3 = tileColor(id):Lerp(Palette.White, Inventory.DamageTint)
+	end
 	paintRender(root, id, 0)
 	local hit: TextButton = UiTheme.New("TextButton", {
 		Name = "Hit",
@@ -322,11 +334,12 @@ local function makeTile(template: ImageLabel, id: string): HudTypes.Tile?
 		end
 	end)
 	HudWidgets.PressFeedback(hit, root)
-	shadeText({ name, count }, id)
+	shadeText({ name, count, damageLabel }, id)
 	return {
 		root = root,
 		name = name,
 		count = count,
+		damage = damageLabel,
 		pop = HudFx.Factor(root, "Selected"),
 		pips = findPips(root),
 	}

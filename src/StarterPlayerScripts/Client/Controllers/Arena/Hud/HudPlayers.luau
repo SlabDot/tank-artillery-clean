@@ -19,14 +19,17 @@ local SIDES = { "Left", "Right" }
 local TEAM_SIDE: { [number]: string } = { [2] = "Left", [1] = "Right" }
 local DEAD_TRANSPARENCY = 0.5
 
-local Colors = UiTheme.Colors
 local Palette = HudStyle.Palette
+local CardBars = HudStyle.CardBars
 
 local HudPlayers = {}
 
 local slots: { [string]: HudTypes.Slot } = {}
 local slotOf: { [number]: HudTypes.Slot } = {}
 local layoutKey = ""
+-- Each bar's number as last painted, and for whom, so only a real change on the same player animates.
+local lastShown: { [TextLabel]: { userId: number, value: number } } = setmetatable({}, { __mode = "k" }) :: any
+local restColors: { [ImageLabel]: Color3 } = setmetatable({}, { __mode = "k" }) :: any
 local teamMode = false
 local focusId: number? = nil
 local aliveLabels: { TextLabel } = {}
@@ -255,17 +258,63 @@ function HudPlayers.Sync(rows: { HudTypes.TankRow }, meUserId: number)
 	end
 end
 
-local function paintMeter(meter: HudTypes.Meter, value: number, maxValue: number)
-	HudWidgets.SetFill(meter.mask, if maxValue > 0 then value / maxValue else 0)
-	HudFx.CountTo(meter.value, math.max(0, math.ceil(value)), tostring)
+-- The fill's colour between flashes: the side colour for health, the authored colour for armor.
+local function playChange(meter: HudTypes.Meter, hurt: boolean, rest: Color3)
+	local fill = meter.mask.Parent
+	local bar = fill and fill.Parent
+	if bar and bar:IsA("GuiObject") then
+		HudFx.Punch(bar, if hurt then CardBars.HitPunch else CardBars.HealPunch)
+		if hurt then
+			HudFx.Shake(bar, CardBars.HitShake)
+		end
+	end
+	HudFx.Punch(meter.value, CardBars.ValuePunch)
+	if fill and fill:IsA("ImageLabel") then
+		fill.ImageColor3 = if hurt then CardBars.HitFlash else CardBars.HealFlash
+		UiTheme.Tween(fill, HudStyle.Motion.FlashSeconds, { ImageColor3 = rest })
+	end
 end
 
-local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boolean, me: boolean)
+local function paintMeter(meter: HudTypes.Meter, value: number, maxValue: number, userId: number, rest: Color3)
+	local shown = math.max(0, math.ceil(value))
+	local last = lastShown[meter.value]
+	lastShown[meter.value] = { userId = userId, value = shown }
+	HudWidgets.SetFill(meter.mask, if maxValue > 0 then value / maxValue else 0)
+	HudFx.CountTo(meter.value, shown, tostring)
+	-- Only a change on the same player animates: a card handed to someone else just shows their numbers.
+	if last and last.userId == userId and last.value ~= shown then
+		playChange(meter, shown < last.value, rest)
+	end
+end
+
+local function authoredColor(meter: HudTypes.Meter): Color3
+	local fill = meter.mask.Parent
+	if not fill or not fill:IsA("ImageLabel") then
+		return Palette.White
+	end
+	local color = restColors[fill] or fill.ImageColor3
+	restColors[fill] = color
+	return color
+end
+
+local function sideColor(row: HudTypes.TankRow, me: boolean, myTeam: number): Color3
+	if me then
+		return Palette.Me
+	end
+	return if teamMode and row.team ~= 0 and row.team == myTeam then Palette.Ally else Palette.Enemy
+end
+
+local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boolean, me: boolean, myTeam: number)
 	local health = if row.alive then row.health else 0
-	paintMeter(slot.health, health, row.maxHealth)
-	paintMeter(slot.armor, if row.alive then row.armor or 0 else 0, row.maxArmor or 0)
+	local side = sideColor(row, me, myTeam)
+	local fill = slot.health.mask.Parent
+	if fill and fill:IsA("ImageLabel") then
+		fill.ImageColor3 = side
+	end
+	paintMeter(slot.health, health, row.maxHealth, row.userId, side)
+	paintMeter(slot.armor, if row.alive then row.armor or 0 else 0, row.maxArmor or 0, row.userId, authoredColor(slot.armor))
 	slot.name.Text = if row.left then `{row.name} - LEFT` elseif row.alive then row.name else `✖ {row.name}`
-	slot.name.TextColor3 = if not teamMode then row.color elseif me then Colors.Accent else Palette.White
+	slot.name.TextColor3 = side
 	local total = health + (if row.alive then row.armor or 0 else 0)
 	if slot.lastTotal >= 0 and total < slot.lastTotal then
 		HudFx.Wiggle(slot.root, HudStyle.Motion.CardWiggle)
@@ -281,6 +330,12 @@ local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boo
 end
 
 function HudPlayers.Paint(rows: { HudTypes.TankRow }, meUserId: number)
+	local myTeam = 0
+	for _, row in rows do
+		if row.userId == meUserId then
+			myTeam = row.team
+		end
+	end
 	for _, row in rows do
 		local slot = slotOf[row.userId]
 		if not slot then
@@ -288,10 +343,10 @@ function HudPlayers.Paint(rows: { HudTypes.TankRow }, meUserId: number)
 		end
 		local active = row.alive and row.userId == HudState.activeUserId
 		local me = row.userId == meUserId
-		local key = `{row.health}|{row.maxHealth}|{row.armor}|{row.maxArmor}|{row.alive}|{active}|{me}`
+		local key = `{row.health}|{row.maxHealth}|{row.armor}|{row.maxArmor}|{row.alive}|{active}|{me}|{myTeam}`
 		if slot.painted ~= key then
 			slot.painted = key
-			paintSlot(slot, row, active, me)
+			paintSlot(slot, row, active, me, myTeam)
 		end
 	end
 end

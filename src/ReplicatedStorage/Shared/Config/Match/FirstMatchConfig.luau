@@ -102,6 +102,11 @@ FirstMatchConfig.BuyCrate = "FreeSkin"
 FirstMatchConfig.CrateHintSeconds = 1.6
 -- How long TRAINING DONE! is up before the guide moves on to spending; a tap moves on at once.
 FirstMatchConfig.CompleteSeconds = 2.4
+-- A step done with its panel still open (the garage after EQUIP or UPGRADE, the shop after a buy): the player may look
+-- around, but once they have done nothing this long, or spent CloseNudgeMaxSeconds there in all, the guide rings the
+-- panel's close button so the next step can start.
+FirstMatchConfig.CloseNudgeSeconds = 12
+FirstMatchConfig.CloseNudgeMaxSeconds = 30
 -- Guide crates that always reveal at this tier (RewardRevealController), whatever their odds say.
 FirstMatchConfig.RevealTiers = { MedalBag = "Legendary" } :: { [string]: string }
 
@@ -136,7 +141,18 @@ FirstMatchConfig.LobbyHints = {
 		touch = "Tap your party",
 		pad = "Press A on your party",
 	},
-	InviteParty = { title = "INVITE A FRIEND", keys = "Close it to carry on", pad = "Press B to carry on" },
+	InviteParty = {
+		title = "INVITE A FRIEND",
+		keys = "Click INVITE FRIENDS",
+		touch = "Tap INVITE FRIENDS",
+		pad = "Press A on INVITE FRIENDS",
+	},
+	Close = {
+		title = "ALL DONE HERE!",
+		keys = "Click X to carry on",
+		touch = "Tap X to carry on",
+		pad = "Press B to carry on",
+	},
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
 

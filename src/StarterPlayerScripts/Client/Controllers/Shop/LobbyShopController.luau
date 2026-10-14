@@ -434,6 +434,10 @@ local function buyMedalPack(crate: CrateConfig.Crate, pack: CrateConfig.Pack)
 		notEnoughMedals()
 		return
 	end
+	local reveal = Loader.RewardRevealController
+	if reveal and not reveal:TryOpen() then
+		return
+	end
 	medalRequestAt = os.clock()
 	OpenCrate:Fire({ crateId = crate.id, count = pack.count, medals = true })
 end

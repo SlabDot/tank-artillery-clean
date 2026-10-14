@@ -65,6 +65,8 @@ local HudStyle = {
 		SelectedScale = 1.06,
 		DockGap = 4,
 		HoverBrighten = 0.35,
+		-- A tile's damage line is its rarity colour this far toward white, so it reads apart from the name.
+		DamageTint = 0.62,
 		EmptyWiggle = 6,
 		WaveStep = 0.035,
 		WaveSeconds = 0.35,
@@ -94,6 +96,16 @@ local HudStyle = {
 		FillSeconds = 0.25,
 	},
 
+	-- A header card's bar when its number changes: a hit shakes and punches the bar and flashes its fill white, a heal
+	-- punches it softer and flashes it green; the number punches either way.
+	CardBars = {
+		HitPunch = 1.14,
+		HealPunch = 1.08,
+		HitShake = 3,
+		ValuePunch = 1.35,
+		HitFlash = Color3.new(1, 1, 1),
+		HealFlash = Color3.fromRGB(150, 255, 160),
+	},
 	Motion = {
 		SlideSeconds = 0.55,
 		PopSeconds = 0.35,
@@ -137,6 +149,11 @@ local HudStyle = {
 		White = Color3.new(1, 1, 1),
 		HealthLow = Color3.fromRGB(226, 84, 76),
 		LockedText = Color3.fromRGB(175, 180, 190),
+		-- Which side a tank is on, wherever it shows: its nameplate, outline and the header cards. You, a teammate, or
+		-- an enemy (everyone else in FFA).
+		Me = Color3.fromRGB(255, 214, 60),
+		Ally = Color3.fromRGB(90, 230, 110),
+		Enemy = Color3.fromRGB(255, 95, 85),
 	},
 }
 

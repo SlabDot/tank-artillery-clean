@@ -255,6 +255,16 @@ local function damageBubbles(field: MatchField): number
 	return count
 end
 
+local function countKind(field: MatchField, kind: FieldConfig.Kind): number
+	local count = 0
+	for _, object in field.objects do
+		if object.kind == kind then
+			count += 1
+		end
+	end
+	return count
+end
+
 -- A stage can make Repair Orbs more common (its `repairOrbs` multiplier).
 local function weightOf(field: MatchField, kind: FieldConfig.Kind): number
 	local weight = FieldConfig.Objects[kind].weight
@@ -270,7 +280,8 @@ local function pickKind(field: MatchField): FieldConfig.Kind?
 	local total = 0
 	for _, kind in FieldConfig.Order do
 		local spec = FieldConfig.Objects[kind]
-		local blocked = spec.damageMul ~= nil and damageBubbles(field) >= FieldConfig.MaxDamageBubbles
+		local blocked = (spec.damageMul ~= nil and damageBubbles(field) >= FieldConfig.MaxDamageBubbles)
+			or (kind == "WarpGates" and countKind(field, kind) >= FieldConfig.MaxWarpGates)
 		local weight = weightOf(field, kind)
 		if field.round >= spec.earliest and weight > 0 and not blocked then
 			table.insert(eligible, kind)

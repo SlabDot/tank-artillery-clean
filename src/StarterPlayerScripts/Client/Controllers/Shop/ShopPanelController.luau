@@ -119,6 +119,9 @@ end
 
 local function openItem(itemId: string)
 	local RewardReveal = Loader.RewardRevealController
+	if RewardReveal and not RewardReveal:TryOpen() then
+		return
+	end
 	local item = CrateConfig.Items[itemId]
 	if item and item.opener == "PickCard" and RewardReveal then
 		RewardReveal:PickCard(itemId)

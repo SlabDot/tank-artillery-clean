@@ -65,6 +65,8 @@ local DOORS_SECONDS = 0.45
 local EMOTE_SCALE = 0.55
 local EMOTE_HEADROOM = 4
 local SOUND_FOLDER = "SoundEffects"
+-- Variety's balls, one preview timeline each after the party pack's (variant 0, WeaponPreviewService).
+local VARIETY_LOOKS = 4
 
 type Timeline = { [string]: any }
 type RangeTank = {
@@ -736,6 +738,22 @@ local function cached(weaponId: string): Timeline?
 	return timelines[`{weaponId}:{level}`] or timelines[weaponId]
 end
 
+-- A weapon with several looks (Variety's balls) has one timeline per look: each shot of the loop takes the next one
+-- that has arrived, so the range shows every ball in turn.
+local function nextLook(timeline: Timeline, shots: number): Timeline
+	if type(timeline.variant) ~= "number" then
+		return timeline
+	end
+	local looks: { Timeline } = {}
+	for variant = 0, VARIETY_LOOKS do
+		local look = timelines[`{timeline.weaponId}:{timeline.level}:v{variant}`]
+		if look then
+			table.insert(looks, look)
+		end
+	end
+	return if #looks > 0 then looks[shots % #looks + 1] else timeline
+end
+
 local function resetStage(current: Stage, timeline: Timeline)
 	if type(timeline.heights) == "table" then
 		RangeGround.Refill(current.ground, timeline.heights, RANGE.FadeSeconds)
@@ -792,7 +810,11 @@ local function playLoop(timeline: Timeline, token: number)
 	aimCamera(view, rangeFov(current.view), math.max(RANGE.FitSeconds, remaining), focus)
 	lastTimeline = timeline
 	local rest = 0
+	local shots = 0
+	local first = timeline
 	while loopToken == token and stage == current do
+		timeline = nextLook(first, shots)
+		shots += 1
 		resetStage(current, timeline)
 		local fxId = current.fxId
 		current.shooter.angle = RANGE.RestAngle
@@ -853,7 +875,16 @@ local function onPreview(data: any)
 	if type(data.shot) ~= "table" or type(data.events) ~= "table" or type(data.heights) ~= "table" then
 		return
 	end
-	timelines[`{data.weaponId}:{tonumber(data.level) or 1}`] = data
+	local key = `{data.weaponId}:{tonumber(data.level) or 1}`
+	local variant = tonumber(data.variant)
+	if variant then
+		timelines[`{key}:v{variant}`] = data
+		-- The other balls join the running loop; only the first to arrive starts it.
+		if timelines[key] then
+			return
+		end
+	end
+	timelines[key] = data
 	timelines[data.weaponId] = data
 	if data.weaponId == wantedId and stage then
 		startLoop()

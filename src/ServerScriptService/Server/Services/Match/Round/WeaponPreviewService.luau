@@ -29,9 +29,9 @@ local WeaponPreviewService = {}
 
 local log = Log.new("WeaponPreviewService")
 local cache: { [string]: Timeline } = {}
--- A Variety preview shows one ball, the next one each time it is asked for, so browsing it shows all four.
+-- A Variety preview is one timeline per look (`variant` 0 the party pack, then each ball), all sent for one request, so
+-- the range fires the volley and then each ball in turn.
 local VARIETY_LOOKS = 4
-local varietyTurn = 0
 local waiting: { [string]: { Player } } = {}
 local rangeHeights: Terrain.Heights? = nil
 local plansSinceYield = 0
@@ -132,6 +132,7 @@ local function planInput(
 		damageMul = damageMul,
 		field = nil,
 		variant = variant,
+		level = level,
 	}
 end
 
@@ -340,6 +341,7 @@ local function build(weapon: WeaponConfig.Weapon, level: number, variant: number
 	return {
 		weaponId = weapon.id,
 		level = level,
+		variant = variant,
 		shooterId = RANGE.ShooterId,
 		targetId = RANGE.TargetId,
 		heights = input.heights,
@@ -381,6 +383,8 @@ local function deliver(key: string, weaponId: string, timeline: Timeline?)
 	end
 end
 
+local serve: (player: Player, weapon: WeaponConfig.Weapon, level: number, variant: number?) -> ()
+
 -- Locked weapons can be previewed too: the panels show every weapon as a showcase, and nothing here is granted.
 local function onRequest(player: Player, data: any)
 	if type(data) ~= "table" or type(data.weaponId) ~= "string" then
@@ -391,11 +395,17 @@ local function onRequest(player: Player, data: any)
 		return
 	end
 	local level = savedLevel(player, weapon.id)
-	local variant: number? = nil
-	if weapon.behavior == "Variety" then
-		varietyTurn = varietyTurn % VARIETY_LOOKS + 1
-		variant = varietyTurn
+	-- At its party level every Variety shot is all four balls at once, so that preview is a single timeline.
+	if weapon.behavior ~= "Variety" or level >= (weapon.tune.partyLevel or math.huge) then
+		serve(player, weapon, level, nil)
+		return
 	end
+	for variant = 0, VARIETY_LOOKS do
+		serve(player, weapon, level, variant)
+	end
+end
+
+function serve(player: Player, weapon: WeaponConfig.Weapon, level: number, variant: number?)
 	local key = if variant then `{weapon.id}:{level}:{variant}` else `{weapon.id}:{level}`
 	local cached = cache[key]
 	if cached then
@@ -427,7 +437,7 @@ local function warm()
 	for _, weaponId in WeaponConfig.Order do
 		local weapon = WeaponConfig.Weapons[weaponId]
 		local key = `{weaponId}:1`
-		if weapon and not cache[key] and not waiting[key] then
+		if weapon and weapon.behavior ~= "Variety" and not cache[key] and not waiting[key] then
 			waiting[key] = {}
 			local ok, result = pcall(build, weapon, 1)
 			if ok then

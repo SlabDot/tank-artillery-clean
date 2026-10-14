@@ -87,7 +87,7 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /unlockweapons, /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
 	.. "/starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
@@ -775,6 +775,17 @@ handlers["perfect"] = function(player)
 	reply(player, "Perfect shot preview", "success")
 end
 
+-- Saved for good: every weapon not yet unlocked by level or owned goes into OwnedWeapons.
+handlers["unlockweapons"] = function(player)
+	local count = 0
+	for id in WeaponConfig.Weapons do
+		if Loader.InventoryService:GrantWeapon(player, id) then
+			count += 1
+		end
+	end
+	reply(player, `Unlocked {count} weapon(s); you now have them all`, "success")
+end
+
 handlers["reset"] = doReset
 handlers["wipe"] = doReset
 
@@ -800,9 +811,14 @@ end
 local DUPLICATE_SECONDS = 1
 local lastCommand: { [Player]: { text: string, at: number } } = {}
 
+-- Any player may run these on their own save (for now); the args are dropped so only admins can target others.
+local SELF_COMMANDS: { [string]: boolean } = { reset = true, wipe = true, unlockweapons = true }
+
 local function onChat(player: Player, message: string)
 	if type(message) ~= "string" or message:sub(1, 1) ~= "/" then return end
-	if not isAdmin(player) then return end
+	local admin = isAdmin(player)
+	local word = (message:match("^/(%S+)") or ""):lower()
+	if not admin and not SELF_COMMANDS[word] then return end
 	local last = lastCommand[player]
 	local now = os.clock()
 	if last and last.text == message and now - last.at < DUPLICATE_SECONDS then return end
@@ -814,7 +830,7 @@ local function onChat(player: Player, message: string)
 	end
 	local cmd = parts[1]:sub(2):lower()
 	local args = {}
-	for i = 2, #parts do
+	for i = 2, if admin then #parts else 1 do
 		table.insert(args, parts[i])
 	end
 

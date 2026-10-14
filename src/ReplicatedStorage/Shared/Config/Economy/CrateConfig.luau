@@ -106,6 +106,7 @@ local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
 	{ id = "WheelieTrio", name = "Wheelie Trio", rarity = "Epic" },
 	{ id = "StompStack", name = "Stomp Stack", rarity = "Epic" },
 	{ id = "CrayonRain", name = "Crayon Rain", rarity = "Epic" },
+	{ id = "Variety", name = "Variety", rarity = "Epic" },
 	{ id = "UnicornDart", name = "Unicorn Dart", rarity = "Legendary" },
 	{ id = "KittyLitter", name = "Kitty Litter", rarity = "Legendary" },
 	{ id = "PuppyPatrol", name = "Puppy Patrol", rarity = "Legendary" },

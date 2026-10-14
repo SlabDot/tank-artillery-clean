@@ -40,6 +40,13 @@ local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 
 local BLAST_HOLD_SECONDS = 1.2
+-- What the player is told when the server turns a shot down, by TurnService:Fire's reason.
+local SHOT_REFUSED_TEXT: { [string]: string } = {
+	NotYourTurn = "It's not your turn any more",
+	OutOfAmmo = "Out of ammo - pick another weapon",
+	UnknownWeapon = "You can't fire that weapon",
+}
+local SHOT_REFUSED_FALLBACK = "Your shot didn't go through - try again"
 local SHELL_LEAD_SECONDS = 0.5
 local SHELL_LEAD_SHARE = 0.5
 local CAMERA_BIND = "ArenaCamera"
@@ -494,8 +501,14 @@ function ArenaController:Start()
 	end)
 	BlastResolved.OnClientEvent:Connect(onBlast)
 	ShotResult.OnClientEvent:Connect(function(data: any)
-		if type(data) == "table" and data.ok ~= true then
-			context.waitingForShot = false
+		if type(data) ~= "table" or data.ok == true then
+			return
+		end
+		context.waitingForShot = false
+		local notifications = Loader.NotificationController
+		if notifications then
+			local reason = if type(data.reason) == "string" then SHOT_REFUSED_TEXT[data.reason] else nil
+			notifications:Show(reason or SHOT_REFUSED_FALLBACK, "warn")
 		end
 	end)
 	RoundState.OnClientEvent:Connect(onRound)

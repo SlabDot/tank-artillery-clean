@@ -299,18 +299,18 @@ ImagesConfig.Rewards = {
 	PickCard = url(114831269150086),
 	PickCardMini = url(114831269150086),
 	CoinGacha = url(73275169004944),
-	CardboardCrate = url(114388461611796),
-	WeaponCrate = url(114434700111153),
-	UniversalCrate = url(114434700111153),
+	CardboardCrate = url(72065407991858),
+	WeaponCrate = url(75760783927233),
+	UniversalCrate = url(72065407991858),
 	RareCrate = url(83300638310956),
 	EpicCrate = url(110401460050127),
 	LegendaryCrate = url(114388461611796),
 	WheelSpin = url(84749144477143),
 	LuckyWheel = url(84749144477143),
 	PurplePack = url(110401460050127),
-	ExplosionCrate = url(75201988853855),
-	LevelUpCrate = url(95305952326098),
-	VictoryCrate = url(114434700111153),
+	ExplosionCrate = url(116648859686465),
+	LevelUpCrate = url(71420990809728),
+	VictoryCrate = url(75760783927233),
 	MedalBag = url(114205366274240),
 	-- A wheel segment's weapon XP (no weapon chosen yet), and an effect whose own icon is missing.
 	WeaponXp = url(90281836472257),
@@ -319,12 +319,12 @@ ImagesConfig.Rewards = {
 
 -- Shop crate art by CrateConfig.Crates id.
 ImagesConfig.Crates = {
-	Weapon = url(114434700111153),
-	War = url(114388461611796),
-	FreeSkin = url(83300638310956),
-	Skin = url(110401460050127),
-	FreeExplosion = url(75201988853855),
-	Explosion = url(110401460050127),
+	Weapon = url(75760783927233),
+	War = url(76527536159990),
+	FreeSkin = url(71420990809728),
+	Skin = url(93108744378713),
+	FreeExplosion = url(116648859686465),
+	Explosion = url(91391278735090),
 } :: { [string]: string }
 
 -- Terrain vote cards by ArenaConfig.MapStyles id.

@@ -35,6 +35,13 @@ local Dials = HudStyle.Dials
 local changed = HudState.Changed
 
 local LOCKED_IN = "LOCKED IN"
+-- What a click on a greyed-out FIRE button says, by the button's state.
+local REFUSED_TEXT: { [string]: string } = {
+	EMPTY = "Out of ammo - pick another weapon",
+	WAIT = "Wait for your turn to fire",
+	[LOCKED_IN] = "Your shot is in - wait for your next turn",
+}
+local REFUSED_GAP_SECONDS = 1.5
 
 local HudDock = {}
 
@@ -62,6 +69,8 @@ local ui: {
 	fireTween: Tween?,
 } = { dials = {} }
 local fireReady = false
+local fireState = ""
+local refusedAt = -math.huge
 local chipTokens: { [UIGradient]: number } = {}
 local lowTweens: { [string]: Tween } = {}
 local lockedIn = false
@@ -135,6 +144,16 @@ local function settleFire(hovered: boolean, pressed: boolean)
 	end
 end
 
+local function refused()
+	local text = REFUSED_TEXT[fireState]
+	local notifications = Loader.NotificationController
+	if not text or not notifications or os.clock() - refusedAt < REFUSED_GAP_SECONDS then
+		return
+	end
+	refusedAt = os.clock()
+	notifications:Show(text, "warn")
+end
+
 -- Hover and press only animate while a shot can actually go, so clicks on a locked or waiting button do nothing.
 local function bindFire(battle: Instance)
 	local button = HudWidgets.Find(battle, "fire_plate/fire_button")
@@ -166,6 +185,9 @@ local function bindFire(battle: Instance)
 	button.Activated:Connect(function()
 		local current = HudState.handlers
 		if not fireReady or not current then
+			if not fireReady then
+				refused()
+			end
 			return
 		end
 		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent.
@@ -440,6 +462,7 @@ function HudDock.PaintFire(view: HudTypes.View)
 		return
 	end
 	fireReady = ready
+	fireState = state
 	local text = ui.fireText
 	if text then
 		text.Text = state
@@ -468,6 +491,7 @@ end
 
 function HudDock.Reset()
 	fireReady = false
+	fireState = ""
 	lockedIn = false
 	setFirePulse(false)
 	setLowFuelPulse(false)

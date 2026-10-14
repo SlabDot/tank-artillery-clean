@@ -58,9 +58,13 @@ export type Input = {
 	field: { Field.Object }?,
 	-- Forces a behaviour with several looks to one of them (the weapon preview shows each Variety ball in turn).
 	variant: number?,
+	-- The shooter's upgrade level of this weapon (1 when unknown).
+	level: number?,
 }
 
-type Event = { at: number, seq: number, run: () -> () }
+-- `variant` is the look current when the event was scheduled, restored while it runs, so a shot with several looks in
+-- the air keeps each bounce, roll and blast on the look that started it.
+type Event = { at: number, seq: number, run: () -> (), variant: number? }
 
 export type Ctx = {
 	input: Input,
@@ -78,6 +82,8 @@ export type Ctx = {
 	pickups: { Pickup },
 	-- Set by a behaviour that draws one of several looks (Variety's balls): every projectile and blast carries it.
 	variant: number?,
+	-- Scales every blast's share (a shot that fires several full projectiles at once).
+	shareMul: number?,
 }
 
 export type Plan = { projectiles: { Projectile }, ops: { Op }, duration: number }
@@ -134,7 +140,7 @@ function PlanCore.At(ctx: Ctx, delay: number, run: () -> ())
 		return
 	end
 	ctx.seq += 1
-	table.insert(ctx.events, { at = ctx.now + math.max(0, delay), seq = ctx.seq, run = run })
+	table.insert(ctx.events, { at = ctx.now + math.max(0, delay), seq = ctx.seq, run = run, variant = ctx.variant })
 end
 
 function PlanCore.Targets(ctx: Ctx): { Ballistics.Target }
@@ -329,9 +335,11 @@ local function bubbleEffects(ctx: Ctx): (number, number, number?)
 	return math.min(damageMul, FieldConfig.MaxBubbleDamage), radiusMul, frost
 end
 
-local function withVariant(fx: { [string]: any }?, variant: number): { [string]: any }
+local function withVariant(ctx: Ctx, fx: { [string]: any }?, variant: number): { [string]: any }
 	local tagged: { [string]: any } = if fx then table.clone(fx) else {}
 	tagged.variant = variant
+	-- One of several projectiles fired at once, so clients draw each blast lighter.
+	tagged.volley = ctx.shareMul ~= nil or nil
 	return tagged
 end
 
@@ -341,7 +349,7 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 	end
 	ctx.blasts += 1
 	local weapon, input = ctx.weapon, ctx.input
-	local share = spec.share or 1
+	local share = (spec.share or 1) * (ctx.shareMul or 1)
 	local bonus = math.clamp(spec.bonus or 0, 0, 1)
 	local bubbleDamage, bubbleRadius, frost = bubbleEffects(ctx)
 	local blast: BlastOps.Blast = {
@@ -362,7 +370,7 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 		coneAngle = spec.coneAngle,
 		coneHalf = spec.coneHalf,
 		carves = spec.carves,
-		fx = if ctx.variant then withVariant(spec.fx, ctx.variant) else spec.fx,
+		fx = if ctx.variant then withVariant(ctx, spec.fx, ctx.variant) else spec.fx,
 	}
 	BlastOps.Apply(ctx.heights, ctx.tanks :: any, blast, input.damageMul)
 	table.insert(ctx.ops, { at = ctx.now, blast = blast })
@@ -461,6 +469,7 @@ function PlanCore.Run(ctx: Ctx): Plan
 		end
 		handled += 1
 		ctx.now = event.at
+		ctx.variant = event.variant
 		event.run()
 	end
 

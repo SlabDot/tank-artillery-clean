@@ -646,7 +646,8 @@ end
 
 local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number): PlanCore.Input
 	local turns = turnsOf[tank.matchId]
-	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, tank.weaponLevels[weapon.id] or 1)
+	local level = tank.weaponLevels[weapon.id] or 1
+	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, level)
 	local sudden = if turns and turns.suddenDeath then RoundConfig.SuddenDeath.DamageMul else 1
 	return {
 		weapon = leveled,
@@ -664,6 +665,7 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 		blastMul = tank.blastMul * blastMul,
 		damageMul = tank.damageMul * damageMul * sudden,
 		field = Loader.FieldService:Objects(tank.matchId),
+		level = level,
 	}
 end
 

@@ -1,9 +1,9 @@
 --!strict
 -- The new-player funnel, in the order a new player meets it: the first match against the Rookie Bot (its starter
--- rolls and aim hint), then the lobby guide (claim the level-up crate on the level road, equip its skin, the victory
--- crate's weapon and its upgrade), the training chest spent on a crate, a real queue, that first real match
--- finished (where most new players are lost or kept), and then a nudge to invite a friend. FirstMatchService logs
--- every step.
+-- rolls, the drive and aim hints, the first shot), then the lobby guide (claim the level-up crate on the level road,
+-- equip its skin, claim the victory crate from the Supply Drop, upgrade its weapon, claim the first Beginner quests,
+-- spend their Medals on a crate), a real queue, that first real match finished (where most new players are lost or
+-- kept), and then a nudge to invite a friend. FirstMatchService logs every step.
 -- AnalyticsService:LogOnboardingStep dedupes against the persisted FunnelStep and keys the event by userId, so a
 -- step can land in a later session. Steps are a ladder: reaching one fills in any skipped before it, so only steps
 -- every new player passes belong here (whether the first match was won is a custom event instead).
@@ -16,13 +16,13 @@ OnboardingFunnel.Started = 1
 OnboardingFunnel.MatchStarted = 2
 OnboardingFunnel.RollsShown = 3
 OnboardingFunnel.RollsClaimed = 4
-OnboardingFunnel.HintAim = 5
-OnboardingFunnel.FirstShot = 6
-OnboardingFunnel.MatchFinished = 7
-OnboardingFunnel.LobbyShown = 8
-OnboardingFunnel.GuideCrate = 9
-OnboardingFunnel.GuideTanks = 10
-OnboardingFunnel.GuideLevels = 11
+OnboardingFunnel.HintDrive = 5
+OnboardingFunnel.HintAim = 6
+OnboardingFunnel.FirstShot = 7
+OnboardingFunnel.MatchFinished = 8
+OnboardingFunnel.LobbyShown = 9
+OnboardingFunnel.GuideCrate = 10
+OnboardingFunnel.GuideTanks = 11
 OnboardingFunnel.GuideWeaponCrate = 12
 OnboardingFunnel.GuideWeapons = 13
 OnboardingFunnel.TrainingComplete = 14
@@ -39,13 +39,13 @@ OnboardingFunnel.Names = {
 	[2] = "MatchStarted",
 	[3] = "RollsShown",
 	[4] = "RollsClaimed",
-	[5] = "HintAim",
-	[6] = "FirstShot",
-	[7] = "MatchFinished",
-	[8] = "LobbyShown",
-	[9] = "GuideCrate",
-	[10] = "GuideTanks",
-	[11] = "GuideLevels",
+	[5] = "HintDrive",
+	[6] = "HintAim",
+	[7] = "FirstShot",
+	[8] = "MatchFinished",
+	[9] = "LobbyShown",
+	[10] = "GuideCrate",
+	[11] = "GuideTanks",
 	[12] = "GuideWeaponCrate",
 	[13] = "GuideWeapons",
 	[14] = "TrainingComplete",

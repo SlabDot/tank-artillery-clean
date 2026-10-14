@@ -72,7 +72,7 @@ local function recoilDust(userId: number, direction: Vector3)
 	}, back)
 end
 
--- `at` is the drawn barrel's tip when known; otherwise the flash sits where the shell's path starts.
+-- `at` is the barrel's tip (full size) when known; otherwise the flash sits where the shell's path starts.
 function FxMuzzle.Fire(userId: number, samples: { { number } }, angle: any, style: FxArena.Style, at: Vector3?)
 	local position = at or FxArena.SamplePosition(samples, 1)
 	local direction = aimOf(samples, angle, position)

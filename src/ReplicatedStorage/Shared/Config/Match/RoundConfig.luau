@@ -32,6 +32,21 @@ RoundConfig.DefaultMode = "FFA" :: ModeId
 -- level, so new players never face upgraded damage.
 RoundConfig.WeaponLevelCapBelowLevel = 10
 
+-- A player who leaves a team match mid-round leaves a bot driving their tank, named with StandInSuffix, so their team
+-- is not a tank down; in a free-for-all or a duel (or with StandInBots off) their tank just leaves the field.
+-- A custom game (a room or a challenge with friends) pays and counts a win like a real match only for a player who
+-- played it out: MinTurns turns of their own in a round that lasted MinSeconds, so quick join-kill-leave games
+-- farm nothing. Everyone else is paid as practice.
+RoundConfig.CustomWins = {
+	MinTurns = 3,
+	MinSeconds = 150,
+}
+
+RoundConfig.Leavers = {
+	StandInBots = true,
+	StandInSuffix = " (BOT)",
+}
+
 RoundConfig.Phases = {
 	Countdown = 7,
 	Ending = 5,
@@ -59,6 +74,15 @@ RoundConfig.Turn = {
 	MaxRoundsPerPlayer = 12,
 	-- A player who lets this many turns time out in a row is dropped from the round.
 	MaxIdleTurns = 3,
+}
+
+-- Long matches get boring: from the start of round `Round` (every living tank has had that many turns minus one) every
+-- tank's armor is gone for good and every hit deals DamageMul times its damage, so the match ends soon. The first
+-- match, solo training and the test range never get it. MaxRoundsPerPlayer still calls the round by health after.
+RoundConfig.SuddenDeath = {
+	Round = 6,
+	DamageMul = 1.5,
+	StripArmor = true,
 }
 
 RoundConfig.Scoring = {

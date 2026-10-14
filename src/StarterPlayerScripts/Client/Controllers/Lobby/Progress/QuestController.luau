@@ -46,6 +46,9 @@ local SLIDER_GAP = 0.02
 -- With a single board left there are no tabs, and the list takes these authored attributes to fill their space.
 local SOLO_POSITION_ATTRIBUTE = "SoloPosition"
 local SOLO_SIZE_ATTRIBUTE = "SoloSize"
+-- A board without the bottom bar lets the list grow down into its space, at these authored attributes.
+local TALL_POSITION_ATTRIBUTE = "TallPosition"
+local TALL_ASPECT_ATTRIBUTE = "TallAspect"
 local TABS: { { board: string, button: string, text: string } } = {
 	{ board = "Daily", button = "quest_button_1", text = "DAILY" },
 	{ board = "Beginner", button = "quest_button_2", text = "BEGINNER %d/%d" },
@@ -56,6 +59,8 @@ local PLAY_PANEL = "GameModes"
 -- The Beginner tab goes away once every one of its quests is claimed.
 local FINITE_BOARD = "Beginner"
 local DONE_TINT = Color3.fromRGB(120, 120, 130)
+local DONE_TEXT = Color3.fromRGB(175, 178, 188)
+local DONE_FADE = 0.5
 local REWARD_TEXT = "+%s"
 local POLICY_ATTRIBUTE = "PaidRandomAllowed"
 local MEDAL_IMAGE_ATTRIBUTE = "MedalImage"
@@ -109,7 +114,8 @@ local janitor = Janitor.new()
 local rows: { [string]: Row } = {}
 local root: GuiObject? = nil
 local list: ScrollingFrame? = nil
-local listHome: { position: UDim2, size: UDim2 }? = nil
+local listHome: { position: UDim2, size: UDim2, aspect: number }? = nil
+local listTall = false
 local rowTemplate: GuiObject? = nil
 local coinTemplate: GuiObject? = nil
 local tabs: { Tab } = {}
@@ -262,6 +268,44 @@ local function paintReward(frame: Instance, rewards: { [string]: any })
 	end
 end
 
+local function paintFaded(frame: Instance, faded: boolean)
+	local fade = if faded then DONE_FADE else 0
+	for _, name in { "quest_icon", "reward_icon" } do
+		local image: ImageLabel? = child(frame, name, "ImageLabel")
+		if image then
+			image.ImageTransparency = fade
+		end
+	end
+	local bar = frame:FindFirstChild(BAR_NAME)
+	local fill = bar and bar:FindFirstChild("BarMoving")
+	for _, part in { bar, fill } do
+		if part and part:IsA("ImageLabel") then
+			part.ImageTransparency = fade
+		end
+	end
+	for _, name in { "quest_title", "reward_text" } do
+		local label: TextLabel? = child(frame, name, "TextLabel")
+		if label then
+			label.TextColor3 = if faded then DONE_TEXT else Color3.new(1, 1, 1)
+		end
+	end
+end
+
+-- Without SWAP beside it, GO takes CLAIM's wider place, so every row's button lines up in one column.
+local function dockGo(go: GuiObject, alone: boolean)
+	local source = rowTemplate and rowTemplate:FindFirstChild(if alone then "claim_button" else "go_button")
+	if not source or not source:IsA("GuiObject") then
+		return
+	end
+	go.Position = source.Position
+	go.Size = source.Size
+	local from = source:FindFirstChildOfClass("UIAspectRatioConstraint")
+	local to = go:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if from and to then
+		to.AspectRatio = from.AspectRatio
+	end
+end
+
 local function paintRow(quest: QuestRow, order: number)
 	if not rowTemplate or not list then
 		return
@@ -295,9 +339,14 @@ local function paintRow(quest: QuestRow, order: number)
 	if done then
 		done.Visible = quest.claimed
 	end
+	local lockedTag = child(frame, "locked_icon", "GuiObject")
+	if lockedTag then
+		lockedTag.Visible = quest.locked and not quest.claimed
+	end
 	if frame:IsA("ImageLabel") then
 		frame.ImageColor3 = if quest.claimed then DONE_TINT else row.tint
 	end
+	paintFaded(frame, quest.claimed)
 
 	local claim: GuiButton? = child(frame, "claim_button", "GuiButton")
 	local claimable = quest.complete and not quest.claimed
@@ -310,17 +359,19 @@ local function paintRow(quest: QuestRow, order: number)
 			UiMotion.Breathe(label)
 		end
 	end
-	local go = child(frame, "go_button", "GuiObject")
-	if go then
-		go.Visible = not quest.locked and not quest.complete
-	end
+	-- Swaps a daily quest for another; no board sells a quest finished.
+	local swappable = selected == "Daily" and not quest.complete and not quest.locked
 	local buy = child(frame, "buy_button", "GuiObject")
 	if buy then
-		-- Swaps a daily quest for another; no board sells a quest finished.
-		buy.Visible = selected == "Daily" and not quest.complete and not quest.locked
+		buy.Visible = swappable
 		if confirming ~= key then
 			setText(child(buy, "money_text", "TextLabel"), Format.Comma(quest.skipCost))
 		end
+	end
+	local go = child(frame, "go_button", "GuiObject")
+	if go then
+		go.Visible = not quest.locked and not quest.complete
+		dockGo(go, not (swappable and buy))
 	end
 	frame.Parent = list
 end
@@ -535,6 +586,22 @@ local function newlyClaimed(previous: QuestState?, current: QuestState): { strin
 	return ids
 end
 
+local function fitList(tall: boolean)
+	local scroll, home = list, listHome
+	local aspect = scroll and scroll:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if not scroll or not home or not aspect then
+		return
+	end
+	local position = scroll:GetAttribute(TALL_POSITION_ATTRIBUTE)
+	local ratio = scroll:GetAttribute(TALL_ASPECT_ATTRIBUTE)
+	if typeof(position) ~= "UDim2" or type(ratio) ~= "number" or tall == listTall then
+		return
+	end
+	listTall = tall
+	scroll.Position = if tall then position else home.position
+	aspect.AspectRatio = if tall then ratio else home.aspect
+end
+
 local function paint()
 	paintTabs()
 
@@ -542,15 +609,18 @@ local function paint()
 	local quests = if board and type(board.quests) == "table" then board.quests else {}
 	local order = 0
 	local shown: { [string]: boolean } = {}
-	for _, quest in quests do
-		if type(quest) ~= "table" or type(quest.id) ~= "string" or type(quest.target) ~= "number" then
-			continue
-		end
-		local key = `{selected}:{quest.id}`
-		if not quest.claimed or leaving[key] then
-			order += 1
-			shown[key] = true
-			paintRow(quest, order)
+	-- Claimed quests stay on the board, after the open ones; one just claimed holds its place while it celebrates.
+	for _, pass in { false, true } do
+		for _, quest in quests do
+			if type(quest) ~= "table" or type(quest.id) ~= "string" or type(quest.target) ~= "number" then
+				continue
+			end
+			local key = `{selected}:{quest.id}`
+			if (quest.claimed == true and not leaving[key]) == pass then
+				order += 1
+				shown[key] = true
+				paintRow(quest, order)
+			end
 		end
 	end
 	for key, row in rows do
@@ -571,6 +641,7 @@ local function paint()
 	if resetCost and confirming ~= `{selected}:reset` then
 		setText(allText, Format.Comma(resetCost))
 	end
+	fitList(resetCost == nil)
 	paintTimer()
 end
 
@@ -591,6 +662,36 @@ function QuestController:ClaimableCount(): number
 		end
 	end
 	return count
+end
+
+-- Quests finished, open and not yet claimed on one board (a chain's later ones stay locked).
+function QuestController:ClaimableOn(board: string): number
+	local count = 0
+	for _, quest in questsOf(board) do
+		if type(quest) == "table" and quest.complete and not quest.claimed and not quest.locked then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- The first CLAIM showing in the open list (the lobby guide rings it).
+function QuestController:ClaimButton(): GuiButton?
+	local scroll = list
+	if not scroll then
+		return nil
+	end
+	local first: GuiObject?, button: GuiButton? = nil, nil
+	for _, card in scroll:GetChildren() do
+		local claim = card:FindFirstChild("claim_button")
+		if not card:IsA("GuiObject") or not claim or not claim:IsA("GuiButton") or not claim.Visible then
+			continue
+		end
+		if not first or card.LayoutOrder < first.LayoutOrder then
+			first, button = card, claim
+		end
+	end
+	return button
 end
 
 function QuestController:HasClaimable(): boolean
@@ -715,6 +816,40 @@ local function bindTabs(background: Instance)
 	end
 end
 
+-- Cards, gaps and the canvas are sized in pixels from the list's window: in scale they are shares of the canvas,
+-- which then never grows past one row, so a board with more quests than fit could not scroll to them.
+local function fitCards(scroll: ScrollingFrame)
+	local grid = scroll:FindFirstChildOfClass("UIGridLayout")
+	if not grid then
+		return
+	end
+	local aspect = grid:FindFirstChildOfClass("UIAspectRatioConstraint")
+	local ratio = if aspect then aspect.AspectRatio else grid.CellSize.X.Scale / grid.CellSize.Y.Scale
+	local gap = grid.CellPadding
+	local padding = scroll:FindFirstChildOfClass("UIPadding")
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+	local function fitCanvas()
+		local edges = if padding then padding.PaddingTop.Offset + padding.PaddingBottom.Offset else 0
+		scroll.CanvasSize = UDim2.fromOffset(0, grid.AbsoluteContentSize.Y + edges)
+	end
+	local function fit()
+		local window = scroll.AbsoluteWindowSize
+		local columns = math.max(1, grid.FillDirectionMaxCells)
+		local gapX = math.floor(window.X * gap.X.Scale)
+		local sides = if padding then padding.PaddingLeft.Offset + padding.PaddingRight.Offset else 0
+		local width = math.floor((window.X - sides - gapX * (columns - 1)) / columns)
+		if width <= 0 then
+			return
+		end
+		grid.CellSize = UDim2.fromOffset(width, math.floor(width / ratio))
+		grid.CellPadding = UDim2.fromOffset(gapX, math.floor(window.Y * gap.Y.Scale))
+	end
+	janitor:Add(scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(fit), "Disconnect")
+	janitor:Add(grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fitCanvas), "Disconnect")
+	fit()
+	fitCanvas()
+end
+
 local function bind(): boolean
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
@@ -732,7 +867,13 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	list = scroll
-	listHome = { position = scroll.Position, size = scroll.Size }
+	local listAspect = scroll:FindFirstChildOfClass("UIAspectRatioConstraint")
+	listHome = {
+		position = scroll.Position,
+		size = scroll.Size,
+		aspect = if listAspect then listAspect.AspectRatio else 1,
+	}
+	fitCards(scroll)
 	rowTemplate = template:Clone()
 	for _, row in scroll:GetChildren() do
 		if row.Name == "quest_container" then

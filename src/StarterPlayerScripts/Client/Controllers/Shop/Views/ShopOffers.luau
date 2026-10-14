@@ -11,6 +11,7 @@ local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local CardKit = require("../../Lobby/CardKit")
 local ShopKit = require("./ShopKit")
 local ShopText = require("./ShopText")
@@ -193,7 +194,10 @@ function ShopOffers.PaintGamepasses(state: State)
 		for key, count in starter.Grant.Items do
 			local itemId = tostring(key)
 			local item = CrateConfig.Items[itemId]
-			table.insert(rewards, { icon = itemId, label = `{if item then item.name else itemId}!`, count = `x{count}` })
+			-- Where paid random items are restricted the item is paid as a named prize, shown here before the buy.
+			local fixed = FixedPrize.Read(player, itemId)
+			local name = if fixed then fixed.label elseif item then item.name else itemId
+			table.insert(rewards, { icon = if fixed then fixed.image else itemId, label = `{name}!`, count = `x{count}` })
 		end
 		local weapon = starter.Grant.Weapon and WeaponConfig.Weapons[starter.Grant.Weapon]
 		if weapon then

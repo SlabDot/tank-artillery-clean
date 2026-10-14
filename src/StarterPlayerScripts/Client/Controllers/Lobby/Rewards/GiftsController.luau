@@ -1,11 +1,14 @@
 --!strict
 
+local TweenService = game:GetService("TweenService")
+
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local LobbyPanels = require("../LobbyPanels")
@@ -20,8 +23,12 @@ local PANEL_NAME = "TimeRewards"
 local GUI_NAME = "LobbyTimeRewards"
 local ROOT_NAME = "Time_Rewards"
 local CLAIM_POP = 1.15
--- Claimed cards keep their colour, darkened like an owned shop card.
-local CLAIMED_SHADE = 0.55
+local SCROLL_SECONDS = 0.45
+-- Claimed cards go grey like a completed quest.
+local CLAIMED_TINT = Color3.fromRGB(120, 120, 130)
+local CLAIMED_TEXT_COLOR = Color3.fromRGB(175, 178, 188)
+-- A gift's name is in its tier's gradient (RewardsConfig `tier`); claimed, it goes to the grey Common one.
+local CLAIMED_STYLE = "Common"
 local CLAIMED_ICON_FADE = 0.5
 -- The time tab is the card colour this much darker.
 local TIME_TAB_SHADE = 0.55
@@ -34,6 +41,7 @@ local CLAIM_COLOR = Color3.fromRGB(29, 255, 93)
 local DISABLED_COLOR = Color3.fromRGB(90, 96, 112)
 local CLAIM_TEXT = "CLAIM"
 local CLAIMED_TEXT = "CLAIMED"
+local LOCKED_TEXT = "LOCKED"
 local HOUR = 3600
 local READY_TEXT = "GIFT READY!"
 local READY_MANY_TEXT = "%d GIFTS READY!"
@@ -41,7 +49,7 @@ local DONE_TEXT = "ALL GIFTS CLAIMED!"
 -- After a press, further presses wait for the server's reply (or this long, if it never comes), so a double tap
 -- can't fly two rewards or open the gift after the one claimed.
 local CLAIM_LOCK_SECONDS = 2
-local NEXT_TEXT = 'NEXT GIFT IN <font color="#FFD640">%s</font>'
+local NEXT_TEXT = 'NEXT GIFT IN <font color="#5AB4FF">%s</font>'
 -- More than one medal shows the stack art; the boost gets the `boost_badge` over its medal pile.
 local MEDAL_KEY = "Medal"
 local MEDALS_KEY = "Medals"
@@ -58,15 +66,12 @@ type Gift = {
 	buttonShadow: TextLabel?,
 	hit: GuiButton?,
 	glow: GuiObject?,
-	timer: TextLabel?,
-	timerShadow: TextLabel?,
 	timeTab: ImageLabel?,
 	timeText: TextLabel?,
 	icon: ImageLabel?,
 	badge: GuiObject?,
 	rewardText: TextLabel?,
 	rewardShadow: TextLabel?,
-	done: GuiObject?,
 	lock: GuiObject?,
 	breaths: { Tween },
 }
@@ -141,8 +146,8 @@ local function waitText(minutes: number): string
 	if minutes < 60 then
 		return `{minutes} MIN`
 	end
-	local hours = minutes / 60
-	return if hours == math.floor(hours) then `{hours} HR` else string.format("%.1f HR", hours)
+	local hours, rest = minutes // 60, minutes % 60
+	return if rest == 0 then `{hours} HR` else `{hours}H {rest}M`
 end
 
 local function artKey(reward: RewardsConfig.Gift): string?
@@ -161,7 +166,7 @@ end
 
 local function giftTint(gift: Gift, state: GiftState): Color3
 	if state == "Claimed" then
-		return gift.tint:Lerp(Color3.new(0, 0, 0), CLAIMED_SHADE)
+		return CLAIMED_TINT
 	elseif state == "Locked" then
 		return gift.tint:Lerp(LOCKED_SLATE, LOCKED_SHADE)
 	end
@@ -206,7 +211,6 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.timeText then
 		gift.timeText.Text = waitText(reward.minutes)
 	end
-	setText(gift.timer, gift.timerShadow, countdown(secondsLeft()), state == "Counting")
 	local icon = gift.icon
 	if icon then
 		UiMotion.Excite(icon, ready)
@@ -230,11 +234,15 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 			label.TextTransparency = if locked then LOCKED_TEXT_FADE else 0
 		end
 	end
+	local rewardText = gift.rewardText
+	if rewardText then
+		if reward.tier then
+			TextStyle.Apply(rewardText, if claimed then CLAIMED_STYLE else reward.tier)
+		end
+		rewardText.TextColor3 = if claimed then CLAIMED_TEXT_COLOR else Color3.new(1, 1, 1)
+	end
 	if gift.glow then
 		gift.glow.Visible = ready
-	end
-	if gift.done then
-		gift.done.Visible = claimed
 	end
 	if gift.lock then
 		gift.lock.Visible = locked
@@ -242,15 +250,20 @@ local function paintGift(gift: Gift, reward: RewardsConfig.Gift, state: GiftStat
 	if gift.hit then
 		gift.hit.Visible = ready
 	end
+	-- Every card ends in the same pill: CLAIM, the countdown to the gift being earned, LOCKED or CLAIMED.
 	local button = gift.button
 	if button then
-		button.Visible = ready or claimed
+		button.Visible = true
 		button.Interactable = ready
 		button.Selectable = ready
 		if button:IsA("ImageButton") then
 			button.ImageColor3 = if ready then CLAIM_COLOR else DISABLED_COLOR
 		end
-		setText(gift.buttonText, gift.buttonShadow, if ready then CLAIM_TEXT else CLAIMED_TEXT, true)
+		local label = if ready then CLAIM_TEXT
+			elseif claimed then CLAIMED_TEXT
+			elseif locked then LOCKED_TEXT
+			else countdown(secondsLeft())
+		setText(gift.buttonText, gift.buttonShadow, label, true)
 		breathe(gift, ready)
 	end
 end
@@ -298,17 +311,21 @@ function GiftsController:ReadyCount(): number
 	return readyCount()
 end
 
--- Opens scrolled to the row holding the gift being earned, so it is never below the fold.
+-- Opens scrolled so the row holding the gift being earned is at the top: rows already claimed slide away and the
+-- rows still to come show under it.
 local function showCurrent(list: ScrollingFrame)
-	local gift = gifts[currentIndex()]
+	local gift = gifts[math.min(currentIndex(), #gifts)]
 	local row = gift and gift.root.Parent
 	if not row or not row:IsA("GuiObject") then
 		return
 	end
-	local top = row.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y
-	local bottom = top + row.AbsoluteSize.Y - list.AbsoluteWindowSize.Y
-	local y = list.CanvasPosition.Y
-	list.CanvasPosition = Vector2.new(0, math.max(0, math.clamp(y, bottom, math.max(bottom, top))))
+	local padding = list:FindFirstChildOfClass("UIPadding")
+	local inset = if padding then padding.PaddingTop.Offset else 0
+	local top = row.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y - inset
+	local bottom = math.max(0, list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y)
+	local target = Vector2.new(0, math.clamp(top, 0, bottom))
+	list.CanvasPosition = Vector2.zero
+	TweenService:Create(list, TweenInfo.new(SCROLL_SECONDS, Enum.EasingStyle.Quint), { CanvasPosition = target }):Play()
 end
 
 local function open()
@@ -378,15 +395,12 @@ local function bindGift(background: Instance, index: number): Gift?
 		buttonShadow = child(button, "button_text_shadow", "TextLabel"),
 		hit = hit,
 		glow = child(card, "card_glow", "GuiObject"),
-		timer = child(card, "timer_text", "TextLabel"),
-		timerShadow = child(card, "timer_text_shadow", "TextLabel"),
 		timeTab = timeTab,
 		timeText = child(timeTab, "time_text", "TextLabel"),
 		icon = child(card, "reward_icon", "ImageLabel"),
 		badge = child(card, "boost_badge", "GuiObject"),
 		rewardText = child(card, "reward_text", "TextLabel"),
 		rewardShadow = child(card, "reward_text_shadow", "TextLabel"),
-		done = child(card, "done_icon", "GuiObject"),
 		lock = child(card, "lock_icon", "GuiObject"),
 		breaths = {},
 	}

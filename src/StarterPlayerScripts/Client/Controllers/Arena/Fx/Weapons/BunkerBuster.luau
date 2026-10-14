@@ -1,5 +1,6 @@
 --!strict
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxCamera = require("../FxCamera")
@@ -150,7 +151,7 @@ local function grinding(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 				local jitter = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), 0) * GRIND_JITTER
 				local angle = headings[info.userId] or -math.pi / 2
 				local facing = CFrame.new(position + jitter) * CFrame.Angles(0, 0, angle)
-				body:PivotTo(facing * CFrame.Angles(elapsed * GRIND_SPIN, 0, 0))
+				body:PivotTo(ArenaScale.OutFrame(facing * CFrame.Angles(elapsed * GRIND_SPIN, 0, 0)))
 			end
 			if elapsed >= nextGrind then
 				nextGrind = elapsed + GRIND_EVERY
@@ -198,7 +199,7 @@ local function blowCracks(userId: any)
 			crack.Color = HOT
 			FxArena.Tween(crack, CRACK_FLASH, { Color = ORANGE })
 			FxArena.Tween(crack, 0.6, { Transparency = 1 }, nil, nil, CRACK_FLASH)
-			local tip = (crack.CFrame * CFrame.new(0, 0, -crack.Size.Z / 2)).Position
+			local tip = ArenaScale.In((crack.CFrame * CFrame.new(0, 0, -crack.Size.Z / 2)).Position)
 			FxDraw.Spray(tip, 3, DIRT, 24, false, 0.9)
 			task.delay(CRACK_FLASH + 0.7, crack.Destroy, crack)
 		end

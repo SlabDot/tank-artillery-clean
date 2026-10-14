@@ -21,7 +21,8 @@ export type ShellInfo = {
 export type Look = {
 	-- Name of a Model in ReplicatedStorage.Assets.WeaponModels; defaults to "<weaponId>_<kind>", then "<weaponId>".
 	model: string?,
-	-- Builds the body in code instead; called once per projectile, the result is destroyed when it lands.
+	-- Builds the body in code instead; called once per projectile, the result is destroyed when it lands. FxShells
+	-- scales it to the projectile's size and then to the drawn arena (ArenaScale), whatever size it was built at.
 	build: (() -> Model)?,
 	-- No body and no glow: the projectile is only drawn by the kit's Ride (or not at all).
 	hidden: boolean?,
@@ -38,7 +39,8 @@ export type Look = {
 	spin: number?,
 }
 
--- Lives as long as one projectile. Step runs every frame it moves; Finish when it ends.
+-- Lives as long as one projectile. Step runs every frame it moves; Finish when it ends. Positions are full size;
+-- `body` is drawn (ArenaScale), so it is placed through ArenaScale.OutFrame.
 export type Rider = {
 	Step: ((elapsed: number, position: Vector3, body: Model?) -> ())?,
 	Finish: ((position: Vector3) -> ())?,

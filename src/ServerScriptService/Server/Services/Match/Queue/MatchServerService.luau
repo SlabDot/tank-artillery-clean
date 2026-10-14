@@ -141,6 +141,7 @@ local function noteArrival(player: Player)
 		if medals and arrivedWith[player] == nil then
 			arrivedWith[player] = medals
 		end
+		log:Warn("%s arrived with %s medals", player.Name, tostring(medals))
 	end)
 end
 
@@ -164,6 +165,7 @@ local function sendHome(players: { Player }, data: { [string]: any }?)
 		if before and now and now > before then
 			gained[tostring(player.UserId)] = now - before
 		end
+		log:Warn("sending %s home: medals %s -> %s", player.Name, tostring(before), tostring(now))
 	end
 	if next(gained) then
 		local carried = table.clone(data or {})
@@ -475,7 +477,7 @@ function MatchServerService:SendHome(players: { Player })
 	sendGroupsHome(ready)
 end
 
--- One player home now, without waiting for their party: a destroyed tank leaving a round still in play.
+-- One player home now, without waiting for their party: someone leaving a round still in play.
 function MatchServerService:SendHomeNow(player: Player)
 	sendHome({ player })
 end
@@ -766,7 +768,7 @@ function MatchServerService:Start()
 		pushRematch()
 	end)
 
-	-- Leavers go home at once; when the round is over, everyone does unless they stay for a rematch.
+	-- When the round is over everyone goes home, unless they stay for a rematch. Leavers already went (SendHomeNow).
 	task.spawn(function()
 		local sawRound = false
 		local lastPhase = ""
@@ -792,11 +794,6 @@ function MatchServerService:Start()
 			end
 			if current ~= "Lobby" then
 				sawRound = true
-			end
-			for _, player in Players:GetPlayers() do
-				if RoundService:GetStatus(player) == "Left" then
-					sendHome({ player })
-				end
 			end
 			if sawRound and current == "Lobby" then
 				sendEveryoneHome()

@@ -7,8 +7,8 @@ local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryC
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local ArenaContext = require("./ArenaContext")
+local ArenaScale = require("../Fx/ArenaScale")
 local FxCamera = require("../Fx/FxCamera")
-local SceneryContext = require("../Fx/SceneryContext")
 
 local CAMERA = SceneryConfig.Fx.Camera
 local CAMERA_MIN_WIDTH = 80
@@ -198,13 +198,12 @@ function ArenaCamera.Update(dt: number)
 		camera.CameraType = Enum.CameraType.Scriptable
 	end
 	local stageCamera = ArenaContext.stageCamera
-	-- The victory stage's shots are authored for the art lens.
-	local fov = if stageCamera then CAMERA.ArtFov else SceneryContext.Lens(arenaWidth())
+	local fov = CAMERA.Fov
 	if math.abs(camera.FieldOfView - fov) > 1e-3 then
 		camera.FieldOfView = fov
 	end
 	if stageCamera then
-		camera.CFrame = stageCamera
+		camera.CFrame = ArenaScale.OutFrame(stageCamera)
 		return
 	end
 	local now = os.clock()
@@ -267,7 +266,7 @@ function ArenaCamera.Update(dt: number)
 
 	local distance = halfHeight / math.tan(math.rad(fov / 2))
 	local center = ArenaContext.WorldPosition(focus.X, focus.Y)
-	camera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, distance), center)
+	camera.CFrame = ArenaScale.OutFrame(CFrame.lookAt(center + Vector3.new(0, 0, distance), center))
 end
 
 -- Every match opens on the whole map; the wheel and pinch zoom in.

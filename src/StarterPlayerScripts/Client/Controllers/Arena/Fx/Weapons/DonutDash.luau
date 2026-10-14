@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxDraw = require("../FxDraw")
 local FxKitArt = require("../FxKitArt")
@@ -81,7 +82,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			lastX, lastElapsed = position.X, elapsed
 			if body then
 				local bump = math.abs(math.sin(turned / radius * 2)) * BUMP_HEIGHT
-				body:PivotTo(CFrame.new(position + Vector3.new(0, bump, 0)) * CFrame.Angles(0, 0, -turned / radius))
+				local rolled = CFrame.new(position + Vector3.new(0, bump, 0)) * CFrame.Angles(0, 0, -turned / radius)
+				body:PivotTo(ArenaScale.OutFrame(rolled))
 				if elapsed <= LAND_SQUASH_SECONDS then
 					scale = scale or body:GetScale()
 					local t = elapsed / LAND_SQUASH_SECONDS
@@ -123,7 +125,7 @@ end
 
 -- Arcs (or, with no height, rolls along the ground) from `from` to `toX`, turning like a ball, then calls `done`.
 local function travel(part: BasePart, from: Vector3, toX: number, height: number, seconds: number, done: () -> ())
-	local lift = part.Size.Y / 2
+	local lift = ArenaScale.Unstuds(part.Size.Y) / 2
 	local landY = groundY(toX) + lift
 	animate(seconds, function(t: number): boolean
 		if not part.Parent then
@@ -133,7 +135,7 @@ local function travel(part: BasePart, from: Vector3, toX: number, height: number
 		local y = if height > 0
 			then from.Y + (landY - from.Y) * t + height * 4 * t * (1 - t)
 			else groundY(x) + lift
-		part.CFrame = CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) / lift)
+		part.CFrame = ArenaScale.OutFrame(CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) / lift))
 		if t >= 1 then
 			done()
 		end
@@ -160,8 +162,9 @@ local function holeEscapes(center: Vector3, radius: number, direction: number)
 			return
 		end
 		travel(hole, from, from.X + direction * radius * leg.reach, radius * leg.height, leg.seconds, function()
-			FxSound.Cue("DonutDash", "Hop", hole.Position, 1 + (index - 1) * 0.15)
-			step(index + 1, hole.Position)
+			local landed = ArenaScale.In(hole.Position)
+			FxSound.Cue("DonutDash", "Hop", landed, 1 + (index - 1) * 0.15)
+			step(index + 1, landed)
 		end)
 	end
 	step(1, center)

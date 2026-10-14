@@ -41,6 +41,18 @@ local Settings: { Setting } = {
 		default = true,
 	},
 	{
+		key = "PartyInvites",
+		name = "Party Invites",
+		blurb = "Let other players invite you to their party.",
+		default = true,
+	},
+	{
+		key = "FriendsOnlyInvites",
+		name = "Friends-Only Invites",
+		blurb = "Only your Roblox friends can invite you to a party.",
+		default = false,
+	},
+	{
 		key = "Graphics",
 		name = "High Graphics",
 		blurb = "Turn off for low detail visuals on weaker devices.",

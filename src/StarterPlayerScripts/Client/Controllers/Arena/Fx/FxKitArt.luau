@@ -7,6 +7,7 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxBits = require("./FxBits")
 local FxBursts = require("./FxBursts")
@@ -95,10 +96,10 @@ function FxKitArt.Streak(options: Streak): FxKitTypes.Rider
 			transparency = 1,
 		})
 		local top = Instance.new("Attachment")
-		top.Position = Vector3.new(0, options.width / 2, 0)
+		top.Position = ArenaScale.Vector(Vector3.new(0, options.width / 2, 0))
 		top.Parent = part
 		local bottom = Instance.new("Attachment")
-		bottom.Position = Vector3.new(0, -options.width / 2, 0)
+		bottom.Position = ArenaScale.Vector(Vector3.new(0, -options.width / 2, 0))
 		bottom.Parent = part
 		local trail = Instance.new("Trail")
 		trail.Attachment0 = top
@@ -106,7 +107,7 @@ function FxKitArt.Streak(options: Streak): FxKitTypes.Rider
 		trail.Lifetime = options.lifetime
 		trail.LightEmission = 0.3
 		trail.FaceCamera = true
-		trail.MinLength = 0.05
+		trail.MinLength = ArenaScale.Studs(0.05)
 		trail.Color = ColorSequence.new(options.color:Lerp(WHITE, 0.25), options.color)
 		trail.Transparency = FxArena.Fade(0.05, 1)
 		trail.WidthScale = FxArena.Fade(1, 0.3)
@@ -128,7 +129,7 @@ function FxKitArt.Streak(options: Streak): FxKitTypes.Rider
 				offset = side * options.wobble * math.sin(elapsed * (options.wobbleSpeed or 20))
 			end
 			last = position
-			part.CFrame = CFrame.new(position + offset)
+			part.CFrame = CFrame.new(ArenaScale.Out(position + offset))
 		end,
 		Finish = function()
 			local part = carrier
@@ -266,7 +267,8 @@ function FxKitArt.Smoke(position: Vector3, count: number, color: Color3, scale: 
 end
 
 -- A copy of an authored Assets/WeaponModels model in the arena (a plane on its run, a satellite overhead),
--- scaled so its longest side is `studs`, with only the parts of `level` and below. Gone after `seconds`.
+-- scaled so its longest side is `studs`, with only the parts of `level` and below, drawn (ArenaScale). Gone after
+-- `seconds`.
 function FxKitArt.Prop(name: string, studs: number, level: number?, seconds: number): Model?
 	local folder = FxDraw.Folder()
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -281,6 +283,7 @@ function FxKitArt.Prop(name: string, studs: number, level: number?, seconds: num
 	end
 	local extents = model:GetExtentsSize()
 	model:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
+	ArenaScale.Fit(model)
 	model.Parent = folder
 	task.delay(FxArena.Real(seconds) + 0.1, model.Destroy, model)
 	return model
@@ -308,7 +311,7 @@ function FxKitArt.FadeModel(model: Model, seconds: number)
 	end
 end
 
--- Moves a model along `path(t)` (t from 0 to 1 over `seconds` of shot time), every frame until done or gone.
+-- Moves a model along full-size `path(t)` (t from 0 to 1 over `seconds` of shot time), every frame until done or gone.
 function FxKitArt.Fly(model: Model, seconds: number, path: (t: number) -> CFrame)
 	local start = FxArena.Clock()
 	local connection: RBXScriptConnection? = nil
@@ -316,14 +319,14 @@ function FxKitArt.Fly(model: Model, seconds: number, path: (t: number) -> CFrame
 		local t = (FxArena.Clock() - start) / seconds
 		if not model.Parent or t >= 1 then
 			if model.Parent then
-				model:PivotTo(path(1))
+				model:PivotTo(ArenaScale.OutFrame(path(1)))
 			end
 			(connection :: RBXScriptConnection):Disconnect()
 			return
 		end
-		model:PivotTo(path(t))
+		model:PivotTo(ArenaScale.OutFrame(path(t)))
 	end)
-	model:PivotTo(path(0))
+	model:PivotTo(ArenaScale.OutFrame(path(0)))
 end
 
 -- Seconds a dropped shell takes to fall `height` studs, as the server simulates it (WeaponConfig.DropSpeed start).

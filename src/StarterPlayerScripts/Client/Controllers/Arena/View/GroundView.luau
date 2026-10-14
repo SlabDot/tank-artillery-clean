@@ -5,6 +5,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
 local GroundMesh = require("./GroundMesh")
 local GroundRock = require("./GroundRock")
@@ -217,15 +218,15 @@ local function paintDirt(part: BasePart, face: Enum.NormalId, left: number, top:
 		local created = Instance.new("Texture")
 		created.Name = "Dirt"
 		created.Texture = ImagesConfig.Backdrop(spec.Image)
-		created.StudsPerTileU = spec.TileStuds.X
-		created.StudsPerTileV = spec.TileStuds.Y
+		created.StudsPerTileU = ArenaScale.Studs(spec.TileStuds.X)
+		created.StudsPerTileV = ArenaScale.Studs(spec.TileStuds.Y)
 		created.Parent = part
 		texture = created
 	end
 	local dirt = texture :: Texture
 	dirt.Face = face
-	dirt.OffsetStudsU = left % spec.TileStuds.X
-	dirt.OffsetStudsV = (spec.Top - top) % spec.TileStuds.Y
+	dirt.OffsetStudsU = ArenaScale.Studs(left % spec.TileStuds.X)
+	dirt.OffsetStudsV = ArenaScale.Studs((spec.Top - top) % spec.TileStuds.Y)
 end
 
 -- Parts are only created once a span first needs them, so flat spans get no wedge. Pieces overlap their
@@ -245,8 +246,8 @@ local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, l
 		local right = if rightY and rightY >= low then SEAM_OVERLAP else 0
 		local width = run + left + right
 		body.Transparency = 0
-		body.Size = Vector3.new(width, low - bottom, GROUND_SHEET)
-		body.Position = origin + Vector3.new(a.X - left + width / 2, (low + bottom) / 2, layer.z)
+		body.Size = ArenaScale.Vector(Vector3.new(width, low - bottom, GROUND_SHEET))
+		body.Position = ArenaScale.Out(origin + Vector3.new(a.X - left + width / 2, (low + bottom) / 2, layer.z))
 		if layer.textured then
 			paintDirt(body, Enum.NormalId.Back, a.X - left, low)
 		end
@@ -261,9 +262,9 @@ local function paintPiece(index: number, layer: Layer, a: Vector2, b: Vector2, l
 		-- A wedge's tall face is its local +Z; point that at the higher end, with local Y up.
 		local depthAxis = if b.Y > a.Y then Vector3.new(0, 0, -1) else Vector3.new(0, 0, 1)
 		slope.Transparency = 0
-		slope.Size = Vector3.new(GROUND_SHEET, rise, run)
-		slope.CFrame =
-			CFrame.fromMatrix(origin + Vector3.new((a.X + b.X) / 2, base + rise / 2, layer.z), depthAxis, Vector3.yAxis)
+		slope.Size = ArenaScale.Vector(Vector3.new(GROUND_SHEET, rise, run))
+		local middle = origin + Vector3.new((a.X + b.X) / 2, base + rise / 2, layer.z)
+		slope.CFrame = ArenaScale.OutFrame(CFrame.fromMatrix(middle, depthAxis, Vector3.yAxis))
 		if layer.textured then
 			-- Local +X is the depth axis, so the triangle face toward the camera is Left or Right with it.
 			local face = if b.Y > a.Y then Enum.NormalId.Left else Enum.NormalId.Right
@@ -332,7 +333,7 @@ local function paintVoid(column: number)
 	if part then
 		part.Transparency = 0
 		local x = Terrain.ColumnCenter(column)
-		part.Position = ArenaContext.origin + Vector3.new(x, height - ROCK_DEPTH / 2, VOID_Z)
+		part.Position = ArenaScale.Out(ArenaContext.origin + Vector3.new(x, height - ROCK_DEPTH / 2, VOID_Z))
 	end
 end
 
@@ -348,7 +349,7 @@ local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum }, sta
 		local depth = spec.TileStuds.Y - spec.Top
 		local slab = ArenaContext.MakePart(Vector3.new(width, depth, GROUND_SHEET), rock[1].color, folder)
 		slab.Name = "PaintedDirt"
-		slab.Position = origin + Vector3.new(width / 2, -depth / 2, GROUND_FRONT_Z)
+		slab.Position = ArenaScale.Out(origin + Vector3.new(width / 2, -depth / 2, GROUND_FRONT_Z))
 		paintDirt(slab, Enum.NormalId.Back, 0, 0)
 		top = -depth
 	end
@@ -356,7 +357,7 @@ local function buildBedrock(ground: Folder, rock: { SceneryConfig.Stratum }, sta
 		local height = if index < #rock then stratum.thickness else ROCK_DEPTH + top
 		local slab = ArenaContext.MakePart(Vector3.new(width, height, GROUND_SHEET), stratum.color, folder)
 		slab.Name = `Stratum_{index}`
-		slab.Position = origin + Vector3.new(width / 2, top - height / 2, GROUND_FRONT_Z)
+		slab.Position = ArenaScale.Out(origin + Vector3.new(width / 2, top - height / 2, GROUND_FRONT_Z))
 		top -= height
 	end
 end
@@ -405,7 +406,8 @@ end
 
 local function placeScallop(scallop: Scallop)
 	local y = Terrain.HeightAt(ArenaContext.baseHeights, scallop.x) - GROUND.EdgeBand - GROUND.GrassBand
-	scallop.part.CFrame = CFrame.new(ArenaContext.origin + Vector3.new(scallop.x, y, FRINGE_Z)) * FACE_CAMERA
+	local at = ArenaContext.origin + Vector3.new(scallop.x, y, FRINGE_Z)
+	scallop.part.CFrame = ArenaScale.OutFrame(CFrame.new(at) * FACE_CAMERA)
 end
 
 -- Round discs along the bottom of the grass, half hanging into the soil, give the art's scalloped grass edge.
@@ -441,12 +443,12 @@ local function makeCard(name: string, image: string, parent: Instance): Card
 end
 
 local function placeCard(card: Card, middle: Vector2, along: Vector2, size: Vector2, z: number)
-	card.part.Size = Vector3.new(size.X, size.Y, 0.05)
-	card.part.CFrame = CFrame.fromMatrix(
+	card.part.Size = ArenaScale.Vector(Vector3.new(size.X, size.Y, 0.05))
+	card.part.CFrame = ArenaScale.OutFrame(CFrame.fromMatrix(
 		ArenaContext.origin + Vector3.new(middle.X, middle.Y, z),
 		Vector3.new(along.X, along.Y, 0),
 		Vector3.new(-along.Y, along.X, 0)
-	)
+	))
 end
 
 local function grassGone(index: number): boolean
@@ -504,7 +506,7 @@ local function placeCapPoint(index: number)
 	local up = Vector2.new(-along.Y, along.X)
 	local height = spec.Height
 	local centre = here + up * (spec.SurfaceRow / spec.Pixels.Y * height - height / 2)
-	attachment.WorldPosition = ArenaContext.origin + Vector3.new(centre.X, centre.Y, CAP_Z)
+	attachment.WorldPosition = ArenaScale.Out(ArenaContext.origin + Vector3.new(centre.X, centre.Y, CAP_Z))
 	attachment.WorldAxis = Vector3.new(along.X, along.Y, 0)
 	attachment.WorldSecondaryAxis = Vector3.new(up.X, up.Y, 0)
 end
@@ -526,9 +528,9 @@ local function paintCap(index: number)
 	end
 	local repeatLength = spec.Pixels.X / spec.Pixels.Y * spec.Height
 	local beam = cap.beam
-	beam.CurveSize0 = length / 3
-	beam.CurveSize1 = length / 3
-	beam.TextureLength = repeatLength * length / span.X
+	beam.CurveSize0 = ArenaScale.Studs(length / 3)
+	beam.CurveSize1 = ArenaScale.Studs(length / 3)
+	beam.TextureLength = ArenaScale.Studs(repeatLength * length / span.X)
 	beam:SetTextureOffset(a.X / repeatLength % 1)
 	local last = pointCount(layer) - 1
 	local side = if index < last and grassGone(index + 1)
@@ -565,8 +567,8 @@ local function buildCaps(ground: Folder, name: string)
 		beam.Texture = image
 		beam.TextureMode = Enum.TextureMode.Wrap
 		beam.TextureSpeed = 0
-		beam.Width0 = spec.Height
-		beam.Width1 = spec.Height
+		beam.Width0 = ArenaScale.Studs(spec.Height)
+		beam.Width1 = ArenaScale.Studs(spec.Height)
 		beam.FaceCamera = true
 		beam.LightInfluence = 0
 		beam.Segments = BEAM_SEGMENTS

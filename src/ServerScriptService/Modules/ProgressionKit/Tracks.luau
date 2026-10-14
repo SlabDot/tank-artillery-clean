@@ -78,7 +78,7 @@ function TracksClass._state(self: Tracks, player: Player): { [string]: number }?
 	end
 	for track in pairs(self._valid) do
 		local xp = state[track]
-		if type(xp) ~= "number" or xp ~= xp or xp < 0 then
+		if type(xp) ~= "number" or xp ~= xp or xp < 0 or xp == math.huge then
 			state[track] = 0
 		end
 	end

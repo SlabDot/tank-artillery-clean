@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -56,7 +57,7 @@ local function linkedPair(): Model
 	charge(model, -1.2, BLUE)
 	SceneryParts.Part("Link", Vector3.new(1.6, 0.5, 0.5), STEEL, CFrame.new(), model)
 	model:SetAttribute(NOSE_ATTRIBUTE, 0)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -66,7 +67,7 @@ local function rearCharge(): Model
 	charge(model, 0, BLUE)
 	SceneryParts.Part("Cap", Vector3.new(0.8, 0.8, 0.8), STEEL, CFrame.new(-1.1, 0, 0), model)
 	model:SetAttribute(NOSE_ATTRIBUTE, 0)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -99,9 +100,10 @@ local function placeDoor(door: Door, swing: number, rattle: number)
 		* CFrame.Angles(0, -dir * swing, 0)
 		* CFrame.new(dir * DOOR_SIZE.X / 2, 0, 0)
 		* CFrame.Angles(0, 0, rattle)
-	door.slab.CFrame = frame
-	door.panel.CFrame = frame * CFrame.new(0, DOOR_SIZE.Y * 0.18, DOOR_SIZE.Z / 2 + 0.05)
-	door.knob.CFrame = frame * CFrame.new(dir * DOOR_SIZE.X * 0.3, -DOOR_SIZE.Y * 0.08, DOOR_SIZE.Z / 2 + 0.15)
+	door.slab.CFrame = ArenaScale.OutFrame(frame)
+	door.panel.CFrame = ArenaScale.OutFrame(frame * CFrame.new(0, DOOR_SIZE.Y * 0.18, DOOR_SIZE.Z / 2 + 0.05))
+	local knob = frame * CFrame.new(dir * DOOR_SIZE.X * 0.3, -DOOR_SIZE.Y * 0.08, DOOR_SIZE.Z / 2 + 0.15)
+	door.knob.CFrame = ArenaScale.OutFrame(knob)
 end
 
 -- The blue charge waits behind a little wooden door in the hole: it knocks twice, then barges through.
@@ -122,7 +124,7 @@ local function doorRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			if knocks < #KNOCK_AT and t >= KNOCK_AT[knocks + 1] then
 				knocks += 1
 				knockedAt = elapsed
-				local at = door.knob.Position
+				local at = ArenaScale.In(door.knob.Position)
 				FxSound.Cue(info.weaponId, "Knock", at, if knocks == 1 then 1 else SECOND_KNOCK_PITCH)
 				FxKitArt.Stars(at, KNOCK_STARS, { WHITE, KNOB }, 0.5, 2.2, 0.25)
 			end

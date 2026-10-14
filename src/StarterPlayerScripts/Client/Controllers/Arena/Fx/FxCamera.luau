@@ -4,9 +4,9 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxQuality = require("./FxQuality")
-local SceneryContext = require("./SceneryContext")
 
 local CAMERA = SceneryConfig.Fx.Camera
 local SHAKE_BIND = "ArenaFxShake"
@@ -50,18 +50,17 @@ local function step()
 	end
 	local phase = (now - shake.startedAt) * CAMERA.ShakeFrequency
 	local amount = shake.amplitude * shaking ^ 2
-	-- Amplitudes are authored in studs at the arena's usual camera distance under the ArtFov lens; a zoomed-out view
-	-- shakes as much on screen as a close one, and a wider lens (a nearer camera) shakes as much as the art one.
-	local lens = SceneryContext.DepthScale(camera.FieldOfView)
-	local depth = math.abs(camera.CFrame.Position.Z - FxArena.origin.Z) / lens
-	local scale = math.clamp(depth / CAMERA.ShakeDistance, SCALE_MIN, SCALE_MAX) * lens
+	-- Amplitudes are authored in studs at the arena's usual camera distance; a zoomed-out view shakes as much on screen
+	-- as a close one.
+	local depth = math.abs(ArenaScale.In(camera.CFrame.Position).Z - FxArena.origin.Z)
+	local scale = math.clamp(depth / CAMERA.ShakeDistance, SCALE_MIN, SCALE_MAX)
 	local offset = Vector3.new(
 		math.noise(phase, 1.7) * 2 * amount * scale,
 		math.noise(phase, 8.3) * 2 * amount * scale,
 		-punch.amount * punching ^ 3 * scale
 	)
 	local roll = math.rad(math.noise(phase, 4.1) * 2 * amount * CAMERA.ShakeRoll)
-	camera.CFrame = camera.CFrame * CFrame.new(offset) * CFrame.Angles(0, 0, roll)
+	camera.CFrame = camera.CFrame * CFrame.new(ArenaScale.Vector(offset)) * CFrame.Angles(0, 0, roll)
 end
 
 local function bind()

@@ -11,6 +11,7 @@ local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local RandomOdds = require("@game/ReplicatedStorage/Shared/Util/Data/RandomOdds")
 local CardKit = require("../CardKit")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -140,6 +141,18 @@ local function paintDetails()
 	CardKit.SetButton(panel, verb, openable, function()
 		openItem(itemId)
 	end, detailJanitor)
+	-- Anything held that rolls at random shows its odds (it may have come from a Robux pack).
+	local odds = panel:FindFirstChild("odds_button")
+	if odds and odds:IsA("GuiButton") then
+		local _, rows = RandomOdds.Item(itemId)
+		odds.Visible = openable and #rows > 1
+		detailJanitor:Add(odds.Activated:Connect(function()
+			local panelController = Loader.OddsPanelController
+			if panelController then
+				panelController:ShowItem(itemId)
+			end
+		end), "Disconnect")
+	end
 	local label = panel:FindFirstChild("button_text", true)
 	if label and label:IsA("GuiObject") then
 		if openable and not breathing then

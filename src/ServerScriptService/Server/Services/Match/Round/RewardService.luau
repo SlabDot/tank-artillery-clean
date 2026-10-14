@@ -83,6 +83,9 @@ local function medalsFor(ledger: Ledger, left: boolean, won: boolean): number
 	if won then
 		medals += GameConfig.Payouts.WinBonus
 	end
+	local payouts = GameConfig.Payouts
+	local earned = math.floor(ledger.damage / payouts.DamagePerMedal) + ledger.kills * payouts.PerKill
+	medals += math.min(earned, payouts.PerformanceCap)
 	return if left then math.floor(medals * GameConfig.Payouts.LeftMultiplier) else medals
 end
 
@@ -108,7 +111,10 @@ local function grantAccountXp(player: Player, amount: number)
 		return
 	end
 	local before = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
-	Loader.DataManager:AdjustValue(player, "Xp", amount)
+	if Loader.DataManager:AdjustValue(player, "Xp", amount) == nil then
+		log:Error("could not give %s %d account XP", player.Name, amount)
+		return
+	end
 	local after = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	-- Level rewards wait in the Level Rewards panel until claimed (claimLevel).
 	for level = before + 1, after do
@@ -259,10 +265,12 @@ function RewardService:Settle(
 	local xpBoost = Loader.InventoryService:XpBoostMultiplier(player)
 	accountXp = math.floor(accountXp * xpBoost)
 
-	if currency > 0 and not Loader.CurrencyService:Grant(player, "Medals", currency, "Round") then
-		log:Error("could not pay %s %d match Medals", player.Name, currency)
+	local paid = currency <= 0 or Loader.CurrencyService:Grant(player, "Medals", currency, "Round")
+	if not paid then
+		log:Error("could not pay %s %d match Medals (%s)", player.Name, currency, outcome)
 	end
-	lastPayout[player] = { medals = currency, at = os.clock(), doubled = false }
+	-- The 2x MEDALS offer doubles only Medals that were actually banked.
+	lastPayout[player] = { medals = if paid then currency else 0, at = os.clock(), doubled = false }
 	local ClassService = Loader.ClassService
 	if xp > 0 and ClassService then
 		ClassService:AddXP(player, xp)
@@ -352,10 +360,19 @@ function RewardService:Start()
 	ClaimLevelReward.OnServerEvent:Connect(function(player: Player, data: any)
 		local level = if type(data) == "table" then tonumber(data.level) else nil
 		if not level or level ~= math.floor(level) or not RewardsConfig.LevelRewards[level] then
+			local raw = if type(data) == "table" then data.level else data
+			log:Warn("%s claimed unknown level reward %s", player.Name, tostring(raw))
 			return
 		end
 		-- No toast: the reveal and the coins flying to the counter already show the claim.
-		claimLevel(player, level)
+		if not claimLevel(player, level) and player:GetAttribute("DataLoaded") == true then
+			local reached = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
+			if level > reached then
+				log:Warn("%s claimed level %d reward at level %d", player.Name, level, reached)
+			else
+				log:Debug("%s's level %d claim was refused (already claimed or nothing to pay)", player.Name, level)
+			end
+		end
 	end)
 	-- Each claim-all walks every reached level, so a flood of them is cut off; one press claims everything anyway.
 	PacketGuard.connect(ClaimAllLevelRewards, "ClaimAllLevelRewards", CLAIM_ALL_GAP, function(player: Player)

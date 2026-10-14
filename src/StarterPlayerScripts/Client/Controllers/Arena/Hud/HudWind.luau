@@ -70,9 +70,26 @@ local function flow()
 	end
 end
 
+-- The plate is 9-sliced so it can be wide without stretching its stone edges; the slices are drawn at the plate's
+-- height over the art's (its `ArtHeight` attribute), so the edges keep their thickness on every screen.
+local function keepSlice(plate: ImageLabel)
+	local artHeight = plate:GetAttribute("ArtHeight")
+	if type(artHeight) ~= "number" or artHeight <= 0 then
+		return
+	end
+	local function fit()
+		plate.SliceScale = plate.AbsoluteSize.Y / artHeight
+	end
+	plate:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+end
+
 function HudWind.Bind(gauge: Instance?)
 	if not gauge then
 		return
+	end
+	if gauge:IsA("ImageLabel") and gauge.ScaleType == Enum.ScaleType.Slice then
+		keepSlice(gauge)
 	end
 	ui.valueText = HudWidgets.Find(gauge, "value_box/value_text")
 	ui.chevrons = stripOf(gauge)

@@ -918,11 +918,6 @@ SceneryConfig.Quality = {
 }
 
 SceneryConfig.Scenery = {
-	-- Low graphics levels stop drawing a part once its bounding box is far from the camera (about 500 studs at
-	-- level 1, less with many parts on screen; tested in a playtest). Every mesh we build (ground, rock, backdrop
-	-- art) gets one invisible point this many studs toward the camera (Arena/Fx/AlwaysDrawn), so its box always
-	-- reaches the camera and it is never cut, however far out the view zooms. A mesh may span at most 2048 studs.
-	DrawReach = 2000,
 	AnimateRate = 20,
 	Overhang = 260,
 	Sky = {
@@ -1388,6 +1383,12 @@ SceneryConfig.Fx = {
 			trailWidth = 1.6,
 			smoke = Color3.fromRGB(150, 130, 190),
 		},
+		Variety = {
+			color = Color3.fromRGB(255, 255, 255),
+			size = 1.8,
+			trailWidth = 0.9,
+			smoke = Color3.fromRGB(220, 220, 230),
+		},
 		SteelStampede = {
 			color = Color3.fromRGB(176, 200, 232),
 			size = 2.2,
@@ -1508,14 +1509,10 @@ SceneryConfig.Fx = {
 		StartTransparency = 0.35,
 	},
 	Camera = {
-		-- The match camera's lens. Fov is the narrowest; a map whose widest view (MaxViewHeight studs tall, more on
-		-- a wider map) would put the camera past MaxEyeDistance gets a wider one. The backdrop's depths are authored
-		-- for an ArtFov lens and pulled in to match a wider one. A wide lens (tried at 60, camera within 480) kept
-		-- everything inside low graphics levels' draw distance, but the playfield's few-stud layer offsets and the
-		-- ground's thickness then showed in perspective as seams and side walls, so it stays at the art lens.
+		-- The match camera's lens, which every backdrop depth is authored for, and how tall its widest view is (more on a
+		-- wider map). A wide lens was tried (60, camera within 480 studs) but showed the playfield's few-stud layer
+		-- offsets and the ground's thickness as seams and side walls; the arena is drawn shrunk instead (ViewScale).
 		Fov = 20,
-		ArtFov = 20,
-		MaxEyeDistance = 2000,
 		MaxViewHeight = 400,
 		ShakePerRadius = 0.5,
 		ShakeSeconds = 0.6,
@@ -1717,6 +1714,9 @@ SceneryConfig.Fx = {
 		ScrapColors = { Color3.fromRGB(70, 72, 78), Color3.fromRGB(120, 124, 130), Color3.fromRGB(46, 46, 50) },
 	},
 	-- Streaks per 600 studs of map; each flies at its own height but always at least Clearance studs above the ground.
+	-- A streak is a gust: it fades in, swooshes along the wind for LifeMin to LifeMax seconds bending up to Curl of
+	-- its length, and fades out (Transparency at its brightest), then blows in again somewhere else. It is a comet
+	-- shape, TailWidth studs at the back to HeadWidth at the front.
 	Wind = {
 		StreakCount = 22,
 		Speed = 7,
@@ -1726,8 +1726,13 @@ SceneryConfig.Fx = {
 		ZMin = 9,
 		ZMax = 15,
 		Length = 14,
-		Transparency = 0.6,
+		Transparency = 0.45,
 		MinWind = 1,
+		TailWidth = 0.08,
+		HeadWidth = 0.55,
+		Curl = 0.14,
+		LifeMin = 1.6,
+		LifeMax = 3.2,
 	},
 }
 

@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -38,7 +39,7 @@ local function quill(): Model
 	SceneryParts.Part("Shaft", Vector3.new(2.4, 0.22, 0.22), IVORY, CFrame.new(), model)
 	SceneryParts.Part("Tip", Vector3.new(0.5, 0.16, 0.16), TIP, CFrame.new(1.4, 0, 0), model)
 	model:SetAttribute(NOSE_ATTRIBUTE, 0)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 

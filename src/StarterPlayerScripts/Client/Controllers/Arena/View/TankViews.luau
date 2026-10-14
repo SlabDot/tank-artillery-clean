@@ -12,7 +12,10 @@ local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local ArenaContext = require("./ArenaContext")
 local TankModel = require("./TankModel")
 local TankPaint = require("./TankPaint")
+local ArenaScale = require("../Fx/ArenaScale")
 local FxArena = require("../Fx/FxArena")
+local FxKitArt = require("../Fx/FxKitArt")
+local FxLabels = require("../Fx/FxLabels")
 
 type TankView = ArenaContext.TankView
 type TagBar = ArenaContext.TagBar
@@ -58,6 +61,12 @@ local SKIN_CHECK_SECONDS = 1
 local DRIVE_SOUND_STUDS = 0.05
 -- Move updates arrive in bursts; without a hold the engine loop stutters between them.
 local DRIVE_SOUND_HOLD = 0.3
+-- A tank whose player left fades out under a puff and a "LEFT" word instead of exploding.
+local LEFT_FADE_SECONDS = 0.6
+local LEFT_WORD = "LEFT"
+local LEFT_COLOR = Color3.fromRGB(200, 200, 210)
+local LEFT_PUFFS = 5
+local LEFT_SMOKE = Color3.fromRGB(170, 170, 180)
 
 local TankViews = {}
 
@@ -148,11 +157,37 @@ local function paintDamage(tank: TankView)
 	end
 end
 
+-- `quiet` hides it at once with no puff, for a tank that had already left when this client joined.
+local function vanish(tank: TankView, model: TankModel.Model, quiet: boolean?)
+	tank.shownLeft = true
+	if tank.billboard then
+		tank.billboard.Enabled = false
+	end
+	if tank.arrow then
+		tank.arrow.Visible = false
+	end
+	if tank.damageFx then
+		tank.damageFx:Destroy()
+		tank.damageFx = nil
+	end
+	TankModel.Vanish(model, if quiet then 0 else LEFT_FADE_SECONDS)
+	if quiet then
+		return
+	end
+	local hull = ArenaContext.WorldPosition(tank.displayX, tank.displayY + TankConfig.BodySize.Y)
+	FxKitArt.Puff(hull, LEFT_PUFFS, LEFT_SMOKE, LEFT_FADE_SECONDS)
+	FxLabels.Pickup(hull, LEFT_WORD, LEFT_COLOR)
+end
+
 -- TankModel.Pose animates idle bob, wheel spin and lean every call, so tanks are posed every frame; only the
--- tag writes are skipped when nothing changed.
+-- tag writes are skipped when nothing changed. A tank whose player left is faded out once and no longer posed.
 local function placeTank(tank: TankView)
 	local model = tank.model
-	if not model then
+	if not model or tank.shownLeft then
+		return
+	end
+	if tank.left then
+		vanish(tank, model)
 		return
 	end
 	local heights = ArenaContext.heights
@@ -202,7 +237,7 @@ local function layoutTag(tank: TankView, scale: number, compact: boolean, studsP
 	local width, height = root.Size.X.Offset, root.Size.Y.Offset
 	uiScale.Scale = scale
 	billboard.Size = UDim2.fromOffset(width * scale, height * scale)
-	billboard.StudsOffset = Vector3.new(0, TAG_CLEARANCE + height * scale / 2 * studsPerPixel, 0)
+	billboard.StudsOffset = ArenaScale.Vector(Vector3.new(0, TAG_CLEARANCE + height * scale / 2 * studsPerPixel, 0))
 	local hull = billboard.Adornee
 	if hull then
 		hull:SetAttribute(TAG_TOP_ATTRIBUTE, TAG_CLEARANCE + height * scale * studsPerPixel)
@@ -248,6 +283,7 @@ local function buildTag(tank: TankView, hull: Part)
 		billboard:Destroy()
 		return
 	end
+	ArenaScale.Fit(billboard)
 	billboard.Adornee = hull
 	billboard.Parent = hull
 	label.Text = if isMe(tank) then `{tank.name} (You)` else tank.name
@@ -295,6 +331,7 @@ local function buildDamage(tank: TankView, hull: BasePart)
 		return
 	end
 	local fx = template:Clone()
+	ArenaScale.Fit(fx)
 	fx.Parent = hull
 	tank.damageFx = fx
 end
@@ -338,6 +375,7 @@ local function readRow(row: any, index: number): TankView?
 		fuel = row.fuel,
 		maxFuel = row.maxFuel,
 		alive = row.alive == true,
+		left = row.left == true,
 		ammo = if type(row.ammo) == "table" then row.ammo else {},
 		color = UiTheme.TeamColor(team, index),
 		team = team,
@@ -440,7 +478,7 @@ local function updateArrows()
 			continue
 		end
 		local top = ArenaContext.WorldPosition(tank.displayX, tank.displayY + TankConfig.BodySize.Y)
-		local point = camera:WorldToViewportPoint(top)
+		local point = ArenaScale.Screen(top)
 		local offLeft, offRight = point.X < 0, point.X > viewport.X
 		local visible = tank.alive and (offLeft or offRight)
 		showArrow(tank, arrow, visible)
@@ -488,7 +526,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		local skinId = TankPaint.SkinIdOf(tank.userId)
 		skins.shown[tank.userId] = skinId
 		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`)
-		TankModel.KeepDrawn(model)
+		TankModel.InArena(model)
 		tank.model = model
 		FxArena.muzzles[tank.userId] = function(): Vector3?
 			return (TankModel.Muzzle(model))
@@ -503,11 +541,14 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		}
 		buildTag(tank, model.hull)
 		buildDamage(tank, model.hull)
+		if tank.left then
+			vanish(tank, model, true)
+		end
 		placeTank(tank)
 	end
 	for _, tank in ArenaContext.tankOrder do
 		paintSide(tank)
-		if not isMe(tank) then
+		if not isMe(tank) and not tank.left then
 			buildArrow(tank, screen)
 		end
 	end
@@ -530,6 +571,17 @@ function TankViews.Merge(data: any)
 	if type(data.alive) == "boolean" then
 		tank.alive = data.alive
 	end
+	if data.left == true then
+		tank.left = true
+	end
+	-- A leaver's tank driven on by a stand-in bot takes the bot's name.
+	if type(data.name) == "string" and data.name ~= tank.name then
+		tank.name = data.name
+		tagLayout.width = 0
+		if tank.arrow then
+			tank.arrow.Text = data.name
+		end
+	end
 	if type(data.ammo) == "table" then
 		tank.ammo = data.ammo
 	end
@@ -550,7 +602,11 @@ function TankViews.Animate(dt: number)
 	for _, tank in ArenaContext.tankOrder do
 		driving = driving or (tank.alive and math.abs(tank.x - tank.displayX) > DRIVE_SOUND_STUDS)
 		tank.displayX += (tank.x - tank.displayX) * glide
-		tank.displayY += (tank.y - tank.displayY) * glide
+		-- The server only settles living tanks; a wreck drops onto whatever ground is left under it.
+		local restY = if tank.alive
+			then tank.y
+			else Terrain.GroundBelow(ArenaContext.heights, tank.x, tank.y + TILT_REACH)
+		tank.displayY += (math.min(restY, tank.y) - tank.displayY) * glide
 		placeTank(tank)
 		local marker = tank.marker
 		if not marker then

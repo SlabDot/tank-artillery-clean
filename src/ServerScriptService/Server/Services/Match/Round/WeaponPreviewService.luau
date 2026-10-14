@@ -29,6 +29,9 @@ local WeaponPreviewService = {}
 
 local log = Log.new("WeaponPreviewService")
 local cache: { [string]: Timeline } = {}
+-- A Variety preview shows one ball, the next one each time it is asked for, so browsing it shows all four.
+local VARIETY_LOOKS = 4
+local varietyTurn = 0
 local waiting: { [string]: { Player } } = {}
 local rangeHeights: Terrain.Heights? = nil
 local plansSinceYield = 0
@@ -104,7 +107,13 @@ local function views(tanks: { PlanCore.SimTank }): { { [string]: any } }
 	return list
 end
 
-local function planInput(weapon: WeaponConfig.Weapon, level: number, angle: number, power: number): PlanCore.Input
+local function planInput(
+	weapon: WeaponConfig.Weapon,
+	level: number,
+	angle: number,
+	power: number,
+	variant: number?
+): PlanCore.Input
 	local heights = heightsOnce()
 	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, level)
 	return {
@@ -122,6 +131,7 @@ local function planInput(weapon: WeaponConfig.Weapon, level: number, angle: numb
 		blastMul = blastMul,
 		damageMul = damageMul,
 		field = nil,
+		variant = variant,
 	}
 end
 
@@ -255,14 +265,15 @@ local function simulate(
 	weapon: WeaponConfig.Weapon,
 	level: number,
 	angle: number,
-	power: number
+	power: number,
+	variant: number?
 ): (number, PlanCore.Input, PlanCore.Plan, { Timeline })
 	plansSinceYield += 1
 	if plansSinceYield >= RANGE.PlansPerFrame then
 		plansSinceYield = 0
 		task.wait()
 	end
-	local input = planInput(weapon, level, angle, power)
+	local input = planInput(weapon, level, angle, power, variant)
 	local plan = ShotPlan.Build(input)
 	local events, dealt, selfHurt = replay(input, plan)
 	local setup = RANGE.Setups[weapon.id]
@@ -276,7 +287,7 @@ local function simulate(
 	return score, input, plan, events
 end
 
-local function search(weapon: WeaponConfig.Weapon, level: number): (number, number)
+local function search(weapon: WeaponConfig.Weapon, level: number, variant: number?): (number, number)
 	local angleStep = (RANGE.AngleHigh - RANGE.AngleLow) / math.max(1, RANGE.AngleSteps - 1)
 	local powerStep = (TankConfig.PowerMax - TankConfig.PowerMin) / math.max(1, RANGE.PowerSteps - 1)
 	local bestAngle, bestPower, bestScore = TankConfig.AngleStart, TankConfig.PowerStart, -math.huge
@@ -284,7 +295,7 @@ local function search(weapon: WeaponConfig.Weapon, level: number): (number, numb
 		angle = math.clamp(angle, RANGE.AngleLow, RANGE.AngleHigh)
 		power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
 		local ok, score = pcall(function(): number
-			return (simulate(weapon, level, angle, power))
+			return (simulate(weapon, level, angle, power, variant))
 		end)
 		if not ok then
 			log:WarnOnce(weapon.id, "simulating %s failed: %s", weapon.id, tostring(score))
@@ -320,9 +331,9 @@ local function projectiles(plan: PlanCore.Plan): { { [string]: any } }
 	return list
 end
 
-local function build(weapon: WeaponConfig.Weapon, level: number): Timeline
-	local angle, power = search(weapon, level)
-	local _, input, plan, events = simulate(weapon, level, angle, power)
+local function build(weapon: WeaponConfig.Weapon, level: number, variant: number?): Timeline
+	local angle, power = search(weapon, level, variant)
+	local _, input, plan, events = simulate(weapon, level, angle, power, variant)
 	local lead = plan.projectiles[1]
 	local leadSamples = if lead then lead.samples else {}
 	local leadEnd = leadSamples[#leadSamples]
@@ -380,7 +391,12 @@ local function onRequest(player: Player, data: any)
 		return
 	end
 	local level = savedLevel(player, weapon.id)
-	local key = `{weapon.id}:{level}`
+	local variant: number? = nil
+	if weapon.behavior == "Variety" then
+		varietyTurn = varietyTurn % VARIETY_LOOKS + 1
+		variant = varietyTurn
+	end
+	local key = if variant then `{weapon.id}:{level}:{variant}` else `{weapon.id}:{level}`
 	local cached = cache[key]
 	if cached then
 		WeaponPreview:FireClient(player, cached)
@@ -394,7 +410,7 @@ local function onRequest(player: Player, data: any)
 		return
 	end
 	waiting[key] = { player }
-	local ok, result = pcall(build, weapon, level)
+	local ok, result = pcall(build, weapon, level, variant)
 	if ok then
 		cache[key] = result
 		deliver(key, weapon.id, result)

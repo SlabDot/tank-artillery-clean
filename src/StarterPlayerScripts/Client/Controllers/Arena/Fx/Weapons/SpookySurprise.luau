@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -88,7 +89,7 @@ local function swirlRing(x: number, y: number, inner: number, outer: number, sec
 		local parts = ghostFace(container, Vector3.zero, SPECIAL.SpookSize)
 		local offsets = {}
 		for _, part in parts do
-			table.insert(offsets, part.Position)
+			table.insert(offsets, ArenaScale.In(part.Position))
 		end
 		table.insert(riders, { parts = parts, offsets = offsets, degrees = degrees })
 	end
@@ -100,7 +101,7 @@ local function swirlRing(x: number, y: number, inner: number, outer: number, sec
 			dot:Destroy()
 		end
 		for _, rider in riders do
-			local to = rider.parts[1].Position
+			local to = ArenaScale.In(rider.parts[1].Position)
 			FxDraw.Spray(to, SPARKLE_COUNT, SPARKLES, SPARKLE_SPEED, false, SPARKLE_LIFE)
 			for _, part in rider.parts do
 				FxArena.Tween(part, SPECIAL.SpookSeconds * 0.5, { Transparency = 1 })
@@ -112,13 +113,13 @@ local function swirlRing(x: number, y: number, inner: number, outer: number, sec
 		local radius = inner + (outer - inner) * t
 		local turn = math.deg(SWIRL * t)
 		for index, dot in dots do
-			dot.Position = onCircle(x, y, radius, 360 * index / count + turn)
+			dot.Position = ArenaScale.Out(onCircle(x, y, radius, 360 * index / count + turn))
 			dot.Transparency = 0.25 + 0.5 * t
 		end
 		for _, rider in riders do
 			local center = onCircle(x, y, radius, rider.degrees + turn)
 			for index, part in rider.parts do
-				part.Position = center + rider.offsets[index]
+				part.Position = ArenaScale.Out(center + rider.offsets[index])
 			end
 		end
 	end
@@ -146,10 +147,10 @@ local function boo(centre: Vector3)
 	local mouth = SceneryParts.Blob("GhostMouth", Vector3.new(0.2, 0.2, 0.1), DARK, CFrame.new(mouthAt), container)
 	table.insert(parts, mouth)
 	for _, part in parts do
-		local full = part.Size
-		part.Size = full * 0.1
+		local full = ArenaScale.Unvector(part.Size)
+		part.Size = ArenaScale.Vector(full * 0.1)
 		FxArena.Tween(part, BOO_POP, { Size = full }, BACK, OUT)
-		local rise = { Position = part.Position + Vector3.new(0, BOO_RISE, 0) }
+		local rise = { Position = ArenaScale.In(part.Position) + Vector3.new(0, BOO_RISE, 0) }
 		FxArena.Tween(part, BOO_HOLD + BOO_FADE, rise, nil, nil, BOO_POP)
 		FxArena.Tween(part, BOO_FADE, { Transparency = 1 }, nil, nil, BOO_POP + BOO_HOLD)
 		task.delay(seconds + 0.1, part.Destroy, part)
@@ -206,7 +207,8 @@ local function edgeHit(x: number, y: number)
 		return
 	end
 	for _, part in ghostFace(container, position, SPECIAL.SpookSize * 0.8) do
-		FxArena.Tween(part, PEEK_SECONDS, { Position = part.Position + Vector3.new(0, PEEK_RISE, 0) }, BACK, OUT)
+		local peek = { Position = ArenaScale.In(part.Position) + Vector3.new(0, PEEK_RISE, 0) }
+		FxArena.Tween(part, PEEK_SECONDS, peek, BACK, OUT)
 		FxArena.Tween(part, PEEK_SECONDS * 0.5, { Transparency = 1 }, nil, nil, PEEK_SECONDS * 0.5)
 		task.delay(PEEK_SECONDS + 0.1, part.Destroy, part)
 	end
@@ -228,7 +230,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	return {
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			if body then
-				body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, math.sin(elapsed * SWAY_SPEED) * SWAY_ANGLE))
+				local sway = CFrame.Angles(0, 0, math.sin(elapsed * SWAY_SPEED) * SWAY_ANGLE)
+				body:PivotTo(CFrame.new(ArenaScale.Out(position)) * sway)
 			end
 			if elapsed < nextWisp then
 				return

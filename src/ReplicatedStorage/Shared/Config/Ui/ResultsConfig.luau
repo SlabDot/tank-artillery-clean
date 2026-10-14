@@ -47,7 +47,10 @@ ResultsConfig.Stage = {
 	CardsAt = 0.7,
 	RocketSeconds = 0.6,
 	FireworkGap = 0.4,
+	-- Each later firework waits FireworkGap, give or take this share of it.
+	FireworkJitter = 0.4,
 	OpeningVolley = 3,
+	VolleyStagger = 0.15,
 	LevelText = "LEVEL %d",
 }
 

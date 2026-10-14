@@ -141,30 +141,9 @@ QuipConfig.Lines = {
 }
 
 QuipConfig.FeedLines = {
-	Kill = {
-		"{a} yeeted {b}",
-		"{a} turned {b} into modern art",
-		"{a} sent {b} to the scrapyard",
-		"{a} gave {b} a free airshow",
-		"{a} rearranged {b}'s face plate",
-		"{a} delivered a hot pizza to {b}",
-		"{a} made {b} a crater resident",
-		"{a} unscrewed {b}",
-		"{b} got bonked by {a}",
-		"{a} recycled {b}",
-	},
-	SelfKill = {
-		"{a} played themselves",
-		"{a} forgot which end is the dangerous one",
-		"{a} rage-quit the laws of physics",
-		"{a} scored an own goal",
-		"{a} achieved self-destruction",
-	},
-	TeamKill = {
-		"{a} betrayed {b}. Awkward.",
-		"{a} and {b} need to talk",
-		"{a} mistook {b} for a target",
-	},
+	Kill = { "{a} KO'd {b}" },
+	SelfKill = { "{a} KO'd themselves" },
+	TeamKill = { "{a} KO'd teammate {b}" },
 }
 
 QuipConfig.Awards = {

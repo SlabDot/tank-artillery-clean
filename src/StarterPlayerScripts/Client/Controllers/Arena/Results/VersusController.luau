@@ -35,6 +35,11 @@ local BARS_LAYOUT = "Fighter_Bars"
 -- Free-for-all opens with the Deathmatch splash instead of the side-against-side Versus art.
 local DEATHMATCH_GUI = "MatchDeathmatch"
 local DEATHMATCH_ROOT = "Deathmatch"
+-- Sudden Death (RoundConfig.SuddenDeath) borrows the Deathmatch banner with its own words.
+local SUDDEN_DEATH_TITLE = "SUDDEN DEATH"
+local SUDDEN_DEATH_SUBTITLE = "No armor - extra damage!"
+local SUDDEN_DEATH_SOUND = "Blast_Doom"
+local SUDDEN_DEATH_HOLD = 2.4
 local DEATHMATCH_MODE = "FFA"
 
 -- The intro's beats, in seconds from the doors opening: the sides sweep in, the tanks drive on, the name cards
@@ -194,6 +199,8 @@ local PENDING_GIVE_UP = 10
 local showing = false
 local exiting = false
 local waiting: { () -> () } = {}
+-- The Deathmatch banner's own words, kept from before Sudden Death first borrowed it.
+local deathmatchWords: { string }? = nil
 
 local function tween(
 	target: Instance,
@@ -917,6 +924,43 @@ local function bind(): boolean
 		DeathmatchBanner.Hide(deathmatch)
 	end
 	return true
+end
+
+-- Mid-match, the Deathmatch banner comes back under Sudden Death's words, holds, then leaves.
+function VersusController:PlaySuddenDeath()
+	local banner = deathmatch
+	if not banner then
+		return
+	end
+	if showing then
+		self:WhenClear(function()
+			self:PlaySuddenDeath()
+		end)
+		return
+	end
+	local title, subtitle = banner.title, banner.subtitle
+	local words = deathmatchWords
+		or { if title then title.label.Text else "", if subtitle then subtitle.label.Text else "" }
+	deathmatchWords = words
+	if title then
+		title.label.Text = SUDDEN_DEATH_TITLE
+	end
+	if subtitle then
+		subtitle.label.Text = SUDDEN_DEATH_SUBTITLE
+	end
+	Sfx.Play(SUDDEN_DEATH_SOUND)
+	DeathmatchBanner.Play(banner)
+	task.delay(SUDDEN_DEATH_HOLD, function()
+		task.delay(DeathmatchBanner.Leave(banner), function()
+			DeathmatchBanner.Hide(banner)
+			if title then
+				title.label.Text = words[1]
+			end
+			if subtitle then
+				subtitle.label.Text = words[2]
+			end
+		end)
+	end)
 end
 
 -- Runs `callback` now, or once the match-start splash has finished leaving.

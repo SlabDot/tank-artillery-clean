@@ -13,6 +13,21 @@ local function fallSeconds(height: number): number
 	return (-speed + math.sqrt(speed * speed + 2 * gravity * height)) / gravity
 end
 
+-- `shaftDepth` and `shaftRadius` tunes bore a shaft that deep, that wide, straight down under each strike's blast.
+local function landFn(tune: { [string]: number }): PlanCore.LandFn
+	local depth, radius = tune.shaftDepth, tune.shaftRadius
+	if not depth or not radius or radius <= 0 then
+		return PlanCore.ImpactFn(tune.share)
+	end
+	return function(ctx: Ctx, shot: Shot)
+		local carves = {}
+		for below = radius * 0.8, depth, radius * 0.8 do
+			table.insert(carves, { shot.impactX, shot.impactY - below, radius })
+		end
+		PlanCore.Impact(ctx, shot, tune.share, { x = 0, y = 0, carves = carves })
+	end
+end
+
 -- A `slant` tune drifts each strike sideways (toward `dir`) as it falls, starting upwind of its spot so it still
 -- lands on it.
 local function strike(ctx: Ctx, x: number, wave: number, dir: number)
@@ -27,7 +42,7 @@ local function strike(ctx: Ctx, x: number, wave: number, dir: number)
 	end
 	local options = PlanCore.Drop(ctx, startX, PlanCore.Surface(ctx, x) + tune.height)
 	options.vx = slant
-	PlanCore.Fly(ctx, options, "Drop", PlanCore.ImpactFn(tune.share), wave)
+	PlanCore.Fly(ctx, options, "Drop", landFn(tune), wave)
 end
 
 -- Wave after wave across the whole marked area, every other wave offset by half a gap.

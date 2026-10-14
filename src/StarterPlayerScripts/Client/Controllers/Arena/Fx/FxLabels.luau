@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxBits = require("./FxBits")
 local FxPartPool = require("./FxPartPool")
@@ -135,7 +136,8 @@ function FxLabels.Ring(position: Vector3, ring: Ring)
 	if not anchor then
 		return
 	end
-	local billboard = billboardOn(anchor, UDim2.fromScale(ring.from, ring.from), false)
+	local from, to = ArenaScale.Studs(ring.from), ArenaScale.Studs(ring.to)
+	local billboard = billboardOn(anchor, UDim2.fromScale(from, from), false)
 	local frame = Instance.new("Frame")
 	frame.BackgroundTransparency = 1
 	frame.Size = UDim2.fromScale(1, 1)
@@ -149,7 +151,7 @@ function FxLabels.Ring(position: Vector3, ring: Ring)
 	stroke.Parent = frame
 	billboard.Parent = anchor
 
-	FxArena.Tween(billboard, ring.seconds, { Size = UDim2.fromScale(ring.to, ring.to) }, QUAD, OUT, ring.delay)
+	FxArena.Tween(billboard, ring.seconds, { Size = UDim2.fromScale(to, to) }, QUAD, OUT, ring.delay)
 	FxArena.Tween(stroke, ring.seconds, { Transparency = 1, Thickness = 1 }, QUAD, OUT, ring.delay)
 end
 
@@ -178,6 +180,18 @@ function FxLabels.Word(position: Vector3, kind: string, big: boolean)
 		popScale = if big then 1.4 else 1.2,
 		tilt = WORDS.Tilt,
 		seconds = WORDS.Seconds,
+	})
+end
+
+-- What a collected pickup gave, popping up where it was (an airdrop crate's "+1 SKYBREAKER").
+function FxLabels.Pickup(position: Vector3, text: string, color: Color3)
+	comicLabel(position, {
+		text = text,
+		color = color,
+		textSize = WORDS.BigTextSize,
+		popScale = 1.4,
+		tilt = WORDS.Tilt,
+		seconds = WORDS.Seconds * 1.4,
 	})
 end
 
@@ -211,6 +225,7 @@ function FxLabels.Perfect(position: Vector3)
 		return
 	end
 	local billboard = template:Clone()
+	ArenaScale.Fit(billboard)
 	local fit = ScreenFit.Scale()
 	billboard.Size = UDim2.fromOffset(template.Size.X.Offset * fit, template.Size.Y.Offset * fit)
 	billboard.Adornee = anchor
@@ -255,10 +270,11 @@ function FxLabels.StarBurst(position: Vector3)
 	if not anchor then
 		return
 	end
-	local billboard = billboardOn(anchor, UDim2.fromScale(2, 2), false)
+	local start = ArenaScale.Studs(2)
+	local billboard = billboardOn(anchor, UDim2.fromScale(start, start), false)
 	starRays(billboard)
 	billboard.Parent = anchor
-	local reach = STAR_BURST.Studs
+	local reach = ArenaScale.Studs(STAR_BURST.Studs)
 	FxArena.Tween(billboard, STAR_BURST.Seconds, { Size = UDim2.fromScale(reach, reach) }, Enum.EasingStyle.Quart)
 
 	local rng = FxArena.rng

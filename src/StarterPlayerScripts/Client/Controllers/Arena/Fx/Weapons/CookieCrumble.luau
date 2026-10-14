@@ -1,5 +1,6 @@
 --!strict
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBursts = require("../FxBursts")
@@ -48,7 +49,7 @@ local function wedge(): Model
 	SceneryParts.Wedge("Wedge", Vector3.new(0.6, 1.6, 2), DOUGH, turned, model)
 	SceneryParts.Ball("Chip", 0.35, CHIP, Vector3.new(0.25, -0.3, 0.35), model)
 	SceneryParts.Ball("Chip", 0.3, CHIP, Vector3.new(-0.45, -0.55, 0.35), model)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -139,7 +140,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				local shake = progress * progress
 				local wobble = math.sin(elapsed * SHIVER_SPEED + (info.variant or 0)) * SHIVER_ANGLE * shake
 				local hop = math.abs(math.sin(elapsed * SHIVER_SPEED * 0.5)) * SHIVER_HOP * shake
-				body:PivotTo(CFrame.new(0, hop, 0) * body:GetPivot() * CFrame.Angles(0, 0, wobble))
+				local lift = CFrame.new(ArenaScale.Vector(Vector3.new(0, hop, 0)))
+				body:PivotTo(lift * body:GetPivot() * CFrame.Angles(0, 0, wobble))
 			end
 		end,
 		Finish = function()

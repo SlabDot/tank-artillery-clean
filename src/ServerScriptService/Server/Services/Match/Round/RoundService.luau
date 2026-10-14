@@ -2,6 +2,7 @@
 -- Runs every match in this server side by side: a lobby holds up to MatchmakingConfig.MaxLocalMatches at once, a match
 -- server holds one. Each match is its own record (phase, timer, mode, seats) and talks only to its own players.
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -12,6 +13,7 @@ local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
@@ -21,6 +23,9 @@ local RoundState = Packet("RoundState")
 local RequestRoundState = Packet("RequestRoundState")
 local RoundResult = Packet("RoundResult")
 local LeaveMatch = Packet("LeaveMatch")
+local DeclineRespawn = Packet("DeclineRespawn")
+local TakeOverWithMedals = Packet("TakeOverWithMedals")
+local Notify = Packet("Notify")
 
 local TICK_SECONDS = 0.25
 local MIN_TANKS = 2
@@ -30,6 +35,9 @@ local IN_MATCH_ATTRIBUTE = "InMatch"
 -- Set while a destroyed player may buy a Bot Takeover; the user id of the tank they drive once they have.
 local CAN_TAKE_OVER_ATTRIBUTE = "CanTakeOver"
 local CONTROLLED_ATTRIBUTE = "ControlledTank"
+-- Set on a destroyed player while their stage waits on CONTINUE?: the server time the countdown runs out.
+local RESPAWN_ENDS_ATTRIBUTE = "RespawnEndsAt"
+local RESPAWN = MatchOffersConfig.StageRespawn
 
 export type PlayerStatus = "Alive" | "Dead" | "Left"
 
@@ -65,6 +73,8 @@ export type Match = {
 	mapStyle: string?,
 	players: { [Player]: MatchPlayer },
 	bots: { [number]: MatchBot },
+	-- Set as a custom game ends: who played it out enough for their win to count (RoundConfig.CustomWins).
+	earned: { [Player]: boolean }?,
 }
 
 local RoundService = {}
@@ -77,6 +87,8 @@ local matchOfBot: { [number]: Match } = {}
 local tookOver: { [Player]: number } = {}
 -- Matches started by the admin /testrange: they never end on their own (BotConfig.TestRange).
 local testRanges: { [number]: boolean } = {}
+-- Stage matches paused on CONTINUE? after their player was destroyed, by match id (os.clock times).
+local respawnWindows: { [number]: { endsAt: number, declined: boolean } } = {}
 local lastMatchId = 0
 local nextBotId = FIRST_BOT_ID
 
@@ -126,6 +138,16 @@ local function fireMatch(match: Match, packet: any, data: any)
 	end
 end
 
+-- A stand-in bot keeps its player's user id, which a later match of theirs reuses, so look a bot up in its own match.
+local function tankIn(match: Match, userId: number): any?
+	for _, tank in Loader.ArenaService:Tanks(match.id) do
+		if tank.userId == userId then
+			return tank
+		end
+	end
+	return nil
+end
+
 -- The bot tank a destroyed player could take over: alive, on their team in a team match, the healthiest one.
 local function takeoverTank(match: Match, player: Player): any?
 	local entry = match.players[player]
@@ -137,7 +159,7 @@ local function takeoverTank(match: Match, player: Player): any?
 	end
 	local best: any = nil
 	for userId, bot in match.bots do
-		local tank: any = Loader.ArenaService:TankById(userId)
+		local tank: any = tankIn(match, userId)
 		local usable = bot.team == entry.team and bot.status == "Alive" and tank and tank.alive and tank.bot
 		if usable and (not best or tank.health > best.health) then
 			best = tank
@@ -186,7 +208,7 @@ end
 local function syncBots(match: Match)
 	local changed = false
 	for userId, entry in match.bots do
-		local tank = Loader.ArenaService:TankById(userId)
+		local tank = tankIn(match, userId)
 		if entry.status == "Alive" and (not tank or not tank.alive) then
 			entry.status = "Dead"
 			changed = true
@@ -195,6 +217,23 @@ local function syncBots(match: Match)
 	if changed then
 		broadcastState(match)
 	end
+end
+
+local function clearSeat(player: Player)
+	player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
+	player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
+	player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
+	player:SetAttribute(RESPAWN_ENDS_ATTRIBUTE, nil)
+end
+
+-- Whether any player other than `except` is still in the game and seated in `match`.
+local function anyoneWatching(match: Match, except: Player?): boolean
+	for player in match.players do
+		if player ~= except and matchOfPlayer[player] == match and player.Parent then
+			return true
+		end
+	end
+	return false
 end
 
 local function setStatus(player: Player, status: PlayerStatus)
@@ -238,6 +277,27 @@ local function aliveTeams(match: Match): { number }
 		note(entry)
 	end
 	return teams
+end
+
+-- A stage whose player is destroyed waits for them to respawn or give up, instead of handing the bots the win.
+local function awaitsRespawn(match: Match): boolean
+	return match.practice == "Stage"
+		and match.phase == "Active"
+		and countHumans(match, "Alive") == 0
+		and countHumans(match, "Dead") > 0
+end
+
+local function paintRespawn(match: Match, endsAt: number?)
+	local serverEnd = if endsAt then Workspace:GetServerTimeNow() + (endsAt - os.clock()) else nil
+	for player, entry in match.players do
+		local waiting = entry.status == "Dead" and matchOfPlayer[player] == match
+		player:SetAttribute(RESPAWN_ENDS_ATTRIBUTE, if waiting then serverEnd else nil)
+	end
+end
+
+local function closeRespawn(match: Match)
+	respawnWindows[match.id] = nil
+	paintRespawn(match, nil)
 end
 
 local function firstAliveOf(match: Match, team: number): Player?
@@ -310,9 +370,33 @@ function RoundService:Stage(matchId: number?): StageConfig.Stage?
 end
 
 -- Practice that pays like the practice duel: nobody wins for rewards, quests or streaks, and bots carry no stand-in.
--- Custom games count the same way, so friends can't trade wins for rewards.
+-- Custom games count the same way, so friends can't trade wins for rewards, and so does a training round alone.
 local function unscored(match: Match): boolean
-	return match.practice == "Bot" or match.practice == "Stage" or match.practice == "Custom"
+	return match.practice == "Solo" or match.practice == "Bot" or match.practice == "Stage" or match.practice == "Custom"
+end
+
+local function earnedWins(match: Match): { [Player]: boolean }?
+	if match.practice ~= "Custom" then
+		return nil
+	end
+	local rule = RoundConfig.CustomWins
+	local lasted = TimerKit.Elapsed(match.timer) >= rule.MinSeconds
+	local earned = {}
+	for player, entry in match.players do
+		local tank = Loader.ArenaService:TankOf(player)
+		earned[player] = lasted
+			and entry.status ~= "Left"
+			and tank ~= nil
+			and Loader.TurnService:TurnsTaken(tank) >= rule.MinTurns
+	end
+	return earned
+end
+
+-- Whether `player`'s win in custom game `matchId` counts for rewards and quests (RoundConfig.CustomWins).
+function RoundService:EarnedWin(matchId: number, player: Player): boolean
+	local match = matches[matchId]
+	local earned = match and match.earned
+	return earned ~= nil and earned[player] == true
 end
 
 function RoundService:GetPlayers(matchId: number?): { Player }
@@ -371,8 +455,9 @@ function RoundService:IsInRound(player: Player): boolean
 		and (match.phase == "Countdown" or match.phase == "Active")
 end
 
-function RoundService:GetStatus(player: Player): PlayerStatus?
-	local match = matchOfPlayer[player]
+-- In match `matchId` when given, which still knows a player who has left it; else in the match they are seated in.
+function RoundService:GetStatus(player: Player, matchId: number?): PlayerStatus?
+	local match = if matchId then matches[matchId] else matchOfPlayer[player]
 	local entry = match and match.players[player]
 	return if entry then entry.status else nil
 end
@@ -433,6 +518,45 @@ function RoundService:TakeOverBot(player: Player): boolean
 	return true
 end
 
+-- True while match `matchId` is paused on its player's CONTINUE?: no turns run until they respawn or give up.
+function RoundService:AwaitsRespawn(matchId: number): boolean
+	local match = matches[matchId]
+	return match ~= nil and awaitsRespawn(match)
+end
+
+function RoundService:CanRespawn(player: Player): boolean
+	local match = matchOfPlayer[player]
+	local entry = match and match.players[player]
+	local window = match and respawnWindows[match.id]
+	return match ~= nil and entry ~= nil and entry.status == "Dead" and window ~= nil and not window.declined
+		and awaitsRespawn(match)
+end
+
+-- The purchase prompt is open, so the countdown waits for it rather than racing the payment.
+function RoundService:HoldRespawn(player: Player)
+	local match = matchOfPlayer[player]
+	local window = match and respawnWindows[match.id]
+	if match and window and not window.declined then
+		window.endsAt = math.max(window.endsAt, os.clock() + RESPAWN.PromptGraceSeconds)
+		paintRespawn(match, window.endsAt)
+	end
+end
+
+-- A paid stage respawn: the player's own tank comes back at full health where it fell, and the turns go on.
+function RoundService:Respawn(player: Player): boolean
+	local match = matchOfPlayer[player]
+	local tank = Loader.ArenaService:TankOf(player)
+	if not match or not tank or not self:CanRespawn(player) then
+		return false
+	end
+	closeRespawn(match)
+	Loader.ArenaService:Revive(tank)
+	setStatus(player, "Alive")
+	Loader.TurnService:Resume(match.id)
+	log:Info("%s respawned in stage match %d", player.Name, match.id)
+	return true
+end
+
 -- Room for another match in this server: a lobby runs up to MaxLocalMatches at once, a match server just its own.
 function RoundService:CanStart(): boolean
 	local running = 0
@@ -442,9 +566,56 @@ function RoundService:CanStart(): boolean
 	return running < MatchmakingConfig.MaxLocalMatches
 end
 
--- Quitting and being dropped are the same shape: the player stops counting as alive and their
--- tank leaves the arena, so the rest of the round resolves without waiting on them.
--- `reason` is why, for analytics: "Quit" (the default), "Idle" or "Disconnected".
+-- Sends a player out of a round that plays on without them, paid now for what they did: back to this lobby, or
+-- home from a match server. They keep their entry (and status), so their team and the verdict don't change.
+local function release(match: Match, player: Player, outcome: GameEvents.RoundOutcome): number
+	local payout = Loader.RewardService:Settle(player, outcome, nil, false)
+	matchOfPlayer[player] = nil
+	clearSeat(player)
+	if ServerRole.IsMatchServer() then
+		Loader.MatchServerService:SendHomeNow(player)
+	else
+		RoundState:FireClient(player, lobbyPayload(match.id))
+	end
+	return payout.currency
+end
+
+-- What happens to a leaver's tank: a taken-over bot goes back to its bot; in a team match their own tank gets a
+-- stand-in bot (RoundConfig.Leavers) that counts for their team; otherwise it leaves the field. Returns whether a bot
+-- now drives it.
+local function handOff(match: Match, player: Player, entry: MatchPlayer): boolean
+	local arena = Loader.ArenaService
+	local tank = arena:TankOf(player)
+	if not tank or not tank.alive then
+		arena:Remove(player)
+		return false
+	end
+	local bot = match.bots[tank.userId]
+	if bot then
+		arena:HandToBot(player, bot.proxy.DisplayName)
+		Loader.TurnService:Pass(tank)
+		return true
+	end
+	if not (RoundConfig.Leavers.StandInBots and GameModes.IsTeams(match.mode)) then
+		arena:Remove(player)
+		return false
+	end
+	local name = player.DisplayName .. RoundConfig.Leavers.StandInSuffix
+	match.bots[tank.userId] = {
+		proxy = { UserId = tank.userId, Name = player.Name, DisplayName = name, IsBot = true },
+		status = "Alive",
+		team = entry.team,
+	}
+	matchOfBot[tank.userId] = match
+	arena:HandToBot(player, name)
+	Loader.TurnService:Pass(tank)
+	return true
+end
+
+-- Quitting and being dropped are the same shape: the player stops counting as alive and their tank is handed off
+-- (handOff), so the rest of the round resolves without waiting on them; everyone still playing is told. One still in
+-- the game is sent out with the quitter's cut. `reason` is why, for analytics: "Quit" (the default), "Idle" or
+-- "Disconnected".
 function RoundService:Drop(player: Player, reason: string?): boolean
 	local match = matchOfPlayer[player]
 	local entry = match and match.players[player]
@@ -455,12 +626,17 @@ function RoundService:Drop(player: Player, reason: string?): boolean
 		return false
 	end
 	setStatus(player, "Left")
-	player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
-	player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
-	player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
 	GameEvents.PlayerLeftRound:Fire(player, reason or "Quit")
-	Loader.ArenaService:Remove(player)
-	log:Info("%s left match %d", player.Name, match.id)
+	local standIn = handOff(match, player, entry)
+	if reason == "Disconnected" then
+		clearSeat(player)
+		log:Info("%s disconnected from match %d", player.Name, match.id)
+	else
+		local medals = release(match, player, if anyoneWatching(match, player) then "Draw" else "Abandoned")
+		log:Info("%s left match %d (%s, +%d medals)", player.Name, match.id, reason or "Quit", medals)
+	end
+	local text = `{player.DisplayName} left the match` .. (if standIn then " - a bot plays on for them" else "")
+	fireMatch(match, Notify, { text = text, kind = "info" })
 	return true
 end
 
@@ -556,40 +732,28 @@ function RoundService:StartMatch(
 	return true, match.id
 end
 
--- Forgets a match and sends its players back to the lobby. `silent` skips telling anyone (it never started).
--- Players done with the result screen (LOBBY, or PLAY AGAIN) leave it now instead of when the round closes: back to
--- this lobby, or home from a match server. False when none of them was on one.
 -- A destroyed player may go before the round is over: paid now for what they did (no win share, but no quitter's cut
--- either), then sent home. They stay in the match as Dead, so their team and the verdict don't change.
+-- either), then sent home. They stay in the match as Dead.
 function RoundService:LeaveDead(player: Player): boolean
 	local match = matchOfPlayer[player]
 	local entry = match and match.players[player]
 	if not match or not entry or entry.status ~= "Dead" or match.phase ~= "Active" then
 		return false
 	end
-	local payout = Loader.RewardService:Settle(player, "Draw", nil, false)
-	matchOfPlayer[player] = nil
-	player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
-	player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
-	player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
-	log:Info("%s left match %d after being destroyed (+%d medals)", player.Name, match.id, payout.currency)
-	if ServerRole.IsMatchServer() then
-		Loader.MatchServerService:SendHomeNow(player)
-	else
-		RoundState:FireClient(player, lobbyPayload(match.id))
-	end
+	local medals = release(match, player, "Draw")
+	log:Info("%s left match %d after being destroyed (+%d medals)", player.Name, match.id, medals)
 	return true
 end
 
+-- Players done with the result screen (LOBBY, or PLAY AGAIN) leave it now instead of when the round closes: back to
+-- this lobby, or home from a match server. False when none of them was on one.
 function RoundService:LeaveEnding(players: { Player }): boolean
 	local leaving: { Player } = {}
 	for _, player in players do
 		local match = matchOfPlayer[player]
 		if match and match.phase == "Ending" then
 			matchOfPlayer[player] = nil
-			player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
-			player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
-			player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
+			clearSeat(player)
 			table.insert(leaving, player)
 			if not ServerRole.IsMatchServer() then
 				RoundState:FireClient(player, lobbyPayload(match.id))
@@ -602,24 +766,15 @@ function RoundService:LeaveEnding(players: { Player }): boolean
 	return #leaving > 0
 end
 
-local function anyoneOnResults(match: Match): boolean
-	for player in match.players do
-		if matchOfPlayer[player] == match and player.Parent then
-			return true
-		end
-	end
-	return false
-end
-
+-- Forgets a match and sends its players back to the lobby. `silent` skips telling anyone (it never started).
 function RoundService:_close(match: Match, silent: boolean?)
 	matches[match.id] = nil
 	testRanges[match.id] = nil
+	respawnWindows[match.id] = nil
 	for player in match.players do
 		if matchOfPlayer[player] == match then
 			matchOfPlayer[player] = nil
-			player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
-			player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
-			player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
+			clearSeat(player)
 			if not silent and player.Parent then
 				RoundState:FireClient(player, lobbyPayload(match.id))
 			end
@@ -641,10 +796,15 @@ end
 
 function RoundService:_beginActive(match: Match)
 	setPhase(match, "Active", 0)
-	for player in match.players do
-		GameEvents.PlayerJoinedRound:Fire(player, match.id)
+	-- Whoever left during the countdown never started the round.
+	local starting: { Player } = {}
+	for player, entry in match.players do
+		if entry.status == "Alive" and matchOfPlayer[player] == match then
+			table.insert(starting, player)
+			GameEvents.PlayerJoinedRound:Fire(player, match.id)
+		end
 	end
-	GameEvents.RoundStarted:Fire(match.id, self:GetPlayers(match.id))
+	GameEvents.RoundStarted:Fire(match.id, starting)
 end
 
 type Verdict = { outcome: GameEvents.RoundOutcome, winner: Player?, winnerTeam: number?, winnerId: number? }
@@ -674,10 +834,32 @@ local function verdict(match: Match): Verdict?
 	return { outcome = "Abandoned" }
 end
 
+-- A stage lost with several bots still standing: the healthiest one (or the first team left) takes it.
+local function botsWin(match: Match): Verdict
+	if GameModes.IsTeams(match.mode) then
+		return { outcome = "Won", winnerTeam = aliveTeams(match)[1] }
+	end
+	local best: number? = nil
+	local bestHealth = -1
+	for userId, bot in match.bots do
+		local tank: any = tankIn(match, userId)
+		if bot.status == "Alive" and tank and tank.health > bestHealth then
+			best, bestHealth = userId, tank.health
+		end
+	end
+	return { outcome = "Won", winnerId = best }
+end
+
 -- True once match `matchId`'s Active round has a result, so the shot that settled it can play out before it ends.
 function RoundService:IsDecided(matchId: number): boolean
 	local match = matches[matchId]
-	return match ~= nil and match.phase == "Active" and verdict(match) ~= nil
+	if not match or match.phase ~= "Active" then
+		return false
+	end
+	-- Unscored matches report no bot deaths through TankDestroyed, so the shot that just killed one counts only once
+	-- the arena is read.
+	syncBots(match)
+	return verdict(match) ~= nil
 end
 
 -- `winnerId` names a bot that won (bots are not Players, so `winner` is nil for them).
@@ -693,21 +875,25 @@ function RoundService:EndRound(
 		return
 	end
 
+	closeRespawn(match)
+	match.earned = earnedWins(match)
 	setPhase(match, "Ending", RoundConfig.Phases.Ending + RoundConfig.Phases.EndingChoice)
 	for player in match.players do
-		player:SetAttribute(IN_MATCH_ATTRIBUTE, nil)
-		player:SetAttribute(CONTROLLED_ATTRIBUTE, nil)
-		player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, nil)
+		clearSeat(player)
 	end
 	local winnerUserId = if winner then winner.UserId else winnerId
 	-- A practice duel against the training bot reports nobody as the winner to rewards, quests or streaks; the
 	-- result screen still names who actually won. Bots filling a real match change nothing: it counts in full.
-	if unscored(match) then
+	local scored = not unscored(match)
+	local earned = match.earned or {}
+	if not scored and not (winner and earned[winner]) then
 		winner = nil
 	end
 	for player, entry in match.players do
 		if player.Parent and matchOfPlayer[player] == match then
-			local teamWon = if GameModes.IsTeams(match.mode)
+			local teamWon = if GameModes.IsTeams(match.mode) and not scored and not earned[player]
+				then false
+				elseif GameModes.IsTeams(match.mode)
 				then winnerTeam ~= nil and entry.team == winnerTeam and entry.status ~= "Left"
 				else nil
 			local payout = Loader.RewardService:Settle(player, outcome, winner, teamWon)
@@ -754,14 +940,30 @@ function RoundService:_tickMatch(match: Match)
 	end
 
 	if match.phase == "Active" then
-		-- Once every player has left, nobody is watching the bots play on.
-		if countHumans(match, "Alive") == 0 and countHumans(match, "Dead") == 0 then
+		-- Once every player has left (destroyed ones included), nobody is watching the bots play on.
+		if not anyoneWatching(match) then
 			RoundService:EndRound(match.id, "Abandoned", nil)
 			return
 		end
 		-- The shot that settles the round plays out (its blasts and the death explosion) before the round ends.
 		local turns = Loader.TurnService
 		if turns and turns:IsResolving(match.id) then
+			return
+		end
+		if awaitsRespawn(match) then
+			local window = respawnWindows[match.id]
+			if not window then
+				local opened = { endsAt = os.clock() + RESPAWN.ContinueSeconds, declined = false }
+				respawnWindows[match.id] = opened
+				paintRespawn(match, opened.endsAt)
+				return
+			end
+			if not window.declined and os.clock() < window.endsAt then
+				return
+			end
+			closeRespawn(match)
+			local lost = verdict(match) or botsWin(match)
+			RoundService:EndRound(match.id, lost.outcome, lost.winner, lost.winnerTeam, lost.winnerId)
 			return
 		end
 		local result = verdict(match)
@@ -771,7 +973,7 @@ function RoundService:_tickMatch(match: Match)
 		return
 	end
 
-	if match.phase == "Ending" and (TimerKit.IsDone(match.timer) or not anyoneOnResults(match)) then
+	if match.phase == "Ending" and (TimerKit.IsDone(match.timer) or not anyoneWatching(match)) then
 		self:_close(match)
 	end
 end
@@ -782,6 +984,32 @@ function RoundService:Start()
 	PacketGuard.connect(RequestRoundState, "RequestRoundState", 1, function(player)
 		local match = matchOfPlayer[player]
 		RoundState:FireClient(player, if match then statePayload(match) else lobbyPayload())
+	end)
+
+	-- The Medal price of a Bot Takeover: paid first, refunded if the bot was gone by then.
+	TakeOverWithMedals.OnServerEvent:Connect(function(player)
+		if not PacketGuard.allow(player, "TakeOverWithMedals", 1) or not self:CanTakeOver(player) then
+			return
+		end
+		local price = MatchOffersConfig.BotTakeover.Medals
+		local Currency = Loader.CurrencyService
+		if not Currency:Spend(player, "Medals", price, "BotTakeover") then
+			Notify:FireClient(player, { text = `You need {price} Medals to take over a bot`, kind = "warn" })
+			return
+		end
+		if not self:TakeOverBot(player) then
+			Currency:Grant(player, "Medals", price, "BotTakeoverRefund")
+			return
+		end
+		Notify:FireClient(player, { text = "You're driving your teammate's tank!", kind = "success" })
+	end)
+
+	DeclineRespawn.OnServerEvent:Connect(function(player)
+		local match = matchOfPlayer[player]
+		local window = match and respawnWindows[match.id]
+		if window and self:CanRespawn(player) then
+			window.declined = true
+		end
 	end)
 
 	LeaveMatch.OnServerEvent:Connect(function(player)
@@ -805,7 +1033,7 @@ function RoundService:Start()
 	end)
 
 	-- A player who disconnects must stop counting as alive, or a round whose last living
-	-- opponent disconnects never resolves.
+	-- opponent disconnects never resolves. Their entry stays (as Left, or Dead) for the verdict until the round ends.
 	Players.PlayerRemoving:Connect(function(player)
 		tookOver[player] = nil
 		local match = matchOfPlayer[player]
@@ -813,9 +1041,9 @@ function RoundService:Start()
 			return
 		end
 		self:Drop(player, "Disconnected")
+		matchOfPlayer[player] = nil
 		if match.phase == "Ending" then
 			match.players[player] = nil
-			matchOfPlayer[player] = nil
 		end
 	end)
 

@@ -1,12 +1,14 @@
 --!strict
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local SceneryParts = require("./SceneryParts")
 
 local PARKED = CFrame.new(0, 1e4, 0)
 
 export type Pool = { folder: Instance, name: string, free: { Part }, keep: number }
 
+-- Takes full-size frames and sizes (ArenaScale), like SceneryParts.
 -- Blasts fire dozens of short-lived parts; handing them back here instead of destroying them
 -- saves an Instance.new, a reparent and a Destroy per piece on every explosion.
 local FxPartPool = {}
@@ -29,10 +31,10 @@ function FxPartPool.Take(
 	end
 	part.Shape = shape
 	part.Material = material
-	part.Size = size
+	part.Size = ArenaScale.Vector(size)
 	part.Color = color
 	part.Transparency = 0
-	part.CFrame = cframe
+	part.CFrame = ArenaScale.OutFrame(cframe)
 	return part
 end
 

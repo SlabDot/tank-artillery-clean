@@ -3,6 +3,7 @@
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxBits = require("./FxBits")
 local FxBursts = require("./FxBursts")
@@ -62,7 +63,7 @@ local function flashLight(flash: Part, radius: number, delay: number, hot: Color
 	end
 	local light = Instance.new("PointLight")
 	light.Color = hot
-	light.Range = math.min(MAX_LIGHT_RANGE, radius * BLAST.LightRangePerRadius)
+	light.Range = ArenaScale.Studs(math.min(MAX_LIGHT_RANGE, radius * BLAST.LightRangePerRadius))
 	light.Brightness = BLAST.LightBrightness
 	light.Parent = flash
 	FxArena.Tween(light, BLAST.LightSeconds, { Brightness = 0 }, QUAD, OUT, delay)

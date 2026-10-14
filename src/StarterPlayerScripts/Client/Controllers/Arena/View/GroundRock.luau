@@ -5,8 +5,9 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
-local AlwaysDrawn = require("../Fx/AlwaysDrawn")
+local GroundMesh = require("./GroundMesh")
 
 local ROCK = SceneryConfig.Scenery.Ground.Rock
 local BLACK = Color3.new(0, 0, 0)
@@ -312,8 +313,7 @@ local function rebuildKind(chunk: Chunk, kind: string, generation: number)
 	end
 	local z = if solid then ROCK.Z else ROCK.CaveZ
 	local place = ArenaContext.origin + Vector3.new(builder.centre.X, builder.centre.Y, z + TOP_LAYER / 2)
-	AlwaysDrawn.Reach(m, CFrame.new(place))
-	local frozen = AlwaysDrawn.Freeze(m)
+	local frozen = GroundMesh.Freeze(m)
 	if frozen then
 		m:Destroy()
 		m = frozen
@@ -336,7 +336,8 @@ local function rebuildKind(chunk: Chunk, kind: string, generation: number)
 	part.CastShadow = false
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = Color3.new(1, 1, 1)
-	part.Position = place
+	part.Size = ArenaScale.Vector(part.Size)
+	part.Position = ArenaScale.Out(place)
 	part.Parent = folder
 	drop(chunk, kind)
 	chunk.parts[kind], chunk.meshes[kind] = part, m

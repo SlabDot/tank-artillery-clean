@@ -3,6 +3,7 @@
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -72,10 +73,10 @@ local function ribbon(): FxKitTypes.Rider
 			local look = { transparency = 1 }
 			local part = SceneryParts.Part("Ribbon", Vector3.one * 0.1, color, CFrame.new(position), folder, look)
 			local top = Instance.new("Attachment")
-			top.Position = Vector3.new(0, RIBBON_BAND / 2, 0)
+			top.Position = ArenaScale.Vector(Vector3.new(0, RIBBON_BAND / 2, 0))
 			top.Parent = part
 			local bottom = Instance.new("Attachment")
-			bottom.Position = Vector3.new(0, -RIBBON_BAND / 2, 0)
+			bottom.Position = ArenaScale.Vector(Vector3.new(0, -RIBBON_BAND / 2, 0))
 			bottom.Parent = part
 			local trail = Instance.new("Trail")
 			trail.Attachment0 = top
@@ -83,7 +84,7 @@ local function ribbon(): FxKitTypes.Rider
 			trail.Lifetime = RIBBON_LIFETIME
 			trail.LightEmission = 0.15
 			trail.FaceCamera = true
-			trail.MinLength = 0.05
+			trail.MinLength = ArenaScale.Studs(0.05)
 			trail.Color = ColorSequence.new(color)
 			trail.Transparency = FxArena.Fade(0.1, 1)
 			trail.WidthScale = FxArena.Fade(1, 0.4)
@@ -104,7 +105,7 @@ local function ribbon(): FxKitTypes.Rider
 			end
 			local side = Vector3.new(-heading.Unit.Y, heading.Unit.X, 0)
 			for index, part in carriers do
-				part.CFrame = CFrame.new(position + side * (index - (#RAINBOW + 1) / 2) * RIBBON_BAND)
+				part.CFrame = CFrame.new(ArenaScale.Out(position + side * (index - (#RAINBOW + 1) / 2) * RIBBON_BAND))
 			end
 		end,
 		Finish = function()
@@ -157,12 +158,13 @@ local function stickAndVanish(weaponId: string, position: Vector3, heading: Vect
 	local start = os.clock()
 	if stick then
 		local tail = front - Vector3.new(math.cos(tilt), math.sin(tilt), 0) * 1.1
-		stick.CFrame = CFrame.new(tail) * CFrame.Angles(0, 0, tilt)
+		stick.CFrame = CFrame.new(ArenaScale.Out(tail)) * CFrame.Angles(0, 0, tilt)
 		task.spawn(function()
 			while stick.Parent and os.clock() - start < QUIVER_SECONDS do
 				local t = (os.clock() - start) / QUIVER_SECONDS
 				local wobble = math.sin(t * QUIVER_SPEED) * QUIVER_ANGLE * (1 - t)
-				stick.CFrame = CFrame.new(front) * CFrame.Angles(0, 0, tilt + wobble) * CFrame.new(-1.1, 0, 0)
+				local frame = CFrame.new(front) * CFrame.Angles(0, 0, tilt + wobble) * CFrame.new(-1.1, 0, 0)
+				stick.CFrame = ArenaScale.OutFrame(frame)
 				task.wait()
 			end
 		end)

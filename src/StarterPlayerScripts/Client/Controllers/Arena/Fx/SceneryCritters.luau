@@ -53,7 +53,7 @@ local function buildBird(context: SceneryContext.Context, folder: Folder, color:
 		right = SceneryParts.Part("RightWing", wing, color, hidden, model),
 		x = rng:NextNumber(wrapLow, wrapHigh),
 		y = rng:NextNumber(BIRDS.HeightMin, BIRDS.HeightMax),
-		z = -rng:NextNumber(BIRDS.DepthMin, BIRDS.DepthMax) * context.depthScale,
+		z = -rng:NextNumber(BIRDS.DepthMin, BIRDS.DepthMax),
 		speed = rng:NextNumber(BIRDS.SpeedMin, BIRDS.SpeedMax) * (if rng:NextNumber() < 0.5 then -1 else 1),
 		phase = rng:NextNumber(0, TAU),
 		span = span,
@@ -87,7 +87,7 @@ local function buildBalloon(context: SceneryContext.Context, folder: Folder)
 		burner = burner,
 		x = rng:NextNumber(0, context.width),
 		y = rng:NextNumber(BALLOONS.HeightMin, BALLOONS.HeightMax),
-		z = -BALLOONS.Depth * context.depthScale,
+		z = -BALLOONS.Depth,
 		phase = rng:NextNumber(0, TAU),
 		drawnX = math.huge,
 	})

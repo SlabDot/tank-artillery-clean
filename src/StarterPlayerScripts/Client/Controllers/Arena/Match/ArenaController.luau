@@ -7,6 +7,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
@@ -14,7 +15,7 @@ local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
-local AlwaysDrawn = require("../Fx/AlwaysDrawn")
+local ArenaScale = require("../Fx/ArenaScale")
 local FxArena = require("../Fx/FxArena")
 local AimGuide = require("../View/AimGuide")
 local ArenaArsenal = require("../View/ArenaArsenal")
@@ -66,6 +67,10 @@ local function bannerText(): (string, number)
 	end
 	if current.pregame then
 		return `Starting in {math.ceil(TimerKit.Remaining(current.timer))}`, 0
+	end
+	-- Between rounds an airdrop is landing: nobody's turn yet.
+	if current.airdrop then
+		return "", 0
 	end
 	local shooter = context.tanks[current.userId]
 	-- A tank destroyed on its own turn, or the shot that ended the round, leaves no turn to name.
@@ -190,13 +195,13 @@ local function buildArena(data: { [string]: any })
 	-- The camera was reset before this map's width was known, so it opens on the whole of it again.
 	ArenaCamera.Reset()
 	context.origin = originData
+	ArenaScale.Set(originData, ArenaConfig.ViewScale)
 	context.seed = if type(data.seed) == "number" then data.seed else 0
 	local container = context.janitor:Add(Instance.new("Folder"), "Destroy") :: Folder
 	container.Name = "ArenaView"
 	container.Parent = Workspace
 	context.folder = container
 
-	AlwaysDrawn.SetArena(originData, Terrain.Width(heightsData))
 	GroundView.Build(container, context.seed)
 	local screen = context.janitor:Add(UiTheme.Screen("ArenaMarkers", 5, true), "Destroy") :: ScreenGui
 	context.markers = screen
@@ -342,7 +347,12 @@ local function onBlast(data: any)
 end
 
 local function onTurn(data: any)
-	if type(data) ~= "table" or type(data.userId) ~= "number" then
+	if
+		type(data) ~= "table"
+		or type(data.userId) ~= "number"
+		or type(data.startedAt) ~= "number"
+		or type(data.duration) ~= "number"
+	then
 		return
 	end
 	context.shotActive = false
@@ -353,7 +363,15 @@ local function onTurn(data: any)
 		timer = { startedAt = data.startedAt, duration = data.duration },
 		wind = if type(data.wind) == "number" then data.wind else 0,
 		pregame = data.pregame == true,
+		airdrop = data.airdrop == true,
 	}
+	if data.suddenDeath == true and not context.suddenDeath then
+		context.suddenDeath = true
+		local versus = Loader.VersusController
+		if versus then
+			versus:PlaySuddenDeath()
+		end
+	end
 	local mine = context.MyTank()
 	if data.userId == context.MyId() and mine then
 		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
@@ -376,6 +394,8 @@ local function onRound(data: any)
 	end
 	if data.phase == "Lobby" and context.inArena then
 		clearArena()
+		-- Back in the lobby, anything drawn there through the shared builders is full size again.
+		ArenaScale.Set(ArenaScale.origin, 1)
 	end
 end
 

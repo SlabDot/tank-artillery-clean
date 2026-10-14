@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
@@ -80,11 +81,17 @@ local function oneScoop(flavour: Flavour, cherry: boolean): Model
 			part.Anchored = true
 			-- Keeps the scoop turned the way it sits in the authored model (cone down).
 			local pivot = source:GetPivot()
-			part.PivotOffset = part.CFrame:ToObjectSpace(pivot)
+			local offset = part.CFrame:ToObjectSpace(pivot)
+			local reach = math.max(part.Size.X, part.Size.Y, part.Size.Z)
+			local top = pivot.Rotation + part.Position + pivot.UpVector * reach * 0.45
+			part.PivotOffset = offset.Rotation + ArenaScale.Vector(offset.Position)
+			part.Size = ArenaScale.Vector(part.Size)
+			part.CFrame = ArenaScale.OutFrame(part.CFrame)
+			for _, child in part:GetChildren() do
+				ArenaScale.Fit(child)
+			end
 			part.Parent = model
 			if cherry then
-				local reach = math.max(part.Size.X, part.Size.Y, part.Size.Z)
-				local top = pivot.Rotation + part.Position + pivot.UpVector * reach * 0.45
 				cherryOn(model, top, reach * CHERRY_SIZE)
 			end
 			return part
@@ -172,14 +179,14 @@ local function drips(center: Vector3, radius: number, cream: Color3)
 end
 
 local function hop(part: BasePart, from: Vector3, toX: number, height: number, seconds: number, done: () -> ())
-	local landY = groundY(toX) + part.Size.Y / 2
+	local landY = groundY(toX) + ArenaScale.Unstuds(part.Size.Y) / 2
 	animate(seconds, function(t: number): boolean
 		if not part.Parent then
 			return false
 		end
 		local x = from.X + (toX - from.X) * t
 		local y = from.Y + (landY - from.Y) * t + height * 4 * t * (1 - t)
-		part.CFrame = CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) * 0.6)
+		part.CFrame = ArenaScale.OutFrame(CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) * 0.6))
 		if t >= 1 then
 			done()
 		end
@@ -200,7 +207,7 @@ local function cherryHop(center: Vector3, radius: number)
 	local first = center.X + side * radius * 0.7
 	FxSound.Cue("TripleScoop", "Cherry", center)
 	hop(cherry, center, first, radius * 0.6, CHERRY_HOP, function()
-		local landed = cherry.Position
+		local landed = ArenaScale.In(cherry.Position)
 		FxSound.Cue("TripleScoop", "Cherry", landed, 0.8)
 		hop(cherry, landed, first + side * radius * 0.25, radius * 0.18, CHERRY_BOUNCE, function()
 			FxArena.Tween(cherry, 0.35, { Transparency = 1 }, nil, nil, CHERRY_REST)

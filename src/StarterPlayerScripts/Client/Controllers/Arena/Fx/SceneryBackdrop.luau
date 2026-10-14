@@ -4,6 +4,7 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("./ArenaScale")
 local FxMover = require("./FxMover")
 local FxQuality = require("./FxQuality")
 local SceneryContext = require("./SceneryContext")
@@ -35,10 +36,10 @@ local BOAT_REACH = 5
 
 type Rigged = { part: BasePart, offset: CFrame }
 type Floater = { rig: { Rigged }, x: number, y: number, z: number, phase: number, speed: number, reach: number }
-type Cutout = { part: BasePart, x: number, halfWidth: number, height: number }
-type Prop = { part: BasePart, x: number, groundY: number }
+type Cutout = { part: Part, x: number, halfWidth: number, height: number }
+type Prop = { part: Part, x: number, groundY: number }
 type Drifter = {
-	part: BasePart,
+	part: Part,
 	x: number,
 	y: number,
 	depth: number,
@@ -81,7 +82,7 @@ local function buildPlanet(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local diameter = PLANET.Diameter
 	local x = context.width * rng:NextNumber(0.25, 0.75)
-	local center = SceneryContext.World(context, x, PLANET.Height, -PLANET.Depth * context.depthScale)
+	local center = SceneryContext.World(context, x, PLANET.Height, -PLANET.Depth)
 	disc("Halo", diameter * 1.18, theme.accentLight, center - Vector3.new(0, 0, 2), folder, {
 		material = NEON,
 		transparency = 0.82,
@@ -108,7 +109,7 @@ local function buildSea(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local span = context.width + SCENERY.Overhang * 2
 	local height = OCEAN.Horizon - RIDGE_BOTTOM
-	oceanZ = -OCEAN.Depth * context.depthScale
+	oceanZ = -OCEAN.Depth
 	local seaAt = SceneryContext.World(context, context.width / 2, RIDGE_BOTTOM + height / 2, oceanZ)
 	local sea = SceneryParts.Part("Sea", Vector3.new(span, height, SHEET), theme.accent, CFrame.new(seaAt), folder)
 	SceneryParts.Gradient(sea, Enum.NormalId.Back, {
@@ -136,7 +137,7 @@ local function buildIsle(context: SceneryContext.Context, folder: Folder)
 	local theme, rng = context.theme, context.rng
 	local x = rng:NextNumber(0, context.width)
 	local scale = rng:NextNumber(0.8, 1.4)
-	local z = -OCEAN.Depth * context.depthScale - 2
+	local z = -OCEAN.Depth - 2
 	local shade = theme.ridges[#theme.ridges]:Lerp(theme.skyBottom, 0.35)
 	local at = SceneryContext.World(context, x, OCEAN.Horizon, z)
 	SceneryParts.Blob("Isle", Vector3.new(34, 12, SHEET) * scale, shade, CFrame.new(at), folder)
@@ -163,7 +164,7 @@ local function buildBoat(context: SceneryContext.Context, folder: Folder)
 		rig = {},
 		x = rng:NextNumber(0, context.width),
 		y = OCEAN.Horizon - 6,
-		z = -OCEAN.Depth * context.depthScale + 1.5,
+		z = -OCEAN.Depth + 1.5,
 		phase = rng:NextNumber(0, TAU),
 		speed = OCEAN.BoatSpeed * (if rng:NextNumber() < 0.5 then -1 else 1),
 		reach = BOAT_REACH,
@@ -183,7 +184,7 @@ local function buildFloatingIsland(context: SceneryContext.Context, folder: Fold
 		rig = {},
 		x = rng:NextNumber(-SCENERY.Overhang / 2, context.width + SCENERY.Overhang / 2),
 		y = rng:NextNumber(ISLANDS.HeightMin, ISLANDS.HeightMax),
-		z = -rng:NextNumber(ISLANDS.DepthMin, ISLANDS.DepthMax) * context.depthScale,
+		z = -rng:NextNumber(ISLANDS.DepthMin, ISLANDS.DepthMax),
 		phase = rng:NextNumber(0, TAU),
 		speed = 0,
 		reach = ISLAND_REACH * s,
@@ -218,16 +219,15 @@ local function buildTile(
 	tile: { Image: string, Rect: { number } },
 	source: Vector2,
 	frame: { number },
-	depth: number,
-	soften: SceneryParts.Soften?
-): BasePart
+	depth: number
+): Part
 	local left, top, width, height = frame[1], frame[2], frame[3], frame[4]
 	local x0, y0, x1, y1 = tile.Rect[1], tile.Rect[2], tile.Rect[3], tile.Rect[4]
 	local size = Vector2.new((x1 - x0) / source.X * width, (y1 - y0) / source.Y * height)
 	local x = left + (x0 + x1) / 2 / source.X * width
 	local y = top - (y0 + y1) / 2 / source.Y * height
-	local at = CFrame.new(SceneryContext.World(context, x, y, -depth * context.depthScale))
-	return SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder, soften)
+	local at = CFrame.new(SceneryContext.World(context, x, y, -depth))
+	return SceneryParts.Image(name, size, ImagesConfig.Backdrop(tile.Image), at, folder)
 end
 
 -- The art is framed for the base map; a wider map lets the camera pan and zoom further, so the art grows to match.
@@ -249,7 +249,7 @@ local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
 	-- Plain sea of the image's own edge colour fills everything the image does not reach.
 	local span = context.width + SCENERY.Overhang * 2
 	local fill = sea.Horizon - sea.Bottom
-	local fillZ = -sea.Depth * context.depthScale - 1
+	local fillZ = -sea.Depth - 1
 	local fillAt = SceneryContext.World(context, context.width / 2, sea.Bottom + fill / 2, fillZ)
 	local color = context.theme.accent
 	local plain = SceneryParts.Part("Sea", Vector3.new(span, fill, SHEET), color, CFrame.new(fillAt), folder)
@@ -259,11 +259,41 @@ local function buildSpriteSea(context: SceneryContext.Context, folder: Folder)
 	})
 end
 
+-- Roblox has no blur for images, so copies of the tile are laid in a ring around it. Copy k is drawn at
+-- 1 / (k + 1) opacity over the ones before, which leaves every sample with the same weight: a box blur.
+local function soften(part: Part, radius: number, taps: number)
+	local gui = part:FindFirstChild("Art")
+	local label = gui and gui:FindFirstChildOfClass("ImageLabel")
+	if not label or radius <= 0 then
+		return
+	end
+	for tap = 1, taps do
+		local turn = TAU * tap / taps
+		local copy = label:Clone()
+		copy.Position = UDim2.fromOffset(math.cos(turn) * radius, math.sin(turn) * radius)
+		copy.ImageTransparency = tap / (tap + 1)
+		copy.ZIndex = label.ZIndex + tap
+		copy.Parent = gui
+	end
+end
+
 local function buildHaze(context: SceneryContext.Context, folder: Folder)
 	local size = SCENERY.Sky.Size
-	local hazeZ = -HAZE.Depth * context.depthScale
+	local hazeZ = -HAZE.Depth
 	local at = CFrame.new(SceneryContext.World(context, context.width / 2, LAYERED.PivotY, hazeZ))
-	SceneryParts.Sheet("Haze", Vector2.new(size.X, size.Y), context.theme.skyBottom, HAZE.Transparency, at, folder)
+	local part = SceneryParts.Part("Haze", Vector3.new(size.X, size.Y, 0.2), WHITE, at, folder, { transparency = 1 })
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.LightInfluence = 0
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(64, 64)
+	local veil = Instance.new("Frame")
+	veil.BorderSizePixel = 0
+	veil.Size = UDim2.fromScale(1, 1)
+	veil.BackgroundColor3 = context.theme.skyBottom
+	veil.BackgroundTransparency = HAZE.Transparency
+	veil.Parent = gui
+	gui.Parent = part
 end
 
 local function buildLayers(context: SceneryContext.Context, folder: Folder, set: SceneryConfig.LayerSet)
@@ -283,8 +313,8 @@ local function buildLayers(context: SceneryContext.Context, folder: Folder, set:
 		local height = width / LAYERED.FrameAspect
 		local top = LAYERED.PivotY + (bottom - LAYERED.PivotY) * scale + height
 		local frame = { context.width / 2 - width / 2, top, width, height }
-		local soften = { pixels = SOFTEN.Pixels * layer.Depth / deepest, taps = taps }
-		buildTile(context, folder, `Layer_{index}`, layer, source, frame, layer.Depth, soften)
+		local part = buildTile(context, folder, `Layer_{index}`, layer, source, frame, layer.Depth)
+		soften(part, SOFTEN.Pixels * layer.Depth / deepest, taps)
 	end
 	buildHaze(context, folder)
 end
@@ -299,7 +329,7 @@ end
 
 local function settleCutout(heights: Terrain.Heights, cutout: Cutout)
 	local base = groundUnder(heights, cutout) - SPRITES.CutoutSink
-	cutout.part.Position = origin + Vector3.new(cutout.x, base + cutout.height / 2, SPRITES.CutoutZ)
+	cutout.part.Position = ArenaScale.Out(origin + Vector3.new(cutout.x, base + cutout.height / 2, SPRITES.CutoutZ))
 end
 
 local function buildCutouts(
@@ -311,8 +341,7 @@ local function buildCutouts(
 	for _, spec in specs do
 		local size = Vector2.new(spec.Width, spec.Width / spec.Aspect)
 		local image = ImagesConfig.Backdrop(spec.Image)
-		local roam = Vector3.new(context.width, ArenaConfig.MaxHeight, 0)
-		local part = SceneryParts.Image(spec.Image, size, image, CFrame.new(context.origin), folder, nil, roam)
+		local part = SceneryParts.Image(spec.Image, size, image, CFrame.new(context.origin), folder)
 		local x = if spec.X < 0 then context.width + spec.X else spec.X
 		local cutout: Cutout = { part = part, x = x, halfWidth = size.X / 2, height = size.Y }
 		settleCutout(heights, cutout)
@@ -371,14 +400,12 @@ local function buildDrifters(context: SceneryContext.Context, folder: Folder, sp
 		local width = rng:NextNumber(spec.WidthMin, spec.WidthMax) * scale
 		local size = Vector2.new(width, width / art.Aspect)
 		local spread = SCENERY.Overhang + depth * 0.5
-		local roam = Vector3.new(context.width + spread * 2, spec.HeightMax * scale, 0)
-		local image = ImagesConfig.Backdrop(art.Image)
-		local part = SceneryParts.Image("Cloud", size, image, CFrame.new(origin), folder, nil, roam)
+		local part = SceneryParts.Image("Cloud", size, ImagesConfig.Backdrop(art.Image), CFrame.new(origin), folder)
 		local drifter: Drifter = {
 			part = part,
 			x = rng:NextNumber(-spread, context.width + spread),
 			y = LAYERED.PivotY + (rng:NextNumber(spec.HeightMin, spec.HeightMax) - LAYERED.PivotY) * scale,
-			depth = depth * context.depthScale,
+			depth = depth,
 			speed = rng:NextNumber(spec.SpeedMin, spec.SpeedMax),
 			reach = width / 2,
 			low = -spread,

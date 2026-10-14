@@ -215,6 +215,15 @@ local function paintCrate(state: State, row: GuiObject)
 	end
 	paintDrops(state, row, crate)
 	paintMeter(state, row, crate)
+	local odds = child(row, "odds_button")
+	if odds and odds:IsA("GuiButton") then
+		ShopKit.Connect(state, odds, function()
+			local panel = Loader.OddsPanelController
+			if panel then
+				panel:ShowCrate(crate.id)
+			end
+		end)
+	end
 	local packs = crate.packs
 	local frame = child(row, "Button_frame")
 	local buttons = enough(state, frame, "pack_button", #packs)

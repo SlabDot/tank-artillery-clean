@@ -1,6 +1,7 @@
 --!strict
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -95,14 +96,14 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			FxTunnels.Grow(dig, at.X, at.Y)
 			if body then
 				front = front or FxTunnels.BodyZ(body)
-				body:PivotTo(CFrame.new(position + Vector3.new(0, 0, front or 0)) * facing)
+				body:PivotTo(ArenaScale.OutFrame(CFrame.new(position + Vector3.new(0, 0, front or 0)) * facing))
 			end
 			local top = Vector3.new(position.X, FxArena.origin.Y + surfaceAt(position), position.Z)
 			local duck = math.clamp(1 - (flight - elapsed) / DUCK_SECONDS, 0, 1)
 			local rise = FIN_SIZE.Y / 2 + math.sin(elapsed * BOB_SPEED) * BOB_HEIGHT - FIN_SIZE.Y * duck
 			local lean = CFrame.Angles(0, 0, math.sin(elapsed * BOB_SPEED * 0.5) * LEAN_ANGLE)
-			fin.CFrame = CFrame.new(top + Vector3.new(0, rise, 0)) * lean * finTurn
-			ridge.CFrame = CFrame.new(top)
+			fin.CFrame = ArenaScale.OutFrame(CFrame.new(top + Vector3.new(0, rise, 0)) * lean * finTurn)
+			ridge.CFrame = CFrame.new(ArenaScale.Out(top))
 			lastPosition = top
 			if not nextSwim then
 				nextSwim = elapsed + SWIM_EVERY / 2

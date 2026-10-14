@@ -9,6 +9,7 @@ local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/Skin
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local MedalPrice = require("@game/ReplicatedStorage/Shared/Util/Data/MedalPrice")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local BuyWithMedals = Packet("BuyWithMedals")
 local BuyWithMedalsResult = Packet("BuyWithMedalsResult")
@@ -18,6 +19,8 @@ local Notify = Packet("Notify")
 -- can open crates get them from crates instead, so this store is closed to them.
 local KINDS: { [string]: boolean } = { Weapon = true, Explosion = true, Skin = true }
 local MIN_GAP = 0.5
+
+local log = Log.new("MedalStoreService")
 
 local MedalStoreService = {}
 
@@ -65,10 +68,15 @@ function MedalStoreService:Buy(player: Player, kind: string, id: string): (boole
 	end
 	local reason = `MedalStore:{kind}:{id}`
 	if not Loader.CurrencyService:Spend(player, "Medals", price, reason) then
+		log:Debug("%s can't afford %s:%s (%d Medals)", player.Name, kind, id, price)
 		return false, "Not enough Medals"
 	end
 	if not grant(player, kind, id) then
-		Loader.CurrencyService:Grant(player, "Medals", price, `{reason}:Refund`)
+		if not Loader.CurrencyService:Grant(player, "Medals", price, `{reason}:Refund`) then
+			log:Error("%s:%s unlock and %d Medal refund failed for %s (%d)", kind, id, price, player.Name, player.UserId)
+			return false, "Couldn't unlock it"
+		end
+		log:Error("%s:%s unlock failed for %s (%d); %d Medals refunded", kind, id, player.Name, player.UserId, price)
 		return false, "Couldn't unlock it, Medals refunded"
 	end
 	return true
@@ -79,9 +87,12 @@ function MedalStoreService:Init() end
 function MedalStoreService:Start()
 	BuyWithMedals.OnServerEvent:Connect(function(player: Player, data: any)
 		if type(data) ~= "table" or type(data.kind) ~= "string" or type(data.id) ~= "string" then
+			log:WarnOnce(`payload:{player.UserId}`, "%s (%d) sent a malformed BuyWithMedals", player.Name, player.UserId)
 			return
 		end
 		if not KINDS[data.kind] or #data.id > 64 then
+			local kind = string.sub(data.kind, 1, 32)
+			log:WarnOnce(`kind:{player.UserId}`, "%s (%d) asked for unsellable %s", player.Name, player.UserId, kind)
 			return
 		end
 		local now = os.clock()

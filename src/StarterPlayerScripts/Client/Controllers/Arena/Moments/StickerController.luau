@@ -15,6 +15,7 @@ local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("../View/ArenaContext")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local InputMode = require("../../Core/System/InputMode")
@@ -470,7 +471,8 @@ local function popFade(opacity: number): NumberSequence
 	})
 end
 
--- Studs that cover POP.Size pixels at the hull's distance, so the effect reads the same at every zoom.
+-- Drawn studs (ArenaScale) that cover POP.Size pixels at the hull's distance, so the effect reads the same at every
+-- zoom; the authored emitter is scaled straight to them.
 local function studsForPopSize(hull: BasePart): number
 	local camera = workspace.CurrentCamera
 	local distance = (camera.CFrame.Position - hull.Position).Magnitude
@@ -492,7 +494,7 @@ local function playEffect(userId: number, id: string, hull: BasePart, scale: num
 	local factor = emojiStuds / VFX_EMOJI_STUDS
 	local lifetime = 0
 	local streams: { ParticleEmitter } = {}
-	effect.Position = Vector3.new(0, POP.StudsOffsetY * scale, 0)
+	effect.Position = ArenaScale.Vector(Vector3.new(0, POP.StudsOffsetY * scale, 0))
 	effect.Parent = hull
 	pops:Add(effect, "Destroy", userId)
 	for _, emitter in effect:GetDescendants() do
@@ -509,7 +511,10 @@ local function playEffect(userId: number, id: string, hull: BasePart, scale: num
 			emitter.Speed = NumberRange.new(emojiStuds * POP.FloatSizes / StickerConfig.ShowSeconds)
 			emitter:Emit(1)
 		else
+			-- Sizes come out drawn from the factor; the authored speeds are full-size studs.
 			emitter.Size = scaleSequence(emitter.Size, factor)
+			emitter.Speed = NumberRange.new(ArenaScale.Studs(emitter.Speed.Min), ArenaScale.Studs(emitter.Speed.Max))
+			emitter.Acceleration = ArenaScale.Vector(emitter.Acceleration)
 			emitter.Enabled = true
 			lifetime = math.max(lifetime, emitter.Lifetime.Max)
 			table.insert(streams, emitter)
@@ -543,7 +548,7 @@ local function popOn(key: number, id: string, hull: BasePart, size: number)
 	local gui = UiTheme.New("BillboardGui", {
 		Name = "StickerPop",
 		Size = UDim2.fromOffset(POP.Size * size, POP.Size * size),
-		StudsOffset = Vector3.new(0, POP.StudsOffsetY * size, 0),
+		StudsOffset = ArenaScale.Vector(Vector3.new(0, POP.StudsOffsetY * size, 0)),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
 		Adornee = hull,
@@ -563,7 +568,7 @@ local function popOn(key: number, id: string, hull: BasePart, size: number)
 
 	UiTheme.Tween(scale, POP.PopSeconds, { Scale = 1 }, Enum.EasingStyle.Back)
 	UiTheme.Tween(gui, StickerConfig.ShowSeconds, {
-		StudsOffset = Vector3.new(0, (POP.StudsOffsetY + POP.FloatStuds) * size, 0),
+		StudsOffset = ArenaScale.Vector(Vector3.new(0, (POP.StudsOffsetY + POP.FloatStuds) * size, 0)),
 	}, Enum.EasingStyle.Sine)
 	task.delay(math.max(0, StickerConfig.ShowSeconds - POP.FadeSeconds), function()
 		if gui.Parent then

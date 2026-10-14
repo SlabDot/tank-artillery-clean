@@ -3,6 +3,7 @@ local Workspace = game:GetService("Workspace")
 
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local FxMover = require("./FxMover")
 local FxQuality = require("./FxQuality")
 local SceneryContext = require("./SceneryContext")
@@ -22,7 +23,7 @@ type Star = { part: Part, x: number, z: number, base: number, phase: number }
 
 local ScenerySky = {}
 
-local backdrop: BasePart? = nil
+local backdrop: Part? = nil
 local backdropZ = 0
 local lastEye: Vector3? = nil
 local rays: { Ray } = {}
@@ -38,20 +39,17 @@ end
 
 local function buildBackdrop(context: SceneryContext.Context, folder: Folder)
 	local theme = context.theme
-	local position = SceneryContext.World(context, context.width / 2, 0, -SKY.Depth * context.depthScale)
+	local position = SceneryContext.World(context, context.width / 2, 0, -SKY.Depth)
+	local part = SceneryParts.Part("Backdrop", SKY.Size, theme.skyMid, CFrame.new(position), folder)
+	SceneryParts.Gradient(part, Enum.NormalId.Back, {
+		ColorSequenceKeypoint.new(0, theme.skyTop),
+		ColorSequenceKeypoint.new(0.45, theme.skyMid),
+		ColorSequenceKeypoint.new(0.8, theme.skyBottom),
+		ColorSequenceKeypoint.new(1, theme.skyBottom:Lerp(theme.sun, SKY.GlowBlend)),
+	})
 	local set = SceneryConfig.LayerSets[theme.layers or ""]
-	local part: BasePart
 	if set then
-		local size = Vector2.new(SKY.Size.X, SKY.Size.Y)
-		part = SceneryParts.Image("Backdrop", size, ImagesConfig.Backdrop(set.Sky), CFrame.new(position), folder)
-	else
-		part = SceneryParts.Part("Backdrop", SKY.Size, theme.skyMid, CFrame.new(position), folder)
-		SceneryParts.Gradient(part, Enum.NormalId.Back, {
-			ColorSequenceKeypoint.new(0, theme.skyTop),
-			ColorSequenceKeypoint.new(0.45, theme.skyMid),
-			ColorSequenceKeypoint.new(0.8, theme.skyBottom),
-			ColorSequenceKeypoint.new(1, theme.skyBottom:Lerp(theme.sun, SKY.GlowBlend)),
-		})
+		SceneryParts.Art(part, ImagesConfig.Backdrop(set.Sky))
 	end
 	backdrop = part
 	backdropZ = position.Z
@@ -88,7 +86,7 @@ local function buildSun(context: SceneryContext.Context)
 	local moon = theme.orb == "moon"
 	local folder = SceneryParts.Folder(if moon then "Moon" else "Sun", context.root)
 	sunX = context.width * rng:NextNumber(0.15, 0.85)
-	sunZ = -SUN.Depth * context.depthScale
+	sunZ = -SUN.Depth
 	local center = SceneryContext.World(context, sunX, SUN.Height + rng:NextNumber(-12, 25), sunZ)
 	SceneryParts.Ball("Disc", SUN.Size, theme.sun, center, folder, { material = NEON })
 
@@ -109,7 +107,7 @@ end
 
 local function buildStars(context: SceneryContext.Context, folder: Folder)
 	local rng = context.rng
-	local z = -SUN.Depth * context.depthScale - 4
+	local z = -SUN.Depth - 4
 	for _ = 1, FxQuality.Count(context.quality, STARS.Count) do
 		local size = rng:NextNumber(0.8, 2.4)
 		local x = rng:NextNumber(-220, context.width + 220)
@@ -137,12 +135,12 @@ function ScenerySky.FollowCamera()
 	if not part or not camera then
 		return
 	end
-	local eye = camera.CFrame.Position
+	local eye = ArenaScale.In(camera.CFrame.Position)
 	if eye == lastEye then
 		return
 	end
 	lastEye = eye
-	part.Position = Vector3.new(eye.X, eye.Y, backdropZ)
+	part.Position = ArenaScale.Out(Vector3.new(eye.X, eye.Y, backdropZ))
 end
 
 function ScenerySky.Step(clock: number)

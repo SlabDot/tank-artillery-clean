@@ -773,7 +773,9 @@ function MatchmakingService:Start()
 		if not PacketGuard.burst(player, "StartPractice", PRACTICE_BURST, PRACTICE_REFILL) then
 			return
 		end
-		if not self:StartPractice(player, if type(data) == "table" then data.kind else nil) then
+		-- A training round alone is started by the server (Studio tests, Play Again), never asked for by a client.
+		local kind = if type(data) == "table" and data.kind ~= "Solo" then data.kind else nil
+		if not self:StartPractice(player, kind) then
 			local reason = self:WhyNotPractice(player)
 			if reason then
 				notify(player, reason)

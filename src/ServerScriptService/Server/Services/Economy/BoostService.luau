@@ -4,8 +4,11 @@ local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local BoostConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/BoostConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local BOOST_NAMES = { "CurrencyBoost", "XPBoost" }
+
+local log = Log.new("BoostService")
 
 local BoostService = {}
 
@@ -43,7 +46,10 @@ function BoostService:ApplyTier(player: Player, boostName: string, tierIndex: nu
 	local dm = self:_dm()
 	if not dm then return false end
 	if tierIndex <= self:GetTier(player, boostName) then return false end
-	dm:SetValue(player, "Boosts." .. boostName, tierIndex)
+	if dm:SetValue(player, "Boosts." .. boostName, tierIndex) == nil then
+		log:Error("saving %s tier %d for %s (%d) failed", boostName, tierIndex, player.Name, player.UserId)
+		return false
+	end
 	self:_syncAttributes(player)
 	return true
 end
@@ -51,14 +57,29 @@ end
 function BoostService:GrantByProductId(player: Player, productId: number): boolean
 	if typeof(productId) ~= "number" then return false end
 	local boostName, tierIndex = BoostConfig.FindByProductId(productId)
-	if not boostName or not tierIndex then return false end
+	if not boostName or not tierIndex then
+		log:Error("product %d for %s (%d) is not a boost tier", productId, player.Name, player.UserId)
+		return false
+	end
 	-- Only the next tier is sold; a client can prompt any tier's product itself, so anything else is refunded.
 	if tierIndex == self:GetTier(player, boostName) + 1 and self:ApplyTier(player, boostName, tierIndex) then
 		return true
 	end
 	local tier = BoostConfig.Tiers(boostName)[tierIndex]
 	local medals = if tier then tier.Price else 0
-	return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
+	log:Warn("%s bought %s tier %d out of order; refunding %d Medals", player.Name, boostName, tierIndex, medals)
+	if medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "RobuxRefund:Boost") then
+		return true
+	end
+	log:Error(
+		"refunding %d Medals to %s (%d) for %s tier %d failed",
+		medals,
+		player.Name,
+		player.UserId,
+		boostName,
+		tierIndex
+	)
+	return false
 end
 
 function BoostService:Init()

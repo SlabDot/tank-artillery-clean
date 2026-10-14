@@ -7,6 +7,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Signal = require("@game/ReplicatedStorage/Packages/Signal")
 local PartyConfig = require("@game/ReplicatedStorage/Shared/Config/Core/PartyConfig")
+local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
@@ -26,6 +27,7 @@ type Ghost = { userId: number, name: string, busy: boolean }
 type Party = { leader: Player, members: { Player }, ghosts: { Ghost }, ghostLeader: Ghost? }
 type Batch = { affected: { [Player]: true }, changed: { [Player]: true } }
 type Row = { userId: number, name: string, ghost: boolean? }
+type Away = { party: Party, partners: { number }, expiresAt: number }
 
 local GHOST_POOL: { { number | string } } = {
 	{ 156, "builderman" },
@@ -55,6 +57,12 @@ local partyOf: { [Player]: Party } = {}
 -- incoming[target][inviter] = os.clock() at which the invite expires
 local incoming: { [Player]: { [Player]: number } } = {}
 local lastInviteAt: { [Player]: number } = {}
+-- refusedUntil[inviter][target] = os.clock() until which `inviter` may not invite `target` again.
+local refusedUntil: { [Player]: { [Player]: number } } = {}
+-- Members who dropped out of the game, by user id, so a quick rejoin puts them back (PartyConfig.RejoinGraceSeconds).
+local away: { [number]: Away } = {}
+-- A player left on their own when their only partner dropped out, by the partner's user id, so the pair can re-form.
+local lonely: { [Player]: number } = {}
 local lobbyGhosts: { Ghost } = {}
 -- ghostSent[leader][ghostUserId] = true while a simulated player thinks about an invite
 local ghostSent: { [Player]: { [number]: true } } = {}
@@ -202,6 +210,49 @@ local function notify(player: Player, text: string, kind: string)
 	end
 end
 
+local function notifyParty(party: Party, except: Player, text: string, kind: string)
+	for _, member in party.members do
+		if member ~= except then
+			notify(member, text, kind)
+		end
+	end
+end
+
+local function refuse(target: Player, inviter: Player)
+	local refused = refusedUntil[inviter] or {}
+	refusedUntil[inviter] = refused
+	refused[target] = os.clock() + PartyConfig.DeclineCooldownSeconds
+end
+
+local function refusedFor(inviter: Player, target: Player): number
+	local refused = refusedUntil[inviter]
+	local untilAt = refused and refused[target]
+	return if untilAt then math.max(0, math.ceil(untilAt - os.clock())) else 0
+end
+
+local function setting(player: Player, key: string): boolean
+	local value = Loader.DataManager:GetValue(player, "Settings." .. key)
+	if type(value) == "boolean" then
+		return value
+	end
+	local spec = SettingsConfig.Get(key)
+	return spec ~= nil and spec.default
+end
+
+-- The target's invite settings (SettingsConfig PartyInvites, FriendsOnlyInvites). Yields for the friend check.
+local function blockedBySettings(inviter: Player, target: Player): string?
+	if not setting(target, "PartyInvites") then
+		return `{target.DisplayName} isn't taking party invites`
+	end
+	if not setting(target, "FriendsOnlyInvites") then
+		return nil
+	end
+	local ok, friends = pcall(function()
+		return target:IsFriendsWithAsync(inviter.UserId)
+	end)
+	return if ok and friends then nil else `{target.DisplayName} only takes party invites from friends`
+end
+
 local function reject(player: Player, text: string)
 	notify(player, text, "error")
 	push(player)
@@ -327,6 +378,7 @@ local function expire(target: Player, inviter: Player, expiresAt: number)
 	dropInvite(target, inviter, batch)
 	dissolveIfLone(partyOf[inviter], batch)
 	flush(batch)
+	refuse(target, inviter)
 	notify(inviter, `{target.DisplayName} didn't answer your invite`, "warn")
 end
 
@@ -342,6 +394,7 @@ local function leaderParty(player: Player, batch: Batch): (Party?, string?)
 	if not party then
 		party = { leader = player, members = { player }, ghosts = {} }
 		partyOf[player] = party
+		lonely[player] = nil
 		batch.changed[player] = true
 	end
 	return party, nil
@@ -366,6 +419,10 @@ local function whyNotInvite(player: Player, target: Player): string?
 	end
 	if incoming[target] and incoming[target][player] then
 		return `You already invited {target.DisplayName}`
+	end
+	local wait = refusedFor(player, target)
+	if wait > 0 then
+		return `{target.DisplayName} said no - you can invite them again in {wait}s`
 	end
 	return nil
 end
@@ -474,12 +531,14 @@ local function onInvite(player: Player, data: any)
 		reject(player, "That player can't be invited")
 		return
 	end
-	local why = whyNotInvite(player, target)
+	lastInviteAt[player] = now
+	local why = whyNotInvite(player, target) or blockedBySettings(player, target)
+	-- The friend check yields, so whatever it waited on may have changed.
+	why = why or (if target.Parent then whyNotInvite(player, target) else "That player can't be invited")
 	if why then
 		reject(player, why)
 		return
 	end
-	lastInviteAt[player] = now
 	sendInvite(player, target)
 	notify(player, `Invite sent to {target.DisplayName}`, "success")
 end
@@ -534,6 +593,7 @@ local function onRespond(player: Player, data: any)
 	if not data.accept or os.clock() > expiresAt then
 		dissolveIfLone(partyOf[inviter], batch)
 		flush(batch)
+		refuse(player, inviter)
 		if not data.accept then
 			notify(inviter, `{player.DisplayName} declined your invite`, "warn")
 		end
@@ -565,6 +625,7 @@ local function onRespond(player: Player, data: any)
 
 	table.insert(party.members, player)
 	partyOf[player] = party
+	lonely[player] = nil
 	dropIncoming(player, batch)
 	for _, member in party.members do
 		batch.affected[member] = true
@@ -572,6 +633,11 @@ local function onRespond(player: Player, data: any)
 	batch.changed[party.leader] = true
 	flush(batch)
 	notify(inviter, `{player.DisplayName} joined your party`, "success")
+	for _, member in party.members do
+		if member ~= inviter and member ~= player then
+			notify(member, `{player.DisplayName} joined the party`, "success")
+		end
+	end
 end
 
 local function onLeave(player: Player, data: any)
@@ -813,24 +879,104 @@ local function rejoinFromMatch(player: Player)
 	formReturned(key)
 end
 
+-- The party a dropped member left, if anyone from it is still in it; else, when the member's only partner was left on
+-- their own by the drop and has not partied since, a fresh party led by that partner.
+local function partyToRejoin(player: Player, record: Away): Party?
+	for _, member in record.party.members do
+		if partyOf[member] == record.party then
+			return record.party
+		end
+	end
+	for _, userId in record.partners do
+		local partner = Players:GetPlayerByUserId(userId)
+		if partner and not partyOf[partner] and lonely[partner] == player.UserId then
+			local party: Party = { leader = partner, members = { partner }, ghosts = {} }
+			partyOf[partner] = party
+			lonely[partner] = nil
+			return party
+		end
+	end
+	return nil
+end
+
+local function rejoinAfterDrop(player: Player)
+	local record = away[player.UserId]
+	away[player.UserId] = nil
+	if not record or os.clock() > record.expiresAt or partyOf[player] then
+		return
+	end
+	local party = partyToRejoin(player, record)
+	if not party then
+		return
+	end
+	if sizeOf(party) >= PartyConfig.MaxSize then
+		notify(player, "Your party filled up while you were away", "warn")
+		return
+	end
+	local batch = newBatch()
+	table.insert(party.members, player)
+	partyOf[player] = party
+	dropIncoming(player, batch)
+	for _, member in party.members do
+		batch.affected[member] = true
+		batch.changed[member] = true
+	end
+	flush(batch)
+	notify(player, "You're back in your party", "success")
+	notifyParty(party, player, `{player.DisplayName} is back`, "success")
+end
+
 local function onLoaded(player: Player)
 	push(player)
 	rejoinFromMatch(player)
 	joinFromInvite(player)
+	rejoinAfterDrop(player)
+end
+
+local function rememberAway(player: Player, party: Party)
+	local partners: { number } = {}
+	for _, member in party.members do
+		if member ~= player then
+			table.insert(partners, member.UserId)
+		end
+	end
+	if #partners == 0 then
+		return
+	end
+	local record: Away = { party = party, partners = partners, expiresAt = os.clock() + PartyConfig.RejoinGraceSeconds }
+	away[player.UserId] = record
+	task.delay(PartyConfig.RejoinGraceSeconds, function()
+		if away[player.UserId] == record then
+			away[player.UserId] = nil
+		end
+	end)
 end
 
 local function onPlayerRemoving(player: Player)
 	local party = partyOf[player]
 	local wasLeader = party ~= nil and party.leader == player
 	local batch = newBatch()
+	if party then
+		rememberAway(player, party)
+	end
 	removeMember(player, batch)
 	if party then
+		for _, member in party.members do
+			if not partyOf[member] then
+				lonely[member] = player.UserId
+			end
+		end
 		announceDeparture(player, party, wasLeader, "left the game")
 	end
 	dropOutgoing(player, batch)
 	dropIncoming(player, batch)
 	lastInviteAt[player] = nil
 	ghostSent[player] = nil
+	refusedUntil[player] = nil
+	for _, refused in refusedUntil do
+		refused[player] = nil
+	end
+	lonely[player] = nil
 	batch.affected[player] = nil
 	flush(batch)
 end

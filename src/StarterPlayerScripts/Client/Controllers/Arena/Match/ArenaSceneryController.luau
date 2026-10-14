@@ -13,7 +13,7 @@ local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryC
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 
-local AlwaysDrawn = require("../Fx/AlwaysDrawn")
+local ArenaScale = require("../Fx/ArenaScale")
 local FxMover = require("../Fx/FxMover")
 local FxQuality = require("../Fx/FxQuality")
 local SceneryAnimals = require("../Fx/SceneryAnimals")
@@ -156,6 +156,7 @@ local function build(data: { [string]: any })
 	end
 
 	origin = originData
+	ArenaScale.Set(originData, ArenaConfig.ViewScale)
 	heights = table.clone(heightsData)
 	local seed = if type(data.seed) == "number" then data.seed else 0
 	local theme = SceneryConfig.MapForSeed(seed)
@@ -165,8 +166,6 @@ local function build(data: { [string]: any })
 	janitor:Add(root, "Destroy")
 
 	local width = Terrain.Width(heights)
-	local _, depthScale = SceneryContext.Lens(width)
-	AlwaysDrawn.SetArena(origin, width)
 	local context: SceneryContext.Context = {
 		origin = origin,
 		width = width,
@@ -174,7 +173,6 @@ local function build(data: { [string]: any })
 		rng = Random.new(seed),
 		quality = FxQuality.Read(),
 		root = root,
-		depthScale = depthScale,
 	}
 	SceneryLighting.Apply(theme, context.quality, janitor)
 	ScenerySky.Build(context)

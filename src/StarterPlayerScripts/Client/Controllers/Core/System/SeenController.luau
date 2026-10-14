@@ -18,6 +18,8 @@ SeenController.Changed = Signal.new()
 
 local new: { [string]: { [string]: boolean } } = {}
 local received = false
+-- The day whose Daily Challenges the player last looked at.
+local dailyDay = -1
 
 -- `kind` is "Weapon", "Skin", "Explosion" or "Sticker".
 function SeenController:IsNew(kind: string, id: string): boolean
@@ -47,6 +49,20 @@ function SeenController:Mark(kind: string, id: string)
 	SeenController.Changed:Fire()
 end
 
+function SeenController:DailySeen(day: number): boolean
+	return dailyDay == day
+end
+
+-- The Play menu was opened on `day`: the PLAY badge goes until the next day's picks.
+function SeenController:MarkDaily(day: number)
+	if dailyDay == day then
+		return
+	end
+	dailyDay = day
+	MarkSeen:Fire({ kind = "Daily", id = tostring(day) })
+	SeenController.Changed:Fire()
+end
+
 -- Every new id of `kind` is seen at once (the emote panel opened shows them all).
 function SeenController:MarkAll(kind: string)
 	local ids = new[kind]
@@ -66,6 +82,9 @@ function SeenController:Start()
 			return
 		end
 		received = true
+		if type(data.daily) == "number" and data.daily > dailyDay then
+			dailyDay = data.daily
+		end
 		for _, kind in KINDS do
 			local ids: { [string]: boolean } = {}
 			local list = data.new[kind]

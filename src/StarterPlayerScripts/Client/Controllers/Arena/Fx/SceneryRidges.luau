@@ -120,7 +120,7 @@ local function buildLayer(context: SceneryContext.Context, parent: Folder, index
 	}
 	local layer: Layer = {
 		folder = SceneryParts.Folder(LAYER_NAMES[index] or `Layer{index}`, parent),
-		z = -RIDGES.Depths[index] * context.depthScale,
+		z = -RIDGES.Depths[index],
 		paint = paintFor(context, index),
 	}
 	local tolerance = RIDGES.MergeTolerance[index] * (if context.quality.low then RIDGES.LowMergeScale else 1)

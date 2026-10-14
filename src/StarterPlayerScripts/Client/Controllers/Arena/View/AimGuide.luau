@@ -7,10 +7,19 @@ local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
 
+-- Dots sit this far apart along the path, so the guide reads the same length at any power and with any weapon.
 local AIM_DOTS = 14
-local AIM_DOT_SECONDS = 0.07
+local AIM_DOT_SPACING = 5.5
+-- The weapon's upgrade perk: each level past 1 lengthens its guide by this many dots.
+local AIM_DOTS_PER_LEVEL = 2
+local AIM_DOT_POOL = AIM_DOTS + AIM_DOTS_PER_LEVEL * (WeaponUpgradeConfig.MaxLevel - 1)
+local AIM_STEP_SECONDS = 0.01
+local AIM_MAX_SECONDS = 4
 -- Dots are sized in screen pixels, so they read the same at every zoom: the first this big, shrinking to the last.
 local AIM_DOT_PIXELS = 15
 local AIM_DOT_END_PIXELS = 7
@@ -60,7 +69,7 @@ local function onScreen(x: number, y: number): Vector2?
 	if not camera then
 		return nil
 	end
-	local point = camera:WorldToViewportPoint(ArenaContext.WorldPosition(x, y))
+	local point = ArenaScale.Screen(ArenaContext.WorldPosition(x, y))
 	return Vector2.new(point.X, point.Y)
 end
 
@@ -82,7 +91,48 @@ local function hideDot(index: number, dot: Dot)
 	end
 end
 
--- Shows only the first moments of flight and ignores wind, so reading the wind is still the player's job.
+local function weaponLevel(id: string): number
+	local levels = Loader.WeaponLevelsController
+	if ArenaContext.baseWeapons or not levels then
+		return 1
+	end
+	return math.clamp(levels:GetLevel(id), 1, WeaponUpgradeConfig.MaxLevel)
+end
+
+-- Evenly spaced points along the first stretch of the shell's arc, ignoring wind.
+local function arcPoints(startX: number, startY: number, angle: number, speed: number, count: number): { Vector2 }
+	local radians = math.rad(angle)
+	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
+	local points: { Vector2 } = {}
+	local last = Vector2.new(startX, startY)
+	local travelled = 0
+	local t = 0
+	while #points < count and t < AIM_MAX_SECONDS do
+		t += AIM_STEP_SECONDS
+		local point = Vector2.new(startX + vx * t, startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t)
+		travelled += (point - last).Magnitude
+		last = point
+		if travelled >= AIM_DOT_SPACING * (#points + 1) then
+			table.insert(points, point)
+		end
+	end
+	return points
+end
+
+-- A cone weapon reaches only as far as its cloud, in a straight line, so its guide stops where the cloud does.
+local function conePoints(startX: number, startY: number, angle: number, weapon: WeaponConfig.Weapon): { Vector2 }
+	local share = (ArenaContext.power - TankConfig.PowerMin) / (TankConfig.PowerMax - TankConfig.PowerMin)
+	local minRange = weapon.tune.minRange or 0
+	local range = weapon.radius * (minRange + (1 - minRange) * math.clamp(share, 0, 1))
+	local direction = Vector2.new(math.cos(math.rad(angle)), math.sin(math.rad(angle)))
+	local points: { Vector2 } = {}
+	for index = 1, math.min(AIM_DOT_POOL, math.floor(range / AIM_DOT_SPACING)) do
+		table.insert(points, Vector2.new(startX, startY) + direction * AIM_DOT_SPACING * index)
+	end
+	return points
+end
+
+-- Shows only the first stretch of flight and ignores wind, so reading the wind is still the player's job.
 local function updateDots()
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -92,38 +142,42 @@ local function updateDots()
 	local screenScale = math.clamp(camera.ViewportSize.Y / AIM_DOT_SCREEN, AIM_DOT_MIN_SCALE, AIM_DOT_MAX_SCALE)
 	local look = camera.CFrame.LookVector
 	local mine = ArenaContext.MyTank()
-	local visible = ArenaContext.CanAim()
+	local visible = ArenaContext.CanAim() and mine ~= nil
 	local angle, power = ArenaContext.angle, ArenaContext.power
-	local weapon = WeaponConfig.Weapons[ArenaContext.weaponId]
-	local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
-	local radians = math.rad(angle)
-	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
-	local startX, startY = 0, 0
-	if mine then
-		startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
+	local weaponId = ArenaContext.weaponId
+	local weapon = WeaponConfig.Weapons[weaponId]
+	local points: { Vector2 } = {}
+	if visible and mine then
+		local startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
+		if weapon and weapon.behavior == "Cone" then
+			points = conePoints(startX, startY, angle, weapon)
+		else
+			local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
+			points = arcPoints(startX, startY, angle, speed, AIM_DOTS + AIM_DOTS_PER_LEVEL * (weaponLevel(weaponId) - 1))
+		end
 	end
+	local width = Terrain.Width(ArenaContext.heights)
 	for index, dot in dots do
-		local t = index * AIM_DOT_SECONDS
-		local x = startX + vx * t
-		local y = startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t
-		visible = visible and x >= 0 and x <= Terrain.Width(ArenaContext.heights) and y > Terrain.HeightAt(ArenaContext.heights, x)
+		local point: Vector2? = points[index]
+		local x, y = if point then point.X else -1, if point then point.Y else 0
+		visible = visible and x >= 0 and x <= width and y > Terrain.HeightAt(ArenaContext.heights, x)
 		if not visible then
 			hideDot(index, dot)
 			continue
 		end
 		dotShown[index] = true
-		local along = (index - 1) / math.max(1, AIM_DOTS - 1)
+		local along = (index - 1) / math.max(1, #points - 1)
 		local pixels = (AIM_DOT_PIXELS + (AIM_DOT_END_PIXELS - AIM_DOT_PIXELS) * along) * screenScale
 		local size = pixels * studsPerPixel
 		local inkSize = (pixels + AIM_DOT_OUTLINE * 2 * screenScale) * studsPerPixel
 		local position = ArenaContext.WorldPosition(x, y)
 		local fade = AIM_DOT_FADE * along
-		dot.core.Size = Vector3.one * size
-		dot.core.Position = position
+		dot.core.Size = ArenaScale.Vector(Vector3.one * size)
+		dot.core.Position = ArenaScale.Out(position)
 		dot.core.Transparency = fade
 		-- Pushed back from the camera so the white dot sits in front and only the ink's rim shows round it.
-		dot.ink.Size = Vector3.one * inkSize
-		dot.ink.Position = position + look * inkSize
+		dot.ink.Size = ArenaScale.Vector(Vector3.one * inkSize)
+		dot.ink.Position = ArenaScale.Out(position + look * inkSize)
 		dot.ink.Transparency = fade
 	end
 end

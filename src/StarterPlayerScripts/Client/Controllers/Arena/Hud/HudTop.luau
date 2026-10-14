@@ -85,9 +85,15 @@ local function placeCallout(label: TextLabel)
 	label.Position = UDim2.new(0.5, 0, 0, below + label.AbsoluteSize.Y * (0.5 + CALLOUT.GapShare))
 end
 
+-- In the first match the tutorial hint sits where the callout would, under the header.
+local function hintShowing(): boolean
+	local tutorial = Loader.FirstMatchController
+	return tutorial ~= nil and tutorial:HintShowing()
+end
+
 local function popCallout(text: string, style: string)
 	local label, scale = ui.callout, ui.calloutScale
-	if not label or not scale then
+	if not label or not scale or hintShowing() then
 		return
 	end
 	placeCallout(label)
@@ -179,11 +185,16 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	if changed("who", who) or changed("myTurnWho", view.myTurn) then
 		HudState.activeUserId = resolveActive(view, who)
 	end
-	if changed("calloutWho", if isTurn then who else nil) and isTurn then
-		local look = CALLOUT[sideOf(HudState.activeUserId)]
+	local tutorial = Loader.FirstMatchController
+	local lesson = tutorial ~= nil and tutorial:InLesson()
+	-- The tutorial's own hint says YOUR TURN where the callout would pop, a frame after the turn starts.
+	local side = sideOf(HudState.activeUserId)
+	if changed("calloutWho", if isTurn then who else nil) and isTurn and not (lesson and side == "Mine") then
+		local look = CALLOUT[side]
 		popCallout(string.format(look.text, string.upper(string.match(who, "^(.+)'s turn$") or "")), look.style)
 	end
-	if isTurn and view.myTurn and count and changed("hurryCount", count) and table.find(HURRY.At, count) then
+	local hurry = not lesson
+	if hurry and isTurn and view.myTurn and count and changed("hurryCount", count) and table.find(HURRY.At, count) then
 		popCallout(string.format(HURRY.Text, Format.Clock(count)), HURRY.Style)
 		Sfx.Play("Timer_Tick")
 	end

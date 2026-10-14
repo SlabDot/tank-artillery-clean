@@ -2,6 +2,7 @@
 local TweenService = game:GetService("TweenService")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
@@ -88,7 +89,7 @@ local function meteor(): Model
 		SceneryParts.Part("Cracker", Vector3.one * CRACKER_SIZE, color, cframe, model)
 	end
 	model.PrimaryPart = shell
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 

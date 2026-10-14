@@ -192,7 +192,14 @@ local function scoreCampaign(player: Player, stage: StageConfig.Stage, earned: n
 	return best, medals, chest
 end
 
-local function scoreDaily(player: Player, stage: StageConfig.Stage, won: boolean): (number, boolean)
+-- `randomAllowed` is whether the all-three prize may be a random item; a bought SKIP reads it from the policy cache,
+-- since it runs inside a receipt.
+local function scoreDaily(
+	player: Player,
+	stage: StageConfig.Stage,
+	won: boolean,
+	randomAllowed: boolean
+): (number, boolean)
 	local daily = dailyOf(player)
 	if not won or daily.Cleared[stage.id] or not table.find(StageConfig.DailyPicks(daily.Day), stage.id) then
 		return 0, false
@@ -210,10 +217,13 @@ local function scoreDaily(player: Player, stage: StageConfig.Stage, won: boolean
 		local prize = StageConfig.DailyPrize(daily.Day)
 		local given = prize.kind == "Item"
 			and prize.id ~= nil
-			and RandomItemPolicy.IsAllowed(player)
+			and randomAllowed
 			and Loader.InventoryService:AddItem(player, prize.id, 1)
 		if given then
 			return medals, true
+		end
+		if prize.kind == "Item" and prize.id ~= nil and randomAllowed then
+			log:Error("could not give %s daily prize %s; paying Medals instead", player.Name, prize.id)
 		end
 		local amount = if prize.kind == "Medals" then prize.amount or 0 else StageConfig.DailyPrizeNoRandomMedals
 		return medals + pay(player, amount, "DailyPrize"), true
@@ -228,6 +238,9 @@ local function score(matchId: number)
 		return
 	end
 	for _, player in Loader.RoundService:GetPlayers(matchId) do
+		if not player.Parent or player:GetAttribute("DataLoaded") ~= true then
+			continue
+		end
 		local tank = Loader.ArenaService:TankOf(player)
 		local won = tank ~= nil and tank.alive and not enemiesAlive(matchId, tank)
 		local share = if tank and tank.maxHealth > 0 then tank.health / tank.maxHealth else 0
@@ -235,7 +248,7 @@ local function score(matchId: number)
 		local earned = StageConfig.Stars(stage, won, share, turns)
 		local best, medals, chest = earned, 0, false
 		if StageConfig.IsDaily(stage.id) then
-			medals, chest = scoreDaily(player, stage, won)
+			medals, chest = scoreDaily(player, stage, won, RandomItemPolicy.IsAllowed(player))
 		else
 			best, medals, chest = scoreCampaign(player, stage, earned)
 		end
@@ -270,6 +283,9 @@ end
 -- A bought SKIP: clears the challenge it was bought for (or, if that one is already cleared or gone with the day,
 -- the first one left today), paying its Medals and any all-three bonus. False when nothing is left to clear.
 function StageService:GrantSkip(player: Player): boolean
+	if player:GetAttribute("DataLoaded") ~= true then
+		return false
+	end
 	local wanted = skipFor[player]
 	skipFor[player] = nil
 	local daily = dailyOf(player)
@@ -286,7 +302,7 @@ function StageService:GrantSkip(player: Player): boolean
 	if not stage then
 		return false
 	end
-	local medals, chest = scoreDaily(player, stage, true)
+	local medals, chest = scoreDaily(player, stage, true, RandomItemPolicy.Cached(player))
 	StageResult:FireClient(player, { id = stage.id, won = true, stars = 0, best = 0, medals = medals, chest = chest, skipped = true })
 	self:Send(player)
 	log:Info("%s skipped daily %s", player.Name, stage.id)

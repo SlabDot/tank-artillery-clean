@@ -28,7 +28,7 @@ PremiumShopConfig.Products = {
 	StarterPack = {
 		Id = P.StarterPack,
 		Robux = 49,
-		Grant = { Medals = 300, Items = { SkinTicket = 1 }, Weapon = "BubbleTrouble", WeaponDuplicateMedals = 150 },
+		Grant = { Medals = 300, Items = { SkinTicket = 1 }, Weapon = "Variety", WeaponDuplicateMedals = 150 },
 	},
 } :: { [string]: Product }
 

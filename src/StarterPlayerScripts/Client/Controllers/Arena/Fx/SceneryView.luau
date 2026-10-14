@@ -2,6 +2,7 @@
 local Workspace = game:GetService("Workspace")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 
 local MIN_FACING = 0.9
 
@@ -20,7 +21,7 @@ function SceneryView.Update(origin: Vector3)
 	if not camera then
 		return
 	end
-	local frame = camera.CFrame
+	local frame = ArenaScale.InFrame(camera.CFrame)
 	local viewport = camera.ViewportSize
 	if frame.LookVector.Z > -MIN_FACING or viewport.Y <= 0 then
 		return

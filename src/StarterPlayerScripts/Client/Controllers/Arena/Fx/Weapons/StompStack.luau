@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -83,8 +84,8 @@ local function pose(boot: Boot, y: number, spin: number)
 	local base = FxDraw.At(boot.x, y)
 	for _, item in boot.pieces do
 		local offset = Vector3.new(item.offset.X * wide * boot.facing, item.offset.Y * tall, item.offset.Z)
-		item.part.Size = item.size * Vector3.new(wide, tall, 1)
-		item.part.CFrame = CFrame.new(base) * CFrame.Angles(0, 0, spin) * CFrame.new(offset)
+		item.part.Size = ArenaScale.Vector(item.size * Vector3.new(wide, tall, 1))
+		item.part.CFrame = ArenaScale.OutFrame(CFrame.new(base) * CFrame.Angles(0, 0, spin) * CFrame.new(offset))
 	end
 end
 
@@ -235,7 +236,7 @@ local function dustColumn(x: number, y: number)
 	})
 	if column then
 		local goal = {
-			CFrame = column.CFrame + Vector3.new(0, COLUMN_RISE, 0),
+			CFrame = ArenaScale.InFrame(column.CFrame) + Vector3.new(0, COLUMN_RISE, 0),
 			Size = Vector3.new(COLUMN_WIDTH * 0.3, height, COLUMN_WIDTH * 0.3),
 			Transparency = 1,
 		}

@@ -86,8 +86,14 @@ local log = Log.new("LobbyHudController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
-local medalsView: { shown: NumberValue?, counter: GuiObject?, medals: NumberValue?, celebrating: boolean } =
-	{ celebrating = false }
+-- `held`: Medals already in the balance that the counter hasn't shown yet, saved for the fly-in.
+local medalsView: {
+	shown: NumberValue?,
+	counter: GuiObject?,
+	medals: NumberValue?,
+	celebrating: boolean,
+	held: number,
+} = { celebrating = false, held = 0 }
 local taskHeader: TextLabel? = nil
 local taskRows: { TaskRow } = {}
 
@@ -230,29 +236,41 @@ local function gainedAway(): number
 	end)
 	local gained = if ok and type(data) == "table" then (data :: any).medalsGained else nil
 	local amount = if type(gained) == "table" then gained[tostring(Players.LocalPlayer.UserId)] else nil
+	log:Warn(
+		"teleport data: ok=%s table=%s medalsGained=%s",
+		tostring(ok),
+		tostring(type(data) == "table"),
+		tostring(amount)
+	)
 	return if type(amount) == "number" and amount == amount then math.clamp(math.floor(amount), 0, GAIN_MAX) else 0
 end
 
--- Medals earned in a match land while the HUD is hidden, so the counter holds the old number until the HUD is back,
+-- Medals earned in a match land while the HUD is hidden, so the counter holds them back until the HUD is in view,
 -- then coins fly in from the middle of the screen, the counter rolls up and a "+N" pops under it.
 local function celebrateMedals()
 	local view = medalsView
 	local shown, counter, medals = view.shown, view.counter, view.medals
+	local amount = view.held
+	if amount <= 0 then
+		if shown and medals and not view.celebrating then
+			shown.Value = medals.Value
+		end
+		return
+	end
 	if not shown or not counter or not medals or view.celebrating or not root or not root.Visible then
+		log:Info("medal fly-in waits: +%d held, hud visible=%s", amount, tostring(root and root.Visible))
 		return
 	end
-	local from, to = shown.Value, medals.Value
-	if to <= from then
-		shown.Value = to
-		return
-	end
+	view.held = 0
 	view.celebrating = true
+	log:Warn("medal fly-in: +%d", amount)
 	local camera = Workspace.CurrentCamera
 	local middle = if camera then camera.ViewportSize / 2 else Vector2.new(400, 300)
-	RewardFly.Medals(middle, to - from, function()
+	RewardFly.Medals(middle, amount, function()
 		view.celebrating = false
-		UiTheme.Tween(shown, GAIN_ROLL_SECONDS, { Value = medals.Value })
-		RewardFly.Gain(counter, medals.Value - from)
+		UiTheme.Tween(shown, GAIN_ROLL_SECONDS, { Value = medals.Value - view.held })
+		RewardFly.Gain(counter, amount)
+		task.delay(GAIN_ROLL_SECONDS, celebrateMedals)
 	end)
 end
 
@@ -265,33 +283,38 @@ local function bindMedals(container: Instance?, data: Instance)
 		janitor:Add(shown.Changed:Connect(function(value: number)
 			label.Text = Format.Comma(math.floor(value + 0.5))
 		end), "Disconnect")
-		local away = gainedAway()
-		shown.Value = math.max(0, medals.Value - away)
+		medalsView.held = math.min(gainedAway(), medals.Value)
+		shown.Value = medals.Value - medalsView.held
 		label.Text = Format.Comma(shown.Value)
 		medalsView.shown, medalsView.counter, medalsView.medals = shown, counter, medals
 		local last = medals.Value
 		janitor:Add(medals.Changed:Connect(function(value: number)
-			local rose = value > last
+			local change = value - last
 			last = value
-			if not root or not root.Visible or medalsView.celebrating then
+			-- A spend never eats into what is held back; a gain while the HUD is away (or flying) waits for the fly-in.
+			local hidden = not root or not root.Visible or medalsView.celebrating
+			if change > 0 and hidden then
+				medalsView.held += change
+				log:Info("holding +%d medals for the fly-in (%d held)", change, medalsView.held)
+			end
+			medalsView.held = math.clamp(medalsView.held, 0, value)
+			if hidden then
 				return
 			end
-			UiTheme.Tween(shown, COUNTER_ROLL_SECONDS, { Value = value })
-			if rose then
+			UiTheme.Tween(shown, COUNTER_ROLL_SECONDS, { Value = value - medalsView.held })
+			if change > 0 then
 				UiMotion.Pop(counter)
 				Sfx.Play("UI_Pop")
 			end
 		end), "Disconnect")
-		if away > 0 then
-			task.spawn(function()
-				local player = Players.LocalPlayer
-				if player:GetAttribute("LoadingScreenDone") ~= true then
-					player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
-				end
-				task.wait(GAIN_DELAY_SECONDS)
-				celebrateMedals()
-			end)
-		end
+		task.spawn(function()
+			local player = Players.LocalPlayer
+			if player:GetAttribute("LoadingScreenDone") ~= true then
+				player:GetAttributeChangedSignal("LoadingScreenDone"):Wait()
+			end
+			task.wait(GAIN_DELAY_SECONDS)
+			celebrateMedals()
+		end)
 	end
 	connect(child(counter and counter.Parent, "add_button"), function()
 		openDesigned("Shop")

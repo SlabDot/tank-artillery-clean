@@ -9,6 +9,7 @@ export type TankRow = {
 	armor: number?,
 	maxArmor: number?,
 	alive: boolean,
+	left: boolean?,
 }
 
 export type View = {

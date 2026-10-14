@@ -46,6 +46,9 @@ local function createSignal()
 	}
 end
 DataManager.Changed = createSignal()
+-- Fired with the player just before their profile is released on leave, so a service can write its last values
+-- while they still save (a PlayerRemoving handler of its own may run after the release).
+DataManager.Releasing = createSignal()
 
 -- Player descendants replicate to EVERY client, so each mirrored key costs bandwidth on every
 -- machine. Mirror only what a client must read this way; everything else goes over owner-only packets.
@@ -310,11 +313,21 @@ local function onPlayerAdded(player: Player)
 	profiles[player] = profile
 
 	local data = profile.Data
-	migrate(data)
-	data.Visits = (data.Visits or 0) + 1
-	data.LastTimeJoined = os.time()
-
-	buildMirror(player, data)
+	local ok, err = pcall(function()
+		migrate(data)
+		data.Visits = (data.Visits or 0) + 1
+		data.LastTimeJoined = os.time()
+		buildMirror(player, data)
+	end)
+	if not ok then
+		-- Without this the loading screen would wait on DataLoaded until its failsafe.
+		log:Error("setting up %s's profile failed: %s", player.Name, tostring(err))
+		profiles[player] = nil
+		profile:Release()
+		pcall(function() player:SetAttribute("DataLoaded", false) end)
+		player:Kick("Data could not be loaded. Please rejoin.")
+		return
+	end
 
 	-- Skipped under FakePurchases: re-querying Marketplace would re-grant the tester's real passes
 	-- right after an admin /reset, so the reset would look like it never cleared them.
@@ -345,6 +358,7 @@ end
 local function onPlayerRemoving(player: Player)
 	local profile = profiles[player]
 	if profile then
+		DataManager.Releasing:Fire(player)
 		local data = profile.Data
 		data.LastTimeLeaved = os.time()
 		if data.LastTimeJoined and data.LastTimeJoined > 0 then

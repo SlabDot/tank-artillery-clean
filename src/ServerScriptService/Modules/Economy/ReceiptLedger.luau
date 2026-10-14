@@ -2,6 +2,7 @@
 -- Idempotent developer-product receipts over ProfileService meta tags. The purchase id is stored in
 -- the same save as the grant, and PurchaseGranted is returned only once that save is confirmed,
 -- so a crash before the save re-delivers the receipt and a crash after it cannot grant twice.
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local ReceiptLedger = {}
 
@@ -9,6 +10,8 @@ local TAG = "ProcessedPurchaseIds"
 local HISTORY_SIZE = 50
 local SAVE_WAIT_SECONDS = 60
 local POLL_SECONDS = 0.25
+
+local log = Log.new("ReceiptLedger")
 
 local function savedIds(profile: any): { string }?
 	local latest = profile.MetaData and profile.MetaData.MetaTagsLatest
@@ -35,7 +38,11 @@ function ReceiptLedger.Process(profile: any, purchaseId: string, grant: () -> bo
 	if not table.find(ids, purchaseId) then
 		local ok, granted = pcall(grant)
 		if not ok then
-			warn("[ReceiptLedger] grant errored: " .. tostring(granted))
+			log:Error(
+				"grant for purchase %s errored; anything paid before the error is paid again on the retry: %s",
+				purchaseId,
+				tostring(granted)
+			)
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		if not granted then
@@ -51,6 +58,7 @@ function ReceiptLedger.Process(profile: any, purchaseId: string, grant: () -> bo
 	local waited = 0
 	while not isSaved(profile, purchaseId) do
 		if not profile:IsActive() or waited >= SAVE_WAIT_SECONDS then
+			log:Warn("purchase %s granted but its save is unconfirmed after %.1fs; receipt left for a retry", purchaseId, waited)
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		task.wait(POLL_SECONDS)

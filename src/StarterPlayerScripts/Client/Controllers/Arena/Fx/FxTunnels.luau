@@ -2,6 +2,7 @@
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local SceneryParts = require("./SceneryParts")
 
@@ -61,8 +62,8 @@ local function section(point: Vector2, radius: number): (Vector2, number)
 end
 
 local function setDisc(part: Part, at: Vector2, z: number, size: number)
-	part.Size = Vector3.new(SHEET, size, size)
-	part.CFrame = CFrame.new(FxArena.World(at.X, at.Y, z)) * FACE_CAMERA
+	part.Size = ArenaScale.Vector(Vector3.new(SHEET, size, size))
+	part.CFrame = CFrame.new(ArenaScale.Out(FxArena.World(at.X, at.Y, z))) * FACE_CAMERA
 	part.Transparency = if size > SHEET then 0 else 1
 end
 
@@ -93,8 +94,8 @@ local function place(segment: Segment)
 		end
 		local width = size(half)
 		local middle = (middleA + middleB) / 2 + offset(half)
-		layer.block.Size = Vector3.new(math.max(length, SHEET), math.max(width, SHEET), SHEET)
-		layer.block.CFrame = CFrame.new(FxArena.World(middle.X, middle.Y, layer.z)) * tilt
+		layer.block.Size = ArenaScale.Vector(Vector3.new(math.max(length, SHEET), math.max(width, SHEET), SHEET))
+		layer.block.CFrame = CFrame.new(ArenaScale.Out(FxArena.World(middle.X, middle.Y, layer.z))) * tilt
 		layer.block.Transparency = if width > SHEET and length > SHEET then 0 else 1
 		setDisc(layer.joint, middleB + offset(halfB), layer.z, size(halfB))
 		local start = layer.start
@@ -194,7 +195,7 @@ end
 
 -- Arena z for a body of this size travelling inside a tunnel, so all of it sits in front of the tunnel's bands.
 function FxTunnels.BodyZ(body: Model): number
-	local extents = body:GetExtentsSize()
+	local extents = ArenaScale.Unvector(body:GetExtentsSize())
 	local front = TUNNEL.Z + #LAYERS * TUNNEL.LayerGap
 	return front + TUNNEL.BodyGap + math.max(extents.X, extents.Y, extents.Z) / 2
 end

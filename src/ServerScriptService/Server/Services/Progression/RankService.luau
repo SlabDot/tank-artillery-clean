@@ -67,6 +67,8 @@ function RankService:Start()
 	end)
 
 	PlayerProfile.OnLoaded(function(player)
+		-- A read before the data loaded cached rank 1, which would make this first real rank look like a rank-up.
+		ladder:Forget(player)
 		ladder:Recompute(player)
 		self:SendSnapshot(player)
 	end)

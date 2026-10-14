@@ -22,6 +22,7 @@ local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/Rand
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 type SkinProduct = PremiumConfig.SkinProduct
 type MedalBundle = PremiumConfig.MedalBundle
@@ -30,6 +31,10 @@ type MedalBundle = PremiumConfig.MedalBundle
 local FAKE_PURCHASES = RunService:IsStudio()
 	and (GameConfig.Monetization and GameConfig.Monetization.FakePurchases) == true
 local PROMPT_GAP = 0.5
+-- PendingWeaponUpgrade holds one weapon, so a second upgrade prompt waits until the first one's receipt or cancel:
+-- otherwise both could be bought for one level, or the first receipt would upgrade the second weapon. A prompt the
+-- player walked away from without either stops blocking after this long.
+local UPGRADE_LOCK_SECONDS = 120
 -- The match-start roll's Robux buys: which DraftService action each delivers, and the Medals it pays back if the
 -- hand has moved on by the time the receipt arrives.
 local DRAFT_PRODUCTS: { [string]: { action: string, refund: number } } = {
@@ -49,12 +54,15 @@ local STARTER_SETTLE = 10
 -- Sold outright only to accounts that can't open crates; everyone else wins them from the crates.
 local DIRECT_KINDS: { [any]: boolean } = { skin = true, weapon = true, explosion = true }
 
+local log = Log.new("MonetizationService")
+
 local MonetizationService = {}
 MonetizationService._owns = {} :: { [number]: { [string]: boolean } }
 
 local productIdToKey: { [number]: string } = {}
 local productIdToItem: { [number]: string } = {}
 local productIdToEconomyKey: { [number]: string } = {}
+local upgradePromptAt: { [Player]: number } = {}
 
 local PromptProductPacket
 local PromptGamepassPacket
@@ -99,12 +107,25 @@ function MonetizationService:_refresh(player: Player)
 		self:_grantPassRewards(player)
 		return
 	end
+	local DataManager = self.DataManager or Loader.DataManager
 	for passKey, pass in pairs(PremiumConfig.GamePasses) do
 		if pass.Id and pass.Id > 0 then
 			local ok, result = pcall(function()
 				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.Id)
 			end)
 			owned[passKey] = (ok and result) == true
+			if not ok then
+				-- A Marketplace outage must not take away a pass the profile already recorded as bought.
+				local passes = DataManager and DataManager:GetValue(player, "GamePasses")
+				owned[passKey] = type(passes) == "table" and passes[pass.DataKey] == true
+				log:Warn(
+					"gamepass %s check for %s failed, saved ownership %s used: %s",
+					passKey,
+					player.Name,
+					tostring(owned[passKey]),
+					tostring(result)
+				)
+			end
 		else
 			owned[passKey] = false
 		end
@@ -112,6 +133,11 @@ function MonetizationService:_refresh(player: Player)
 	end
 	-- The lookups yield: a player who left meanwhile was already cleaned up and must not be re-added.
 	if not player.Parent then return end
+	-- A pass bought this session stays owned even if a cached lookup has not caught up with the purchase yet.
+	local previous = self._owns[player.UserId]
+	for passKey in pairs(owned) do
+		owned[passKey] = owned[passKey] or (previous ~= nil and previous[passKey] == true)
+	end
 	self._owns[player.UserId] = owned
 	self:_grantPassRewards(player)
 end
@@ -197,22 +223,35 @@ end
 
 -- A product's reward items. Bought with Robux they are paid random items, so where those are restricted each is
 -- paid as its fixed prize at once instead (CrateService:OpenFixedItem) and shown in the reveal. Never yields.
+-- False only while nothing has been paid yet: once one item is in, a retry would pay it twice.
 function MonetizationService:_grantItems(player: Player, items: { [string]: number }): boolean
-	if RandomItemPolicy.Cached(player) then
-		for itemId, count in items do
-			Loader.InventoryService:AddItem(player, itemId, count)
-		end
-		return true
-	end
+	local fixed = not RandomItemPolicy.Cached(player)
 	local Crates = Loader.CrateService
+	local paid = false
 	for itemId, count in items do
-		local rewards = Crates:OpenFixedItem(player, itemId, count)
-		if not rewards then
+		local rewards = if fixed then Crates:OpenFixedItem(player, itemId, count) else nil
+		local granted = if fixed then rewards ~= nil else Loader.InventoryService:AddItem(player, itemId, count)
+		if granted then
+			paid = true
+			if rewards then
+				Crates:SendResult(player, itemId, rewards, { count = count })
+			end
+		elseif paid then
+			log:Error("bought item %s x%d for %s (%d) could not be granted", itemId, count, player.Name, player.UserId)
+		else
+			log:Error(
+				"bought item %s x%d for %s (%d) not granted; receipt left for a retry",
+				itemId,
+				count,
+				player.Name,
+				player.UserId
+			)
 			return false
 		end
-		Crates:SendResult(player, itemId, rewards, { count = count })
 	end
-	Crates:PublishFixedPrizes(player)
+	if fixed then
+		Crates:PublishFixedPrizes(player)
+	end
 	return true
 end
 
@@ -224,24 +263,38 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 	if key == STARTER_KEY and (not starter or starter.Purchased == true) then
 		local medals = tonumber(product.Robux) or 0
 		notify(player, `That offer isn't available: +{medals} Medals instead`, "info")
-		return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "ShopRefund")
+		return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "RobuxRefund:StarterPack")
 	end
 	local grant: { [string]: any } = product.Grant or {}
+	-- Items go first because they are the part that can fail: a false return re-delivers the receipt, which must
+	-- not find the Medals already paid.
+	if grant.Items and not self:_grantItems(player, grant.Items) then
+		return false
+	end
 	local amount = tonumber(grant.Medals)
 	if amount and amount > 0 then
 		local CurrencyService = self.CurrencyService or Loader.CurrencyService
-		if not CurrencyService then return false end
 		-- Its own sku so bought currency is never summed with earned currency when tuning.
-		if not CurrencyService:Grant(player, "Medals", amount, "RobuxPack:" .. tostring(key)) then return false end
-	end
-	if grant.Items and not self:_grantItems(player, grant.Items) then
-		return false
+		local sku = "RobuxPack:" .. tostring(key)
+		if not CurrencyService or not CurrencyService:Grant(player, "Medals", amount, sku) then
+			if not grant.Items then return false end
+			log:Error("product %s paid its items but not %d Medals to %s (%d)", key, amount, player.Name, player.UserId)
+		end
 	end
 	local weapon = grant.Weapon and WeaponConfig.Weapons[grant.Weapon]
 	if weapon and not Loader.InventoryService:GrantWeapon(player, weapon.id) then
 		local medals = tonumber(grant.WeaponDuplicateMedals) or 0
 		notify(player, `You already have {weapon.name}: +{medals} Medals instead`, "success")
-		Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate")
+		if medals > 0 and not Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate") then
+			log:Error(
+				"product %s duplicate %s: %d Medals to %s (%d) failed",
+				key,
+				weapon.id,
+				medals,
+				player.Name,
+				player.UserId
+			)
+		end
 	end
 	-- Marked only once paid out: a receipt that fails above is retried, and must still find the pack unbought.
 	if key == STARTER_KEY then
@@ -324,6 +377,7 @@ function MonetizationService:_grantWeaponUpgrade(player: Player, level: number):
 		and Upgrades:NextLevel(player, weaponId) == level
 		and Upgrades:GrantPaidLevel(player, weaponId) ~= nil
 	DataManager:SetValue(player, "PendingWeaponUpgrade", "")
+	upgradePromptAt[player] = nil
 	if granted then
 		notify(player, "Weapon upgraded!", "success")
 		return true
@@ -331,7 +385,7 @@ function MonetizationService:_grantWeaponUpgrade(player: Player, level: number):
 	-- The Robux is already spent; when the weapon can no longer take a level, its price comes back as Medals.
 	local medals = WeaponUpgradeConfig.Levels[level].robux or 0
 	notify(player, `That weapon couldn't be upgraded: +{medals} Medals instead`, "info")
-	return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "UpgradeRefund")
+	return medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "RobuxRefund:WeaponUpgrade")
 end
 
 -- Crates, direct skins, medal bundles and weapon upgrades. Never yields, because it runs inside ReceiptLedger.
@@ -352,7 +406,7 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 			return true
 		end
 		-- Nothing left to double by the time the receipt arrived; the Robux comes back as Medals.
-		return Loader.InventoryService:AddMedals(player, double.Robux, "DoubleMedalsRefund")
+		return Loader.InventoryService:AddMedals(player, double.Robux, "RobuxRefund:DoubleMedals")
 	end
 	local takeover = MatchOffersConfig.BotTakeover
 	if productKey == takeover.Product then
@@ -362,16 +416,28 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		end
 		-- The bot was destroyed or the round ended before the receipt; the Robux comes back as Medals.
 		notify(player, `No bot left to take over: +{takeover.Robux} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, takeover.Robux, "BotTakeoverRefund")
+		return Loader.InventoryService:AddMedals(player, takeover.Robux, "RobuxRefund:BotTakeover")
+	end
+	local respawn = MatchOffersConfig.StageRespawn
+	if productKey == respawn.Product then
+		if Loader.RoundService:Respawn(player) then
+			notify(player, "Back in the fight!", "success")
+			return true
+		end
+		-- The stage ended before the receipt arrived; the Robux comes back as Medals.
+		notify(player, `The stage already ended: +{respawn.Robux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, respawn.Robux, "RobuxRefund:StageRespawn")
 	end
 	if productKey == SupplyDropConfig.SkipProduct then
 		if Loader.SupplyDropService:Skip(player) then
 			notify(player, "Supply Drop unlocked!", "success")
 			return true
 		end
-		-- The recharge ended between the prompt and the receipt; the Robux comes back as Medals.
-		notify(player, `The recharge already ended: +{SupplyDropConfig.SkipRobux} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, SupplyDropConfig.SkipRobux, "SupplySkipRefund")
+		-- The recharge ended between the prompt and the receipt, or the account may not buy random items; the Robux
+		-- comes back as Medals.
+		local why = if RandomItemPolicy.Cached(player) then "The recharge already ended" else "Not available for your account"
+		notify(player, `{why}: +{SupplyDropConfig.SkipRobux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, SupplyDropConfig.SkipRobux, "RobuxRefund:SupplySkip")
 	end
 	if productKey == StageConfig.DailySkipProduct then
 		if Loader.StageService:GrantSkip(player) then
@@ -379,7 +445,7 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		end
 		-- Every challenge was cleared between the prompt and the receipt; the Robux comes back as Medals.
 		notify(player, `Nothing left to skip today: +{StageConfig.DailySkipRobux} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, StageConfig.DailySkipRobux, "DailySkipRefund")
+		return Loader.InventoryService:AddMedals(player, StageConfig.DailySkipRobux, "RobuxRefund:DailySkip")
 	end
 	local upgradeLevel = upgradeLevelOf(productKey)
 	if upgradeLevel then
@@ -395,7 +461,7 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		end
 		-- The hand moved on between the prompt and the receipt; the Robux comes back as Medals.
 		notify(player, `That roll has moved on: +{draft.refund} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, draft.refund, "DraftRefund")
+		return Loader.InventoryService:AddMedals(player, draft.refund, "RobuxRefund:Draft")
 	end
 	local saveStep = streakSaveStep(productKey)
 	if saveStep then
@@ -406,7 +472,7 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		end
 		-- The offer ran out between the prompt and the receipt; the Robux comes back as Medals.
 		notify(player, `That streak can't be saved any more: +{saveStep.Robux} Medals instead`, "info")
-		return Loader.InventoryService:AddMedals(player, saveStep.Robux, "StreakSaveRefund")
+		return Loader.InventoryService:AddMedals(player, saveStep.Robux, "RobuxRefund:StreakSave")
 	end
 	local Inventory = Loader.InventoryService
 	local crate, pack = CrateConfig.FindPack(productKey)
@@ -414,8 +480,11 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		local rewards = Loader.CrateService:OpenPaid(player, crate.id, pack.count)
 		if not rewards then
 			-- A crate that can't open now never will on a retry, so the Robux comes back as Medals.
-			notify(player, `That crate couldn't open: +{pack.robux or 0} Medals instead`, "info")
-			return Inventory:AddMedals(player, pack.robux or 0, "CrateRefund")
+			local why = if RandomItemPolicy.Cached(player)
+				then "That crate couldn't open"
+				else "Crates are not available for your account"
+			notify(player, `{why}: +{pack.robux or 0} Medals instead`, "info")
+			return Inventory:AddMedals(player, pack.robux or 0, "RobuxRefund:Crate")
 		end
 		Loader.CrateService:SendResult(player, crate.id, rewards, { count = pack.count })
 		return true
@@ -480,8 +549,19 @@ function MonetizationService:_processReceipt(receiptInfo: any)
 	local DataManager = self.DataManager or Loader.DataManager
 	local profile = DataManager and DataManager:GetProfile(player)
 	local pid = receiptInfo.ProductId
-	return ReceiptLedger.Process(profile, tostring(receiptInfo.PurchaseId), function()
-		return self:_grantById(player, pid)
+	local purchaseId = tostring(receiptInfo.PurchaseId)
+	return ReceiptLedger.Process(profile, purchaseId, function()
+		local granted = self:_grantById(player, pid)
+		if not granted then
+			log:Warn(
+				"receipt %s: product %s for %s (%d) not granted; Roblox retries it",
+				purchaseId,
+				tostring(pid),
+				player.Name,
+				player.UserId
+			)
+		end
+		return granted
 	end)
 end
 
@@ -530,6 +610,8 @@ function MonetizationService:_economyKey(data: any): string?
 		return MatchOffersConfig.DoubleMedals.Product
 	elseif data.kind == "botTakeover" then
 		return MatchOffersConfig.BotTakeover.Product
+	elseif data.kind == "stageRespawn" then
+		return MatchOffersConfig.StageRespawn.Product
 	elseif data.kind == "supplySkip" then
 		return SupplyDropConfig.SkipProduct
 	elseif data.kind == "draft" then
@@ -563,6 +645,10 @@ function MonetizationService:_economyRefusal(player: Player, data: any): string?
 		return "That match's Medals can't be doubled any more."
 	elseif data.kind == "botTakeover" and not Loader.RoundService:CanTakeOver(player) then
 		return "There's no bot teammate to take over."
+	elseif data.kind == "stageRespawn" and not Loader.RoundService:CanRespawn(player) then
+		return "There's nothing to respawn right now."
+	elseif data.kind == "supplySkip" and not RandomItemPolicy.IsAllowed(player) then
+		return "Not available for your account."
 	elseif data.kind == "supplySkip" and not Loader.SupplyDropService:CanSkip(player) then
 		return "There's nothing locked to open."
 	elseif data.kind == "draft" and not Loader.DraftService:CanBuy(player, tostring(data.action)) then
@@ -595,7 +681,10 @@ function MonetizationService:_onPromptBoost(player: Player, boostName: string)
 		end
 	elseif tier.DevProductId and tier.DevProductId > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, tier.DevProductId) end)
-		if not ok then warn("[MonetizationService] boost prompt failed: " .. tostring(err)) notify(player, "Something went wrong.", "error") end
+		if not ok then
+			log:Warn("boost prompt %d for %s failed: %s", tier.DevProductId, player.Name, tostring(err))
+			notify(player, "Something went wrong.", "error")
+		end
 	else
 		notify(player, "Coming soon!", "info")
 	end
@@ -616,6 +705,13 @@ function MonetizationService:_onPromptWeaponUpgrade(player: Player, weaponId: an
 		return
 	end
 	local DataManager = self.DataManager or Loader.DataManager
+	local openedAt = upgradePromptAt[player]
+	local pending = tostring(DataManager:GetValue(player, "PendingWeaponUpgrade") or "")
+	if pending ~= "" and openedAt and os.clock() - openedAt < UPGRADE_LOCK_SECONDS then
+		notify(player, "Your last upgrade is still going through - try again in a moment.", "info")
+		return
+	end
+	upgradePromptAt[player] = os.clock()
 	if DataManager:SetValue(player, "PendingWeaponUpgrade", weaponId) == nil then
 		notify(player, "Something went wrong.", "error")
 		return
@@ -624,7 +720,7 @@ function MonetizationService:_onPromptWeaponUpgrade(player: Player, weaponId: an
 	if pid > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, pid) end)
 		if not ok then
-			warn("[MonetizationService] upgrade prompt failed: " .. tostring(err))
+			log:Warn("upgrade prompt %d for %s failed: %s", pid, player.Name, tostring(err))
 			notify(player, "Something went wrong.", "error")
 		end
 	elseif FAKE_PURCHASES then
@@ -649,6 +745,7 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 		local refusal = self:_economyRefusal(player, data)
 		if refusal then notify(player, refusal, "info"); return end
 		if data.kind == "dailySkip" then Loader.StageService:SetSkipTarget(player, tostring(data.id)) end
+		if data.kind == "stageRespawn" then Loader.RoundService:HoldRespawn(player) end
 	end
 	if type(data) == "table" and data.key == STARTER_KEY and self:StarterOfferEndsAt(player) == 0 then
 		notify(player, "That offer has ended.", "info")
@@ -657,7 +754,10 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 	local productId = self:_resolveProductId(data)
 	if productId and productId > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, productId) end)
-		if not ok then warn("[MonetizationService] product prompt failed: " .. tostring(err)) notify(player, "Something went wrong.", "error") end
+		if not ok then
+			log:Warn("product prompt %d for %s failed: %s", productId, player.Name, tostring(err))
+			notify(player, "Something went wrong.", "error")
+		end
 	elseif FAKE_PURCHASES then
 		local ok, granted = pcall(function() return self:_fakeGrant(player, data) end)
 		if ok and granted then
@@ -686,7 +786,10 @@ function MonetizationService:_onPromptGamepass(player: Player, data: any)
 	end
 	if id > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptGamePassPurchase(player, id) end)
-		if not ok then warn("[MonetizationService] gamepass prompt failed: " .. tostring(err)) notify(player, "Something went wrong.", "error") end
+		if not ok then
+			log:Warn("gamepass prompt %d for %s failed: %s", id, player.Name, tostring(err))
+			notify(player, "Something went wrong.", "error")
+		end
 	else
 		notify(player, "Coming soon!", "info")
 	end
@@ -721,6 +824,7 @@ function MonetizationService:_buildReverseMaps()
 	table.insert(economyKeys, StageConfig.DailySkipProduct)
 	table.insert(economyKeys, MatchOffersConfig.DoubleMedals.Product)
 	table.insert(economyKeys, MatchOffersConfig.BotTakeover.Product)
+	table.insert(economyKeys, MatchOffersConfig.StageRespawn.Product)
 	table.insert(economyKeys, SupplyDropConfig.SkipProduct)
 	for _, key in economyKeys do
 		local pid = DevProducts.Pending[key] or 0
@@ -745,21 +849,35 @@ function MonetizationService:Start()
 	PromptProductPacket.OnServerEvent:Connect(function(player, data)
 		if not PacketGuard.allow(player, "PromptProduct", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptProduct(player, data) end)
-		if not ok then warn("[MonetizationService] PromptProduct error: " .. tostring(err)) end
+		if not ok then log:Error("PromptProduct from %s errored: %s", player.Name, tostring(err)) end
 	end)
 	PromptGamepassPacket.OnServerEvent:Connect(function(player, data)
 		if not PacketGuard.allow(player, "PromptGamepass", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptGamepass(player, data) end)
-		if not ok then warn("[MonetizationService] PromptGamepass error: " .. tostring(err)) end
+		if not ok then log:Error("PromptGamepass from %s errored: %s", player.Name, tostring(err)) end
 	end)
-	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, _productId, isPurchased)
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, isPurchased)
 		local player = Players:GetPlayerByUserId(userId)
-		if not isPurchased and player and PlayerProfile.IsLoaded(player) then
+		-- Only an upgrade prompt's own cancel may clear it: another product's cancel can land while an upgrade
+		-- receipt is still on its way, which would then pay the refund instead of the upgrade.
+		local economyKey = productIdToEconomyKey[productId]
+		local isUpgrade = economyKey ~= nil and upgradeLevelOf(economyKey) ~= nil
+		if not isPurchased and isUpgrade and player and PlayerProfile.IsLoaded(player) then
 			Loader.DataManager:SetValue(player, "PendingWeaponUpgrade", "")
+			upgradePromptAt[player] = nil
 		end
 	end)
-	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, _gamePassId, wasPurchased)
-		if wasPurchased then task.spawn(function() self:_refresh(player) end) end
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, gamePassId, wasPurchased)
+		if not wasPurchased or not player.Parent then return end
+		for passKey, pass in pairs(PremiumConfig.GamePasses) do
+			if pass.Id == gamePassId then
+				local owned = self._owns[player.UserId] or {}
+				self._owns[player.UserId] = owned
+				owned[passKey] = true
+				self:_persistPass(player, pass.DataKey)
+			end
+		end
+		task.spawn(function() self:_refresh(player) end)
 	end)
 	for _, player in ipairs(Players:GetPlayers()) do
 		task.spawn(function() self:_refresh(player) end)
@@ -772,6 +890,7 @@ function MonetizationService:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self._owns[player.UserId] = nil
+		upgradePromptAt[player] = nil
 	end)
 	PlayerProfile.OnLoaded(function(player)
 		self:_startStarter(player)

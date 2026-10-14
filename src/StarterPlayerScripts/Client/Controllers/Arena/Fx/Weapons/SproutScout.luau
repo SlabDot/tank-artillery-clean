@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxDraw = require("../FxDraw")
@@ -70,13 +71,14 @@ local function pose(sprout: Sprout, base: Vector3, height: number, wave: number)
 	local h = math.max(height, 0.05)
 	local lean = wave * 0.12
 	local top = base + Vector3.new(math.sin(lean) * h, math.cos(lean) * h, 0)
-	sprout.stem.Size = Vector3.new(h * 0.12, h, h * 0.12)
-	sprout.stem.CFrame = CFrame.new((base + top) / 2) * CFrame.Angles(0, 0, -lean)
+	sprout.stem.Size = ArenaScale.Vector(Vector3.new(h * 0.12, h, h * 0.12))
+	sprout.stem.CFrame = ArenaScale.OutFrame(CFrame.new((base + top) / 2) * CFrame.Angles(0, 0, -lean))
 	for index, leaf in sprout.leaves do
 		local side = if index == 1 then -1 else 1
 		local tilt = side * (0.45 + WAVE_SWING * wave * side)
-		leaf.Size = Vector3.new(h * 0.6, h * 0.24, h * 0.1)
-		leaf.CFrame = CFrame.new(top) * CFrame.Angles(0, 0, tilt) * CFrame.new(side * h * 0.28, 0, 0.1)
+		leaf.Size = ArenaScale.Vector(Vector3.new(h * 0.6, h * 0.24, h * 0.1))
+		local frame = CFrame.new(top) * CFrame.Angles(0, 0, tilt) * CFrame.new(side * h * 0.28, 0, 0.1)
+		leaf.CFrame = ArenaScale.OutFrame(frame)
 	end
 end
 
@@ -143,9 +145,9 @@ local function plant(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			local progress = math.clamp(elapsed / math.max(info.flight, 1e-3), 0, 1)
 			local sink = Vector3.new(0, -DIG_SINK * progress, 0)
 			if body then
-				tall = tall or body:GetExtentsSize().Y
+				tall = tall or ArenaScale.Unstuds(body:GetExtentsSize().Y)
 				local wiggle = math.sin(elapsed * DIG_WIGGLE_SPEED) * DIG_WIGGLE * (1 - progress * 0.5)
-				body:PivotTo(CFrame.new(position + sink) * CFrame.Angles(0, 0, wiggle))
+				body:PivotTo(CFrame.new(ArenaScale.Out(position + sink)) * CFrame.Angles(0, 0, wiggle))
 			end
 			if elapsed >= nextDig then
 				nextDig = elapsed + DIG_EVERY

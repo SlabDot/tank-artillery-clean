@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
@@ -75,7 +76,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			if heat > 0 then
 				local rng = FxArena.rng
 				local shake = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), 0) * HEAT_SHAKE * heat
-				body:PivotTo(body:GetPivot() * CFrame.Angles(0, 0, rng:NextNumber(-1, 1) * HEAT_TILT * heat) + shake)
+				local tilt = CFrame.Angles(0, 0, rng:NextNumber(-1, 1) * HEAT_TILT * heat)
+				body:PivotTo(body:GetPivot() * tilt + ArenaScale.Vector(shake))
 			end
 		end,
 	}
@@ -107,14 +109,14 @@ local function bigPop(ground: Vector3, center: Vector3, radius: number)
 end
 
 local function hop(part: BasePart, from: Vector3, toX: number, height: number, seconds: number, done: () -> ())
-	local landY = groundY(toX) + part.Size.Y * 0.4
+	local landY = groundY(toX) + ArenaScale.Unstuds(part.Size.Y) * 0.4
 	animate(seconds, function(t: number): boolean
 		if not part.Parent then
 			return false
 		end
 		local x = from.X + (toX - from.X) * t
 		local y = from.Y + (landY - from.Y) * t + height * 4 * t * (1 - t)
-		part.CFrame = CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) * 0.8)
+		part.CFrame = ArenaScale.OutFrame(CFrame.new(x, y, from.Z) * CFrame.Angles(0, 0, (from.X - x) * 0.8))
 		if t >= 1 then
 			done()
 		end
@@ -133,7 +135,8 @@ local function hoppers(center: Vector3, radius: number)
 			local side = if index % 2 == 0 then -1 else 1
 			local first = center.X + side * radius * rng:NextNumber(0.8, 1.2)
 			hop(kernel, center, first, radius * rng:NextNumber(0.5, 0.8), HOP_SECONDS, function()
-				hop(kernel, kernel.Position, first + side * radius * 0.3, radius * 0.2, BOUNCE_SECONDS, function()
+				local landed = ArenaScale.In(kernel.Position)
+				hop(kernel, landed, first + side * radius * 0.3, radius * 0.2, BOUNCE_SECONDS, function()
 					FxArena.Tween(kernel, 0.35, { Transparency = 1 }, nil, nil, HOPPER_REST)
 				end)
 			end)

@@ -2,6 +2,7 @@
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
@@ -52,7 +53,7 @@ local function dome(): Model
 		transparency = 0.45,
 	})
 	SceneryParts.Ball("Shine", 0.9, WHITE, Vector3.new(-1.4, 1.6, 2.2), model, { material = Enum.Material.SmoothPlastic })
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -121,15 +122,16 @@ type GumString = { part: Part, userId: number }
 
 local function placeString(part: Part, from: Vector3, to: Vector3, width: number, wobble: number)
 	local length = math.max((to - from).Magnitude, 0.1)
-	part.Size = Vector3.new(width, width, length)
+	part.Size = ArenaScale.Vector(Vector3.new(width, width, length))
 	local middle = (from + to) / 2 + Vector3.new(0, wobble, 0)
-	part.CFrame = CFrame.lookAt(middle, to)
+	part.CFrame = ArenaScale.OutFrame(CFrame.lookAt(middle, to))
 end
 
 local function snap(gum: GumString, from: Vector3)
 	local part = gum.part
-	local to = FxDraw.Hull(gum.userId) or part.Position
-	local recoil = FxKitArt.Piece("GumSnap", part.Size, PINK, part.CFrame, SNAP_SECONDS)
+	local to = FxDraw.Hull(gum.userId) or ArenaScale.In(part.Position)
+	local size, frame = ArenaScale.Unvector(part.Size), ArenaScale.InFrame(part.CFrame)
+	local recoil = FxKitArt.Piece("GumSnap", size, PINK, frame, SNAP_SECONDS)
 	local width = STRING_MIN_WIDTH
 	local stub = Vector3.new(width, width, 0.2)
 	if recoil then

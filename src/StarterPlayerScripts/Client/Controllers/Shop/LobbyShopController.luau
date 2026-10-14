@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
@@ -98,6 +99,7 @@ type Focus = { tab: string, target: GuiObject?, centre: boolean?, highlight: { G
 
 local LobbyShopController = {}
 
+local log = Log.new("LobbyShopController")
 local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
 local root: GuiObject? = nil
@@ -573,7 +575,7 @@ local function bind(): boolean
 	local background = frame and frame:FindFirstChild("Background")
 	local list = background and background:FindFirstChild("shop_scrolling")
 	if not frame or not frame:IsA("GuiObject") or not list or not list:IsA("ScrollingFrame") then
-		warn(`[LobbyShopController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing Background/shop_scrolling", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	frame.Visible = false

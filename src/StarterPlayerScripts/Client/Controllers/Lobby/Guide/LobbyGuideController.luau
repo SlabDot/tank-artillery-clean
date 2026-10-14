@@ -1,7 +1,7 @@
 --!strict
 -- Walks a new player through the lobby after their first match, one step of FirstMatchConfig.LobbyFlow at a time:
--- claim the level-up crate on the level road, equip its skin, open the victory crate and upgrade its weapon, beat the
--- Rookie Bot again with it, open the Training Chest and buy a crate with it, then PLAY. The server names the current
+-- claim the level-up crate on the level road, equip its skin, claim the victory crate from the Supply Drop and upgrade
+-- its weapon, claim the first Beginner quests and buy a crate with their Medals, then PLAY. The server names the current
 -- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
 -- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
 -- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
@@ -41,6 +41,11 @@ local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
 local LEVELS_PANEL = "LevelRewards"
+local QUESTS_PANEL = "Quests"
+local QUESTS_BUTTON = "tasks_button"
+local BEGINNER_BOARD = "Beginner"
+-- How long a claimed quest's coins get to fly before the guide closes the panel.
+local COINS_WAIT = 0.8
 local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
 local STARTER_PANEL = "StarterPack"
@@ -53,7 +58,12 @@ local CLAIMED_LEVELS = "ClaimedLevelRewards"
 local STARTER_WAIT = 3
 -- Hints over an open panel that ring its close button: the panel is the point, so it is never greyed out.
 local UNDIMMED: { [string]: boolean } = { InviteParty = true }
-local INVITE_BUTTON = "invite_button"
+-- The HUD party card, and the clear button over it that opens the party panel.
+local PARTY_CARD = "party_background"
+local PARTY_OPEN = "open_button"
+-- A step that keeps failing to start (its button missing from the HUD) is reported done after this many tries, so the
+-- guide never sits on it hiding the lobby's offers for good.
+local MAX_TRIES = 15
 -- Steps up to PLAY are counted; the invite comes a match later.
 local COUNTED_STEPS = table.find(FirstMatchConfig.LobbyFlow, "Play") or #FirstMatchConfig.LobbyFlow
 local TANKS_BUTTON = "customize_button"
@@ -71,6 +81,11 @@ local CALLOUT_BOTTOM = 0.97
 local STEP_TIMEOUT = 12
 -- How long a crate's reveal gets to take the screen after the crate is asked for.
 local REVEAL_WAIT = 4
+-- How long CLAIM on the Supply Drop waits for a press before the guide claims it for them.
+local CLAIM_WAIT = 20
+local SUPPLY_OPENED = "SupplyOpened"
+local SUPPLY_EARNED = "SupplyEarned"
+local SUPPLY_PRIZES = "SupplyPrizes"
 
 type Parts = {
 	root: GuiObject,
@@ -297,14 +312,50 @@ local function awaitReveal()
 	end
 end
 
--- The crate the level (or the rematch) paid: the hint, then the server opens it into the usual reveal.
-local function openCrate(step: string, number: number): boolean
+-- The victory crate is still waiting in the Supply Drop, next to open.
+local function victoryWaiting(): boolean
+	local prizes = player:GetAttribute(SUPPLY_PRIZES)
+	local opened = tonumber(player:GetAttribute(SUPPLY_OPENED)) or 0
+	local earned = tonumber(player:GetAttribute(SUPPLY_EARNED)) or 0
+	local next = if type(prizes) == "string" then string.split(prizes, ",")[opened + 1] else nil
+	return next == FirstMatchConfig.VictoryCrate and earned > opened
+end
+
+-- Rings the Supply Drop's CLAIM until its waiting prize opens into the usual reveal. Left alone a while, the guide
+-- claims it for them, unless a panel has the screen.
+local function claimFromDrop(number: number)
+	local before = player:GetAttribute(SUPPLY_OPENED)
+	local drop = Loader.SupplyDropController
+	local button: GuiObject? = nil
+	waitUntil(function()
+		button = if drop then drop:ClaimButton() else nil
+		return button ~= nil
+	end, REVEAL_WAIT)
+	local function opened(): boolean
+		return player:GetAttribute(SUPPLY_OPENED) ~= before
+	end
+	if button then
+		show("Claim", button, number)
+		waitUntil(function()
+			return opened() or not wanted()
+		end, CLAIM_WAIT)
+		show(nil)
+		if drop and not opened() and clear() then
+			drop:Claim()
+		end
+	end
+	awaitReveal()
+end
+
+-- The win pays into the Supply Drop: its hint, then the server fills the drop's next prize with the victory crate
+-- and the guide has them claim it there.
+local function claimDrop(step: string, number: number, seconds: number): boolean
 	show(step, nil, number)
 	-- A panel opened over it (the level road, say) takes the screen; the hint steps aside rather than sit on top.
-	holdOrTap(FirstMatchConfig.CrateHintSeconds, clear)
+	holdOrTap(seconds, clear)
 	show(nil)
 	report(step)
-	awaitReveal()
+	claimFromDrop(number)
 	return true
 end
 
@@ -351,7 +402,12 @@ local function equipSkin(number: number): boolean
 	local function equipped(): boolean
 		return player:GetAttribute("SkinId") == FirstMatchConfig.CrateSkin
 	end
-	show("Equip", garage:ActionButton(), number)
+	local equip: GuiObject? = nil
+	waitUntil(function()
+		equip = garage:ActionButton()
+		return equip ~= nil or LobbyPanels.Current() ~= GARAGE_PANEL
+	end, CARDS_WAIT)
+	show("Equip", equip, number)
 	waitUntil(function()
 		return equipped() or LobbyPanels.Current() ~= GARAGE_PANEL
 	end)
@@ -388,6 +444,13 @@ end
 -- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP); it counts once the
 -- panel closes, upgraded or not, so a missing upgrade never strands the guide.
 local function upgradeWeapon(number: number): boolean
+	-- The weapon comes out of the victory crate: one left unclaimed in the drop is claimed first.
+	if victoryWaiting() then
+		claimFromDrop(number)
+		if not waitUntil(clear, STEP_TIMEOUT) then
+			return false
+		end
+	end
 	if not pressButton("Weapons", WEAPONS_BUTTON, GARAGE_PANEL, number) then
 		return false
 	end
@@ -399,7 +462,12 @@ local function upgradeWeapon(number: number): boolean
 			upgraded = true
 		end
 	end), "Disconnect")
-	show("Upgrade", garage:UpgradeButton(), number)
+	local upgrade: GuiObject? = nil
+	waitUntil(function()
+		upgrade = garage:UpgradeButton()
+		return upgrade ~= nil or LobbyPanels.Current() ~= GARAGE_PANEL
+	end, CARDS_WAIT)
+	show("Upgrade", upgrade, number)
 	waitUntil(function()
 		return upgraded or LobbyPanels.Current() ~= GARAGE_PANEL
 	end)
@@ -449,19 +517,55 @@ local function buyCrate(number: number): boolean
 	return true
 end
 
--- TRAINING COMPLETE!, then the server opens the Training Chest into a jackpot reveal.
-local function complete(number: number): boolean
+-- The first match finished the first Beginner quests, and their rewards are the Medals the next step spends: QUESTS
+-- is spotlit, then CLAIM on each finished one until none is left (or the panel closes), then TRAINING DONE!.
+local function claimQuests(number: number): boolean
+	local quests = Loader.QuestController
+	if quests and quests:ClaimableOn(BEGINNER_BOARD) > 0 then
+		if not pressButton("Quests", QUESTS_BUTTON, QUESTS_PANEL, number) then
+			return false
+		end
+		quests:SelectBoard(BEGINNER_BOARD)
+		local function open(): boolean
+			return LobbyPanels.Current() == QUESTS_PANEL
+		end
+		while running and open() and quests:ClaimableOn(BEGINNER_BOARD) > 0 do
+			quests:SelectBoard(BEGINNER_BOARD)
+			local left = quests:ClaimableOn(BEGINNER_BOARD)
+			local button: GuiObject? = nil
+			waitUntil(function()
+				button = quests:ClaimButton()
+				return button ~= nil or not open()
+			end, CARDS_WAIT)
+			if not button then
+				break
+			end
+			show("Claim", button, number)
+			if not waitUntil(function()
+				return quests:ClaimableOn(BEGINNER_BOARD) < left or not open()
+			end, CLAIM_WAIT) then
+				break
+			end
+		end
+		show(nil)
+		if open() then
+			task.wait(COINS_WAIT)
+			LobbyPanels.Close()
+		end
+	end
+	waitUntil(clear, STEP_TIMEOUT)
 	show("Complete", nil, number)
 	holdOrTap(FirstMatchConfig.CompleteSeconds)
 	show(nil)
 	report("Complete")
-	awaitReveal()
 	return true
 end
 
 -- After their first real match: the party card's INVITE, then the party panel explained until it closes.
 local function invite(): boolean
-	local target = findIn(PARTY_GUI, INVITE_BUTTON)
+	local card = findButton(PARTY_CARD)
+	local open = card and card:FindFirstChild(PARTY_OPEN)
+	local target = if open and open:IsA("GuiObject") and GuidePointer.Shown(open) then open else nil
 	if not target then
 		report("Invite")
 		return true
@@ -518,9 +622,9 @@ local function runStep(step: string, number: number): boolean
 	if step == "Crate" then
 		return claimLevelCrate(number)
 	elseif step == "WeaponCrate" then
-		return openCrate(step, number)
+		return claimDrop(step, number, FirstMatchConfig.CrateHintSeconds)
 	elseif step == "Complete" then
-		return complete(number)
+		return claimQuests(number)
 	elseif step == "Tanks" then
 		return equipSkin(number)
 	elseif step == "Rematch" then
@@ -553,6 +657,8 @@ local function run()
 	guide:Add(task.spawn(function()
 		ClientReady.WaitForLoadingDone(FirstMatchConfig.ClaimWaitSeconds)
 		task.wait(FirstMatchConfig.LobbyGuideDelay)
+		local triedStep: string? = nil
+		local tries = 0
 		while running do
 			local step = current()
 			if not step then
@@ -565,7 +671,15 @@ local function run()
 				continue
 			end
 			local number = table.find(FirstMatchConfig.LobbyFlow, step) or 1
-			if runStep(step, number) then
+			tries = if step == triedStep then tries + 1 else 1
+			triedStep = step
+			if tries > MAX_TRIES then
+				warn(`[LobbyGuideController] step {step} never started; moving on`)
+				report(step)
+				waitUntil(function()
+					return current() ~= step or not wanted()
+				end, STEP_TIMEOUT)
+			elseif runStep(step, number) then
 				waitUntil(function()
 					return current() ~= step or not wanted()
 				end, STEP_TIMEOUT)

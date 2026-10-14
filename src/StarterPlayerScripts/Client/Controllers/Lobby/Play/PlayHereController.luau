@@ -33,7 +33,7 @@ local MODES_GUI = "QueueGameModes"
 local MODES_PANEL = "GameModes"
 local CHALLENGE_GUI = "LobbyChallenge"
 -- The ONLINE tab is the mode grid QueueController binds; these are its parts.
-local ONLINE_PARTS = { "Mode_FFA", "first_row", "second_row", "selected_text" }
+local ONLINE_PARTS = { "Mode_FFA", "first_row", "second_row", "selected_text", "party_bar", "party_open" }
 local CREATE_MODES = { "Duel", "Teams", "Teams3", "Teams4", "FFA" }
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local QUEUE_MODE_ATTRIBUTE = "QueueMode"

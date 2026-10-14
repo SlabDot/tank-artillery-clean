@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
+local QuestConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/QuestConfig")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
@@ -92,27 +93,35 @@ function PlaytimeRewardService:ClaimReward(player: Player): boolean
 		self:SendUpdate(player)
 		return false
 	end
+	-- Advanced before paying, so a gift whose claim could not be saved is never paid again and again.
+	if not Loader.DataManager:SetValue(player, INDEX_PATH, index + 1) then
+		log:Error("could not save %s's gift %d claim; nothing paid", player.Name, index)
+		return false
+	end
 	local paid = Loader.InventoryService:Grant(player, gift.grants, "Playtime")
 	if not paid or #paid < #gift.grants then
 		log:Error("gift %d paid %s of %d grants to %s", index, tostring(paid and #paid), #gift.grants, player.Name)
 	end
-	Loader.DataManager:SetValue(player, INDEX_PATH, index + 1)
 	log:Info("%s claimed gift %d", player.Name, index)
 	self:SendUpdate(player)
 	self:_armReadyNotice(player)
 	return true
 end
 
--- Every match on a live server is a teleport to a match server and back, so a player who returns within
--- RESUME_SECONDS carries on the same session (gifts claimed and time played, the trip included) instead of starting
--- over at the first gift.
+-- The gift list runs for the day (the daily quests' UTC day), not per server: a match is a teleport to a match server
+-- and back, and leaving and rejoining keeps the gifts claimed and the time played, so neither costs progress and a
+-- rejoin can't restart the list. Time offline doesn't count; a trip back within RESUME_SECONDS does, and also carries
+-- the list over midnight.
 function PlaytimeRewardService:_beginSession(player: Player)
 	local data = Loader.DataManager
 	local leftAt = tonumber(data:GetValue(player, "LastTimeLeaved")) or 0
 	local saved = tonumber(data:GetValue(player, SESSION_PATH)) or 0
-	local away = os.time() - leftAt
-	if leftAt > 0 and saved > 0 and away >= 0 and away <= RESUME_SECONDS then
-		joinedAt[player] = os.clock() - saved - away
+	local now = os.time()
+	local away = now - leftAt
+	local trip = away >= 0 and away <= RESUME_SECONDS
+	local sameDay = leftAt // QuestConfig.DaySeconds == now // QuestConfig.DaySeconds
+	if leftAt > 0 and (sameDay or trip) then
+		joinedAt[player] = os.clock() - saved - (if trip then away else 0)
 	else
 		joinedAt[player] = os.clock()
 		data:SetValue(player, INDEX_PATH, 1)
@@ -146,6 +155,11 @@ function PlaytimeRewardService:Start()
 	PlayerProfile.OnLoaded(function(player)
 		self:_beginSession(player)
 	end)
+	Loader.DataManager.Releasing:Connect(function(player: Player)
+		if joinedAt[player] then
+			Loader.DataManager:SetValue(player, SESSION_PATH, elapsed(player))
+		end
+	end)
 	-- Saved as it goes, not only on leaving: the leave handler can run after the profile has already been released.
 	task.spawn(function()
 		while true do
@@ -158,9 +172,6 @@ function PlaytimeRewardService:Start()
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		if joinedAt[player] then
-			Loader.DataManager:SetValue(player, SESSION_PATH, elapsed(player))
-		end
 		joinedAt[player] = nil
 		readyTokens[player] = nil
 		lastClaim[player] = nil

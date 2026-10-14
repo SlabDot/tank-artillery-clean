@@ -68,11 +68,12 @@ local function read(player: Player): State
 	local saved = Loader.DataManager:GetValue(player, SAVE_KEY)
 	local raw: any = if type(saved) == "table" then saved else {}
 	local size = setSize()
+	local points = tonumber(raw.Points) or 0
 	local state: State = {
 		Prizes = {},
 		Earned = math.clamp(math.floor(tonumber(raw.Earned) or 0), 0, size),
 		Opened = math.clamp(math.floor(tonumber(raw.Opened) or 0), 0, size),
-		Points = math.max(0, tonumber(raw.Points) or 0),
+		Points = if points == points then math.max(0, points) else 0,
 		LockedUntil = tonumber(raw.LockedUntil) or 0,
 		ShownEarned = 0,
 		ShownPoints = 0,
@@ -124,7 +125,11 @@ end
 -- Fills the bar; a full bar earns the next prize. With every prize of the set earned, play banks up to one first
 -- prize's worth toward the next set.
 function SupplyDropService:AddPoints(player: Player, points: number)
-	if points <= 0 or not PlayerProfile.IsLoaded(player) then
+	-- Written as "not >" so a NaN is refused too: saved once, it would stall the bar for good.
+	if not (points > 0) or not PlayerProfile.IsLoaded(player) then
+		if points ~= points then
+			log:Error("NaN supply points for %s", player.Name)
+		end
 		return
 	end
 	local state = read(player)
@@ -140,6 +145,37 @@ function SupplyDropService:AddPoints(player: Player, points: number)
 	write(player, state)
 end
 
+-- The lobby guide's prize (FirstMatchService): it becomes the next one to open, filled and unlocked, so the guide
+-- can have the player CLAIM it here. A prize already waiting stays, one place further back; the same prize already
+-- next is left as it is. False when every prize is already filled.
+function SupplyDropService:GuidePrize(player: Player, itemId: string): boolean
+	if not PlayerProfile.IsLoaded(player) or not CrateConfig.Items[itemId] then
+		return false
+	end
+	local state = read(player)
+	local slot = state.Opened + 1
+	if state.Prizes[slot] == itemId and state.Earned >= slot and state.LockedUntil == 0 then
+		return true
+	end
+	if state.Earned >= setSize() then
+		return false
+	end
+	if state.Earned >= slot then
+		table.insert(state.Prizes, slot, itemId)
+		table.remove(state.Prizes)
+		state.Earned = math.min(state.Earned + 1, setSize())
+	else
+		state.Prizes[slot] = itemId
+		state.Earned = slot
+	end
+	if state.Earned >= setSize() then
+		state.Points = math.min(state.Points, SupplyDropConfig.Costs[1])
+	end
+	state.LockedUntil = 0
+	write(player, state)
+	return true
+end
+
 function SupplyDropService:IsLocked(player: Player): boolean
 	return PlayerProfile.IsLoaded(player) and read(player).LockedUntil > 0
 end
@@ -153,12 +189,20 @@ function SupplyDropService:CanSkip(player: Player): boolean
 	return state.LockedUntil > 0 and state.Earned > state.Opened
 end
 
--- Ends the recharge (the skip product); false when there was nothing locked to open.
+-- Ends the recharge (the skip product); false when there was nothing locked to open. Runs inside a receipt, so the
+-- policy is read from the cache (an account not looked up yet counts as restricted).
 function SupplyDropService:Skip(player: Player): boolean
-	if not self:CanSkip(player) then
+	if not PlayerProfile.IsLoaded(player) then
+		return false
+	end
+	if not RandomItemPolicy.Cached(player) then
+		log:Warn("%s bought a Supply Drop skip without paid random items allowed: refused", player.Name)
 		return false
 	end
 	local state = read(player)
+	if state.LockedUntil <= 0 or state.Earned <= state.Opened then
+		return false
+	end
 	state.LockedUntil = 0
 	write(player, state)
 	log:Info("%s skipped the recharge", player.Name)
@@ -255,6 +299,10 @@ local function pointsFor(player: Player, medals: number): number
 	local RewardService = Loader.RewardService
 	local multiplier = if RewardService then math.max(1, RewardService:MedalMultiplier(player)) else 1
 	local base = medals / multiplier
+	-- Boosts are bought with Robux, so where paid random items are restricted they never bring a prize sooner.
+	if not RandomItemPolicy.Cached(player) then
+		return base
+	end
 	return base + (medals - base) * SupplyDropConfig.BoostShare
 end
 

@@ -247,6 +247,8 @@ ImagesConfig.Weapons = {
 	PiggyPlunge = sprite("WeaponsA", 776, 776),
 	SpaceSnacks = sprite("WeaponsB", 264, 264),
 	SpookySurprise = sprite("WeaponsB", 520, 264),
+	-- Both sheets are full, so this one is its own image.
+	Variety = url(126586857847569),
 	SteelStampede = sprite("WeaponsB", 264, 520),
 	WarthogRun = sprite("WeaponsB", 520, 776),
 	BunkerBuster = sprite("WeaponsA", 776, 8),

@@ -2,6 +2,7 @@
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
@@ -62,7 +63,7 @@ end
 
 local function longest(model: Model): number
 	local extents = model:GetExtentsSize()
-	return math.max(extents.X, extents.Y, extents.Z)
+	return ArenaScale.Unstuds(math.max(extents.X, extents.Y, extents.Z))
 end
 
 -- The shell lands on its side, its lid flips off and the shell fades as the tanks roll out.
@@ -74,10 +75,11 @@ local function crackOpen(position: Vector3, studs: number, level: number?)
 	if not shell then
 		return
 	end
-	shell:PivotTo(CFrame.new(position + Vector3.new(0, studs * 0.15, 0)))
+	shell:PivotTo(CFrame.new(ArenaScale.Out(position + Vector3.new(0, studs * 0.15, 0))))
 	local lid = shell:FindFirstChild("Rotate", true)
 	if lid and lid:IsA("BasePart") then
-		local goal = lid.CFrame * CFrame.new(0, studs * 0.4, -studs * 0.2) * CFrame.Angles(-2.2, 0, 0.5)
+		local flip = CFrame.new(0, studs * 0.4, -studs * 0.2) * CFrame.Angles(-2.2, 0, 0.5)
+		local goal = ArenaScale.InFrame(lid.CFrame) * flip
 		FxArena.Tween(lid, LID_SECONDS, { CFrame = goal })
 	end
 	FxDraw.Later(OPEN_SECONDS * 0.5, function()
@@ -172,7 +174,7 @@ local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			end
 			local bob = Vector3.new(0, math.abs(math.sin(elapsed * BOB_SPEED)) * BOB_HEIGHT * studs, 0)
 			if body then
-				body:PivotTo(pose(0, elapsed, position + bob))
+				body:PivotTo(ArenaScale.OutFrame(pose(0, elapsed, position + bob)))
 				roll(leadWheels or {}, dt * WHEEL_SPIN * dir)
 			end
 			local arena = position - FxArena.origin
@@ -184,7 +186,8 @@ local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 				end
 				local ground = Terrain.HeightAt(FxArena.heights, x) + lift
 				local wobble = Vector3.new(0, math.abs(math.sin(elapsed * BOB_SPEED + index)) * BOB_HEIGHT * studs, 0)
-				escort.model:PivotTo(pose(index, elapsed, FxArena.World(x, ground, -ESCORT_DEPTH * index) + wobble))
+				local at = FxArena.World(x, ground, -ESCORT_DEPTH * index) + wobble
+				escort.model:PivotTo(ArenaScale.OutFrame(pose(index, elapsed, at)))
 				roll(escort.wheels, dt * WHEEL_SPIN * dir)
 			end
 			if elapsed >= nextPebble then
@@ -197,7 +200,7 @@ local function stampede(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			FxKitArt.Smoke(position + Vector3.new(dir * studs * 0.5, 0, 0), 5, DUST, math.max(studs, 1) / 8)
 			for _, escort in escorts do
 				FxKitArt.FadeModel(escort.model, 0.3)
-				FxKitArt.Smoke(escort.model:GetPivot().Position, 3, DUST, 0.6)
+				FxKitArt.Smoke(ArenaScale.In(escort.model:GetPivot().Position), 3, DUST, 0.6)
 			end
 		end,
 	}

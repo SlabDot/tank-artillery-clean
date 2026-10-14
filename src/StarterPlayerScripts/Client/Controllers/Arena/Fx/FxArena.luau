@@ -3,6 +3,7 @@ local TweenService = game:GetService("TweenService")
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("./ArenaScale")
 local FxQuality = require("./FxQuality")
 
 export type Style = { color: Color3, size: number, trailWidth: number, smoke: Color3 }
@@ -93,6 +94,28 @@ function FxArena.SamplePosition(samples: { { number } }, index: number): Vector3
 	return FxArena.World(a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 0)
 end
 
+-- Full-size goals (ArenaScale) for a part's or model's CFrame, Position and Size, an attachment's, or a light's
+-- Range, converted to what is drawn.
+local function drawnGoal(instance: Instance, goal: { [string]: any }): { [string]: any }
+	if ArenaScale.scale == 1 then
+		return goal
+	end
+	local drawn = table.clone(goal)
+	local attached = instance:IsA("Attachment")
+	for key, value in goal do
+		if key == "CFrame" and typeof(value) == "CFrame" then
+			drawn[key] = if attached then value.Rotation + ArenaScale.Vector(value.Position) else ArenaScale.OutFrame(value)
+		elseif key == "Position" and typeof(value) == "Vector3" then
+			drawn[key] = if attached then ArenaScale.Vector(value) else ArenaScale.Out(value)
+		elseif key == "Size" and typeof(value) == "Vector3" then
+			drawn[key] = ArenaScale.Vector(value)
+		elseif key == "Range" and type(value) == "number" then
+			drawn[key] = ArenaScale.Studs(value)
+		end
+	end
+	return drawn
+end
+
 function FxArena.Tween(
 	instance: Instance,
 	seconds: number,
@@ -109,7 +132,7 @@ function FxArena.Tween(
 		false,
 		delay or 0
 	)
-	TweenService:Create(instance, info, goal):Play()
+	TweenService:Create(instance, info, drawnGoal(instance, goal)):Play()
 end
 
 function FxArena.Fade(from: number, to: number): NumberSequence

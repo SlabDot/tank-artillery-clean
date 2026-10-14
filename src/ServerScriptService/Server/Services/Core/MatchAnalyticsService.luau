@@ -46,7 +46,7 @@ local function logCompleted(matchId: number, resultFor: (Player) -> string)
 	local kind = matchKind(matchId)
 	local turns = Loader.TurnService:TurnNumber(matchId)
 	for _, player in RoundService:GetPlayers(matchId) do
-		if player.Parent and RoundService:GetStatus(player) ~= "Left" then
+		if player.Parent and RoundService:GetStatus(player, matchId) ~= "Left" then
 			log(player, "MatchCompleted", turns, { [CF1] = mode, [CF2] = kind, [CF3] = resultFor(player) })
 		end
 	end

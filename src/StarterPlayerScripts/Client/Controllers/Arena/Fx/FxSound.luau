@@ -3,6 +3,7 @@ local Workspace = game:GetService("Workspace")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local WeaponSoundConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponSoundConfig")
+local ArenaScale = require("./ArenaScale")
 
 local SOUNDS = WeaponSoundConfig
 
@@ -11,13 +12,14 @@ export type Props = { VolumeScale: number?, PlaybackSpeed: number? }
 local FxSound = {}
 
 -- The arena camera sits far back, so a world position is folded into a small space in front of the listener: on-screen
--- sounds stay loud and pan by screen side, off-screen ones fade.
+-- sounds stay loud and pan by screen side, off-screen ones fade. `world` is full size (ArenaScale); the ear keeps its
+-- distance from the drawn camera, so every sound is as loud as at full size.
 local function earPosition(world: Vector3): Vector3?
 	local camera = Workspace.CurrentCamera
 	if not camera or camera.ViewportSize.X <= 0 or camera.ViewportSize.Y <= 0 then
 		return nil
 	end
-	local relative = camera.CFrame:PointToObjectSpace(world)
+	local relative = camera.CFrame:PointToObjectSpace(ArenaScale.Out(world))
 	local depth = -relative.Z
 	if depth <= 0 then
 		return nil

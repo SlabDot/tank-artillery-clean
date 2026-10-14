@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
@@ -49,7 +50,7 @@ local function perkUp(position: Vector3, elapsed: number): Perk?
 	if not FxArena.quality.low then
 		local light = Instance.new("PointLight")
 		light.Color = NOSE_GLOW
-		light.Range = 10
+		light.Range = ArenaScale.Studs(10)
 		light.Brightness = 1
 		light.Parent = nose
 	end
@@ -83,18 +84,19 @@ local function follow(perk: Perk, elapsed: number, position: Vector3, heading: V
 	local since = elapsed - perk.at
 	local bob = if since < SNIFF_SECONDS then math.abs(math.sin(since * SNIFF_SPEED)) * SNIFF_BOB else 0
 	local front = Vector3.new(0, 0, FxDraw.FrontZ)
-	perk.nose.CFrame = CFrame.new(position + heading * NOSE_AHEAD + Vector3.new(0, bob, 0) + front)
+	perk.nose.CFrame = CFrame.new(ArenaScale.Out(position + heading * NOSE_AHEAD + Vector3.new(0, bob, 0) + front))
 	local flap = math.sin(elapsed * EAR_FLAP_SPEED) * EAR_FLAP
 	for index, ear in perk.ears do
 		local side = if index == 1 then -1 else 1
 		local spot = position + Vector3.new(side * EAR_SPREAD, EAR_UP, FxDraw.FrontZ * 0.5)
-		ear.CFrame = CFrame.new(spot) * CFrame.Angles(0, 0, -side * (0.25 + flap * 0.4))
+		ear.CFrame = CFrame.new(ArenaScale.Out(spot)) * CFrame.Angles(0, 0, -side * (0.25 + flap * 0.4))
 	end
 	local back = if heading.Magnitude > 1e-3 then -heading else Vector3.yAxis
 	local wag = math.sin(elapsed * WAG_SPEED) * WAG_ANGLE
 	local root = position + back * TAIL_BACK + front * 0.5
 	local up = math.atan2(back.Y, back.X) - math.pi / 2 + math.pi / 4
-	perk.tail.CFrame = CFrame.new(root) * CFrame.Angles(0, 0, up + wag) * CFrame.new(0, TAIL_SIZE.Y / 2, 0)
+	local tail = CFrame.new(root) * CFrame.Angles(0, 0, up + wag) * CFrame.new(0, TAIL_SIZE.Y / 2, 0)
+	perk.tail.CFrame = ArenaScale.OutFrame(tail)
 end
 
 -- Short white speed lines behind the puppy once it has a scent: the zoom.

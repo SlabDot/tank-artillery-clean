@@ -69,6 +69,7 @@ function QuestKit.new(options: Options): Board
 		_connections = {},
 		_scheduled = {},
 		_claiming = {},
+		_retrying = {},
 	} :: BoardData, BoardClass)
 
 	for position, quest in ipairs(options.quests) do
@@ -83,6 +84,7 @@ function QuestKit.new(options: Options): Board
 		Players.PlayerRemoving:Connect(function(player)
 			self._scheduled[player] = nil
 			self._claiming[player] = nil
+			self._retrying[player] = nil
 		end)
 	)
 
@@ -321,6 +323,7 @@ function BoardClass.Claim(self: Board, player: Player, id: QuestId): (boolean, s
 	self._claiming[player] = true
 	for reward, value in pairs(quest.rewards or {}) do
 		if not self:_tryGrant(player, reward, value, quest) then
+			warn(("[QuestKit] %s: %s's '%s' reward for %s kept pending"):format(self.name, player.Name, reward, key))
 			table.insert(state.Pending, { quest = key, reward = reward, value = deepCopy(value) })
 		end
 	end
@@ -346,18 +349,26 @@ function BoardClass.RetryPending(self: Board, player: Player): number
 	if not state then
 		return 0
 	end
-	local remaining = {}
-	for _, pending in ipairs(state.Pending) do
+	-- A handler can yield (a policy lookup): a second retry meanwhile would pay the same entries again, and rewriting
+	-- the list afterwards would drop rewards a claim added during the wait.
+	if self._retrying[player] then
+		return #state.Pending
+	end
+	self._retrying[player] = true
+	for _, pending in ipairs(table.clone(state.Pending)) do
+		local settled = true
 		if type(pending) == "table" and type(pending.reward) == "string" then
 			local entry = self._byKey[tostring(pending.quest)]
 			local quest = if entry then entry.quest else nil
-			if not self:_tryGrant(player, pending.reward, pending.value, quest, true) then
-				table.insert(remaining, pending)
-			end
+			settled = self:_tryGrant(player, pending.reward, pending.value, quest, true)
+		end
+		local index = if settled then table.find(state.Pending, pending) else nil
+		if index then
+			table.remove(state.Pending, index)
 		end
 	end
-	state.Pending = remaining
-	return #remaining
+	self._retrying[player] = nil
+	return #state.Pending
 end
 
 function BoardClass.Complete(self: Board, player: Player, id: QuestId?): boolean
@@ -399,9 +410,9 @@ function BoardClass.Reset(self: Board, player: Player)
 	if not state then
 		return
 	end
+	-- Pending stays: those rewards were already earned.
 	state.Progress = {}
 	state.Claimed = {}
-	state.Pending = {}
 	if self.mode == "Chain" then
 		state.Index = 1
 	end

@@ -1,14 +1,17 @@
 --!strict
 local Workspace = game:GetService("Workspace")
 
+local ArenaScale = require("./ArenaScale")
+
 local FxMover = {}
 
 local parts: { BasePart } = {}
 local frames: { CFrame } = {}
 
+-- `cframe` is full size (ArenaScale).
 function FxMover.Queue(part: BasePart, cframe: CFrame)
 	table.insert(parts, part)
-	table.insert(frames, cframe)
+	table.insert(frames, ArenaScale.OutFrame(cframe))
 end
 
 -- One BulkMoveTo per tick is far cheaper than a CFrame write per part when dozens of anchored

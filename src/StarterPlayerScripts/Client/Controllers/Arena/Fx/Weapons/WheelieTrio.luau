@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
@@ -72,7 +73,7 @@ local function buildWheel(color: Color3): Model
 	SceneryParts.Part("Tire", TIRE_SIZE, TIRE, FACE_TURN, wheel, { shape = Enum.PartType.Cylinder })
 	SceneryParts.Part("Rim", RIM_SIZE, color, FACE_TURN, wheel, disc)
 	SceneryParts.Part("Spoke", SPOKE_SIZE, SPOKE, CFrame.new(SPOKE_LIFT), wheel, { material = Enum.Material.SmoothPlastic })
-	wheel.WorldPivot = CFrame.identity
+	wheel.WorldPivot = ArenaScale.OutFrame(CFrame.identity)
 	return wheel
 end
 
@@ -119,7 +120,7 @@ local function burnout(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			if body then
 				local shake = Vector3.new(0, math.abs(math.sin(elapsed * 60)) * BURNOUT_SHAKE, 0)
-				body:PivotTo(body:GetPivot() + shake)
+				body:PivotTo(body:GetPivot() + ArenaScale.Vector(shake))
 			end
 			if elapsed < nextAt then
 				return
@@ -152,7 +153,8 @@ local function driving(color: Color3): FxKitTypes.Rider
 				local pivot = body:GetPivot()
 				local hop = math.abs(math.sin(elapsed * HOP_SPEED)) * HOP_HEIGHT
 				local wobble = CFrame.Angles(0, math.sin(elapsed * WOBBLE_SPEED) * WOBBLE_ANGLE, 0)
-				body:PivotTo(CFrame.new(pivot.Position + Vector3.new(0, hop, 0)) * wobble * pivot.Rotation)
+				local lifted = pivot.Position + ArenaScale.Vector(Vector3.new(0, hop, 0))
+				body:PivotTo(CFrame.new(lifted) * wobble * pivot.Rotation)
 			end
 			if elapsed >= nextTwinkle then
 				nextTwinkle = elapsed + TWINKLE_EVERY

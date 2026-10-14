@@ -28,12 +28,15 @@ local JOIN_SPAWNED = table.find(JOIN_STEPS, "Spawned") :: number
 local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
--- whose numbers mean other steps now: such a player is past onboarding if they have played, else starts over.
--- The numbering just before this one (base 3000, which still had the tutorial rematch's three steps) maps step for
--- step through PREVIOUS_STEPS: a player inside the rematch steps resumes at TRAINING DONE!.
-local STORED_BASE = 4000
-local PREVIOUS_BASE = 3000
-local PREVIOUS_STEPS = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 13, 13, 14, 15, 16, 18 }
+-- whose numbers mean other steps now. The numberings kept here, newest first, each map their steps onto the one
+-- after them: base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at GuideTanks); base 3000 still
+-- had the tutorial rematch's three steps (a player inside them resumes at TRAINING DONE!). A player saved under
+-- anything older is past onboarding if they have played, else starts over.
+local STORED_BASE = 5000
+local OLDER_NUMBERINGS: { { base: number, steps: { number } } } = {
+	{ base = 4000, steps = { 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 11, 12, 13, 14, 15, 16, 17, 18 } },
+	{ base = 3000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 13, 13, 14, 15, 16, 18 } },
+}
 -- Progression paths: how long players take to clear each account level and each rank.
 local LEVEL_PATH = "AccountLevel"
 local RANK_PATH = "Rank"
@@ -59,6 +62,20 @@ local function getSessionId(player: Player): string
 	return tostring(id)
 end
 
+-- The step a value saved under an older numbering means now, or nil when it is from none of them.
+local function migrated(saved: number): number?
+	for index, numbering in OLDER_NUMBERINGS do
+		if saved > numbering.base and saved < numbering.base + 1000 then
+			local step = numbering.steps[saved - numbering.base] or 0
+			for newer = index - 1, 1, -1 do
+				step = OLDER_NUMBERINGS[newer].steps[step] or step
+			end
+			return step
+		end
+	end
+	return nil
+end
+
 -- Nil until the profile loads: seeding from an unloaded profile would read 0 and replay old steps.
 local function readFunnelStep(player: Player): number?
 	local cached = funnelStep[player.UserId]
@@ -68,8 +85,9 @@ local function readFunnelStep(player: Player): number?
 	if not DataManager then return nil end
 	local saved = tonumber(DataManager:GetValue(player, "FunnelStep")) or 0
 	local step = saved - STORED_BASE
-	if saved > PREVIOUS_BASE and saved < STORED_BASE then
-		step = PREVIOUS_STEPS[saved - PREVIOUS_BASE] or 0
+	local older = if saved > 0 and saved < STORED_BASE then migrated(saved) else nil
+	if older then
+		step = older
 		pcall(function() DataManager:SetValue(player, "FunnelStep", STORED_BASE + step) end)
 	elseif saved > 0 and saved < STORED_BASE then
 		local played = tonumber(DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
@@ -179,12 +197,15 @@ local SKU_TX: { [string]: string } = {
 	Quest      = "Gameplay",
 	Group      = "Gameplay",
 	RobuxPack  = "IAP",
-	UpgradeRefund = "IAP",
-	StreakSaveRefund = "IAP",
+	-- Medals paid back for a Robux purchase that could not be delivered.
+	RobuxRefund = "IAP",
 	SkinDuplicate = "IAP",
 	Admin      = "Gameplay",
 	Shop       = "Shop",
 	ShopRefund = "Shop",
+	CrateRefund = "Shop",
+	StreakSaveRefund = "Shop",
+	BotTakeoverRefund = "Shop",
 	CrateOpen  = "Shop",
 	DraftReroll = "Shop",
 	DraftAllWeapons = "Shop",
@@ -198,6 +219,7 @@ local SKU_TX: { [string]: string } = {
 local DETAILED_BUCKETS: { [string]: boolean } = {
 	Shop = true,
 	RobuxPack = true,
+	RobuxRefund = true,
 	CrateOpen = true,
 	Crate = true,
 	MedalCrate = true,

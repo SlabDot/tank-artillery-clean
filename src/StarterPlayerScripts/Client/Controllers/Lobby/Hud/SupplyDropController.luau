@@ -102,7 +102,7 @@ local shown = { front = 0, share = 0, points = 0, earned = 0, ready = false, pri
 -- While the lobby-return gain plays, the real state waits so it can arrive with the coins.
 local replaying = false
 local counter = Instance.new("NumberValue")
-local breathing: Tween? = nil
+local breathing: { Tween } = {}
 
 local function number(name: string): number
 	local value = Players.LocalPlayer:GetAttribute(name)
@@ -247,13 +247,21 @@ local function paintReady(bound: Card, ready: boolean, locked: boolean, animate:
 				Sfx.Play("UI_Pop")
 			end
 			local label = open:FindFirstChild("button_text")
-			breathing = UiMotion.Breathe(if label and label:IsA("GuiObject") then label else open)
+			local shadow = open:FindFirstChild("button_text_shadow")
+			if label and label:IsA("GuiObject") then
+				table.insert(breathing, UiMotion.Breathe(label))
+				if shadow and shadow:IsA("GuiObject") then
+					table.insert(breathing, UiMotion.Breathe(shadow))
+				end
+			else
+				table.insert(breathing, UiMotion.Breathe(open))
+			end
 		elseif not claimable and open.Visible then
 			open.Visible = false
-			if breathing then
-				breathing:Cancel()
-				breathing = nil
+			for _, tween in breathing do
+				tween:Cancel()
 			end
+			table.clear(breathing)
 		end
 	end
 	shown.ready = ready
@@ -506,6 +514,16 @@ local function bind(gui: Instance)
 	card = bound
 	shown.front = 0
 	paint(false)
+end
+
+-- CLAIM while a prize waits to be opened (the lobby guide rings it).
+function SupplyDropController:ClaimButton(): GuiButton?
+	local open = card and card.open
+	return if open and open.Visible then open else nil
+end
+
+function SupplyDropController:Claim()
+	press()
 end
 
 function SupplyDropController:Init() end

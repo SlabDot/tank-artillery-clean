@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxDraw = require("../FxDraw")
@@ -187,7 +188,7 @@ local function dizzy(center: Vector3, radius: number)
 				if not piece.Parent then
 					return false
 				end
-				piece.CFrame = CFrame.new(spot) * CFrame.Angles(0, 0, t * 6 + offset * math.pi / 4)
+				piece.CFrame = ArenaScale.OutFrame(CFrame.new(spot) * CFrame.Angles(0, 0, t * 6 + offset * math.pi / 4))
 				piece.Transparency = fade
 			end
 		end

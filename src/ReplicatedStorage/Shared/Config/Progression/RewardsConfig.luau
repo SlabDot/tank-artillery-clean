@@ -14,7 +14,8 @@ export type Grant = {
 
 export type Day = { text: string, blurb: string?, grants: { Grant } }
 
-export type Gift = { minutes: number, text: string, grants: { Grant } }
+-- `tier` (Common..Mythic, as WeaponConfig.Rarities) paints the gift's name in that tier's gradient.
+export type Gift = { minutes: number, text: string, tier: string?, grants: { Grant } }
 
 export type CoinRoll = { amount: number, weight: number }
 
@@ -39,16 +40,43 @@ RewardsConfig.Daily = {
 
 -- Minutes of play since joining this server. The list restarts every session.
 RewardsConfig.Playtime = {
-	{ minutes = 1, text = "3 Medals", grants = { { kind = "Medals", amount = 3 } } },
-	{ minutes = 3, text = "Lucky Wheel", grants = { { kind = "Item", id = "LuckyWheel", amount = 1 } } },
-	{ minutes = 6, text = "Pick Any Card", grants = { { kind = "Item", id = "PickCardMini", amount = 1 } } },
-	{ minutes = 10, text = "Universal Crate", grants = { { kind = "Item", id = "UniversalCrate", amount = 1 } } },
-	{ minutes = 15, text = "2x Medals 15 min", grants = { { kind = "CoinBoost", amount = 900 } } },
-	{ minutes = 25, text = "Wheel Spin", grants = { { kind = "Item", id = "WheelSpin", amount = 1 } } },
-	{ minutes = 40, text = "Rare Crate", grants = { { kind = "Item", id = "RareCrate", amount = 1 } } },
-	{ minutes = 60, text = "Effect Crate", grants = { { kind = "Item", id = "ExplosionCrate", amount = 1 } } },
-	{ minutes = 75, text = "Medal Ball Gacha", grants = { { kind = "Item", id = "CoinGacha", amount = 1 } } },
-	{ minutes = 90, text = "100 Medals", grants = { { kind = "Medals", amount = 100 } } },
+	{ minutes = 1, text = "3 Medals", tier = "Common", grants = { { kind = "Medals", amount = 3 } } },
+	{ minutes = 5, text = "Lucky Wheel", tier = "Rare", grants = { { kind = "Item", id = "LuckyWheel", amount = 1 } } },
+	{
+		minutes = 10,
+		text = "Pick Any Card",
+		tier = "Rare",
+		grants = { { kind = "Item", id = "PickCardMini", amount = 1 } },
+	},
+	{ minutes = 15, text = "2x Medals 15 min", tier = "Uncommon", grants = { { kind = "CoinBoost", amount = 900 } } },
+	{
+		minutes = 20,
+		text = "Universal Crate",
+		tier = "Uncommon",
+		grants = { { kind = "Item", id = "UniversalCrate", amount = 1 } },
+	},
+	{ minutes = 30, text = "Wheel Spin", tier = "Rare", grants = { { kind = "Item", id = "WheelSpin", amount = 1 } } },
+	{ minutes = 40, text = "Rare Crate", tier = "Rare", grants = { { kind = "Item", id = "RareCrate", amount = 1 } } },
+	{
+		minutes = 60,
+		text = "Effect Crate",
+		tier = "Epic",
+		grants = { { kind = "Item", id = "ExplosionCrate", amount = 1 } },
+	},
+	{
+		minutes = 75,
+		text = "Medal Ball Gacha",
+		tier = "Epic",
+		grants = { { kind = "Item", id = "CoinGacha", amount = 1 } },
+	},
+	{ minutes = 90, text = "100 Medals", tier = "Legendary", grants = { { kind = "Medals", amount = 100 } } },
+	{ minutes = 105, text = "2x Medals 30 min", tier = "Rare", grants = { { kind = "CoinBoost", amount = 1800 } } },
+	{
+		minutes = 180,
+		text = "Epic Crate",
+		tier = "Legendary",
+		grants = { { kind = "Item", id = "EpicCrate", amount = 1 } },
+	},
 } :: { Gift }
 
 RewardsConfig.CoinBoost = {
@@ -133,7 +161,7 @@ RewardsConfig.LevelRewards = {
 	[17] = item("UniversalCrate", "Universal Crate"),
 	[18] = item("UniversalCrate", "Universal Crate"),
 	[19] = item("UniversalCrate", "Universal Crate"),
-	[20] = unlock("Yo-Yo weapon"),
+	[20] = item("UniversalCrate", "Universal Crate"),
 	[21] = item("UniversalCrate", "Universal Crate"),
 	[22] = item("UniversalCrate", "Universal Crate"),
 	[23] = item("UniversalCrate", "Universal Crate"),
@@ -191,7 +219,7 @@ RewardsConfig.LevelRewards = {
 	[75] = item("EpicCrate", "Epic Crate"),
 	[76] = unlock("Unicorn Dart weapon"),
 	[77] = item("RareCrate", "Rare Crate"),
-	[78] = item("UniversalCrate", "Universal Crate"),
+	[78] = unlock("Kitty Litter weapon"),
 	[79] = item("UniversalCrate", "Universal Crate"),
 	[80] = unlock("Puppy Patrol weapon"),
 	[81] = item("UniversalCrate", "Universal Crate"),

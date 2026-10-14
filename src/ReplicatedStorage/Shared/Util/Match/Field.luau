@@ -17,6 +17,13 @@ export type Object = {
 	dirY: number?,
 	-- The round after which the object is removed.
 	untilRound: number,
+	-- AirdropCrate: what is inside, the weapon it gives when forced (else one is picked for whoever collects it), and
+	-- when it was dropped (server time).
+	contents: string?,
+	weaponId: string?,
+	droppedAt: number?,
+	-- Dropped between rounds, with the next turn held until it lands (so clients may frame it with the camera).
+	paused: boolean?,
 }
 
 -- One shot's view of the field. `claimed` is shared by every shell of the shot, so a bubble is collected once.

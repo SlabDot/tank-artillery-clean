@@ -11,6 +11,7 @@ local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLeve
 local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
 local AvatarPortrait = require("./AvatarPortrait")
 local GroundView = require("./GroundView")
@@ -46,6 +47,9 @@ local FLAT_MIN = 24
 local FLAT_MAX = 150
 local LEFT_SLOTS = { "Left1", "Left2" }
 local RIGHT_SLOTS = { "Right1", "Right2", "Right3" }
+-- A side with more tanks than authored slots carries on outward at its last two slots' spacing, and the wide shot
+-- pulls back until the outermost tank, plus this much room, fits as the authored line-up does.
+local EDGE_ROOM = 20
 local LEFT_ANGLE = 40
 local RIGHT_ANGLE = 140
 local CARD_DROP = 0.03
@@ -61,7 +65,6 @@ local CREEP_MAX = 14
 local ROCKET_LAUNCH_HEIGHT = 2
 local ROCKET_SCATTER = 6
 local ROCKET_TRAIL_FADE = 0.5
-local VOLLEY_STAGGER = 0.15
 -- The bot has no avatar, so its name and level take the card's full width.
 local NO_AVATAR_WIDTH = 0.9
 -- The stage is framed for 16:9; other screens move the camera along its view so the same width of ground fits.
@@ -138,7 +141,7 @@ local function placeCard(card: GuiObject, base: Vector3, overlay: GuiObject, cam
 	if size.X <= 0 or size.Y <= 0 then
 		return
 	end
-	local point = camera:WorldToScreenPoint(base)
+	local point = camera:WorldToScreenPoint(ArenaScale.Out(base))
 	local x = (point.X - overlay.AbsolutePosition.X) / size.X
 	local y = (point.Y - overlay.AbsolutePosition.Y) / size.Y + CARD_DROP
 	card.Position = UDim2.fromScale(x, y)
@@ -213,7 +216,9 @@ local function clearBattlefield(arena: Folder)
 	end
 	local backdrop = scenery:FindFirstChild(BACKDROP)
 	for _, piece in if backdrop then backdrop:GetChildren() else {} do
-		local depth = if piece:IsA("PVInstance") then piece:GetPivot().Position.Z - ArenaContext.origin.Z else nil
+		local depth = if piece:IsA("PVInstance")
+			then ArenaScale.In(piece:GetPivot().Position).Z - ArenaContext.origin.Z
+			else nil
 		if depth and math.abs(depth) < PLAYFIELD_DEPTH then
 			stash(piece)
 		end
@@ -245,15 +250,15 @@ local function launch(token: number)
 		explode(spot)
 		return
 	end
-	local target = spot.WorldPosition
+	local target = ArenaScale.In(spot.WorldPosition)
 	local from = Vector3.new(target.X + (math.random() * 2 - 1) * ROCKET_SCATTER, launchY, target.Z)
 	local flare = template:Clone()
-	flare.CFrame = CFrame.new(from)
+	flare.CFrame = CFrame.new(ArenaScale.Out(from))
 	flare.Transparency = 0
 	flare.Parent = template.Parent
 	setEffects(flare, true)
 	local info = TweenInfo.new(ResultsConfig.Stage.RocketSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	local climb = TweenService:Create(flare, info, { CFrame = CFrame.new(target) })
+	local climb = TweenService:Create(flare, info, { CFrame = CFrame.new(ArenaScale.Out(target)) })
 	climb.Completed:Once(function()
 		if playToken == token then
 			explode(spot)
@@ -305,18 +310,43 @@ local function sides(): ({ TankView }, { TankView })
 	return left, right
 end
 
+local function slotSpots(stage: Model, slots: { string }): { Vector3 }
+	local found = {}
+	for _, name in slots do
+		local slot = stage:FindFirstChild(name)
+		if slot and slot:IsA("BasePart") then
+			table.insert(found, ArenaScale.In(slot.Position))
+		end
+	end
+	return found
+end
+
+local function spotAt(authored: { Vector3 }, index: number): Vector3?
+	local count = #authored
+	if index <= count then
+		return authored[index]
+	end
+	if count < 2 then
+		return nil
+	end
+	local last = authored[count]
+	return last + (last - authored[count - 1]) * (index - count)
+end
+
 local function placeSide(stage: Model, tanks: { TankView }, slots: { string }, ally: boolean, overlay: GuiObject)
 	local angle = if ally then LEFT_ANGLE else RIGHT_ANGLE
 	local template = overlay:FindFirstChild(CARD_TEMPLATE)
+	local authored = slotSpots(stage, slots)
 	for index, tank in tanks do
-		local slot = slots[index] and stage:FindFirstChild(slots[index])
-		if not slot or not slot:IsA("BasePart") then
+		local base = spotAt(authored, index)
+		if not base then
 			break
 		end
 		local model = TankModel.Build(TankPaint.SkinIdOf(tank.userId), stage, `Tank_{tank.userId}`)
+		TankModel.InArena(model)
 		local entry: Entry = {
 			model = model,
-			base = slot.Position,
+			base = base,
 			angle = angle,
 			wrecked = not tank.alive,
 			cheers = ally and tank.alive,
@@ -332,6 +362,42 @@ local function placeSide(stage: Model, tanks: { TankView }, slots: { string }, a
 			entry.card = card
 		end
 		table.insert(entries, entry)
+	end
+end
+
+-- How much further back the wide shot stands so every tank fits: 1 when the line-up is within the authored slots.
+local function crowdZoom(stage: Model, centreX: number): number
+	local function reach(points: { Vector3 }): number
+		local most = 0
+		for _, point in points do
+			most = math.max(most, math.abs(point.X - centreX))
+		end
+		return most + EDGE_ROOM
+	end
+	local authored = slotSpots(stage, LEFT_SLOTS)
+	for _, spot in slotSpots(stage, RIGHT_SLOTS) do
+		table.insert(authored, spot)
+	end
+	local placed = {}
+	for _, entry in entries do
+		table.insert(placed, entry.base)
+	end
+	return math.max(1, reach(placed) / reach(authored))
+end
+
+-- Pulls the wide shot back by `zoom` and shrinks the name cards with the tanks so neighbours' cards do not overlap.
+local function widen(shots: Shots, zoom: number)
+	if zoom <= 1 then
+		return
+	end
+	local depth = shots.wide.Position.Z - shots.planeZ
+	shots.wide *= CFrame.new(0, 0, depth * (zoom - 1))
+	for _, entry in entries do
+		local card = entry.card
+		if card then
+			local size = card.Size
+			card.Size = UDim2.new(size.X.Scale / zoom, size.X.Offset / zoom, size.Y.Scale / zoom, size.Y.Offset / zoom)
+		end
 	end
 end
 
@@ -366,7 +432,9 @@ function VictoryStage.Build(overlay: GuiObject): boolean
 	clearBattlefield(arena)
 
 	local stage = janitor:Add(template:Clone(), "Destroy") :: Model
-	stage:PivotTo(CFrame.new(ArenaContext.WorldPosition(Terrain.Width(ArenaContext.heights) / 2, level)))
+	ArenaScale.Fit(stage)
+	local place = ArenaContext.WorldPosition(Terrain.Width(ArenaContext.heights) / 2, level)
+	stage:PivotTo(CFrame.new(ArenaScale.Out(place)))
 	stage.Parent = arena
 
 	local left, right = sides()
@@ -383,13 +451,14 @@ function VictoryStage.Build(overlay: GuiObject): boolean
 	local flare = stage:FindFirstChild("Rocket")
 	rocket = if flare and flare:IsA("BasePart") then flare else nil
 	confetti = stage:FindFirstChild("Confetti")
-	launchY = stage:GetPivot().Position.Y + ROCKET_LAUNCH_HEIGHT
+	launchY = place.Y + ROCKET_LAUNCH_HEIGHT
 
 	local shots: Shots = {
-		start = (stage :: any).CameraStart.CFrame,
-		wide = (stage :: any).CameraView.CFrame,
-		planeZ = stage:GetPivot().Position.Z,
+		start = ArenaScale.InFrame((stage :: any).CameraStart.CFrame),
+		wide = ArenaScale.InFrame((stage :: any).CameraView.CFrame),
+		planeZ = place.Z,
 	}
+	widen(shots, crowdZoom(stage, shots.wide.Position.X))
 	ArenaContext.stageCamera = shots.start
 	janitor:Add(function()
 		ArenaContext.stageCamera = nil
@@ -463,10 +532,10 @@ function VictoryStage.Reveal()
 	task.spawn(function()
 		for _ = 1, config.OpeningVolley do
 			launch(token)
-			task.wait(VOLLEY_STAGGER)
+			task.wait(config.VolleyStagger)
 		end
 		while playToken == token do
-			task.wait(config.FireworkGap * (0.6 + math.random() * 0.8))
+			task.wait(config.FireworkGap * (1 + (math.random() * 2 - 1) * config.FireworkJitter))
 			if playToken == token then
 				launch(token)
 			end

@@ -6,6 +6,7 @@ local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryC
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxGhosts = require("./FxGhosts")
 local FxQuality = require("./FxQuality")
@@ -86,11 +87,11 @@ local parent: Folder? = nil
 local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	local top = Instance.new("Attachment")
 	top.Name = "TrailTop"
-	top.Position = Vector3.new(0, style.trailWidth / 2, 0)
+	top.Position = ArenaScale.Vector(Vector3.new(0, style.trailWidth / 2, 0))
 	top.Parent = tracer
 	local bottom = Instance.new("Attachment")
 	bottom.Name = "TrailBottom"
-	bottom.Position = Vector3.new(0, -style.trailWidth / 2, 0)
+	bottom.Position = ArenaScale.Vector(Vector3.new(0, -style.trailWidth / 2, 0))
 	bottom.Parent = tracer
 	local trail = Instance.new("Trail")
 	trail.Attachment0 = top
@@ -98,7 +99,7 @@ local function addTrail(tracer: Part, style: FxArena.Style, color: Color3?)
 	trail.Lifetime = SHELL.TrailLifetime
 	trail.LightEmission = TRAIL_EMISSION
 	trail.FaceCamera = true
-	trail.MinLength = 0.1
+	trail.MinLength = ArenaScale.Studs(0.1)
 	local tint = color or style.color
 	trail.Color = ColorSequence.new(tint:Lerp(WHITE, 0.4), tint:Lerp(style.smoke, 0.7))
 	trail.Transparency = FxArena.Fade(0.05, 1)
@@ -113,10 +114,10 @@ local function addStarTrail(tracer: Part, width: number, stars: number)
 		return
 	end
 	local top = Instance.new("Attachment")
-	top.Position = Vector3.new(0, width * 0.7, 0)
+	top.Position = ArenaScale.Vector(Vector3.new(0, width * 0.7, 0))
 	top.Parent = tracer
 	local bottom = Instance.new("Attachment")
-	bottom.Position = Vector3.new(0, -width * 0.7, 0)
+	bottom.Position = ArenaScale.Vector(Vector3.new(0, -width * 0.7, 0))
 	bottom.Parent = tracer
 	local keys = {}
 	for index, color in star.trail do
@@ -132,7 +133,7 @@ local function addStarTrail(tracer: Part, width: number, stars: number)
 	trail.Lifetime = SHELL.TrailLifetime * 1.5
 	trail.LightEmission = TRAIL_EMISSION
 	trail.FaceCamera = true
-	trail.MinLength = 0.1
+	trail.MinLength = ArenaScale.Studs(0.1)
 	trail.Color = ColorSequence.new(keys)
 	trail.Transparency = FxArena.Fade(0.15, 1)
 	trail.WidthScale = FxArena.Fade(1, 0)
@@ -154,6 +155,7 @@ local function addEmitters(tracer: Part, style: FxArena.Style): { ParticleEmitte
 	smoke.Lifetime = NumberRange.new(0.5, 0.9)
 	smoke.Speed = NumberRange.new(0.5, 2)
 	smoke.SpreadAngle = Vector2.new(180, 180)
+	ArenaScale.Fit(smoke)
 	smoke.Parent = tracer
 
 	local sparks = Instance.new("ParticleEmitter")
@@ -167,6 +169,7 @@ local function addEmitters(tracer: Part, style: FxArena.Style): { ParticleEmitte
 	sparks.Lifetime = NumberRange.new(0.3, 0.6)
 	sparks.Speed = NumberRange.new(2, 8)
 	sparks.SpreadAngle = Vector2.new(180, 180)
+	ArenaScale.Fit(sparks)
 	sparks.Parent = tracer
 	return { smoke, sparks }
 end
@@ -177,7 +180,7 @@ local function addLight(tracer: Part, style: FxArena.Style): PointLight?
 	end
 	local light = Instance.new("PointLight")
 	light.Color = style.color
-	light.Range = SHELL.GlowRange
+	light.Range = ArenaScale.Studs(SHELL.GlowRange)
 	light.Brightness = SHELL.GlowBrightness
 	light.Parent = tracer
 	return light
@@ -190,7 +193,7 @@ local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "Whistle"
 	billboard.Size = UDim2.fromOffset(180, 40)
-	billboard.StudsOffset = Vector3.new(0, style.size + 2.5, 0)
+	billboard.StudsOffset = ArenaScale.Vector(Vector3.new(0, style.size + 2.5, 0))
 	billboard.AlwaysOnTop = true
 	billboard.LightInfluence = 0
 	billboard.Enabled = false
@@ -273,14 +276,15 @@ local function move(shell: Shell, elapsed: number)
 	local position = FxArena.SamplePosition(shell.samples, index) + offset
 	local ahead = FxArena.SamplePosition(shell.samples, index + 0.5) + offset
 	local heading = ahead - position
-	shell.tracer.CFrame = if heading.Magnitude > 1e-3 then CFrame.lookAt(position, ahead) else CFrame.new(position)
+	local frame = if heading.Magnitude > 1e-3 then CFrame.lookAt(position, ahead) else CFrame.new(position)
+	shell.tracer.CFrame = ArenaScale.OutFrame(frame)
 	local body = shell.body
 	if body then
 		local nose = shell.nose
 		local roll = if nose and heading.Magnitude > 1e-3
 			then math.atan2(heading.Y, heading.X) - nose
 			else elapsed * shell.tumble
-		body:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, roll))
+		body:PivotTo(ArenaScale.OutFrame(CFrame.new(position) * CFrame.Angles(0, 0, roll)))
 	end
 	local kit = shell.kit
 	if kit then
@@ -289,7 +293,7 @@ local function move(shell: Shell, elapsed: number)
 		local turn = if type(kitNose) == "number" and heading.Magnitude > 1e-3
 			then math.atan2(heading.Y, heading.X) - math.rad(kitNose)
 			else 0
-		kit:PivotTo(CFrame.new(position) * CFrame.Angles(0, 0, turn))
+		kit:PivotTo(ArenaScale.OutFrame(CFrame.new(position) * CFrame.Angles(0, 0, turn)))
 	end
 	shell.mesh.Scale = Vector3.one * (1 + math.sin(elapsed * SHELL.PulseSpeed) * SHELL.PulseAmount)
 	updateWhistle(shell, elapsed, heading.Y < 0)
@@ -360,6 +364,7 @@ local function weaponBody(
 	end
 	local extents = body:GetExtentsSize()
 	body:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
+	ArenaScale.Fit(body)
 	body.Parent = container
 	local nose = (source or body):GetAttribute(NOSE_ATTRIBUTE)
 	return body, if type(nose) == "number" then math.rad(nose) else nil

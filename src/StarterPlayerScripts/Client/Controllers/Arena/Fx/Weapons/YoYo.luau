@@ -1,6 +1,7 @@
 --!strict
 local RunService = game:GetService("RunService")
 
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -87,7 +88,7 @@ local function sleeper(body: Model, position: Vector3)
 		local lift = ZIP_HEIGHT * zip * zip
 		copy:ScaleTo(scale * math.max(1 - zip * 0.85, 0.05))
 		local spin = CFrame.Angles(0, 0, -seconds * SLEEP_SPIN)
-		copy:PivotTo(CFrame.new(position + Vector3.new(0, lift, 0)) * spin * FACE_TURN)
+		copy:PivotTo(CFrame.new(ArenaScale.Out(position + Vector3.new(0, lift, 0))) * spin * FACE_TURN)
 		if t >= 1 then
 			FxSound.Cue("YoYo", "Twinkle", position + Vector3.new(0, lift, 0))
 			FxDraw.Spray(position + Vector3.new(0, lift, 0), 5, TWINKLES, 10, true, 0.22)
@@ -128,7 +129,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			if body then
 				lastBody = body
-				body:PivotTo(CFrame.new(drawn) * CFrame.Angles(0, 0, roll) * FACE_TURN)
+				body:PivotTo(CFrame.new(ArenaScale.Out(drawn)) * CFrame.Angles(0, 0, roll) * FACE_TURN)
 				if skim and info.variant ~= BACK and elapsed <= LAND_SQUASH_SECONDS then
 					scale = scale or body:GetScale()
 					local t = elapsed / LAND_SQUASH_SECONDS
@@ -137,8 +138,9 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			if line then
 				local length = (drawn - anchor).Magnitude
-				line.Size = Vector3.new(STRING_WIDTH, STRING_WIDTH, math.max(length, STRING_WIDTH))
-				line.CFrame = if length > 1e-3 then CFrame.lookAt((drawn + anchor) / 2, drawn) else CFrame.new(anchor)
+				line.Size = ArenaScale.Vector(Vector3.new(STRING_WIDTH, STRING_WIDTH, math.max(length, STRING_WIDTH)))
+				local frame = if length > 1e-3 then CFrame.lookAt((drawn + anchor) / 2, drawn) else CFrame.new(anchor)
+				line.CFrame = ArenaScale.OutFrame(frame)
 			end
 		end,
 		Finish = function(position: Vector3)

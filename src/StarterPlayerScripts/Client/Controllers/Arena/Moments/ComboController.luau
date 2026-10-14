@@ -8,6 +8,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("../Fx/ArenaScale")
 
 local RoundState = Packet("RoundState")
 
@@ -108,7 +109,7 @@ local function placeUnder(frame: GuiObject, position: Vector3)
 	if not camera or not root then
 		return
 	end
-	local point, visible = camera:WorldToViewportPoint(position)
+	local point, visible = ArenaScale.Screen(position)
 	if not visible then
 		return
 	end

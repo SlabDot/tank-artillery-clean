@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -68,7 +69,7 @@ local function smilingBubble(): Model
 		local theta = math.rad(210 + 30 * index)
 		SceneryParts.Ball("Smile", 0.3, INK, Vector3.new(math.cos(theta) * 0.8, 0.1 + math.sin(theta) * 0.8, 1.8), model)
 	end
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -152,7 +153,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			if not body then
 				return
 			end
-			body:PivotTo(body:GetPivot() + Vector3.new(0, math.sin(elapsed * BOB_SPEED) * BOB_HEIGHT, 0))
+			local bob = Vector3.new(0, math.sin(elapsed * BOB_SPEED) * BOB_HEIGHT, 0)
+			body:PivotTo(body:GetPivot() + ArenaScale.Vector(bob))
 			if elapsed < GROW_SECONDS then
 				scale = scale or body:GetScale()
 				body:ScaleTo((scale :: number) * (0.25 + 0.75 * elapsed / GROW_SECONDS))
@@ -177,7 +179,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			local pivot = body:GetPivot()
 			for _, eye in current.eyes do
 				local offset = eye.offset * Vector3.new(1 + wobble, 1 - wobble, 1) * swell
-				eye.part.CFrame = pivot * CFrame.new(offset + gaze * EYE_SHIFT * current.scale)
+				eye.part.CFrame = pivot * CFrame.new(offset + ArenaScale.Vector(gaze * EYE_SHIFT * current.scale))
 			end
 		end,
 		Finish = function()
@@ -212,10 +214,11 @@ local function floaters(position: Vector3, radius: number)
 			if part.Parent then
 				local risen = math.min(t / floater.life, 1)
 				local sway = math.sin(risen * 9 + floater.phase) * FLOAT_SWAY
-				part.CFrame = CFrame.new(floater.start + Vector3.new(sway, FLOAT_RISE * risen, 0))
+				local at = floater.start + Vector3.new(sway, FLOAT_RISE * risen, 0)
+				part.CFrame = CFrame.new(ArenaScale.Out(at))
 				if risen >= 1 then
-					FxSound.Cue("BubbleTrouble", "Floater", part.Position, 0.9 + floater.life * 0.3)
-					FxDraw.Spray(part.Position, 3, WATER, 8, false, 0.4)
+					FxSound.Cue("BubbleTrouble", "Floater", at, 0.9 + floater.life * 0.3)
+					FxDraw.Spray(at, 3, WATER, 8, false, 0.4)
 					part:Destroy()
 				end
 			end

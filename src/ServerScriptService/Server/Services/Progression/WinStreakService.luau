@@ -160,12 +160,15 @@ local function grantMilestone(player: Player, streak: number)
 			if Loader.InventoryService:AddMedals(player, milestone.Medals, "WinStreak") then
 				local text = `{streak} win streak! +{milestone.Medals} Medals`
 				Notify:FireClient(player, { text = text, kind = "success" })
+			else
+				log:Error("could not pay %s the %d win streak's %d Medals", player.Name, streak, milestone.Medals)
 			end
 		end
 	end
 end
 
-local function setStreak(player: Player, streak: number)
+-- Milestones at or below `paidUpTo` were already paid on the way up, so a restored streak doesn't pay them again.
+local function setStreak(player: Player, streak: number, paidUpTo: number?)
 	if not Loader.DataManager:SetValue(player, "WinStreak", streak) then
 		return
 	end
@@ -174,7 +177,9 @@ local function setStreak(player: Player, streak: number)
 		bestCache[player] = streak
 		dirty[player] = true
 	end
-	grantMilestone(player, streak)
+	if streak > (paidUpTo or 0) then
+		grantMilestone(player, streak)
+	end
 end
 
 -- Streak Saves bought today; a count from an earlier day no longer counts.
@@ -240,12 +245,13 @@ local function settle(matchId: number, outcome: GameEvents.RoundOutcome, won: (P
 end
 
 local function onRoundStarted(matchId: number, players: { Player })
-	if #players < 2 then
+	local RoundService = Loader.RoundService
+	-- Practice and custom games name no winner, so tracking them would cost every player their streak.
+	if #players < 2 or RoundService:PracticeKind(matchId) ~= nil then
 		return
 	end
 	local tracked: { [Player]: number } = {}
 	tracking[matchId] = { players = tracked, pending = nil }
-	local RoundService = Loader.RoundService
 	for _, player in players do
 		if RoundService:GetStatus(player) == "Alive" and PlayerProfile.IsLoaded(player) then
 			tracked[player] = readNumber(player, "WinStreak")
@@ -280,8 +286,17 @@ local function onTeamRoundEnded(matchId: number, winnerTeam: number?)
 	settle(matchId, outcome, function(player)
 		return winnerTeam ~= nil
 			and RoundService:GetTeam(player) == winnerTeam
-			and RoundService:GetStatus(player) ~= "Left"
+			and RoundService:GetStatus(player, matchId) ~= "Left"
 	end)
+end
+
+local function trackingOf(player: Player): Tracking?
+	for _, entry in tracking do
+		if entry.players[player] ~= nil then
+			return entry
+		end
+	end
+	return nil
 end
 
 function WinStreakService:CanRestore(player: Player): boolean
@@ -305,7 +320,14 @@ function WinStreakService:RestoreLost(player: Player): boolean
 	Loader.DataManager:SetValue(player, "LostStreakUntil", 0)
 	Loader.DataManager:SetValue(player, "StreakSavesDay", os.time() // DAY_SECONDS)
 	Loader.DataManager:SetValue(player, "StreakSavesToday", bought)
-	setStreak(player, lost + readNumber(player, "WinStreak"))
+	local entry = trackingOf(player)
+	if entry then
+		-- Mid-round the saved streak stays zeroed until settle writes it from what the player brought in, which
+		-- would overwrite a restore written now, so the round carries the restored streak instead.
+		entry.players[player] += lost
+	else
+		setStreak(player, lost + readNumber(player, "WinStreak"), lost)
+	end
 	sendOffer(player)
 	return true
 end
@@ -331,7 +353,9 @@ local function restoreWithMedals(player: Player)
 		return
 	end
 	if not WinStreakService:RestoreLost(player) then
-		Loader.CurrencyService:Grant(player, "Medals", step.Medals, "StreakSaveRefund")
+		if not Loader.CurrencyService:Grant(player, "Medals", step.Medals, "StreakSaveRefund") then
+			log:Error("could not refund %s %d Medals for a failed streak save", player.Name, step.Medals)
+		end
 		Notify:FireClient(player, { text = "The streak couldn't be saved, Medals refunded.", kind = "error" })
 		return
 	end

@@ -237,6 +237,12 @@ function DraftService:Hand(tank: Tank): { string }
 	return if hand then table.clone(hand.cards) else {}
 end
 
+-- The weapons the tank's current hand put on it, which the next deal takes back.
+function DraftService:Granted(tank: Tank): { string }
+	local hand = hands[tank]
+	return if hand then table.clone(hand.granted) else {}
+end
+
 -- Only closes the window: every card of the hand is already usable.
 function DraftService:Pick(player: Player, weaponId: string): boolean
 	local tank, hand = handOf(player)

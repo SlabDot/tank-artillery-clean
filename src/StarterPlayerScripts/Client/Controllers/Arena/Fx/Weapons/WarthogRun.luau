@@ -2,6 +2,7 @@
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
@@ -72,7 +73,7 @@ local function flare(): Model
 		shape = Enum.PartType.Cylinder,
 	})
 	SceneryParts.Ball("Tip", FLARE_WIDTH * 1.2, FLARE_RED, Vector3.new(FLARE_LENGTH / 2, 0, 0), model)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	model:SetAttribute("NoseAngle", 0)
 	return model
 end
@@ -136,13 +137,14 @@ local function gunBurst(plane: Model?, x: number)
 				return
 			end
 			local hitX = x + rng:NextNumber(-TRACER_SPREAD, TRACER_SPREAD)
-			local from, to = plane:GetPivot().Position, FxDraw.At(hitX, Terrain.HeightAt(FxArena.heights, hitX))
+			local from = ArenaScale.In(plane:GetPivot().Position)
+			local to = FxDraw.At(hitX, Terrain.HeightAt(FxArena.heights, hitX))
 			local tracer = FxKitArt.Piece("Tracer", Vector3.one, TRACER, CFrame.new(from), TRACER_SECONDS * 2, {
 				material = Enum.Material.SmoothPlastic,
 			})
 			if tracer then
-				tracer.Size = Vector3.new(TRACER_WIDTH, TRACER_WIDTH, (to - from).Magnitude)
-				tracer.CFrame = CFrame.lookAt((from + to) / 2, to)
+				tracer.Size = ArenaScale.Vector(Vector3.new(TRACER_WIDTH, TRACER_WIDTH, (to - from).Magnitude))
+				tracer.CFrame = ArenaScale.OutFrame(CFrame.lookAt((from + to) / 2, to))
 				FxArena.Tween(tracer, TRACER_SECONDS, { Transparency = 1 })
 			end
 			FxDraw.Spray(to, 3, BLAST_DIRT, 16, false, 0.3)
@@ -152,7 +154,7 @@ local function gunBurst(plane: Model?, x: number)
 end
 
 local function release(plane: Model?, spot: Vector3, index: number, x: number)
-	local at = if plane and plane.Parent then plane:GetPivot().Position else spot
+	local at = if plane and plane.Parent then ArenaScale.In(plane:GetPivot().Position) else spot
 	FxSound.Cue(WEAPON_ID, "Release", at, 1 + (index - 1) * RELEASE_PITCH_STEP)
 	FxDraw.Spray(at, 5, { EXHAUST, FLARE_HOT }, 14, true, 0.3)
 	FxKitArt.Puff(at, 2, BOMB_SMOKE, 0.6)
@@ -194,7 +196,7 @@ local function strafe(marks: { Mark }, userId: number)
 		return CFrame.new(FxArena.World(x, y, -2)) * facing * CFrame.Angles(0, 0, pitch)
 	end)
 	FxDraw.Later(math.max(0, inAt - FLYBY_LEAD), function()
-		FxSound.Cue(WEAPON_ID, "Flyby", plane:GetPivot().Position)
+		FxSound.Cue(WEAPON_ID, "Flyby", ArenaScale.In(plane:GetPivot().Position))
 	end)
 end
 

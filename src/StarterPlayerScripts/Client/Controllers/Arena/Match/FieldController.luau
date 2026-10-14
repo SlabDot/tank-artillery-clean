@@ -4,14 +4,23 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local AirdropConfig = require("@game/ReplicatedStorage/Shared/Config/Match/AirdropConfig")
 local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
+local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local ArenaScale = require("../Fx/ArenaScale")
+local FxAirdrop = require("../Fx/FxAirdrop")
+local FxArena = require("../Fx/FxArena")
+local FxLabels = require("../Fx/FxLabels")
+local FxSound = require("../Fx/FxSound")
 local ArenaContext = require("../View/ArenaContext")
 
 local FieldState = Packet("FieldState")
+local AirdropCollected = Packet("AirdropCollected")
 
 local FOLDER_NAME = "Field"
 local DEPTH = 2
@@ -31,23 +40,33 @@ local MAX_SCALE = 2.5
 -- One-shot attachments: played as the object appears and as it goes (collected or expired).
 local START_ATTACHMENT = "startup"
 local END_ATTACHMENT = "ENd"
--- Roblox stops drawing particles far from the camera, and the zoomed-out arena camera sits well past that. Effects
--- farther than this are drawn this far away instead, shrunk to match, so they look the same on screen.
-local PULL_DISTANCE = 400
-local RESCALE_STEP = 0.02
-local PULL_BIND = "FieldFxPull"
+local PLACE_BIND = "FieldFxPlace"
 local LABEL_TEMPLATE = "FieldLabel"
 local LABEL_OUTLINE_DARKEN = 0.55
+-- Airdrop crates (AirdropConfig): their models, and how their centre sits over the ground (as FieldService places it).
+local AIRDROP = "AirdropCrate"
+local CRATE_FOLDER = "AirdropCrates"
+local CRATE_REST = 0.5
+local CRATE_POP = 1.4
+local CRATE_POP_SECONDS = 0.3
+local PICKUP_RISE = 4
 
 type Emitter = { emitter: ParticleEmitter, size: NumberSequence, speed: NumberRange, acceleration: Vector3 }
 type Effect = {
 	part: BasePart,
 	rest: Vector3,
 	emitters: { Emitter },
-	shown: number,
 	label: BillboardGui?,
+	glow: { BasePart },
 	lift: number,
 	dropStart: number?,
+	-- A settling crate falls this far instead of FieldConfig.DropHeight.
+	dropHeight: number?,
+	-- Airdrop crates: the arrival under a parachute, half the crate's height, its full drawn size and its beacon.
+	arrival: FxAirdrop.Arrival?,
+	beacon: BasePart?,
+	top: number?,
+	fullSize: Vector3?,
 }
 type View = { kind: string, folder: Folder, effects: { Effect }, labels: { BillboardGui } }
 
@@ -58,14 +77,14 @@ local log = Log.new("FieldController")
 local latest: { [string]: any }? = nil
 local fieldFolder: Folder? = nil
 local views: { [number]: View } = {}
-local pulled: { Effect } = {}
+local placed: { Effect } = {}
 
 local function ball(parent: Instance, x: number, y: number, radius: number, color: Color3, transparency: number): Part
 	local part = ArenaContext.MakePart(Vector3.one * radius * 2, color, parent)
 	part.Shape = Enum.PartType.Ball
 	part.Material = Enum.Material.Neon
 	part.Transparency = transparency
-	part.Position = ArenaContext.WorldPosition(x, y)
+	part.Position = ArenaScale.Out(ArenaContext.WorldPosition(x, y))
 	return part
 end
 
@@ -121,16 +140,12 @@ local function burst(effect: BasePart, attachmentName: string): number
 	return longest
 end
 
-local function rescale(effect: Effect, shown: number)
-	effect.shown = shown
+local function applyScale(effect: Effect)
 	for _, entry in effect.emitters do
 		local emitter = entry.emitter
-		emitter.Size = scaled(entry.size, shown)
-		emitter.Speed = NumberRange.new(entry.speed.Min * shown, entry.speed.Max * shown)
-		emitter.Acceleration = entry.acceleration * shown
-	end
-	if effect.label then
-		effect.label.StudsOffsetWorldSpace = Vector3.new(0, effect.lift * shown, 0)
+		emitter.Size = entry.size
+		emitter.Speed = entry.speed
+		emitter.Acceleration = entry.acceleration
 	end
 end
 
@@ -145,32 +160,57 @@ local function dropLift(effect: Effect, now: number): number
 		return 0
 	end
 	local eased = TweenService:GetValue(alpha, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out)
-	return FieldConfig.DropHeight * (1 - eased)
+	return (effect.dropHeight or FieldConfig.DropHeight) * (1 - eased)
 end
 
-local function pull()
-	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
-	end
-	local eye = camera.CFrame.Position
+-- Moves the objects that drop in, settle or arrive by airdrop, every frame.
+local function place()
 	local now = os.clock()
-	for index = #pulled, 1, -1 do
-		local effect = pulled[index]
+	for index = #placed, 1, -1 do
+		local effect = placed[index]
 		if not effect.part.Parent then
-			table.remove(pulled, index)
+			table.remove(placed, index)
 			continue
 		end
 		local at = effect.rest + Vector3.new(0, dropLift(effect, now), 0)
-		local shown = math.min(1, PULL_DISTANCE / math.max((at - eye).Magnitude, 1))
-		if math.abs(shown - effect.shown) > RESCALE_STEP or (shown == 1 and effect.shown ~= 1) then
-			rescale(effect, shown)
+		local roll = 0
+		local arrival = effect.arrival
+		if arrival then
+			local posed, tipped, visible, arriving = FxAirdrop.Pose(arrival, effect.rest, effect.top or 0)
+			at, roll = posed, tipped
+			effect.part.Transparency = if visible then 0 else 1
+			if effect.label then
+				effect.label.Enabled = visible
+			end
+			if not arriving then
+				effect.arrival = nil
+			end
 		end
-		effect.part.CFrame = CFrame.new(eye + (at - eye) * effect.shown)
+		local frame = CFrame.new(ArenaScale.Out(at))
+		effect.part.CFrame = frame * CFrame.Angles(0, 0, roll)
+		for _, glow in effect.glow do
+			glow.CFrame = frame
+		end
+		local beacon = effect.beacon
+		if beacon then
+			local lift = (effect.top or 0) + AirdropConfig.Beacon.Height / 2
+			beacon.CFrame = CFrame.new(ArenaScale.Out(at + Vector3.new(0, lift, 0)))
+			beacon.Transparency = if effect.arrival then 1 else AirdropConfig.Beacon.Transparency
+		end
 	end
 end
 
-local function placeEffect(view: View, name: string, x: number, y: number, radius: number): Effect?
+-- A solid core and a soft halo under the particles, which low graphics levels thin out until the object flickers.
+local function glowBalls(view: View, x: number, y: number, radius: number, color: Color3): { BasePart }
+	local drawn = radius * FieldConfig.DrawScale
+	local glow = FieldConfig.Glow
+	return {
+		ball(view.folder, x, y, drawn * glow.Halo, color, glow.HaloTransparency),
+		ball(view.folder, x, y, drawn * glow.Core, color, glow.CoreTransparency),
+	}
+end
+
+local function placeEffect(view: View, name: string, x: number, y: number, radius: number, color: Color3): Effect?
 	local source = template(name)
 	if not source then
 		return nil
@@ -180,6 +220,7 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 		then math.clamp(radius / authored * FieldConfig.DrawScale, MIN_SCALE, MAX_SCALE)
 		else 1
 	local effect = source:Clone()
+	ArenaScale.Fit(effect)
 	local parts: { Instance } = effect:GetDescendants()
 	table.insert(parts, effect)
 	for _, part in parts do
@@ -188,7 +229,7 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 		end
 	end
 	local rest = ArenaContext.WorldPosition(x, y)
-	effect.CFrame = CFrame.new(rest)
+	effect.CFrame = CFrame.new(ArenaScale.Out(rest))
 	local emitters: { Emitter } = {}
 	for _, emitter in effect:GetDescendants() do
 		if emitter:IsA("ParticleEmitter") then
@@ -198,18 +239,19 @@ local function placeEffect(view: View, name: string, x: number, y: number, radiu
 				speed = NumberRange.new(emitter.Speed.Min * scale, emitter.Speed.Max * scale),
 				acceleration = emitter.Acceleration * scale,
 			})
-			-- The effect is moved every frame by pull(); locked particles move with it instead of smearing.
+			-- The effect is moved every frame by place(); locked particles move with it instead of smearing.
 			emitter.LockedToPart = true
 			emitter.Enabled = not isOneShot(emitter)
 		end
 	end
-	local placed: Effect = { part = effect, rest = rest, emitters = emitters, shown = 1, lift = 0 }
-	rescale(placed, 1)
+	local glow = glowBalls(view, x, y, radius, color)
+	local spawned: Effect = { part = effect, rest = rest, emitters = emitters, glow = glow, lift = 0 }
+	applyScale(spawned)
 	effect.Parent = view.folder
 	burst(effect, START_ATTACHMENT)
-	table.insert(view.effects, placed)
-	table.insert(pulled, placed)
-	return placed
+	table.insert(view.effects, spawned)
+	table.insert(placed, spawned)
+	return spawned
 end
 
 -- The object's short name floating `lift` studs over the middle of `anchor`.
@@ -221,9 +263,10 @@ local function addLabel(view: View, anchor: BasePart, spec: FieldConfig.Spec, li
 		return nil
 	end
 	local label = source:Clone()
+	ArenaScale.Fit(label)
 	local fit = ScreenFit.Scale()
 	label.Size = UDim2.fromOffset(source.Size.X.Offset * fit, source.Size.Y.Offset * fit)
-	label.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
+	label.StudsOffsetWorldSpace = ArenaScale.Vector(Vector3.new(0, lift, 0))
 	local text = label:FindFirstChild("name_text")
 	if text and text:IsA("TextLabel") then
 		text.Text = spec.short
@@ -243,20 +286,20 @@ local function labelEffect(view: View, effect: Effect?, spec: FieldConfig.Spec, 
 		return
 	end
 	effect.lift = radius * FieldConfig.DrawScale + FieldConfig.LabelGap
-	effect.label = addLabel(view, effect.part, spec, effect.lift * effect.shown)
+	effect.label = addLabel(view, effect.part, spec, effect.lift)
 end
 
 -- The authored effect for this kind, or false when it has none and is drawn as before.
 local function drawAuthored(view: View, object: { [string]: any }, spec: FieldConfig.Spec): boolean
 	local radius = spec.radius or 1
-	local main = placeEffect(view, object.kind, object.x, object.y, radius)
+	local main = placeEffect(view, object.kind, object.x, object.y, radius, spec.color)
 	if not main then
 		return false
 	end
 	labelEffect(view, main, spec, radius)
 	if object.kind == "WarpGates" and type(object.x2) == "number" and type(object.y2) == "number" then
 		local exitName = if template(object.kind .. EXIT_SUFFIX) then object.kind .. EXIT_SUFFIX else object.kind
-		labelEffect(view, placeEffect(view, exitName, object.x2, object.y2, radius), spec, radius)
+		labelEffect(view, placeEffect(view, exitName, object.x2, object.y2, radius, spec.color), spec, radius)
 	end
 	return true
 end
@@ -268,7 +311,7 @@ local function drawPlain(view: View, object: { [string]: any }, spec: FieldConfi
 		local box = ArenaContext.MakePart(size, spec.color, folder)
 		box.Material = Enum.Material.ForceField
 		box.Transparency = TUNNEL_TRANSPARENCY
-		box.Position = ArenaContext.WorldPosition(object.x, object.y)
+		box.Position = ArenaScale.Out(ArenaContext.WorldPosition(object.x, object.y))
 		addLabel(view, box, spec, (spec.halfHeight or 0) + FieldConfig.LabelGap)
 		return
 	end
@@ -293,6 +336,75 @@ local function dropIn(view: View)
 	end
 end
 
+local function crateRest(object: { [string]: any }, top: number): Vector3
+	return ArenaContext.WorldPosition(object.x, object.y - AirdropConfig.Radius * CRATE_REST + top)
+end
+
+-- The crate model for its contents (Assets.AirdropCrates), resting on the ground under its word; a new one arrives
+-- by jet and parachute.
+local function drawCrate(view: View, object: { [string]: any })
+	local look = AirdropConfig.Looks[object.contents] or AirdropConfig.Looks.Weapon
+	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
+	local models = assets and assets:FindFirstChild(CRATE_FOLDER)
+	local source = models and models:FindFirstChild(look.Crate)
+	local crate: BasePart
+	local size: Vector3
+	if source and source:IsA("BasePart") then
+		size = source.Size * (AirdropConfig.CrateStuds / math.max(source.Size.X, source.Size.Y, source.Size.Z))
+		crate = source:Clone()
+		crate.Size = ArenaScale.Vector(size)
+		crate.Anchored, crate.CanCollide, crate.CanQuery, crate.CanTouch = true, false, false, false
+		crate.Parent = view.folder
+	else
+		log:WarnOnce(look.Crate, "Assets.%s.%s is missing: crates drawn as boxes", CRATE_FOLDER, look.Crate)
+		size = Vector3.one * AirdropConfig.CrateStuds * 0.7
+		crate = ArenaContext.MakePart(size, look.Color, view.folder)
+	end
+	local top = size.Y / 2
+	local rest = crateRest(object, top)
+	crate.CFrame = CFrame.new(ArenaScale.Out(rest))
+	local arrival = if type(object.droppedAt) == "number"
+		then FxAirdrop.Start(object.x, object.y, object.droppedAt, view.folder, object.paused == true)
+		else nil
+	local effect: Effect = {
+		part = crate,
+		rest = rest,
+		emitters = {},
+		glow = {},
+		lift = top + FieldConfig.LabelGap,
+		arrival = arrival,
+		top = top,
+		fullSize = size,
+	}
+	local beam = AirdropConfig.Beacon
+	local beacon = ArenaContext.MakePart(Vector3.new(beam.Width, beam.Height, beam.Width), look.Color, view.folder)
+	beacon.Name = "Beacon"
+	beacon.Material = Enum.Material.Neon
+	beacon.Transparency = 1
+	effect.beacon = beacon
+	local spec = { short = look.Label, color = look.Color } :: any
+	effect.label = addLabel(view, crate, spec, effect.lift)
+	table.insert(view.effects, effect)
+	table.insert(placed, effect)
+end
+
+-- Blasts dug under a crate: it drops onto the ground that is left.
+local function settleCrate(view: View, object: { [string]: any })
+	local effect = view.effects[1]
+	if not effect or type(object.y) ~= "number" then
+		return
+	end
+	local rest = crateRest(object, effect.top or 0)
+	local drop = effect.rest.Y - rest.Y
+	if math.abs(drop) < 0.05 then
+		return
+	end
+	effect.rest = rest
+	if drop > 0 then
+		effect.dropHeight, effect.dropStart = drop, os.clock()
+	end
+end
+
 local function create(parent: Folder, object: { [string]: any }): View?
 	local spec = FieldConfig.Objects[object.kind]
 	if not spec or type(object.x) ~= "number" or type(object.y) ~= "number" then
@@ -304,7 +416,9 @@ local function create(parent: Folder, object: { [string]: any }): View?
 		effects = {},
 		labels = {},
 	}
-	if drawAuthored(view, object, spec) then
+	if object.kind == AIRDROP then
+		drawCrate(view, object)
+	elseif drawAuthored(view, object, spec) then
 		if FieldConfig.DropIn[object.kind] then
 			dropIn(view)
 		end
@@ -325,6 +439,25 @@ local function vanish(view: View)
 	end
 	local linger = 0
 	for _, effect in view.effects do
+		-- place() would keep re-showing the crate, its chute and its beacon over the fade tweens.
+		local index = table.find(placed, effect)
+		if index then
+			table.remove(placed, index)
+		end
+		for _, glow in effect.glow do
+			glow.Transparency = 1
+		end
+		if effect.arrival then
+			FxAirdrop.Finish(effect.arrival)
+		end
+		if effect.beacon then
+			FxArena.Tween(effect.beacon, CRATE_POP_SECONDS, { Transparency = 1 })
+		end
+		if effect.fullSize then
+			local popped = { Size = effect.fullSize * CRATE_POP, Transparency = 1 }
+			FxArena.Tween(effect.part, CRATE_POP_SECONDS, popped, Enum.EasingStyle.Back)
+			linger = math.max(linger, CRATE_POP_SECONDS)
+		end
 		for _, entry in effect.emitters do
 			local emitter = entry.emitter
 			if emitter.Enabled then
@@ -368,7 +501,9 @@ local function render(attempt: number)
 		end
 		seen[object.id] = true
 		local view = views[object.id]
-		if not (view and view.kind == object.kind) then
+		if view and view.kind == AIRDROP and object.kind == AIRDROP then
+			settleCrate(view, object)
+		elseif not (view and view.kind == object.kind) then
 			if view then
 				vanish(view)
 				views[object.id] = nil
@@ -389,7 +524,36 @@ end
 
 function FieldController:Init() end
 
+-- What a collected airdrop gave, over where it was; the collector also gets a message.
+local function announcePickup(data: any)
+	if type(data) ~= "table" or type(data.x) ~= "number" or type(data.y) ~= "number" or not FxArena.active then
+		return
+	end
+	local look = AirdropConfig.Looks[data.contents]
+	if not look then
+		return
+	end
+	local amount = if type(data.amount) == "number" then data.amount else 0
+	local weapon = if type(data.weaponId) == "string" then WeaponConfig.Weapons[data.weaponId] else nil
+	local text = if weapon then `+{amount} {string.upper(weapon.name)}`
+		elseif data.contents == "Armor" then `+{amount} ARMOR`
+		else `+{amount} HP`
+	local at = FxArena.World(data.x, data.y + PICKUP_RISE, 2)
+	FxLabels.Pickup(at, text, look.Color)
+	FxSound.Play("Reveal_Burst", at)
+	if weapon then
+		FxSound.Play("Reveal_Chime", at)
+	end
+	-- A weapon gets its own reveal (AirdropRewardController); health and armor just say what they gave.
+	local notifications = Loader.NotificationController
+	if notifications and not weapon and data.userId == ArenaContext.MyId() then
+		local what = if data.contents == "Armor" then `{amount} armor` else `{amount} health`
+		notifications:Show(`Airdrop: you got {what}!`, "info")
+	end
+end
+
 function FieldController:Start()
+	AirdropCollected.OnClientEvent:Connect(announcePickup)
 	FieldState.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" then
 			return
@@ -397,7 +561,7 @@ function FieldController:Start()
 		latest = data
 		render(0)
 	end)
-	RunService:BindToRenderStep(PULL_BIND, Enum.RenderPriority.Camera.Value + 2, pull)
+	RunService:BindToRenderStep(PLACE_BIND, Enum.RenderPriority.Camera.Value + 2, place)
 end
 
 return FieldController

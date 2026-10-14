@@ -1,6 +1,7 @@
 --!strict
 
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
@@ -12,7 +13,6 @@ local GroundMotion = require("@game/ServerScriptService/Modules/Weapons/GroundMo
 local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4
 local MAX_EVENTS = 400
-local MAX_BUBBLE_DAMAGE = 3
 
 -- `pad` widens the tank's hitbox by that many studs.
 export type SimTank = {
@@ -56,6 +56,8 @@ export type Input = {
 	blastMul: number,
 	damageMul: number,
 	field: { Field.Object }?,
+	-- Forces a behaviour with several looks to one of them (the weapon preview shows each Variety ball in turn).
+	variant: number?,
 }
 
 type Event = { at: number, seq: number, run: () -> () }
@@ -74,6 +76,8 @@ export type Ctx = {
 	events: { Event },
 	claimed: { [number]: boolean },
 	pickups: { Pickup },
+	-- Set by a behaviour that draws one of several looks (Variety's balls): every projectile and blast carries it.
+	variant: number?,
 }
 
 export type Plan = { projectiles: { Projectile }, ops: { Op }, duration: number }
@@ -179,7 +183,7 @@ function PlanCore.Record(ctx: Ctx, samples: { { number } }, kind: string, varian
 		flightSeconds = Ballistics.Duration(samples),
 		delay = ctx.now,
 		kind = kind,
-		variant = variant,
+		variant = ctx.variant or variant,
 	}
 	table.insert(ctx.projectiles, projectile)
 	return projectile
@@ -322,7 +326,13 @@ local function bubbleEffects(ctx: Ctx): (number, number, number?)
 			frost = spec.moveMul or frost
 		end
 	end
-	return math.min(damageMul, MAX_BUBBLE_DAMAGE), radiusMul, frost
+	return math.min(damageMul, FieldConfig.MaxBubbleDamage), radiusMul, frost
+end
+
+local function withVariant(fx: { [string]: any }?, variant: number): { [string]: any }
+	local tagged: { [string]: any } = if fx then table.clone(fx) else {}
+	tagged.variant = variant
+	return tagged
 end
 
 function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
@@ -352,7 +362,7 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 		coneAngle = spec.coneAngle,
 		coneHalf = spec.coneHalf,
 		carves = spec.carves,
-		fx = spec.fx,
+		fx = if ctx.variant then withVariant(spec.fx, ctx.variant) else spec.fx,
 	}
 	BlastOps.Apply(ctx.heights, ctx.tanks :: any, blast, input.damageMul)
 	table.insert(ctx.ops, { at = ctx.now, blast = blast })

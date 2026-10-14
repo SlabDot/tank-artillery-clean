@@ -198,7 +198,9 @@ function BlastOps.Apply(
 	local hits: { Hit } = {}
 	for _, tank in tanks do
 		local peak = if tank.alive then peakFor(blast, tank) else nil
-		local blastDamage = if peak and peak > 0 then math.max(1, math.floor(peak * damageMul + 0.5)) else 0
+		local blastDamage = if peak and peak > 0
+			then math.clamp(math.floor(peak * damageMul + 0.5), 1, WeaponConfig.MaxHitDamage)
+			else 0
 		local fallDamage = if tank.alive then fallDamageFor((before[tank] or tank.y) - tank.y) else 0
 		if tank.alive and tank.y <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
 			fallDamage = tank.armor + tank.health

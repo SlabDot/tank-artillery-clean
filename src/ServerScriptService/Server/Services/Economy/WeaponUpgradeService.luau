@@ -10,6 +10,7 @@ local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local WeaponLevels = Packet("WeaponLevels")
 local UpgradeWeapon = Packet("UpgradeWeapon")
@@ -22,6 +23,7 @@ local RESEND_DELAYS = { 3, 10 }
 
 local WeaponUpgradeService = {}
 
+local log = Log.new("WeaponUpgradeService")
 local lastUpgradeAt: { [Player]: number } = {}
 local xpChanged: { [Player]: boolean } = {}
 
@@ -86,6 +88,10 @@ local function writeEntry(player: Player, root: string, weaponId: string, value:
 end
 
 function WeaponUpgradeService:AddXp(player: Player, weaponId: string, amount: number)
+	if type(amount) ~= "number" or amount ~= amount or amount == math.huge then
+		log:WarnOnce(`xp:{weaponId}`, "%s got a bad XP amount %s for %s", player.Name, tostring(amount), weaponId)
+		return
+	end
 	local gained = math.floor(amount)
 	if gained <= 0 or not WeaponConfig.Weapons[weaponId] or not PlayerProfile.IsLoaded(player) then
 		return
@@ -93,6 +99,8 @@ function WeaponUpgradeService:AddXp(player: Player, weaponId: string, amount: nu
 	local current: number = self:Xp(player, weaponId)
 	if writeEntry(player, "WeaponXp", weaponId, current + gained) then
 		xpChanged[player] = true
+	else
+		log:Error("%s lost %d %s weapon XP: the save write failed", player.Name, gained, weaponId)
 	end
 end
 
@@ -106,7 +114,7 @@ function WeaponUpgradeService:NextLevel(player: Player, weaponId: string): (numb
 		return nil, "Unknown weapon"
 	end
 	if not Arsenal.Has(player, weapon) then
-		return nil, if weapon.paid then "Get it from the War Crate" else `Unlocks at level {weapon.unlockLevel}`
+		return nil, if weapon.paid then "Get it from the shop" else `Unlocks at level {weapon.unlockLevel}`
 	end
 	local current: number = self:Level(player, weaponId)
 	if not WeaponLevel.XpForNext(current) then
@@ -126,6 +134,7 @@ function WeaponUpgradeService:_upgrade(player: Player, weaponId: string): (numbe
 		return nil, `Needs {needed - xp} more weapon XP`
 	end
 	if not writeEntry(player, "WeaponLevels", weaponId, level) then
+		log:Error("%s's %s upgrade to LV %d failed to save", player.Name, weaponId, level)
 		return nil, "Upgrade failed, try again"
 	end
 	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
@@ -134,8 +143,13 @@ end
 
 -- A Robux upgrade: the next level without the XP. Never yields, so it is safe inside a receipt grant.
 function WeaponUpgradeService:GrantPaidLevel(player: Player, weaponId: string): number?
-	local level = self:NextLevel(player, weaponId)
-	if not level or not writeEntry(player, "WeaponLevels", weaponId, level) then
+	local level, reason = self:NextLevel(player, weaponId)
+	if not level then
+		log:Warn("%s's paid %s upgrade refused: %s", player.Name, weaponId, tostring(reason))
+		return nil
+	end
+	if not writeEntry(player, "WeaponLevels", weaponId, level) then
+		log:Error("%s's paid %s upgrade to LV %d failed to save", player.Name, weaponId, level)
 		return nil
 	end
 	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
@@ -150,6 +164,8 @@ function WeaponUpgradeService:_onUpgrade(player: Player, payload: any)
 	end
 	local weaponId = payload.weaponId
 	if type(weaponId) ~= "string" or #weaponId > MAX_ID_LENGTH or not WeaponConfig.Weapons[weaponId] then
+		local shown = string.sub(tostring(weaponId), 1, MAX_ID_LENGTH)
+		log:WarnOnce(`unknown:{player.UserId}`, "%s asked to upgrade an unknown weapon %s", player.Name, shown)
 		UpgradeResult:FireClient(player, { ok = false, reason = "Unknown weapon" })
 		return
 	end

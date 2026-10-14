@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
 local FxBits = require("../FxBits")
@@ -99,7 +100,8 @@ local function duckInto(model: Model)
 	local duck = source:Clone()
 	local extents = duck:GetExtentsSize()
 	duck:ScaleTo(DUCK_SIZE / math.max(extents.X, extents.Y, extents.Z, 0.1))
-	duck:PivotTo(CFrame.new())
+	ArenaScale.Fit(duck)
+	duck:PivotTo(ArenaScale.OutFrame(CFrame.new()))
 	duck.Parent = model
 end
 
@@ -120,14 +122,14 @@ local function parachuteDuck(variant: number?): Model
 		local cframe = CFrame.lookAt((top + harness) / 2, top)
 		SceneryParts.Part("Cord", Vector3.new(CORD_WIDTH, CORD_WIDTH, length), WHITE, cframe, model)
 	end
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
 local function fadeAway(parts: { BasePart })
 	for _, part in parts do
 		if part.Parent then
-			FxArena.Tween(part, TARGET_FADE_SECONDS, { Transparency = 1, Size = part.Size * 0.6 })
+			FxArena.Tween(part, TARGET_FADE_SECONDS, { Transparency = 1, Size = ArenaScale.Unvector(part.Size) * 0.6 })
 			task.delay(TARGET_FADE_SECONDS + 0.05, part.Destroy, part)
 		end
 	end
@@ -255,6 +257,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			local sway = math.sin(elapsed * SWAY_SPEED + phase) * SWAY
 			local wiggle = math.sin(since * math.pi * 4) * FLAP_ANGLE * flap
 			local pivot = CFrame.new(position + Vector3.new(0, FLAP_HOP * flap, 0)) * CFrame.Angles(0, 0, sway + wiggle)
+			pivot = ArenaScale.OutFrame(pivot)
 			body:PivotTo(pivot)
 			puffs = puffs or canopyParts(body)
 			local breathe = math.sin(elapsed * BREATHE_SPEED + phase) * BREATHE
@@ -263,12 +266,12 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				puff.part.CFrame = pivot * puff.offset
 			end
 			local first = (puffs :: { Puff })[1]
-			canopyTop = if first then first.part.Position else nil
+			canopyTop = if first then ArenaScale.In(first.part.Position) else nil
 		end,
 		Finish = function()
 			local first = if puffs then puffs[1] else nil
 			if first and canopyTop then
-				dropCanopy(canopyTop, first.part.Size, first.part.Color)
+				dropCanopy(canopyTop, ArenaScale.Unvector(first.part.Size), first.part.Color)
 			end
 		end,
 	}

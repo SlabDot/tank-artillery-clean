@@ -10,6 +10,10 @@ local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local InventoryUpdate = Packet("InventoryUpdate")
 local RequestInventory = Packet("RequestInventory")
@@ -17,15 +21,27 @@ local RequestInventory = Packet("RequestInventory")
 local PUSH_DELAY = 0.1
 local WATCHED_ROOTS = { Medals = true, Keys = true, Items = true, CoinBoostUntil = true, XpBoostUntil = true }
 local OWNED_KEYS = { Skin = "OwnedSkins", Explosion = "OwnedExplosions", Sticker = "OwnedStickers" }
+local COSMETIC_EXISTS: { [string]: (id: string) -> boolean } = {
+	Skin = SkinConfig.Exists,
+	Explosion = ExplosionConfig.Exists,
+	Sticker = function(id: string): boolean
+		return StickerConfig.Get(id) ~= nil
+	end,
+}
 
 export type Reward = { kind: string, id: string, amount: number, duplicate: boolean? }
 
 local InventoryService = {}
 
+local log = Log.new("InventoryService")
 local pushScheduled: { [Player]: boolean } = {}
 
 local function data(player: Player): any
 	return PlayerProfile.Get(player)
+end
+
+local function isCount(amount: number): boolean
+	return type(amount) == "number" and amount > 0 and amount < math.huge and amount == math.floor(amount)
 end
 
 function InventoryService:ItemCount(player: Player, itemId: string): number
@@ -35,7 +51,11 @@ function InventoryService:ItemCount(player: Player, itemId: string): number
 end
 
 function InventoryService:AddItem(player: Player, itemId: string, amount: number): boolean
-	if not CrateConfig.Items[itemId] or amount <= 0 or not data(player) then
+	if not CrateConfig.Items[itemId] or not isCount(amount) then
+		log:Error("refused to give %s %s x%s: bad item or count", player.Name, tostring(itemId), tostring(amount))
+		return false
+	end
+	if not data(player) then
 		return false
 	end
 	local count = self:ItemCount(player, itemId) + math.floor(amount)
@@ -44,7 +64,11 @@ end
 
 function InventoryService:TakeItem(player: Player, itemId: string, amount: number): boolean
 	local count = self:ItemCount(player, itemId)
-	if amount <= 0 or count < amount then
+	if not isCount(amount) then
+		log:Error("refused to take %s x%s from %s: bad count", tostring(itemId), tostring(amount), player.Name)
+		return false
+	end
+	if count < amount then
 		return false
 	end
 	local left = count - amount
@@ -59,6 +83,10 @@ end
 function InventoryService:TakeKeys(player: Player, amount: number, reason: string): boolean
 	if amount <= 0 then
 		return true
+	end
+	if not isCount(amount) then
+		log:Error("refused to take %s keys from %s for %s: bad count", tostring(amount), player.Name, reason)
+		return false
 	end
 	if self:Keys(player) < amount or Loader.DataManager:AdjustValue(player, "Keys", -amount) == nil then
 		return false
@@ -75,7 +103,11 @@ end
 -- False when already owned, so the caller can pay the duplicate rule instead.
 function InventoryService:GrantCosmetic(player: Player, kind: string, id: string): boolean
 	local key = OWNED_KEYS[kind]
-	if not key or not data(player) or self:Owns(player, kind, id) then
+	if not key or not COSMETIC_EXISTS[kind](id) then
+		log:Error("refused to give %s unknown %s %s", player.Name, tostring(kind), tostring(id))
+		return false
+	end
+	if not data(player) or self:Owns(player, kind, id) then
 		return false
 	end
 	return Loader.DataManager:SetValue(player, `{key}.{id}`, true) ~= nil
@@ -171,7 +203,7 @@ function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, s
 	elseif grant.kind == "XpBoost" then
 		return self:AddXpBoost(player, amount)
 	end
-	warn(`[InventoryService] unknown grant kind '{grant.kind}' from {source}`)
+	log:Error("unknown grant kind %s from %s for %s", tostring(grant.kind), source, player.Name)
 	return false
 end
 

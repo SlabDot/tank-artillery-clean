@@ -22,9 +22,11 @@ local InputMode = require("../../Core/System/InputMode")
 local GuidePointer = require("../../Core/Guide/GuidePointer")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local ArenaScale = require("../Fx/ArenaScale")
 local AimCoach = require("../View/AimCoach")
 local AimGuide = require("../View/AimGuide")
 local ArenaContext = require("../View/ArenaContext")
+local ArenaInput = require("../View/ArenaInput")
 local HudWeapons = require("../Hud/HudWeapons")
 
 local RoundState = Packet("RoundState")
@@ -43,8 +45,16 @@ local ROUND_ATTRIBUTE = "FirstMatchRound"
 local SKIP_STEP = "Skip"
 -- Taught controls get a STEP n/total line and a PERFECT! beat once done.
 local COUNTED: { [string]: boolean } = { Move = true, Pick = true, Aim = true, Fire = true }
+-- Hints that stand in for the current step's own (a blocked input, no aim that hits) and keep its STEP line.
+local VARIANTS: { [string]: boolean } = { WrongWay = true, DriveFirst = true, StayHere = true, AimFree = true }
+-- Of those, the ones that keep pointing where the step does.
+local SAME_TARGET: { [string]: boolean } = { StayHere = true }
+-- Played as a blocked-input hint pops up.
+local BLOCKED: { [string]: boolean } = { WrongWay = true, DriveFirst = true, StayHere = true }
+-- A blocked input keeps its hint up this long after the last try.
+local BLOCKED_SECONDS = 1.5
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
-local REPORTED: { [string]: string } = { Pick = "Weapon", Aim = "Aim" }
+local REPORTED: { [string]: string } = { Move = "Drive", Pick = "Weapon", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
 -- On a touch screen aiming is taught on the dials' arrows: tap until the readout matches the ring. Angle goes up on
 -- the angle dial's left arrow, power up on the power dial's right one (HudDock).
@@ -54,13 +64,21 @@ local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_butto
 local ARROW_STEPS: { [string]: boolean } = { Aim = true }
 local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
-local DIMMED: { [string]: boolean } = { Move = true, Pick = true, Fire = true }
+local DIMMED: { [string]: boolean } = { Move = true, WrongWay = true, DriveFirst = true, Pick = true, Fire = true }
 -- The drive step is done once the tank reaches the flag (FirstMatchConfig.DriveSpot), or its fuel is nearly gone.
 local MOVE_FUEL_SHARE = 0.1
 -- The flag marking the drive step's spot (ReplicatedStorage.Assets), its pivot set on the ground.
 local FLAG_ASSET = "TutorialFlag"
--- No taught step can strand a player: after this much of their own turn time on it, it counts as done anyway.
-local STEP_GIVE_UP: { [string]: number } = { Move = 25, Pick = 20, Aim = 30 }
+-- No taught step can strand a player: after this much of their own turn time on it, the lesson does it for them
+-- (drives to the flag, holds the weapon, sets the aim on the ring) and moves on.
+local STEP_GIVE_UP: { [string]: number } = { Move = 30, Pick = 25, Aim = 40 }
+-- The lesson's own drive to the flag stops trying after this long (something in the way).
+local ASSIST_DRIVE_SECONDS = 8
+-- A player doing nothing on a taught step this long sees its hint wiggle, and pop again this often while it lasts.
+local NUDGE_SECONDS = 6
+-- A player doing nothing at all on their own turn this long, once the lesson is at FIRE or done, has the shot taken
+-- for them (on the aim that hits, if any): an idle first match still plays out rather than running every turn out.
+local AUTO_FIRE_SECONDS = 45
 local DRIVE_LEFT, DRIVE_RIGHT = "drive_left", "drive_right"
 -- Seconds between checks of whether the player's aim would hit, each of which flies a whole shot.
 local ON_TARGET_SECONDS = 0.1
@@ -116,7 +134,8 @@ local shownKeys = ""
 -- HUD buttons by path, found once: show() runs every frame and a recursive search each time adds up.
 local buttons: { [string]: GuiObject } = {}
 local aimFrom: { angle: number, power: number }? = nil
-local flag: Instance? = nil
+local flag: Model? = nil
+local flagHeight = 0
 -- Set once the tank reaches the flag: it is held there until the player's first shot.
 local parked = false
 -- Seconds of the player's own turn spent on the current step, and when that was last counted.
@@ -129,6 +148,14 @@ local headerBottom = 0
 local headerCheckedAt = 0
 local onTarget = false
 local checkedAt = 0
+-- When the lesson started driving to the flag for the player.
+local assistStarted: number? = nil
+-- When the player last did anything on their own turn, and what their aim was then.
+local lastBusy = os.clock()
+local nudgedAt = 0
+local lastAim = { angle = 0, power = 0, weaponId = "" }
+-- When the player last tried to aim during the drive step.
+local aimTriedAt = -math.huge
 
 local function solution()
 	return if ArenaContext.CanAim() then AimCoach.Solve(ArenaContext.weaponId) else nil
@@ -138,6 +165,9 @@ end
 local function hintText(hint: FirstMatchConfig.Hint): string
 	local mode = InputMode.Get()
 	local text = (if mode == "Gamepad" then hint.pad elseif mode == "Touch" then hint.touch else nil) or hint.keys or ""
+	if not string.find(text, "{", 1, true) then
+		return text
+	end
 	local aim = solution()
 	if not aim then
 		-- No aim hits this turn (a hill in the way), so there are no numbers to give: the title says enough.
@@ -248,6 +278,10 @@ local function arrowTarget(): GuiObject?
 	return nil
 end
 
+local function towardFlag(mine: ArenaContext.TankView): number
+	return if FirstMatchConfig.DriveSpot >= mine.x then 1 else -1
+end
+
 -- The drive arrow that rolls the tank toward the opponent; a gamepad drives on its stick instead.
 local function driveTarget(): GuiObject?
 	if InputMode.IsGamepad() then
@@ -265,7 +299,7 @@ local function driveTarget(): GuiObject?
 end
 
 local function targetOf(name: string?): GuiObject?
-	if name == "Move" then
+	if name == "Move" or name == "WrongWay" or name == "DriveFirst" then
 		return driveTarget()
 	elseif name == "Pick" then
 		return pickTarget()
@@ -280,7 +314,9 @@ end
 
 local function show(name: string?)
 	local view = parts
-	local target = targetOf(name)
+	local base = if name and VARIANTS[name] then steps[step] or name else name
+	local pointAs = if name and SAME_TARGET[name] then base else name
+	local target = targetOf(pointAs)
 	local mode = InputMode.Get()
 	local hint = if name then FirstMatchConfig.Hints[name] else nil
 	local keys = if hint then hintText(hint) else ""
@@ -290,11 +326,11 @@ local function show(name: string?)
 	local fresh = shown ~= name
 	shown, shownTarget, shownMode, shownKeys = name, target, mode, keys
 	if pointer then
-		GuidePointer.Show(pointer, if hint then target else nil, name ~= nil and DIMMED[name] == true)
+		GuidePointer.Show(pointer, if hint then target else nil, pointAs ~= nil and DIMMED[pointAs] == true)
 	end
-	gesture(if hint then name else nil, target)
+	gesture(if hint then pointAs else nil, target)
 	if skip then
-		GuideSkip.Show(skip, hint ~= nil)
+		GuideSkip.Show(skip, hint ~= nil and not coaching)
 	end
 	if not hint or not name then
 		view.root.Visible = false
@@ -302,7 +338,7 @@ local function show(name: string?)
 	end
 	setText(view.title, hint.title, true)
 	setText(view.keys, keys, keys ~= "")
-	local number, total = stepNumber(name)
+	local number, total = stepNumber(base :: string)
 	if view.step then
 		setText(view.step, if number then `STEP {number}/{total}` else "", number ~= nil and not coaching)
 	end
@@ -313,6 +349,8 @@ local function show(name: string?)
 	UiMotion.Pop(view.root, if name == "Nice" or name == "Hit" then 1.4 else 1.2)
 	if name == "Nice" or name == "Hit" then
 		Sfx.Play("Success", 0.6)
+	elseif BLOCKED[name] then
+		Sfx.Play("ErrorSound", 0.5)
 	else
 		Sfx.Play("UI_Pop", 0.7, 1.1)
 	end
@@ -355,6 +393,8 @@ local function goTo(index: number)
 	stepStarted = os.clock()
 	aimFrom = nil
 	stepActive = 0
+	assistStarted = nil
+	ArenaContext.moveAssist = 0
 end
 
 local function removeFlag()
@@ -368,6 +408,12 @@ local function placeFlag()
 	local arena = ArenaContext.folder
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local template = assets and assets:FindFirstChild(FLAG_ASSET)
+	local x = FirstMatchConfig.DriveSpot
+	local height = Terrain.HeightAt(ArenaContext.heights, x)
+	if flag and height ~= flagHeight then
+		flag:PivotTo(CFrame.new(ArenaScale.Out(ArenaContext.WorldPosition(x, height))))
+		flagHeight = height
+	end
 	if flag or not arena then
 		return
 	end
@@ -375,11 +421,42 @@ local function placeFlag()
 		log:WarnOnce(FLAG_ASSET, "ReplicatedStorage.Assets.%s is missing: the drive step has no flag", FLAG_ASSET)
 		return
 	end
-	local x = FirstMatchConfig.DriveSpot
 	local model = template:Clone()
-	model:PivotTo(CFrame.new(ArenaContext.WorldPosition(x, Terrain.HeightAt(ArenaContext.heights, x))))
+	ArenaScale.Fit(model)
+	model:PivotTo(CFrame.new(ArenaScale.Out(ArenaContext.WorldPosition(x, height))))
 	model.Parent = arena
-	flag = model
+	flag, flagHeight = model, height
+end
+
+-- Wiggles the hint while the player is doing nothing, popping it again every NUDGE_SECONDS.
+local function nudge(on: boolean)
+	local view = parts
+	if not view then
+		return
+	end
+	on = on and view.root.Visible
+	UiMotion.Wiggle(view.root, on)
+	local now = os.clock()
+	if on and now - nudgedAt >= NUDGE_SECONDS then
+		nudgedAt = now
+		UiMotion.Pop(view.root, 1.2)
+		Sfx.Play("UI_Pop", 0.7, 1.1)
+	end
+end
+
+-- Aiming from the dip behind the hill teaches nothing, so during the drive step it waits too.
+local function earlyAim()
+	aimTriedAt = os.clock()
+end
+
+-- A shot fired before the lesson reaches FIRE would spend the turn from behind the hill, so it waits.
+local function earlyFire()
+	local view = parts
+	if view and view.root.Visible then
+		UiMotion.Shake(view.root)
+	end
+	Sfx.Play("ErrorSound", 0.5)
+	lastBusy = os.clock()
 end
 
 local function stop()
@@ -388,6 +465,9 @@ local function stop()
 	parked = false
 	ArenaContext.aimLock = nil
 	ArenaContext.moveLock = false
+	ArenaContext.moveOnly, ArenaContext.moveAssist, ArenaContext.fireHold, ArenaContext.aimHold = 0, 0, nil, nil
+	assistStarted = nil
+	nudge(false)
 	step, coaching = 0, false
 	niceUntil, resultUntil, result, healthAtShot = 0, 0, nil, nil
 	AimCoach.Reset()
@@ -396,12 +476,13 @@ local function stop()
 end
 
 -- Moves on to the next hint; a taught control gets its PERFECT! first. The lesson's end starts the coaching.
-local function advance()
+-- `assisted` when the lesson did the step for the player.
+local function advance(assisted: boolean?)
 	removeFlag()
 	local name = steps[step]
 	local report = if name then REPORTED[name] else nil
 	if report then
-		TutorialStep:Fire({ step = report })
+		TutorialStep:Fire({ step = report, assisted = assisted == true })
 	end
 	if name and COUNTED[name] and name ~= "Fire" then
 		niceUntil = os.clock() + FirstMatchConfig.NiceSeconds
@@ -412,7 +493,9 @@ end
 
 local function checkOnTarget()
 	local now = os.clock()
-	if now - checkedAt >= ON_TARGET_SECONDS then
+	if coaching then
+		onTarget = false
+	elseif now - checkedAt >= ON_TARGET_SECONDS then
 		checkedAt = now
 		onTarget = ArenaContext.CanAim() and AimCoach.OnTarget()
 	end
@@ -432,6 +515,11 @@ local function watchShot(shooting: boolean)
 	end
 end
 
+-- Parked on the flag, a press to drive does nothing: the hint says why.
+local function stayHere(): boolean
+	return parked and ArenaContext.held.move ~= 0
+end
+
 local function lessonStep(name: string)
 	local elapsed = os.clock() - stepStarted
 	if name == "Goal" or name == "Rematch" then
@@ -446,24 +534,40 @@ local function lessonStep(name: string)
 		return
 	end
 	local giveUp = STEP_GIVE_UP[name]
-	if giveUp and stepActive >= giveUp then
-		advance()
+	local timedOut = giveUp ~= nil and stepActive >= giveUp
+	if timedOut and name ~= "Move" then
+		local aim = solution()
+		if name == "Pick" then
+			ArenaInput.SelectWeapon(FirstMatchConfig.CrateWeapon)
+		elseif name == "Aim" and aim then
+			ArenaInput.SetAim(aim.angle, aim.power)
+			onTarget = true
+		end
+		advance(true)
 		return
 	end
 	if name == "Move" then
-		show(name)
 		local mine = ArenaContext.MyTank()
 		if not mine then
+			show(name)
 			return
 		end
+		local way = towardFlag(mine)
+		local held = ArenaContext.held.move
+		local wrongWay = held ~= 0 and held ~= way and not assistStarted
+		local aimed = os.clock() - aimTriedAt < BLOCKED_SECONDS
+		show(if wrongWay then "WrongWay" elseif aimed then "DriveFirst" else name)
 		placeFlag()
+		if timedOut and not assistStarted then
+			assistStarted = os.clock()
+		end
+		ArenaContext.moveAssist = if assistStarted then way else 0
+		local stuck = assistStarted ~= nil and os.clock() - assistStarted >= ASSIST_DRIVE_SECONDS
 		if math.abs(mine.x - FirstMatchConfig.DriveSpot) <= FirstMatchConfig.DriveSpotReach then
 			parked = true
-			removeFlag()
-			advance()
-		elseif mine.fuel <= mine.maxFuel * MOVE_FUEL_SHARE then
-			removeFlag()
-			advance()
+			advance(assistStarted ~= nil)
+		elseif mine.fuel <= mine.maxFuel * MOVE_FUEL_SHARE or stuck then
+			advance(assistStarted ~= nil)
 		end
 	elseif name == "Pick" then
 		show(name)
@@ -472,8 +576,9 @@ local function lessonStep(name: string)
 			advance()
 		end
 	elseif name == "Aim" then
-		show(name)
-		if not AimCoach.Known(ArenaContext.weaponId) then
+		local known = AimCoach.Known(ArenaContext.weaponId)
+		show(if stayHere() then "StayHere" elseif known and solution() == nil then "AimFree" else name)
+		if not known then
 			return
 		elseif solution() == nil then
 			-- No aim hits this turn (a hill in the way): any aim counts, as long as they try it.
@@ -487,7 +592,12 @@ local function lessonStep(name: string)
 			advance()
 		end
 	else
-		show(name)
+		show(if stayHere() then "StayHere" else name)
+		-- The aim set on AIM goes stale: a new turn resets it and changes the wind, or the player drags it off.
+		local aimAt = table.find(steps, "Aim")
+		if name == "Fire" and aimAt and AimCoach.Known(ArenaContext.weaponId) and solution() and not onTarget then
+			goTo(aimAt)
+		end
 	end
 end
 
@@ -512,17 +622,37 @@ local function update()
 		stepActive += now - lastTick
 	end
 	lastTick = now
-	watchShot(ArenaContext.waitingForShot or ArenaContext.shotActive)
+	local held = ArenaContext.held
+	-- Only input the step can use counts: blocked aiming or driving still leaves the hint nudging.
+	local busy = not ArenaContext.CanAim()
+		or assistStarted ~= nil
+		or (held.move ~= 0 and not ArenaContext.moveLock)
+		or (name ~= "Move" and (held.angle ~= 0 or held.power ~= 0))
+		or HudWeapons.IsOpen()
+		or UiFocus.IsFocused()
+		or ArenaContext.angle ~= lastAim.angle
+		or ArenaContext.power ~= lastAim.power
+		or ArenaContext.weaponId ~= lastAim.weaponId
+	if busy then
+		lastBusy = now
+	end
+	lastAim.angle, lastAim.power, lastAim.weaponId = ArenaContext.angle, ArenaContext.power, ArenaContext.weaponId
+	watchShot(ArenaContext.shotActive)
 	checkOnTarget()
 	local aiming = ArenaContext.CanAim() and not coaching and (name == "Aim" or name == "Fire")
 	-- On a touch screen the arrows teach aiming: their readout and the hint carry the numbers, so the drag ring
 	-- stays away. Any aim that comes near the one that hits locks onto it (ArenaInput).
 	local touch = InputMode.IsTouch()
 	ArenaContext.aimLock = if aiming then solution() else nil
-	ArenaContext.moveLock = parked and not coaching
+	local driveAt = table.find(steps, "Move")
+	ArenaContext.moveLock = not coaching and (parked or (driveAt ~= nil and step < driveAt))
+	ArenaContext.moveOnly = if name == "Move" and not coaching then towardFlag(mine) else 0
+	ArenaContext.fireHold = if not coaching and name ~= "Fire" then earlyFire else nil
+	ArenaContext.aimHold = if name == "Move" and not coaching then earlyAim else nil
 	if UiFocus.IsFocused() then
 		show(nil)
 		paintRing(false)
+		nudge(false)
 		return
 	end
 	paintRing(aiming and not touch)
@@ -536,6 +666,18 @@ local function update()
 	elseif name then
 		lessonStep(name)
 	end
+	local idle = now - lastBusy
+	local canFire = ArenaContext.CanAim() and not ArenaContext.waitingForShot and not ArenaContext.turnSpent
+	if canFire and (coaching or name == "Fire") and idle >= AUTO_FIRE_SECONDS then
+		lastBusy = now
+		local aim = solution()
+		if aim then
+			ArenaInput.SetAim(aim.angle, aim.power)
+		end
+		ArenaInput.Fire()
+	end
+	local teaching = not coaching and name ~= nil and COUNTED[name] == true and now >= niceUntil and now >= resultUntil
+	nudge(teaching and idle >= NUDGE_SECONDS)
 end
 
 -- The lowest visible edge of the match header (its name labels hang below the cards), in the tutorial screen's
@@ -621,6 +763,8 @@ end
 -- and map title are out of the way.
 local function begin()
 	local forMatch = matchId
+	-- Driving waits for the drive step, so nobody burns the fuel the hill needs before being told where to go.
+	ArenaContext.moveLock = ArenaContext.player:GetAttribute(ROUND_ATTRIBUTE) ~= 2
 	lesson:Add(task.spawn(function()
 		while ArenaContext.inArena and ArenaContext.turn == nil do
 			task.wait(0.2)
@@ -713,6 +857,14 @@ local function bind()
 		header = if top and top:IsA("GuiObject") then top else nil
 	end)
 	RunService.RenderStepped:Connect(place)
+end
+
+function FirstMatchController:InLesson(): boolean
+	return matchId ~= nil and not skipped
+end
+
+function FirstMatchController:HintShowing(): boolean
+	return parts ~= nil and parts.root.Visible
 end
 
 function FirstMatchController:Init() end

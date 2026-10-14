@@ -2,6 +2,7 @@
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
@@ -143,7 +144,7 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			if body then
 				local snout = if facingLeft then SNOUT_LEFT else SNOUT_RIGHT
-				body:PivotTo(CFrame.new(shown) * CFrame.Angles(0, 0, heading + waggle) * snout)
+				body:PivotTo(ArenaScale.OutFrame(CFrame.new(shown) * CFrame.Angles(0, 0, heading + waggle) * snout))
 			end
 			if elapsed < nextPuff then
 				return

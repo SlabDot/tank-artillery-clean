@@ -63,8 +63,15 @@ local COUNT_SECONDS = 0.9
 local BANNER_DROP = 0.25
 local BANNER_SECONDS = 0.5
 local PANEL_DELAY = 0.15
-local PANEL_RISE = 0.08
-local PANEL_SECONDS = 0.45
+local PANEL_RISE = 0.45
+local PANEL_SECONDS = 0.6
+local PANEL_TILT = -7
+-- The result badge slams onto the header once the panel has landed.
+local TITLE_DELAY = 0.6
+local TITLE_SLAM = 2.6
+local TITLE_SPIN = -24
+local TITLE_SECONDS = 0.35
+local AMOUNT_PUNCH = 1.25
 -- The VICTORY!/DEFEAT ribbon holds this long, then lifts away and the panel grows into its room (the panel's
 -- authored RaisedPosition / RaisedSize attributes).
 local BANNER_HOLD = 1.8
@@ -113,6 +120,8 @@ type Screen = {
 	banner: ImageLabel?,
 	bannerText: TextLabel?,
 	bannerHome: UDim2,
+	titles: { TextLabel },
+	titleTilt: number,
 	panel: GuiObject?,
 	panelHome: UDim2,
 	panelSize: UDim2,
@@ -349,6 +358,9 @@ local function countUp(label: TextLabel, target: number, delay: number, from: nu
 		count.Completed:Once(function()
 			label.Text = `+{Format.Comma(target)}`
 			value:Destroy()
+			if target > 0 then
+				HudFx.Punch(label, AMOUNT_PUNCH)
+			end
 		end)
 		count:Play()
 	end)
@@ -468,6 +480,12 @@ local function paintBanner(key: string)
 	if current.bannerText and result then
 		current.bannerText.Text = result.title
 	end
+	-- The banner lifts away after a moment, so the panel's own header keeps saying how the match went.
+	if result then
+		for _, title in current.titles do
+			title.Text = result.title
+		end
+	end
 	local banner = current.banner
 	local art = banner and banner:GetAttribute(if key == "Won" then WON_IMAGE else LOST_IMAGE)
 	if banner and type(art) == "string" then
@@ -504,9 +522,23 @@ local function playEntrance(current: Screen)
 				UiTheme.Tween(panel, RAISE_SECONDS, { Position = raisedPosition, Size = raisedSize }, Enum.EasingStyle.Quart)
 			end
 		end)
-		HudFx.Pop(panel, 0.85, PANEL_DELAY)
+		panel.Rotation = PANEL_TILT
+		HudFx.Pop(panel, 0.7, PANEL_DELAY)
 		task.delay(PANEL_DELAY, function()
-			UiTheme.Tween(panel, PANEL_SECONDS, { Position = current.panelHome }, Enum.EasingStyle.Quart)
+			UiTheme.Tween(panel, PANEL_SECONDS, { Position = current.panelHome, Rotation = 0 }, Enum.EasingStyle.Back)
+			Sfx.Play("UI_Pop")
+		end)
+	end
+	local badge = current.titles[1]
+	if badge then
+		local slam = HudFx.Factor(badge, "Slam")
+		slam.Value = 0
+		badge.Rotation = current.titleTilt + TITLE_SPIN
+		task.delay(TITLE_DELAY, function()
+			slam.Value = TITLE_SLAM
+			UiTheme.Tween(slam, TITLE_SECONDS, { Value = 1 }, Enum.EasingStyle.Back)
+			UiTheme.Tween(badge, TITLE_SECONDS, { Rotation = current.titleTilt }, Enum.EasingStyle.Back)
+			Sfx.Play("Reveal_Chime")
 		end)
 	end
 	for index, reward in REWARDS do
@@ -863,6 +895,16 @@ local function bindScreen(gui: Instance)
 	if template then
 		template.Visible = false
 	end
+	local titles: { TextLabel } = {}
+	local title = textAt(panel, "title")
+	if title then
+		table.insert(titles, title)
+		for _, layer in title:GetChildren() do
+			if layer:IsA("TextLabel") then
+				table.insert(titles, layer)
+			end
+		end
+	end
 	local current: Screen = {
 		root = root,
 		shade = shade,
@@ -870,6 +912,8 @@ local function bindScreen(gui: Instance)
 		banner = if banner and banner:IsA("ImageLabel") then banner else nil,
 		bannerText = textAt(banner, "banner_text"),
 		bannerHome = if banner then banner.Position else UDim2.new(),
+		titles = titles,
+		titleTilt = if title then title.Rotation else 0,
 		panel = panel,
 		panelHome = if panel then panel.Position else UDim2.new(),
 		panelSize = if panel then panel.Size else UDim2.new(),

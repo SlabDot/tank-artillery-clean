@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
+local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local ShopText = require("../../Shop/Views/ShopText")
 local ArenaContext = require("../View/ArenaContext")
 local HudConfirm = require("./HudConfirm")
@@ -14,6 +15,7 @@ local HudTypes = require("./HudTypes")
 local HudWidgets = require("./HudWidgets")
 
 local PromptProduct = Packet("PromptProduct")
+local TakeOverWithMedals = Packet("TakeOverWithMedals")
 
 local WATCHING_TEXT = "SPECTATING · %s"
 local WAITING_TEXT = "SPECTATING"
@@ -27,34 +29,49 @@ local LEAVE_TEXT: HudConfirm.Text = {
 local CAN_TAKE_OVER_ATTRIBUTE = "CanTakeOver"
 
 -- Shown once the player's tank is destroyed while the round goes on: whose turn the camera is following, a LEAVE
--- that asks first (nothing is given up by then, but a party is), and TAKE OVER BOT while a bot teammate is alive.
+-- that asks first (nothing is given up by then, but a party is), and TAKE OVER BOT while a bot teammate is alive,
+-- for Robux or for Medals.
 local HudSpectate = {}
 
-local ui: { root: GuiObject?, watching: TextLabel?, takeOver: GuiButton? } = {}
+local ui: { root: GuiObject?, watching: TextLabel?, watchingShadow: TextLabel?, takeOver: GuiObject? } = {}
 
 local function paintTakeOver()
-	local button = ui.takeOver
-	if button then
-		button.Visible = Players.LocalPlayer:GetAttribute(CAN_TAKE_OVER_ATTRIBUTE) == true
+	local offer = ui.takeOver
+	if offer then
+		offer.Visible = Players.LocalPlayer:GetAttribute(CAN_TAKE_OVER_ATTRIBUTE) == true
 	end
 end
 
-local function bindTakeOver(root: Instance)
-	local found = HudWidgets.Find(root, "take_over_button")
+local function bindPrice(root: Instance, name: string, text: string, action: () -> ()): GuiButton?
+	local found = root:FindFirstChild(name)
 	if not found or not found:IsA("GuiButton") then
-		warn("[HudSpectate] spectate is missing take_over_button")
-		return
+		return nil
 	end
-	ui.takeOver = found
-	local offer = MatchOffersConfig.BotTakeover
-	local price = HudWidgets.Find(found, "price_text")
+	local price = found:FindFirstChild("price_text", true)
 	if price and price:IsA("TextLabel") then
-		price.Text = ShopText.RobuxAmount(offer.Product, offer.Robux)
+		price.Text = text
 	end
 	HudWidgets.PressFeedback(found)
-	found.Activated:Connect(function()
+	found.Activated:Connect(action)
+	return found
+end
+
+-- `take_over` holds the offer's title and its two price buttons; an older place has the lone Robux button instead.
+local function bindTakeOver(root: Instance)
+	local offer = MatchOffersConfig.BotTakeover
+	local group = root:FindFirstChild("take_over")
+	local holder = if group then group else root
+	local robux = bindPrice(holder, "take_over_button", ShopText.RobuxAmount(offer.Product, offer.Robux), function()
 		PromptProduct:Fire({ kind = "botTakeover" })
 	end)
+	bindPrice(holder, "take_over_medals_button", Format.Comma(offer.Medals), function()
+		TakeOverWithMedals:Fire({})
+	end)
+	ui.takeOver = if group and group:IsA("GuiObject") then group else robux
+	if not ui.takeOver then
+		warn("[HudSpectate] spectate is missing take_over")
+		return
+	end
 	Players.LocalPlayer:GetAttributeChangedSignal(CAN_TAKE_OVER_ATTRIBUTE):Connect(paintTakeOver)
 	paintTakeOver()
 end
@@ -81,6 +98,7 @@ function HudSpectate.Bind(root: Instance?)
 	ui.root = root
 	root.Visible = false
 	ui.watching = label(root, "watching_text")
+	ui.watchingShadow = root:FindFirstChild("watching_text_shadow") :: TextLabel?
 	bindTakeOver(root)
 	local button = HudWidgets.Find(root, "leave_button")
 	if not button or not button:IsA("GuiButton") then
@@ -133,8 +151,11 @@ function HudSpectate.Paint(view: HudTypes.View)
 		return
 	end
 	local active = rowOf(view, HudState.activeUserId)
-	if ui.watching then
-		ui.watching.Text = if active then string.format(WATCHING_TEXT, string.upper(active.name)) else WAITING_TEXT
+	local text = if active then string.format(WATCHING_TEXT, string.upper(active.name)) else WAITING_TEXT
+	for _, watching in { ui.watching, ui.watchingShadow } do
+		if watching then
+			watching.Text = text
+		end
 	end
 end
 

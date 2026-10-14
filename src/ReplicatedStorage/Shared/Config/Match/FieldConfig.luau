@@ -3,7 +3,7 @@
 -- Rules: docs/WEAPONS.md#special-objects. Numbers: docs/BALANCE.md.
 
 -- A key of FieldConfig.Objects: GravityOrb, ReboundBarrier, WarpGates, PowerBubble2, PowerBubble3,
--- WindTunnel, BlastBubble, FrostBubble or RepairOrb.
+-- WindTunnel, BlastBubble, FrostBubble, RepairOrb, or AirdropCrate (dropped by FieldService, AirdropConfig).
 export type Kind = string
 
 export type Spec = {
@@ -34,6 +34,8 @@ export type Spec = {
 	healFraction: number?,
 }
 
+local AirdropConfig = require("@game/ReplicatedStorage/Shared/Config/Match/AirdropConfig")
+
 local rgb = Color3.fromRGB
 
 local FieldConfig = {}
@@ -42,6 +44,8 @@ FieldConfig.FirstRound = 2
 FieldConfig.SpawnChance = 0.6
 -- A Warp Gate pair counts as one object.
 FieldConfig.MaxActive = 3
+-- Power bubbles a shell passes through multiply its damage together, up to this.
+FieldConfig.MaxBubbleDamage = 3
 -- Rounds an object stays: one spawned at the start of round 4 is gone once round 5 has been played.
 FieldConfig.Lifetime = 2
 -- Damage bubbles never stack: only one (x2 or x3) may be on the field.
@@ -151,12 +155,25 @@ FieldConfig.Objects = {
 		radius = 6,
 		healFraction = 0.1,
 	},
+	-- Never picked like the others (weight 0): FieldService drops these on their own roll (AirdropConfig).
+	AirdropCrate = {
+		name = "Airdrop Crate",
+		short = "AIRDROP",
+		earliest = math.huge,
+		weight = 0,
+		color = rgb(255, 190, 60),
+		collectible = true,
+		radius = AirdropConfig.Radius,
+	},
 } :: { [Kind]: Spec }
 
 -- Objects are drawn bigger than their authored effect's size, so they read from the battle camera (ShellShock-style).
 FieldConfig.DrawScale = 1.2
 -- Studs between the top of a drawn object and its name label.
 FieldConfig.LabelGap = 2
+-- Every authored object also gets a solid glowing core and a soft halo, this share of its drawn radius, so it always
+-- shows: low graphics levels thin its particles out until it flickers.
+FieldConfig.Glow = { Core = 0.3, CoreTransparency = 0.15, Halo = 0.75, HaloTransparency = 0.82 }
 -- Pickups that fall in from the sky when they appear, from this high, over this long.
 FieldConfig.DropIn = { RepairOrb = true } :: { [Kind]: boolean }
 FieldConfig.DropHeight = 45

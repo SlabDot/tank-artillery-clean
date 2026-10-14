@@ -16,7 +16,6 @@ local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
 local SELF_HIT_PENALTY = 1000
-local PLAN_BUDGET_SECONDS = 0.003
 -- A hinted aim must land a blast this close (studs) to the opponent's middle, so it reads as a hit.
 local COACH_REACH = 5
 local COACH_PASSES = 5
@@ -235,7 +234,7 @@ local function throttle()
 		budgetFrame, plansThisFrame, budgetStart = frame, 0, os.clock()
 	end
 	plansThisFrame += 1
-	if plansThisFrame > BotConfig.PlansPerFrame or os.clock() - budgetStart > PLAN_BUDGET_SECONDS then
+	if plansThisFrame > BotConfig.PlansPerFrame or os.clock() - budgetStart > BotConfig.PlanBudgetSeconds then
 		task.wait()
 		throttle()
 	end

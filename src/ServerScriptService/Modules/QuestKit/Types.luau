@@ -64,6 +64,7 @@ export type BoardData = {
 	_connections: { any },
 	_scheduled: { [Player]: boolean },
 	_claiming: { [Player]: boolean },
+	_retrying: { [Player]: boolean },
 }
 
 return {}

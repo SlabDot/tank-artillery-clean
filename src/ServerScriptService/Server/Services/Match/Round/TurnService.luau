@@ -65,6 +65,10 @@ type Turns = {
 	lastSide: number,
 	-- The smaller side of uneven teams, whose kills earn armor back.
 	heroTeam: number?,
+	-- Sudden Death (RoundConfig.SuddenDeath) has begun: armor stays gone and hits deal more.
+	suddenDeath: boolean,
+	-- The tank whose turn waits while a round-start airdrop lands (`holding` is set meanwhile).
+	waiting: Tank?,
 }
 
 local TurnService = {}
@@ -205,22 +209,47 @@ local function endByHealth(turns: Turns)
 	end
 end
 
+-- From RoundConfig.SuddenDeath.Round on, armor is stripped for good, every hit deals more and no airdrop comes; the
+-- turn state carries it, so clients play the banner.
+local function startSuddenDeath(turns: Turns, forced: boolean?)
+	local sudden = RoundConfig.SuddenDeath
+	local practice = Loader.RoundService:PracticeKind(turns.matchId)
+	local exempt = practice == "First" or practice == "Solo" or Loader.RoundService:IsTestRange(turns.matchId)
+	if turns.suddenDeath or not (forced or (turns.round == sudden.Round and not exempt)) then
+		return
+	end
+	turns.suddenDeath = true
+	if sudden.StripArmor then
+		for _, tank in tanksOf(turns) do
+			if tank.alive and tank.armor > 0 then
+				tank.armor = 0
+				Loader.ArenaService:SendTank(tank)
+			end
+		end
+	end
+	log:Info("match %d: sudden death from round %d", turns.matchId, turns.round)
+end
+
 -- Every ArmorRefreshRounds full rounds every tank's armor is back to full, and everyone is told. A stage's
--- `armorRegen` makes it come that many times as often.
+-- `armorRegen` makes it come that many times as often. Never in Sudden Death.
 local function refreshArmor(turns: Turns)
 	local stage: any = Loader.RoundService:Stage(turns.matchId)
 	local often = if stage and type(stage.armorRegen) == "number" and stage.armorRegen > 0 then stage.armorRegen else 1
 	local every = math.max(1, math.round(TankConfig.ArmorRefreshRounds / often))
-	if turns.round <= 1 or (turns.round - 1) % every ~= 0 then
+	if turns.suddenDeath or turns.round <= 1 or (turns.round - 1) % every ~= 0 then
 		return
 	end
+	local refilled = false
 	for _, tank in tanksOf(turns) do
 		if tank.alive and tank.armor < tank.maxArmor then
 			tank.armor = tank.maxArmor
 			Loader.ArenaService:SendTank(tank)
+			refilled = true
 		end
 	end
-	fire(turns, Notify, { text = ARMOR_REFRESHED_TEXT, kind = "success" })
+	if refilled then
+		fire(turns, Notify, { text = ARMOR_REFRESHED_TEXT, kind = "success" })
+	end
 end
 
 -- Wind drifts a little from turn to turn so a player can read the trend, with the odd gust that rerolls it outright.
@@ -233,11 +262,55 @@ local function nextWind(turns: Turns, scale: number): number
 	return math.round(math.clamp(raw, -limit, limit))
 end
 
-local function beginTurn(turns: Turns)
-	if turnsOf[turns.matchId] ~= turns then
+local beginTurn: (turns: Turns) -> ()
+
+-- Between rounds an airdrop lands before anyone's turn runs: nobody drives or aims, no clock ticks, then `tank` goes.
+local function holdForAirdrop(turns: Turns, tank: Tank, seconds: number)
+	turns.holding = true
+	turns.waiting = tank
+	turns.current = nil
+	Loader.ArenaService:SetActive(turns.matchId, nil)
+	local timer = TimerKit.Start(seconds)
+	fire(turns, TurnState, {
+		userId = 0,
+		airdrop = true,
+		startedAt = timer.startedAt,
+		duration = timer.duration,
+		wind = turns.wind,
+		turnNumber = turns.turnNumber,
+		suddenDeath = turns.suddenDeath,
+	})
+	task.delay(seconds, function()
+		if turnsOf[turns.matchId] ~= turns or turns.waiting ~= tank then
+			return
+		end
+		turns.holding = false
+		beginTurn(turns)
+	end)
+end
+
+local function sendTurn(turns: Turns, tank: Tank)
+	fire(turns, TurnState, {
+		userId = tank.userId,
+		startedAt = turns.timer.startedAt,
+		duration = turns.timer.duration,
+		wind = turns.wind,
+		turnNumber = turns.turnNumber,
+		suddenDeath = turns.suddenDeath,
+	})
+end
+
+function beginTurn(turns: Turns)
+	-- A settled round (its last enemy just left) ends on RoundService's next tick; the survivor gets no turn first.
+	if turnsOf[turns.matchId] ~= turns or Loader.RoundService:IsDecided(turns.matchId) then
 		return
 	end
-	local tank = nextTank(turns)
+	local waiting = turns.waiting
+	turns.waiting = nil
+	if waiting then
+		turns.holding = false
+	end
+	local tank = if waiting and isAlive(waiting) then waiting else nextTank(turns)
 	if not tank then
 		return
 	end
@@ -250,8 +323,13 @@ local function beginTurn(turns: Turns)
 	if turns.round == 0 or turns.roundTanks[tank] then
 		turns.round += 1
 		table.clear(turns.roundTanks)
-		Loader.FieldService:BeginRound(turns.matchId, turns.round)
+		startSuddenDeath(turns)
+		local hold = Loader.FieldService:BeginRound(turns.matchId, turns.round, not turns.suddenDeath)
 		refreshArmor(turns)
+		if hold > 0 then
+			holdForAirdrop(turns, tank, hold)
+			return
+		end
 	end
 	turns.roundTanks[tank] = true
 
@@ -294,13 +372,7 @@ local function beginTurn(turns: Turns)
 	tank.power = TankConfig.PowerStart
 	Loader.ArenaService:SendTank(tank)
 	Loader.ArenaService:SetActive(turns.matchId, tank)
-	fire(turns, TurnState, {
-		userId = tank.userId,
-		startedAt = turns.timer.startedAt,
-		duration = turns.timer.duration,
-		wind = turns.wind,
-		turnNumber = turns.turnNumber,
-	})
+	sendTurn(turns, tank)
 	if tank.player then
 		GameEvents.TurnStarted:Fire(tank.player, turns.turnNumber)
 	elseif Loader.BotService and not testRange then
@@ -436,14 +508,21 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 	end
 
 	local teams = isTeams(turns)
+	-- A shooter who left while their shot was in the air is credited with nothing it does.
+	local shooterPlayer: Player? = shooter.player
+	local attacker: Player? = if shooterPlayer
+			and shooterPlayer.Parent
+			and RoundService:GetStatus(shooterPlayer, turns.matchId) ~= "Left"
+		then shooterPlayer
+		else nil
 	local rows = {}
 	for _, hit in hits do
 		local tank = hit.tank :: any
 		table.insert(rows, { userId = tank.userId, damage = hit.damage, health = tank.health })
 		local teammate = teams and tank.team == shooter.team
-		-- Momentum: the outnumbered side wins armor back for every enemy it destroys.
+		-- Momentum: the outnumbered side wins armor back for every enemy it destroys (never in Sudden Death).
 		local heroKill = hit.killed and not teammate and tank ~= shooter and shooter.alive
-			and turns.heroTeam ~= nil and shooter.team == turns.heroTeam
+			and turns.heroTeam ~= nil and shooter.team == turns.heroTeam and not turns.suddenDeath
 		if heroKill then
 			shooter.armor = math.min(shooter.maxArmor, shooter.armor + TankConfig.KillArmor)
 		end
@@ -454,7 +533,6 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 		-- A bot is never passed as the attacker (rewards and quests credit only Players); TankHit carries every hit
 		-- by user id for the scoreboard.
 		local victim: any = tank.player or RoundService:BotProxy(tank.userId)
-		local attacker: Player? = shooter.player
 		local friendly = tank == shooter or teammate
 		GameEvents.TankHit:Fire(tank.userId, if friendly then nil else shooter.userId, hit.damage, hit.killed == true)
 		if victim then
@@ -509,8 +587,8 @@ local function finishTurn(turns: Turns, shotToken: number)
 		return
 	end
 	turns.resolving = false
-	-- RoundService ends a settled round on its next tick; the survivor gets no turn first.
-	if Loader.RoundService:IsDecided(turns.matchId) then
+	-- A stage waiting on its player's CONTINUE? runs no turns until they respawn (Resume) or give up.
+	if Loader.RoundService:AwaitsRespawn(turns.matchId) then
 		return
 	end
 	beginTurn(turns)
@@ -530,7 +608,7 @@ local function replay(turns: Turns, shooter: Tank, shot: ShotInfo, plan: PlanCor
 		end
 		local ok, err = pcall(function()
 			if op.pickup then
-				Loader.FieldService:Collect(turns.matchId, op.pickup)
+				Loader.FieldService:Collect(turns.matchId, op.pickup, shooter)
 			end
 			if op.repair then
 				repair(turns, op.repair)
@@ -540,6 +618,7 @@ local function replay(turns: Turns, shooter: Tank, shot: ShotInfo, plan: PlanCor
 			elseif op.blast then
 				index += 1
 				applyBlast(turns, shooter, shot, op.blast, index)
+				Loader.FieldService:Settle(turns.matchId)
 			end
 		end)
 		if not ok then
@@ -568,6 +647,7 @@ end
 local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number): PlanCore.Input
 	local turns = turnsOf[tank.matchId]
 	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, tank.weaponLevels[weapon.id] or 1)
+	local sudden = if turns and turns.suddenDeath then RoundConfig.SuddenDeath.DamageMul else 1
 	return {
 		weapon = leveled,
 		heights = Loader.ArenaService:Heights(tank.matchId),
@@ -582,7 +662,7 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 		-- Fire from the turret, where clients draw the barrel, not from the ground under the tracks.
 		originY = tank.y + TankConfig.BodySize.Y,
 		blastMul = tank.blastMul * blastMul,
-		damageMul = tank.damageMul * damageMul,
+		damageMul = tank.damageMul * damageMul * sudden,
 		field = Loader.FieldService:Objects(tank.matchId),
 	}
 end
@@ -600,7 +680,7 @@ local function handleFire(player: Player, data: any)
 end
 
 local function tickMatch(turns: Turns)
-	if turns.resolving or turns.holding then
+	if turns.resolving or turns.holding or Loader.RoundService:AwaitsRespawn(turns.matchId) then
 		return
 	end
 	local ArenaService = Loader.ArenaService
@@ -623,6 +703,7 @@ local function tickMatch(turns: Turns)
 
 	local player: Player? = (turns.current :: Tank).player
 	ArenaService:SetActive(turns.matchId, nil)
+	turns.current = nil
 	if player then
 		local idle = (idleTurns[player] or 0) + 1
 		idleTurns[player] = idle
@@ -634,7 +715,6 @@ local function tickMatch(turns: Turns)
 			Loader.RoundService:Drop(player, "Idle")
 		end
 	end
-	turns.current = nil
 	beginTurn(turns)
 end
 
@@ -670,6 +750,7 @@ local function startTurns(matchId: number)
 		sides = nil,
 		lastSide = 0,
 		heroTeam = nil,
+		suddenDeath = false,
 	}
 	local teams: { [number]: { Tank } } = {}
 	local teamIds: { number } = {}
@@ -712,7 +793,9 @@ local function startTurns(matchId: number)
 	local function openPlay()
 		turns.holding = false
 		for _, tank in order do
-			Loader.DraftService:Deal(tank)
+			if tank.alive then
+				Loader.DraftService:Deal(tank)
+			end
 		end
 		local timer = TimerKit.Start(RoundConfig.Turn.PreGameSeconds)
 		turns.preGame = timer
@@ -774,6 +857,45 @@ function TurnService:KnockOut(shooter: Tank, victim: Tank): boolean
 	local shot: ShotInfo = { userId = shooter.userId, weaponId = WeaponConfig.Default, damageMul = 1, blasts = 1 }
 	applyBlast(turns, shooter, shot, blast, 1)
 	return true
+end
+
+-- Picks the turns back up after a stage respawn: the next tank in order goes, whoever's turn was cut short.
+function TurnService:Resume(matchId: number)
+	local turns = turnsOf[matchId]
+	if not turns or turns.resolving then
+		return
+	end
+	turns.current = nil
+	beginTurn(turns)
+end
+
+function TurnService:IsSuddenDeath(matchId: number): boolean
+	local turns = turnsOf[matchId]
+	return turns ~= nil and turns.suddenDeath
+end
+
+-- Starts Sudden Death in match `matchId` now, whatever the round (admin /suddendeath); clients get the banner at once.
+-- False when the match has no turns running or it has already begun.
+function TurnService:StartSuddenDeath(matchId: number): boolean
+	local turns = turnsOf[matchId]
+	if not turns or turns.suddenDeath then
+		return false
+	end
+	startSuddenDeath(turns, true)
+	local current = turns.current
+	if current then
+		sendTurn(turns, current)
+	end
+	return true
+end
+
+-- Ends `tank`'s turn early when it changes hands mid-turn (a Bot Takeover's player left); the next tank goes.
+function TurnService:Pass(tank: Tank)
+	local turns = turnsOf[tank.matchId]
+	if turns and not turns.resolving and turns.current == tank then
+		turns.current = nil
+		beginTurn(turns)
+	end
 end
 
 function TurnService:IsResolving(matchId: number): boolean

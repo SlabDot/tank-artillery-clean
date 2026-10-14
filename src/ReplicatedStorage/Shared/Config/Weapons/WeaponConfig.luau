@@ -31,6 +31,7 @@ export type Behavior =
 	| "Bore"
 	| "Waves"
 	| "Ring"
+	| "Variety"
 
 export type Weapon = {
 	id: string,
@@ -75,11 +76,10 @@ WeaponConfig.Order = {
 	"PopShot",
 	"TripleScoop",
 	"TickTock",
-	"KittyLitter",
 	"DonutDash",
+	"YoYo",
 	"DragonSneeze",
 	"BubbleTrouble",
-	"YoYo",
 	"PopcornParty",
 	"SproutScout",
 	"BloomBoom",
@@ -94,6 +94,7 @@ WeaponConfig.Order = {
 	"SpringChicken",
 	"CookieCrumble",
 	"UnicornDart",
+	"KittyLitter",
 	"PuppyPatrol",
 	"WheelieTrio",
 	"StompStack",
@@ -102,6 +103,7 @@ WeaponConfig.Order = {
 	"PiggyPlunge",
 	"SpaceSnacks",
 	"SpookySurprise",
+	"Variety",
 	"SteelStampede",
 	"WarthogRun",
 	"BunkerBuster",
@@ -133,6 +135,9 @@ WeaponConfig.PullEdgeMargin = 6
 -- Safety caps so no shot can stall a turn.
 WeaponConfig.MaxShotSeconds = 20
 WeaponConfig.MaxBlasts = 40
+-- Most damage one blast deals one tank after every multiplier (level, power bubble, Sudden Death), so no stack of them
+-- one-shots a full tank. Fall damage and falling off the map are not capped.
+WeaponConfig.MaxHitDamage = 140
 
 -- Client-only timings for weapon effects.
 WeaponConfig.Visuals = {
@@ -203,17 +208,17 @@ WeaponConfig.Weapons = {
 	KittyLitter = {
 		id = "KittyLitter",
 		name = "Kitty Litter",
-		blurb = "Opens at the top of its arc and drops five pellets almost straight down.",
-		rarity = "Uncommon",
-		unlockLevel = 0,
-		damage = 55,
-		maxDamage = 64,
-		radius = 8,
-		crater = 6,
+		blurb = "Opens at the top of its arc and drops seven pellets almost straight down.",
+		rarity = "Legendary",
+		unlockLevel = 78,
+		damage = 72,
+		maxDamage = 84,
+		radius = 10,
+		crater = 8,
 		speedMul = 1,
-		ammo = 5,
+		ammo = 2,
 		behavior = "Splitter",
-		tune = { count = 5, spreadSpeed = 2.5, carry = 0.15, share = 0.2 },
+		tune = { count = 7, spreadSpeed = 3, carry = 0.15, share = 0.2 },
 	},
 	DonutDash = {
 		id = "DonutDash",
@@ -252,7 +257,7 @@ WeaponConfig.Weapons = {
 		rarity = "Rare",
 		unlockLevel = 16,
 		damage = 46,
-		maxDamage = 42,
+		maxDamage = 54,
 		radius = 13,
 		crater = 6,
 		speedMul = 0.8,
@@ -265,7 +270,7 @@ WeaponConfig.Weapons = {
 		name = "Yo-Yo",
 		blurb = "Rolls out along the ground and back on its string, hitting every tank it passes both ways. No crater.",
 		rarity = "Uncommon",
-		unlockLevel = 20,
+		unlockLevel = 0,
 		damage = 48,
 		maxDamage = 57,
 		radius = 9,
@@ -318,7 +323,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 4,
 		behavior = "Bloom",
-		tune = { openDelay = 0.6, petals = 4, petalSpread = 80, petalSpeed = 38, share = 0.25 },
+		tune = { openDelay = 0.6, petals = 4, petalSpread = 80, petalSpeed = 38, share = 0.35 },
 	},
 	KnockKnock = {
 		id = "KnockKnock",
@@ -348,7 +353,7 @@ WeaponConfig.Weapons = {
 		speedMul = 1,
 		ammo = 4,
 		behavior = "Quills",
-		tune = { quills = 8, fan = 160, range = 36, speed = 90, share = 0.6, quillShare = 0.35, quillRadiusMul = 0.45 },
+		tune = { quills = 8, fan = 160, range = 36, speed = 90, share = 0.75, quillShare = 0.35, quillRadiusMul = 0.45 },
 	},
 	ZippyZipper = {
 		id = "ZippyZipper",
@@ -501,7 +506,7 @@ WeaponConfig.Weapons = {
 		rarity = "Legendary",
 		unlockLevel = 80,
 		damage = 56,
-		maxDamage = 50,
+		maxDamage = 67,
 		radius = 11,
 		crater = 10,
 		speedMul = 1,
@@ -557,7 +562,7 @@ WeaponConfig.Weapons = {
 			spread = 8,
 			height = 52,
 			delay = 0.4,
-			showerShare = 0.1,
+			showerShare = 0.05,
 			impactCrater = 0.3,
 			crayonRadius = 0.5,
 			crayonCrater = 0.3,
@@ -635,6 +640,36 @@ WeaponConfig.Weapons = {
 		behavior = "Ring",
 		tune = { hollow = 10, seconds = 1.2 },
 	},
+	Variety = {
+		id = "Variety",
+		name = "Variety",
+		blurb = "Four moody balls, one at random each shot: Red chomps, Yellow bounces, Pink bursts into tears, Blue charges.",
+		rarity = "Epic",
+		unlockLevel = 0,
+		-- Only from the Starter Pack (or a crate), never unlocked by level.
+		paid = true,
+		damage = 54,
+		maxDamage = 66,
+		radius = 11,
+		crater = 8,
+		speedMul = 1,
+		ammo = 4,
+		behavior = "Variety",
+		tune = {
+			redWeight = 1,
+			yellowWeight = 1,
+			pinkWeight = 1,
+			blueWeight = 1,
+			redBite = 1.15,
+			yellowBounces = 3,
+			yellowKeep = 0.65,
+			pinkCount = 3,
+			pinkSpread = 4,
+			pinkShare = 0.45,
+			blueFuse = 2,
+			blueFullSpeed = 40,
+		},
+	},
 	SteelStampede = {
 		id = "SteelStampede",
 		name = "Steel Stampede",
@@ -709,18 +744,29 @@ WeaponConfig.Weapons = {
 	Skybreaker = {
 		id = "Skybreaker",
 		name = "Skybreaker",
-		blurb = "Marks a spot and splits the sky: two waves of strikes sweep across it.",
+		blurb = "Marks a spot and a giant satellite high in the sky blasts it with one huge laser strike.",
 		rarity = "Mythic",
 		unlockLevel = 0,
 		paid = true,
 		damage = 92,
 		maxDamage = 100,
-		radius = 9,
-		crater = 9,
+		radius = 14,
+		crater = 12,
 		speedMul = 1,
 		ammo = 1,
 		behavior = "Waves",
-		tune = { waves = 2, perWave = 4, spacing = 9, dropGap = 0.2, waveGap = 1, delay = 0.9, height = 58, share = 0.3 },
+		tune = {
+			waves = 1,
+			perWave = 1,
+			spacing = 9,
+			dropGap = 0.2,
+			waveGap = 1,
+			delay = 0.9,
+			height = 58,
+			share = 1,
+			shaftDepth = 30,
+			shaftRadius = 7,
+		},
 	},
 } :: { [string]: Weapon }
 

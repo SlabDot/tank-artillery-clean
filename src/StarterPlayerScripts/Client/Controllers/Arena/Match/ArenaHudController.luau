@@ -10,6 +10,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 
 local HudConfirm = require("../Hud/HudConfirm")
+local HudContinue = require("../Hud/HudContinue")
 local HudSpectate = require("../Hud/HudSpectate")
 local HudDock = require("../Hud/HudDock")
 local HudFx = require("../Hud/HudFx")
@@ -124,6 +125,7 @@ function ArenaHudController:SetVisible(visible: boolean)
 	HudDock.Reset()
 	HudConfirm.Close()
 	HudSpectate.Reset()
+	HudContinue.Reset()
 end
 
 function ArenaHudController:Update(view: View)
@@ -191,6 +193,7 @@ local function bindMatchHud(): boolean
 	HudPlayers.Bind(matchHeader)
 	HudDock.Bind(battle)
 	HudSpectate.Bind(HudWidgets.Find(gui, `{MATCH_ROOT}/spectate`))
+	HudContinue.Bind(HudWidgets.Find(gui, `{MATCH_ROOT}/continue_panel`))
 	HudWeapons.Bind(ClientReady.WaitForGui(INVENTORY_GUI))
 	HudConfirm.Bind(ClientReady.WaitForGui(CONFIRM_GUI))
 	return true

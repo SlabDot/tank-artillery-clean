@@ -15,6 +15,7 @@ local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/E
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
+local ItemRarity = require("@game/ReplicatedStorage/Shared/Util/Data/ItemRarity")
 local RewardsConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/RewardsConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
@@ -362,6 +363,41 @@ local function colorFor(kind: string): Color3
 	return if typeof(color) == "Color3" then color else Color3.new(1, 1, 1)
 end
 
+-- An item's own rarity (a weapon's, or a skin's, effect's or sticker's tier): the reveal shows it, so a player sees
+-- how good what they rolled is. Common to Mythic map onto the four effect tiers.
+local Rarity = {
+	TIER = { Common = 1, Uncommon = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 4 } :: { [string]: number },
+	-- How strongly a crate's own colour shows behind it before it opens (0 none, 1 full).
+	CRATE_BACKDROP = 0.55,
+}
+
+function Rarity.of(reward: { [string]: any }): string?
+	-- A duplicate pays Medals or a boost, but still shows the skin, effect or sticker it was.
+	local kind = if reward.duplicate == true then "Any" else tostring(reward.kind)
+	return ItemRarity.Of(kind, tostring(reward.id))
+end
+
+Rarity.rank = ItemRarity.Rank
+Rarity.color = ItemRarity.Color
+
+-- The rarest item among `rewards`, if any has a rarity of its own.
+function Rarity.top(rewards: { any }): string?
+	local best: string? = nil
+	for _, reward in rewards do
+		local name = if type(reward) == "table" then Rarity.of(reward) else nil
+		if name and (best == nil or Rarity.rank(name) > Rarity.rank(best)) then
+			best = name
+		end
+	end
+	return best
+end
+
+-- The crate's own backdrop colour (a `Crate_<id>` attribute on Reveal), so each crate opens on its own look.
+function Rarity.crateColor(sourceId: string): Color3?
+	local color = attribute(`Crate_{sourceId}`)
+	return if typeof(color) == "Color3" then color else nil
+end
+
 local function itemArt(sourceId: string): string
 	local own = if ImagesConfig.Reward(sourceId) ~= "" then ImagesConfig.Reward(sourceId) else ImagesConfig.Crate(sourceId)
 	if own ~= "" then
@@ -463,7 +499,10 @@ local function tierOf(sourceId: string, reward: { [string]: any }): number
 	if chance then
 		tier = if chance <= LEGENDARY_CHANCE then 4 elseif chance <= EPIC_CHANCE then 3 elseif chance <= RARE_CHANCE then 2 else 1
 	end
-	if UNLOCK_KINDS[tostring(reward.kind)] then
+	local rarity = Rarity.of(reward)
+	if rarity then
+		tier = Rarity.TIER[rarity] or tier
+	elseif UNLOCK_KINDS[tostring(reward.kind)] then
 		tier = math.max(tier, 3)
 	end
 	if reward.duplicate == true then
@@ -772,10 +811,13 @@ local function cellSizeFor(count: number): UDim2
 	return UDim2.fromScale(0.16, 1)
 end
 
-local function finishCards(tier: number)
+local function finishCards(tier: number, rarity: string?)
 	local style = TIER_STYLE[tier]
 	pause(BANNER_DELAY)
-	if style.banner then
+	if rarity and rarity ~= "Common" then
+		showSubtitle(`{string.upper(rarity)}!`, tier)
+		TextStyle.Apply((parts :: Parts).subtitle, rarity)
+	elseif style.banner then
 		showSubtitle(style.banner, tier)
 	end
 	if not stingPlayed then
@@ -807,6 +849,8 @@ end
 -- One prize gets the stage to itself: it spins in big from `origin`, then its tag, amount and name appear.
 local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: any }, origin: Vector2?)
 	local tier = tierOf(sourceId, reward)
+	local rarity = Rarity.of(reward)
+	local color = if rarity then Rarity.color(rarity) else tierColor(tier)
 	local icon = find(prize, "prize_icon") :: ImageLabel
 	local glow = find(prize, "prize_glow") :: ImageLabel
 	local tag = find(prize, "tier_text") :: TextLabel
@@ -816,7 +860,7 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 	Loader.IconArt.Apply(icon, iconFor(reward))
 	icon.ImageColor3 = Color3.new(1, 1, 1)
 	scaleOf(icon).Scale = 1
-	glow.ImageColor3 = tierColor(tier)
+	glow.ImageColor3 = color
 	amountLabel.Text = if amount ~= "" then amount else "+0"
 	nameLabel.Text = name
 	Dupe.hideStamp(prize)
@@ -848,9 +892,9 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 	after(PRIZE_SETTLE, function()
 		local style = TIER_STYLE[tier]
 		local center = centerOf(prize)
-		shockwave(center, tierColor(tier), prize.AbsoluteSize.X * 2.8, 0.7)
-		sparkles(center, style.sparkles, tierColor(tier), prize.AbsoluteSize.X * 1.2)
-		twinkle(prize, tierColor(tier), tier * 2 + 2)
+		shockwave(center, color, prize.AbsoluteSize.X * 2.8, 0.7)
+		sparkles(center, style.sparkles, color, prize.AbsoluteSize.X * 1.2)
+		twinkle(prize, color, tier * 2 + 2)
 		textAlpha(prize, 0, TEXT_FADE_SECONDS)
 		if tag.Visible then
 			UiMotion.Pop(tag, 1.4)
@@ -874,7 +918,7 @@ local function heroReveal(prize: Frame, sourceId: string, reward: { [string]: an
 		end), "Disconnect")
 		flow:Add(task.spawn(function()
 			task.wait(0.3)
-			finishCards(tier)
+			finishCards(tier, rarity)
 		end), true)
 	end)
 end
@@ -904,10 +948,12 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 		face.Visible = false
 		glow.ImageTransparency = 1
 		local tier = tierOf(sourceId, reward)
-		face.ImageColor3 = if tier > 1
-			then tierColor(tier):Lerp(Color3.new(0, 0, 0), TIER_FACE_SHADE)
+		local rarity = Rarity.of(reward)
+		local color = if rarity then Rarity.color(rarity) else tierColor(tier)
+		face.ImageColor3 = if rarity or tier > 1
+			then color:Lerp(Color3.new(0, 0, 0), TIER_FACE_SHADE)
 			else colorFor(tostring(reward.kind))
-		glow.ImageColor3 = tierColor(tier)
+		glow.ImageColor3 = color
 		local icon = find(face, "icon")
 		if icon and icon:IsA("ImageLabel") then
 			Loader.IconArt.Apply(icon, iconFor(reward))
@@ -923,6 +969,10 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 		if tag and tag:IsA("TextLabel") then
 			tag.Visible = false
 			tagTier(tag, tier)
+			if rarity then
+				tag.Text = string.upper(rarity)
+				TextStyle.Apply(tag, rarity)
+			end
 		end
 		Dupe.hideStamp(face)
 		if reward.duplicate == true then
@@ -933,7 +983,16 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 		end
 		cell.Parent = view.rewards
 		flow:Add(cell, "Destroy")
-		table.insert(cells, { cell = cell, face = face, glow = glow, tier = tier, reward = reward, counted = amount == "" })
+		table.insert(cells, {
+			cell = cell,
+			face = face,
+			glow = glow,
+			tier = tier,
+			color = color,
+			tagged = rarity ~= nil or tier >= 2,
+			reward = reward,
+			counted = amount == "",
+		})
 		table.insert(shownCards, { face = face :: GuiObject, kind = tostring(reward.kind) })
 	end
 	local overall = topTier(sourceId, rewards)
@@ -969,14 +1028,16 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 					countUp(find(face, "amount_text") :: TextLabel, tonumber(reward.amount) or 0, sound)
 				end
 				shineSweep(face)
-				if entry.tier >= 2 then
+				if entry.tagged then
 					local tag = find(face, "tier_text")
 					if tag and tag:IsA("GuiObject") then
 						tag.Visible = true
 						UiMotion.Pop(tag, 1.4)
 					end
-					sparkles(centerOf(face), TIER_STYLE[entry.tier].sparkles // 2, tierColor(entry.tier), face.AbsoluteSize.X * 0.8)
-					twinkle(face, tierColor(entry.tier), entry.tier * 2)
+				end
+				if entry.tier >= 2 then
+					sparkles(centerOf(face), TIER_STYLE[entry.tier].sparkles // 2, entry.color, face.AbsoluteSize.X * 0.8)
+					twinkle(face, entry.color, entry.tier * 2)
 				end
 			end)
 			pause(CARD_STEP)
@@ -991,7 +1052,7 @@ local function revealCards(sourceId: string, rewards: { any }, origin: Vector2?)
 				entry.glow.ImageTransparency = 0.3 + math.sin(t * 1.5 + index) * 0.1
 			end
 		end), "Disconnect")
-		finishCards(overall)
+		finishCards(overall, Rarity.top(rewards))
 	end), true)
 end
 
@@ -1228,14 +1289,16 @@ local function burst(sourceId: string, rewards: { any }, tier: number)
 	after(COVER_IN_SECONDS + COVER_HOLD_SECONDS, function()
 		local center = centerOf(view.item)
 		local size = view.item.AbsoluteSize.X
+		local top = Rarity.top(rewards)
+		local color = if top then Rarity.color(top) else tierColor(tier)
 		view.item.Visible = false
-		tintBackdrop(tierColor(tier), 1)
+		tintBackdrop(color, 1)
 		shake(style.shake, 0.45)
-		shockwave(center, tierColor(tier), size * 3.4, 0.7)
+		shockwave(center, color, size * 3.4, 0.7)
 		after(0.1, function()
 			shockwave(center, Color3.new(1, 1, 1), size * 2.3, 0.55)
 		end)
-		sparkles(center, style.sparkles, tierColor(tier), size * 1.4)
+		sparkles(center, style.sparkles, color, size * 1.4)
 		if not crateRolls(sourceId, rewards) then
 			revealCards(sourceId, rewards, nil)
 		end
@@ -1267,8 +1330,15 @@ end
 local function crateFlow(sourceId: string, rewards: { any })
 	local view = parts :: Parts
 	local tier = topTier(sourceId, rewards)
+	local crateColor = Rarity.crateColor(sourceId)
+	local start = crateColor or tierColor(1)
+	local top = Rarity.top(rewards)
+	local goal = if top then Rarity.color(top) else tierColor(tier)
 	view.itemIcon.Image = itemArt(sourceId)
-	view.itemGlow.ImageColor3 = tierColor(1)
+	view.itemGlow.ImageColor3 = start
+	if crateColor then
+		tintBackdrop(crateColor, Rarity.CRATE_BACKDROP)
+	end
 	dropIn(view.item)
 	local taps = 0
 	local opened = false
@@ -1282,14 +1352,14 @@ local function crateFlow(sourceId: string, rewards: { any })
 	local function onTap()
 		taps += 1
 		local progress = taps / TAPS_TO_OPEN
-		local color = tierColor(1):Lerp(tierColor(tier), progress)
+		local color = start:Lerp(goal, progress)
 		local glowSize = sizes[view.itemGlow]
 		tween(view.itemGlow, 0.2, {
 			ImageColor3 = color,
 			ImageTransparency = 0.45 - progress * 0.4,
 			Size = UDim2.fromScale(glowSize.X.Scale * (1 + progress * 0.45), glowSize.Y.Scale * (1 + progress * 0.45)),
 		})
-		tintBackdrop(color, progress * 0.6)
+		tintBackdrop(color, math.max(progress * 0.6, if crateColor then Rarity.CRATE_BACKDROP else 0))
 		view.itemScale.Scale = 0.8
 		tween(view.itemScale, 0.3, { Scale = 1 + taps * 0.06 }, Enum.EasingStyle.Back)
 		view.item.Rotation = if taps % 2 == 0 then 12 else -12
@@ -1442,7 +1512,7 @@ function Rolls.landRoll(roll: RollRow, order: number)
 		end
 	end
 	local style = TIER_STYLE[roll.tier]
-	local color = if roll.tier > 1 then tierColor(roll.tier) else roll.color
+	local color = roll.color
 	roll.boost = ROLL.LAND_BOOST * (1 + (roll.tier - 1) * 0.5)
 	after(ROLL.SETTLE_SECONDS * 0.5, function()
 		local center = centerOf(winner)
@@ -1482,27 +1552,16 @@ function Rolls.finishRolls(spins: { RollRow }, rewards: { any })
 	end)
 end
 
--- An item's own rarity colour: a weapon's rarity, a skin's or explosion's tier; nil for anything else.
-function Rolls.itemColor(reward: any): Color3?
-	local kind, id = tostring(reward.kind), tostring(reward.id)
-	if kind == "Weapon" and WeaponConfig.Weapons[id] then
-		return Rolls.rarityColor(id)
-	end
-	local item: any = if kind == "Skin"
-		then SkinConfig.Get(id)
-		elseif kind == "Explosion" then ExplosionConfig.Get(id)
-		elseif kind == "Sticker" then StickerConfig.Get(id)
-		else nil
-	return if item then SkinConfig.TierColors[item.tier] else nil
-end
-
 -- Any reward on a reel tile: its picture on its own rarity colour, else its tier's (its kind's when common).
 function Rolls.paintReward(sourceId: string): (GuiObject, any) -> ()
 	return function(tile: GuiObject, reward: any)
 		if tile:IsA("ImageLabel") then
 			local tier = tierOf(sourceId, reward)
-			tile.ImageColor3 = Rolls.itemColor(reward)
-				or if tier > 1 then tierColor(tier) else colorFor(tostring(reward.kind))
+			local rarity = Rarity.of(reward)
+			tile.ImageColor3 = if rarity
+				then Rarity.color(rarity)
+				elseif tier > 1 then tierColor(tier)
+				else colorFor(tostring(reward.kind))
 		end
 		local icon = tile:FindFirstChild("icon")
 		if icon and icon:IsA("ImageLabel") then
@@ -1587,8 +1646,12 @@ function Rolls.spinBatch(sourceId: string, batch: { any }, pool: { any })
 		local roll = Rolls.buildRoll(row, template, reward, pool, if index % 2 == 0 then -1 else 1, paint)
 		if roll then
 			local tier = tierOf(sourceId, reward)
+			local rarity = Rarity.of(reward)
 			roll.tier = tier
-			roll.color = if tier > 1 then tierColor(tier) else colorFor(tostring(reward.kind))
+			roll.color = if rarity
+				then Rarity.color(rarity)
+				elseif tier > 1 then tierColor(tier)
+				else colorFor(tostring(reward.kind))
 			table.insert(spins, roll)
 		end
 	end

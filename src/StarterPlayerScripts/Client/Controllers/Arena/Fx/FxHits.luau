@@ -148,8 +148,11 @@ function FxHits.Feedback(
 	if worst then
 		local kind, big = wordKind(rows, direct)
 		local spot = worst.spot
-		FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT + lift, LABEL_Z), kind, big)
-		if big then
+		-- A kill gets the K.O. splash (QuipController) in place of a comic word.
+		if kind ~= "Kill" then
+			FxLabels.Word(FxArena.World(spot.x, spot.y + WORD_HEIGHT + lift, LABEL_Z), kind, big)
+		end
+		if big and kind ~= "Kill" then
 			FxLabels.StarBurst(FxArena.World(spot.x, spot.y + HULL_LIFT, BURST_Z))
 		end
 		if perfect then

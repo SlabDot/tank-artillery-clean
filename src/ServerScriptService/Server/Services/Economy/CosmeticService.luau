@@ -10,6 +10,7 @@ local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/Skin
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
 local RequestCosmetics = Packet("RequestCosmetics")
@@ -67,6 +68,7 @@ local WATCHED_ROOTS = {
 
 local CosmeticService = {}
 
+local log = Log.new("CosmeticService")
 local lastEquip: { [Player]: number } = {}
 local pendingSync: { [Player]: boolean } = {}
 
@@ -188,6 +190,7 @@ end
 function CosmeticService:Equip(player: Player, kind: any, id: any): (boolean, string?)
 	local slot = if type(kind) == "string" then SLOTS[kind :: SlotKind] else nil
 	if not slot or type(id) ~= "string" or #id > 64 then
+		log:Warn("%s asked to equip a malformed %s", player.Name, tostring(kind))
 		return false, "Unknown item"
 	end
 	local data = PlayerProfile.Get(player)
@@ -195,6 +198,7 @@ function CosmeticService:Equip(player: Player, kind: any, id: any): (boolean, st
 		return false, "Your data is still loading"
 	end
 	if not slot.exists(id) then
+		log:Warn("%s asked to equip unknown %s %s", player.Name, kind, id)
 		return false, "Unknown item"
 	end
 	if not ownsIn(data, slot, id) then

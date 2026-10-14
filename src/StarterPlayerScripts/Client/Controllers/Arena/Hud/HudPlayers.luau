@@ -264,7 +264,7 @@ local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boo
 	local health = if row.alive then row.health else 0
 	paintMeter(slot.health, health, row.maxHealth)
 	paintMeter(slot.armor, if row.alive then row.armor or 0 else 0, row.maxArmor or 0)
-	slot.name.Text = if row.alive then row.name else `✖ {row.name}`
+	slot.name.Text = if row.left then `{row.name} - LEFT` elseif row.alive then row.name else `✖ {row.name}`
 	slot.name.TextColor3 = if not teamMode then row.color elseif me then Colors.Accent else Palette.White
 	local total = health + (if row.alive then row.armor or 0 else 0)
 	if slot.lastTotal >= 0 and total < slot.lastTotal then

@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxDraw = require("../FxDraw")
@@ -85,7 +86,8 @@ local function kitten(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			local tail = body:FindFirstChild("Tail")
 			if tail and tail:IsA("BasePart") then
 				local swing = -0.6 + math.sin(elapsed * TAIL_SPEED + phase) * TAIL_SWING
-				local base = pivot * CFrame.new(TAIL_BASE * body:GetScale()) * CFrame.Angles(0, 0, swing)
+				local root = CFrame.new(ArenaScale.Vector(TAIL_BASE * body:GetScale()))
+				local base = pivot * root * CFrame.Angles(0, 0, swing)
 				tail.CFrame = base * CFrame.new(0, tail.Size.Y / 2, 0)
 			end
 		end,
@@ -104,9 +106,10 @@ local function ears(body: number): ({ BasePart }, (position: Vector3, grown: num
 		for index, ear in parts do
 			local side = if index == 1 then -1 else 1
 			local spot = position + Vector3.new(side * EAR_SPREAD, EAR_LIFT, 0.1) * body
-			ear.Size = EAR_SIZE * body * math.max(grown, 0.1)
+			ear.Size = ArenaScale.Vector(EAR_SIZE * body * math.max(grown, 0.1))
 			-- A wedge's triangular faces are its X sides; a quarter turn shows one to the camera.
-			ear.CFrame = CFrame.new(spot) * CFrame.Angles(0, 0, side * -0.25) * CFrame.Angles(0, side * math.pi / 2, 0)
+			local turn = CFrame.Angles(0, 0, side * -0.25) * CFrame.Angles(0, side * math.pi / 2, 0)
+			ear.CFrame = CFrame.new(ArenaScale.Out(spot)) * turn
 		end
 	end
 	return parts, place
@@ -156,7 +159,8 @@ local function capsule(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 		Finish = function(position: Vector3)
 			for index, ear in earParts do
 				local side = if index == 1 then -1 else 1
-				local flung = ear.CFrame * CFrame.Angles(0, 0, side * 2) + Vector3.new(side * 3, 3, 0)
+				local from = ArenaScale.InFrame(ear.CFrame)
+				local flung = from * CFrame.Angles(0, 0, side * 2) + Vector3.new(side * 3, 3, 0)
 				FxArena.Tween(ear, 0.4, { CFrame = flung, Transparency = 1 })
 				task.delay(0.5, ear.Destroy, ear)
 			end

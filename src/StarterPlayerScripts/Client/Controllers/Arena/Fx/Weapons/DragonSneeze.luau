@@ -1,6 +1,7 @@
 --!strict
 local RunService = game:GetService("RunService")
 
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxDraw = require("../FxDraw")
@@ -91,10 +92,10 @@ local function snotBubble(userId: number, fallback: Vector3)
 		local grown = math.min(1, t * total / BUBBLE_GROW)
 		local wobble = 1 + math.sin(t * total * BUBBLE_WOBBLE_SPEED) * BUBBLE_WOBBLE
 		local diameter = BUBBLE_SIZE * grown * grown * wobble
-		bubble.Size = Vector3.one * math.max(diameter, 0.2)
-		bubble.CFrame = CFrame.new(tip() + Vector3.new(0, diameter * 0.35, 0))
+		local at = tip() + Vector3.new(0, diameter * 0.35, 0)
+		bubble.Size = ArenaScale.Vector(Vector3.one * math.max(diameter, 0.2))
+		bubble.CFrame = CFrame.new(ArenaScale.Out(at))
 		if t >= 1 then
-			local at = bubble.Position
 			bubble:Destroy()
 			droplets(at, Vector3.yAxis, POP_DROPS, SPITTLE_SPEED * 0.4)
 			FxKitArt.Puff(at, 3, SNOT, 0.35)
@@ -128,7 +129,8 @@ local function dragonHead(info: FxKitTypes.ShellInfo, mouth: Vector3, aim: numbe
 	local turn = aim - noseOf(head)
 	local rearSide = if direction.X >= 0 then 1 else -1
 	local function place(lift: number, push: number)
-		head:PivotTo(CFrame.new(base + direction * push) * CFrame.Angles(0, 0, turn + lift * rearSide))
+		local frame = CFrame.new(base + direction * push) * CFrame.Angles(0, 0, turn + lift * rearSide)
+		head:PivotTo(ArenaScale.OutFrame(frame))
 	end
 	place(0, 0)
 	FxKitArt.Fly(head, info.flight, function(t: number): CFrame

@@ -3,6 +3,7 @@
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
@@ -64,15 +65,16 @@ local function addTrail(body: Model): Trail?
 		return nil
 	end
 	local top = Instance.new("Attachment")
-	top.Position = Vector3.new(0, TRAIL_WIDTH / 2, 0)
+	top.Position = ArenaScale.Vector(Vector3.new(0, TRAIL_WIDTH / 2, 0))
 	top.Parent = part
 	local bottom = Instance.new("Attachment")
-	bottom.Position = Vector3.new(0, -TRAIL_WIDTH / 2, 0)
+	bottom.Position = ArenaScale.Vector(Vector3.new(0, -TRAIL_WIDTH / 2, 0))
 	bottom.Parent = part
 	local trail = Instance.new("Trail")
 	trail.Attachment0 = top
 	trail.Attachment1 = bottom
 	trail.Lifetime = TRAIL_LIFETIME
+	trail.MinLength = ArenaScale.Studs(0.1)
 	trail.FaceCamera = true
 	trail.WidthScale = FxArena.Fade(1, 0)
 	trail.Parent = part
@@ -172,7 +174,8 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 			end
 			for index, feather in feathers do
 				local x = (index - (#feathers + 1) / 2) * FEATHER_GAP
-				feather.CFrame = CFrame.new(position + Vector3.new(x, FEATHER_LIFT, FxDraw.FrontZ)) * FEATHER_TILT
+				local spot = position + Vector3.new(x, FEATHER_LIFT, FxDraw.FrontZ)
+				feather.CFrame = CFrame.new(ArenaScale.Out(spot)) * FEATHER_TILT
 			end
 			local scale = baseScale
 			if body and scale then

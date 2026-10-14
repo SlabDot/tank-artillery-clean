@@ -7,6 +7,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local UiMotion = require("../Core/Ui/UiMotion")
@@ -26,6 +27,7 @@ local CARD_NAME = "item_card"
 local DupePickController = {}
 DupePickController.Changed = Signal.new()
 
+local log = Log.new("DupePickController")
 local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
 local meters: { [string]: number } = {}
@@ -55,7 +57,8 @@ local function missing(crate: CrateConfig.Crate): { CrateConfig.Drop }
 	local list = {}
 	for _, drop in crate.drops do
 		local kind = owned[drop.kind]
-		if kind and not kind[drop.id] then
+		-- A jackpot item only ever rolls (CrateService refuses it from a meter too).
+		if kind and not kind[drop.id] and not drop.jackpot then
 			table.insert(list, drop)
 		end
 	end
@@ -162,7 +165,7 @@ local function bind(gui: Instance)
 	cardJanitor:Cleanup()
 	local frame = gui:FindFirstChild(ROOT_NAME)
 	if not frame or not frame:IsA("GuiObject") then
-		warn(`[DupePickController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing", GUI_NAME, ROOT_NAME)
 		return
 	end
 	root = frame

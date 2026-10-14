@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
@@ -114,6 +115,11 @@ local function paint()
 			setPerk(list:FindFirstChild("perk_2"), fixed.image, fixed.label)
 		else
 			setPerk(list:FindFirstChild("perk_2"), "", if tickets > 1 then `{tickets} SKIN TICKETS` else "A SKIN TICKET")
+		end
+		-- A random ticket bought with Robux shows its odds before the buy; a fixed prize has none.
+		local odds = find(list, "odds_button")
+		if odds and odds:IsA("GuiObject") then
+			odds.Visible = fixed == nil
 		end
 		local weaponId = grant.Weapon
 		local weapon = weaponId and WeaponConfig.Weapons[weaponId]
@@ -298,6 +304,16 @@ local function bind(): boolean
 		UiMotion.Button(buy)
 		janitor:Add(buy.Activated:Connect(function()
 			PromptProduct:Fire({ key = STARTER_KEY })
+		end), "Disconnect")
+	end
+	local odds = find(root, "odds_button")
+	if odds and odds:IsA("GuiButton") then
+		UiMotion.Button(odds)
+		janitor:Add(odds.Activated:Connect(function()
+			local panel = Loader.OddsPanelController
+			if panel then
+				panel:ShowItem("SkinTicket")
+			end
 		end), "Disconnect")
 	end
 	local closeButton = find(root, "close")

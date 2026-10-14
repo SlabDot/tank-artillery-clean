@@ -1,5 +1,6 @@
 --!strict
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBursts = require("../FxBursts")
 local FxDraw = require("../FxDraw")
@@ -46,7 +47,7 @@ local function flower(): Model
 		SceneryParts.Blob("Petal", Vector3.new(2, 1.1, 0.5), PINKS[index % #PINKS + 1], cframe, model)
 	end
 	SceneryParts.Ball("Heart", 1.1, HEART, HEART_AT + Vector3.new(0, 0, 0.4), model)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -57,7 +58,7 @@ local function petal(variant: number?): () -> Model
 		local color = PINKS[((variant or 1) - 1) % #PINKS + 1]
 		SceneryParts.Blob("Petal", Vector3.new(1.8, 0.9, 0.5), color, CFrame.new(), model)
 		SceneryParts.Ball("Tip", 0.45, color:Lerp(Color3.new(1, 1, 1), 0.5), Vector3.new(0.7, 0, 0.2), model)
-		model.WorldPivot = CFrame.new()
+		model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 		return model
 	end
 end
@@ -81,7 +82,7 @@ local function flutter(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			end
 			local rock = math.sin(elapsed * FLUTTER_SPEED + phase)
 			local sway = Vector3.new(math.cos(elapsed * FLUTTER_SPEED + phase) * FLUTTER_SWAY, 0, 0)
-			body:PivotTo(CFrame.new(position + sway) * CFrame.Angles(0, 0, rock * FLUTTER_TILT))
+			body:PivotTo(ArenaScale.OutFrame(CFrame.new(position + sway) * CFrame.Angles(0, 0, rock * FLUTTER_TILT)))
 		end,
 	}
 end
@@ -120,7 +121,7 @@ local function pod(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 			end
 			local u = math.clamp((elapsed - OPEN_SECONDS) / windup, 0, 1)
 			local angle = WINDUP_SPIN * windup * u * u * u / 3
-			local heart = CFrame.new(HEART_AT * body:GetScale())
+			local heart = CFrame.new(ArenaScale.Vector(HEART_AT * body:GetScale()))
 			local turn = pivot * heart * CFrame.Angles(0, 0, angle) * heart:Inverse()
 			for _, spinner in spinners :: { Spinner } do
 				local offset = spinner.offset

@@ -337,6 +337,23 @@ WeaponSoundConfig.Weapons = {
 			Chime = { sound = "Reveal_Chime", pitch = 0.85, volume = 0.6 },
 		},
 	},
+	Variety = {
+		fire = "Fire_Pop",
+		impact = "Explosion",
+		layer = "Splat",
+		cues = {
+			Snap = { sound = "Card_Flip", pitch = 0.7, volume = 0.8 },
+			Bite = { sound = "Metal_Clang", pitch = 1.5, volume = 0.6 },
+			Bounce = { sound = "Boing", pitch = 1.2, volume = 0.8 },
+			Cheer = { sound = "Reveal_Chime", pitch = 1.4, volume = 0.35 },
+			Splat = { sound = "Splat", pitch = 1.2, volume = 0.5 },
+			Pop = { sound = "Bubble_Pop", pitch = 1.3, volume = 0.45 },
+			Land = { sound = "Boing", pitch = 0.7, volume = 0.6 },
+			Charge = { sound = "Dirt_Mound", pitch = 0.8, volume = 0.5 },
+			Thump = { sound = "Rock_Burst", pitch = 0.8, volume = 0.8 },
+			Clang = { sound = "Metal_Clang", pitch = 0.7, volume = 0.4 },
+		},
+	},
 	SteelStampede = {
 		fire = "Fire_Heavy",
 		impact = "Explosion",

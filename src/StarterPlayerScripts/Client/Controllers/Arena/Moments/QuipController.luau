@@ -15,6 +15,7 @@ local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("../View/ArenaContext")
 
 local ArenaState = Packet("ArenaState")
@@ -230,6 +231,7 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui?
 		return nil
 	end
 	local gui = template:Clone()
+	ArenaScale.Fit(gui)
 	local label = gui:FindFirstChild("Text", true)
 	if label and label:IsA("TextLabel") then
 		label.Text = text
@@ -239,12 +241,12 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui?
 		scale.Scale = 0
 	end
 	local height = gui.Size.Y.Offset * ScreenFit.Scale()
-	gui.StudsOffset = Vector3.new(0, bubbleOffset(hull, height), 0)
+	gui.StudsOffset = ArenaScale.Vector(Vector3.new(0, bubbleOffset(hull, height), 0))
 	gui.Adornee = hull
 	gui.Parent = hull
 	-- The tag grows and shrinks with the camera zoom, so the bubble follows it while it is up.
 	local follow = hull:GetAttributeChangedSignal(TAG_TOP_ATTRIBUTE):Connect(function()
-		gui.StudsOffset = Vector3.new(0, bubbleOffset(hull, height), 0)
+		gui.StudsOffset = ArenaScale.Vector(Vector3.new(0, bubbleOffset(hull, height), 0))
 	end)
 	gui.Destroying:Once(function()
 		follow:Disconnect()
@@ -511,7 +513,6 @@ local function onHit(shooter: number?, victim: number, damage: number, health: n
 		victimStats.selfDamage += damage
 		if health <= 0 then
 			announce("SelfKill", victimName, victimName)
-			say(victim, "LastWords", true)
 		else
 			say(victim, "SelfHit", true)
 		end
@@ -528,7 +529,6 @@ local function onHit(shooter: number?, victim: number, damage: number, health: n
 			local teamKill = killer.team > 0 and tank ~= nil and killer.team == tank.team
 			announce(if teamKill then "TeamKill" else "Kill", killer.name, victimName)
 		end
-		say(victim, "LastWords", true)
 	elseif health <= maxHealth * THRESHOLDS.TinyHealthFraction then
 		say(victim, "Scratch", true)
 	elseif damage >= maxHealth * THRESHOLDS.BigHitFraction then
@@ -574,7 +574,8 @@ local function onBlast(data: any)
 		return
 	end
 	shooterStats.craters += 1
-	if hitFoe then
+	-- The K.O. splash already speaks for a kill.
+	if hitFoe and os.clock() >= splashDoneAt then
 		say(shooter, "Gloat")
 	elseif #hits == 0 and nearestFoeDistance(shooter, x, y) >= THRESHOLDS.FarMissStuds then
 		shooterStats.farMisses += 1

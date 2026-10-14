@@ -2,6 +2,7 @@
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -75,7 +76,7 @@ local function buzz(): FxKitTypes.Rider
 			local heading = position - previous
 			if body and heading.Magnitude > 1e-3 then
 				local side = Vector3.new(-heading.Unit.Y, heading.Unit.X, 0)
-				body:PivotTo(body:GetPivot() + side * math.sin(elapsed * BUZZ_SPEED) * BUZZ_WIGGLE)
+				body:PivotTo(body:GetPivot() + ArenaScale.Vector(side * math.sin(elapsed * BUZZ_SPEED) * BUZZ_WIGGLE))
 			end
 			if elapsed >= nextStatic and not FxArena.quality.low then
 				nextStatic = elapsed + STATIC_EVERY

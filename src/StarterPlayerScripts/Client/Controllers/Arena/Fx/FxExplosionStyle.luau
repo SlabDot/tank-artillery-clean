@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 
 export type Look = {
@@ -64,8 +65,8 @@ local function glyph(folder: Folder, position: Vector3, target: Vector3, explosi
 	anchor.CanTouch = false
 	anchor.CastShadow = false
 	anchor.Transparency = 1
-	anchor.Size = ANCHOR_SIZE
-	anchor.Position = position
+	anchor.Size = ArenaScale.Vector(ANCHOR_SIZE)
+	anchor.Position = ArenaScale.Out(position)
 
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(textSize * 1.6, textSize * 1.6)

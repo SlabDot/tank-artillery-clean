@@ -8,11 +8,14 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
 local WalletKit = require("@game/ServerScriptService/Modules/Economy/WalletKit")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local CurrencyUpdate = Packet("CurrencyUpdate", Packet.Any)
 
 local PROFILE_KEY = "Medals"
 local PUSH_DELAY = 0.1
+
+local log = Log.new("CurrencyService")
 
 export type Currency = "Medals"
 
@@ -81,7 +84,10 @@ function CurrencyService:Init()
 					if balance(player) == nil then
 						return false
 					end
-					Loader.DataManager:AdjustValue(player, PROFILE_KEY, amount)
+					if Loader.DataManager:AdjustValue(player, PROFILE_KEY, amount) == nil then
+						log:Error("adding %d Medals to %s (%d) for %s failed", amount, player.Name, player.UserId, source)
+						return false
+					end
 					GameEvents.CurrencyEarned:Fire(player, amount, source)
 					return true
 				end,
@@ -90,7 +96,10 @@ function CurrencyService:Init()
 					if current == nil or current < amount then
 						return false
 					end
-					Loader.DataManager:AdjustValue(player, PROFILE_KEY, -amount)
+					if Loader.DataManager:AdjustValue(player, PROFILE_KEY, -amount) == nil then
+						log:Error("taking %d Medals from %s (%d) failed", amount, player.Name, player.UserId)
+						return false
+					end
 					return true
 				end,
 			},

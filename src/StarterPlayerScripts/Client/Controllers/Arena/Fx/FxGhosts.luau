@@ -1,6 +1,7 @@
 --!strict
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local SceneryParts = require("./SceneryParts")
 
@@ -40,9 +41,9 @@ local function dashAt(ghost: Ghost, index: number, a: Vector3, b: Vector3, color
 		dash = SceneryParts.Part("Dash", size, color, cframe, ghost.folder, DASH_LOOK)
 		ghost.dashes[index] = dash
 	end
-	dash.Size = size
+	dash.Size = ArenaScale.Vector(size)
 	dash.Color = color
-	dash.CFrame = cframe
+	dash.CFrame = ArenaScale.OutFrame(cframe)
 	dash.Transparency = GHOST.StartTransparency
 end
 

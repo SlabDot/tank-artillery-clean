@@ -6,7 +6,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
-local AlwaysDrawn = require("../Fx/AlwaysDrawn")
+local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
 
 local MESH = SceneryConfig.Scenery.Ground.Mesh
@@ -15,6 +15,10 @@ local NORMAL_RUN = 0.5
 local BOUNDS_TOP = ArenaConfig.MaxHeight + 8
 local BOUNDS_PAD = 4
 local FAN_SEGMENTS = 10
+local MIN_FAN_SEGMENTS = 5
+-- Scallops (and their rims) get this many triangles at most, under the engine's 20,000 per mesh; on the widest maps
+-- they are drawn with fewer sides to fit.
+local FAN_BUDGET = 19000
 local TUFT_SINK = 0.12
 local DECOR_REACH = 1
 local DECOR_SEED = 4117
@@ -23,11 +27,12 @@ local FRONT = Vector3.new(0, 0, 1)
 local UV_EDGE = 0.995
 -- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
 local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
-local MESH_NAMES = { "Dirt", "Scallops", "Rims", "Grass" }
+local MESH_NAMES = { "Dirt", "Crust", "Scallops", "Rims", "Grass" }
 
--- The engine caps one editable mesh at 20,000 triangles, so the ground is four meshes: dirt with the crater
--- crust, grass with its tufts, the scallops under the grass, and the scallops' rims. On the wide map the scallops
--- and their rims together would pass the cap, so they are split.
+-- The engine caps one editable mesh at 20,000 triangles, so the ground is five meshes: dirt, the crater crust, grass
+-- with its tufts, the scallops under the grass, and the scallops' rims. Each band costs two triangles per column, and
+-- the widest map (ArenaConfig MaxColumns) has 2,000, so dirt and crust together would pass the cap on a ground with
+-- strata.
 type Fan = { mesh: EditableMesh, x: number, radius: number, centre: number, ring: { number } }
 type Blade = { lean: number, height: number, width: number, corners: { number } }
 type Tuft = { x: number, blades: { Blade } }
@@ -146,11 +151,10 @@ local function addBand(
 	end
 end
 
-local function addFan(m: EditableMesh, x: number, radius: number, color: number, normal: number): Fan
-	local fan: Fan =
-		{ mesh = m, x = x, radius = radius, centre = m:AddVertex(Vector3.zero), ring = addVertices(m, FAN_SEGMENTS) }
-	for index = 1, FAN_SEGMENTS do
-		addTriangle(m, fan.centre, fan.ring[index], fan.ring[index % FAN_SEGMENTS + 1], color, normal)
+local function addFan(m: EditableMesh, x: number, radius: number, color: number, normal: number, sides: number): Fan
+	local fan: Fan = { mesh = m, x = x, radius = radius, centre = m:AddVertex(Vector3.zero), ring = addVertices(m, sides) }
+	for index = 1, sides do
+		addTriangle(m, fan.centre, fan.ring[index], fan.ring[index % sides + 1], color, normal)
 	end
 	return fan
 end
@@ -169,7 +173,7 @@ local function placeFan(fan: Fan, extra: number, layer: number)
 	local m = fan.mesh
 	setVertex(m, fan.centre, hub, layer)
 	for index, id in fan.ring do
-		local angle = (index - 1) / FAN_SEGMENTS * math.pi * 2
+		local angle = (index - 1) / #fan.ring * math.pi * 2
 		setVertex(m, id, hub + Vector2.new(math.cos(angle), math.sin(angle)) * radius, layer)
 	end
 end
@@ -245,8 +249,7 @@ local function place(lowX: number, highX: number)
 	end
 end
 
--- Where every ground mesh's origin sits. An editable mesh keeps its own origin (it is not centred on its bounds),
--- and AlwaysDrawn stretches the bounds out to the camera, so the parts are placed from the pinned layers.
+-- Where every ground mesh's pinned box is centred.
 local function placeOf(): Vector3
 	return ArenaContext.origin + Vector3.new(centre.X, centre.Y, GROUND_Z + DEPTH.tuft / 2)
 end
@@ -258,7 +261,6 @@ local function pin(m: EditableMesh, spec: SceneryConfig.VectorGround)
 	local low = m:AddVertex(toLocal(Vector2.new(-BOUNDS_PAD, spec.Bottom), 0))
 	local high = m:AddVertex(toLocal(Vector2.new(width + BOUNDS_PAD, BOUNDS_TOP), DEPTH.tuft))
 	m:AddTriangle(low, high, high)
-	AlwaysDrawn.Reach(m, CFrame.new(placeOf()))
 end
 
 local function build(spec: SceneryConfig.VectorGround)
@@ -301,10 +303,10 @@ local function build(spec: SceneryConfig.VectorGround)
 			addBand(dirtMesh, dirtRows[depth + 1], dirtRows[depth + 2], color(dirtMesh, stratum.Color), dirtNormal)
 		end
 	end
-	-- A textured dirt mesh would tint the crust with its art, so the crust goes on the untextured scallop mesh.
-	local crustTarget = if spec.Texture then fanMesh else dirtMesh
+	-- Its own mesh: on a textured ground the dirt's art would tint it too.
+	local crustTarget = meshes.Crust
 	crustMesh = crustTarget
-	local crustNormal = if spec.Texture then crustTarget:AddNormal(FRONT) else dirtNormal
+	local crustNormal = crustTarget:AddNormal(FRONT)
 	crustRows = { addVertices(crustTarget, #xs), addVertices(crustTarget, #xs), addVertices(crustTarget, #xs) }
 	addBand(crustTarget, crustRows[1], crustRows[2], color(crustTarget, spec.Crust.Burnt), crustNormal)
 	addBand(crustTarget, crustRows[2], crustRows[3], color(crustTarget, spec.Crust.Scorched), crustNormal)
@@ -325,12 +327,17 @@ local function build(spec: SceneryConfig.VectorGround)
 	local fanNormal, rimNormal = fanMesh:AddNormal(FRONT), rimMesh:AddNormal(FRONT)
 	local rimColor, scallopColor = color(rimMesh, grass.Rim), color(fanMesh, grass.Scallop)
 	rims, scallops = {}, {}
+	local spots: { { x: number, radius: number } } = {}
 	local x = 0
 	while x < width do
 		local radius = rng:NextNumber(grass.ScallopRadius.Min, grass.ScallopRadius.Max)
-		table.insert(rims, addFan(rimMesh, x, radius, rimColor, rimNormal))
-		table.insert(scallops, addFan(fanMesh, x, radius, scallopColor, fanNormal))
+		table.insert(spots, { x = x, radius = radius })
 		x += radius * rng:NextNumber(grass.ScallopSpacing.Min, grass.ScallopSpacing.Max)
+	end
+	local sides = math.clamp(math.floor(FAN_BUDGET / math.max(#spots, 1)), MIN_FAN_SEGMENTS, FAN_SEGMENTS)
+	for _, spot in spots do
+		table.insert(rims, addFan(rimMesh, spot.x, spot.radius, rimColor, rimNormal, sides))
+		table.insert(scallops, addFan(fanMesh, spot.x, spot.radius, scallopColor, fanNormal, sides))
 	end
 
 	local tuftSpec = spec.Tufts
@@ -376,6 +383,16 @@ local function swap(old: EditableMesh, new: EditableMesh)
 	old:Destroy()
 end
 
+-- A copy of `m` that cannot grow; its vertices keep their ids and can still be moved. The client's editable memory
+-- budget charges every growable mesh as a full 20,000-triangle one (about 8 fit) but a fixed-size copy only for what
+-- it holds, so finished meshes are frozen. Nil when the engine refuses. Yields.
+function GroundMesh.Freeze(m: EditableMesh): EditableMesh?
+	local ok, frozen = pcall(function()
+		return AssetService:CreateEditableMeshAsync(Content.fromObject(m), { FixedSize = true })
+	end)
+	return if ok and frozen then frozen else nil
+end
+
 function GroundMesh.Wanted(theme: SceneryConfig.Theme): boolean
 	return MESH.Enabled and theme.vector ~= nil and SceneryConfig.VectorGrounds[theme.vector] ~= nil
 end
@@ -416,7 +433,7 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 	for name, growable in meshes do
 		task.spawn(function()
 			local m = growable
-			local frozen = AlwaysDrawn.Freeze(growable)
+			local frozen = GroundMesh.Freeze(growable)
 			if frozen and meshes[name] == growable then
 				swap(growable, frozen)
 				m = frozen
@@ -448,7 +465,8 @@ function GroundMesh.Build(container: Instance, theme: SceneryConfig.Theme): (boo
 			if name == "Dirt" and spec.Texture then
 				part.TextureContent = Content.fromUri(ImagesConfig.Backdrop(spec.Texture.Image))
 			end
-			part.Position = placeOf()
+			part.Size = ArenaScale.Vector(part.Size)
+			part.Position = ArenaScale.Out(placeOf())
 			part.Parent = folder
 			shown += 1
 			log:Info("ground mesh part %s shown (size %s)", name, tostring(part.Size))

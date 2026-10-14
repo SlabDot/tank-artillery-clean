@@ -6,30 +6,57 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local PromptSubscription = Packet("PromptSubscription")
 
 -- Tank Club membership, asked of Roblox on join and again whenever Roblox says it changed, and mirrored to the
--- `ClubMember` attribute for the client. A failed lookup counts as not a member until the next change.
+-- `ClubMember` attribute for the client. A lookup that fails every retry counts as not a member until the next
+-- change.
 local ATTRIBUTE = "ClubMember"
 local PROMPT_GAP = 2
 local DAY_SECONDS = 86400
+local LOOKUP_ATTEMPTS = 3
+local LOOKUP_RETRY_SECONDS = 5
+
+local log = Log.new("SubscriptionService")
 
 local SubscriptionService = {}
 
 local members: { [Player]: boolean } = {}
 local lastPrompt: { [Player]: number } = {}
+local lookups: { [Player]: number } = {}
 
-local function refresh(player: Player)
-	local id = SubscriptionConfig.Id
-	local member = false
-	if id ~= "" then
+local function lookUp(player: Player, id: string): boolean
+	for attempt = 1, LOOKUP_ATTEMPTS do
 		local ok, status = pcall(function()
 			return MarketplaceService:GetUserSubscriptionStatusAsync(player, id)
 		end)
-		member = ok and type(status) == "table" and status.IsSubscribed == true
+		if ok and type(status) == "table" then
+			return status.IsSubscribed == true
+		end
+		log:Warn("subscription lookup %d/%d for %s failed: %s", attempt, LOOKUP_ATTEMPTS, player.Name, tostring(status))
+		if attempt == LOOKUP_ATTEMPTS then
+			break
+		end
+		task.wait(LOOKUP_RETRY_SECONDS)
+		if not player.Parent then
+			break
+		end
 	end
-	if player.Parent then
+	return false
+end
+
+local function refresh(player: Player)
+	if not player.Parent then
+		return
+	end
+	local id = SubscriptionConfig.Id
+	local lookup = (lookups[player] or 0) + 1
+	lookups[player] = lookup
+	local member = id ~= "" and lookUp(player, id)
+	-- A slow retry must not overwrite the answer of a lookup that began after it.
+	if player.Parent and lookups[player] == lookup then
 		members[player] = member
 		player:SetAttribute(ATTRIBUTE, member)
 	end
@@ -88,12 +115,13 @@ function SubscriptionService:Start()
 			MarketplaceService:PromptSubscriptionPurchase(player, id)
 		end)
 		if not ok then
-			warn(`[SubscriptionService] prompt failed: {err}`)
+			log:Warn("subscription prompt for %s (%d) failed: %s", player.Name, player.UserId, tostring(err))
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		members[player] = nil
 		lastPrompt[player] = nil
+		lookups[player] = nil
 	end)
 end
 

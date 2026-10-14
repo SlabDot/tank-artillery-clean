@@ -145,7 +145,10 @@ local function applyDrop(
 		if medals > 0 and owed then
 			owed.medals += medals
 			addReward(rewards, "Medals", drop.id, medals, true)
-		elseif medals > 0 and Inventory:AddMedals(player, medals, "CrateDuplicate") then
+		elseif medals > 0 then
+			if not Inventory:AddMedals(player, medals, "CrateDuplicate") then
+				return false
+			end
 			addReward(rewards, "Medals", drop.id, medals, true)
 		end
 		return true
@@ -263,27 +266,31 @@ local function rollDrops(
 	source: string,
 	meterCrate: string?,
 	fixed: boolean?
-): { Reward }
+): ({ Reward }, number)
 	local rewards: { Reward } = {}
 	local rolls: { Reward } = {}
+	local failed = 0
 	-- Duplicate Medals are paid as one grant, so a 10-crate open logs one economy event instead of one per duplicate.
 	local owed = { medals = 0 }
 	for _ = 1, count do
 		local drop = if fixed then fixedDrop(player, drops) else CrateRoller.Pick(drops, dropWeight)
-		if drop then
-			local one: { Reward } = {}
-			applyDrop(player, drop, one, source, meterCrate, owed, fixed)
+		local one: { Reward } = {}
+		if drop and applyDrop(player, drop, one, source, meterCrate, owed, fixed) then
 			for _, reward in one do
 				addReward(rewards, reward.kind, reward.id, reward.amount, reward.duplicate)
 				table.insert(rolls, table.clone(reward))
 			end
+		else
+			failed += 1
+			local what = if drop then `{drop.kind} {drop.id}` else "no drop"
+			log:Error("%s got nothing for a %s roll (%s): the grant failed", player.Name, source, what)
 		end
 	end
 	if owed.medals > 0 and not Loader.InventoryService:AddMedals(player, owed.medals, "CrateDuplicate") then
-		warn(`[CrateService] could not pay {player.Name} {owed.medals} duplicate Medals`)
+		log:Error("%s lost %d duplicate Medals from %s: the grant failed", player.Name, owed.medals, source)
 	end
 	lastRolls[player] = rolls
-	return rewards
+	return rewards, failed
 end
 
 local function unownedPaidSkins(player: Player): { CrateConfig.Drop }
@@ -297,18 +304,30 @@ local function unownedPaidSkins(player: Player): { CrateConfig.Drop }
 	return pool
 end
 
-local function openSkinTickets(player: Player, count: number, fixed: boolean?): { Reward }
+local function openSkinTickets(player: Player, count: number, fixed: boolean?): ({ Reward }, number)
 	local rewards: { Reward } = {}
+	local failed = 0
+	local consolation = CrateConfig.Crates[CrateConfig.SkinTicketConsolationCrate]
+	local chance = CrateConfig.SkinTicketChance
 	for _ = 1, count do
-		local pool = unownedPaidSkins(player)
+		-- A fixed prize (where paid random items are not allowed) is the named skin the Starter Pack shows before the buy.
+		local lucky = fixed or math.random() < chance
+		local pool = if lucky or not consolation then unownedPaidSkins(player) else consolation.drops
 		local drop = if fixed then fixedDrop(player, pool) else CrateRoller.Pick(pool, dropWeight)
+		local fallback = CrateConfig.SkinTicketFallbackMedals
 		if drop then
-			applyDrop(player, drop, rewards, "SkinTicket", nil, nil, fixed)
-		elseif Loader.InventoryService:AddMedals(player, CrateConfig.SkinTicketFallbackMedals, "CrateDuplicate") then
-			addReward(rewards, "Medals", "SkinTicket", CrateConfig.SkinTicketFallbackMedals, true)
+			if not applyDrop(player, drop, rewards, "SkinTicket", nil, nil, fixed) then
+				failed += 1
+				log:Error("%s got nothing for a Skin Ticket (%s %s): the grant failed", player.Name, drop.kind, drop.id)
+			end
+		elseif Loader.InventoryService:AddMedals(player, fallback, "CrateDuplicate") then
+			addReward(rewards, "Medals", "SkinTicket", fallback, true)
+		else
+			failed += 1
+			log:Error("%s got nothing for a Skin Ticket: %d fallback Medals failed", player.Name, fallback)
 		end
 	end
-	return rewards
+	return rewards, failed
 end
 
 local function rollCoins(rolls: { RewardsConfig.CoinRoll }): number
@@ -336,9 +355,15 @@ local function rollHand(card: { Cards: number, BigCards: number?, Amounts: { Rew
 	return hand
 end
 
-local function openCoinRolls(player: Player, itemId: string, count: number, fixed: boolean?): ({ Reward }, { number }?)
+local function openCoinRolls(
+	player: Player,
+	itemId: string,
+	count: number,
+	fixed: boolean?
+): ({ Reward }, { number }?, number)
 	local rewards: { Reward } = {}
 	local unpicked: { number }? = nil
+	local failed = 0
 	for _ = 1, count do
 		local amount: number
 		local card = RewardsConfig.PickCards[itemId]
@@ -353,9 +378,12 @@ local function openCoinRolls(player: Player, itemId: string, count: number, fixe
 		end
 		if amount > 0 and Loader.InventoryService:AddMedals(player, amount, itemId) then
 			addReward(rewards, "Medals", "Medals", amount)
+		else
+			failed += 1
+			log:Error("%s got nothing from %s: %d Medals failed", player.Name, itemId, amount)
 		end
 	end
-	return rewards, unpicked
+	return rewards, unpicked, failed
 end
 
 function CrateService:CanSell(crateId: string): boolean
@@ -379,9 +407,15 @@ function CrateService:OpenPaid(player: Player, crateId: string, count: number): 
 	end
 	-- Checked again at grant time: a client can prompt a crate's product id without the shop's checks.
 	if not RandomItemPolicy.Cached(player) then
+		log:Warn("%s bought %d %s crate(s) without paid random items allowed: refused", player.Name, count, crateId)
 		return nil
 	end
-	local rewards = rollDrops(player, crate.drops, count, `Crate:{crateId}`, crateId)
+	local rewards, failed = rollDrops(player, crate.drops, count, `Crate:{crateId}`, crateId)
+	if count > 0 and failed >= count then
+		lastRolls[player] = nil
+		log:Error("%s bought %d %s crate(s) and every roll failed: refused for a refund", player.Name, count, crateId)
+		return nil
+	end
 	log:Info("%s opened %d %s crate(s)", player.Name, count, crateId)
 	return rewards
 end
@@ -390,16 +424,34 @@ end
 function CrateService:OpenWithMedals(player: Player, crateId: string, count: number): (boolean, string?)
 	local crate = CrateConfig.Crates[crateId]
 	local pack = if crate then CrateConfig.MedalPack(crate, count) else nil
-	if not crate or not pack or not crate.enabled or not contentsDefined(crate.drops) then
+	if not crate or not pack then
+		log:Warn("%s asked to buy %d of %s for Medals, which is not for sale", player.Name, count, crateId)
+		return false, "ComingSoon"
+	end
+	if not crate.enabled or not contentsDefined(crate.drops) then
 		return false, "ComingSoon"
 	end
 	if not RandomItemPolicy.IsAllowed(player) then
+		log:Warn("%s asked for %d Medal %s crate(s) without paid random items allowed: refused", player.Name, count, crateId)
 		return false, "NotAllowed"
 	end
-	if not Loader.InventoryService:TakeMedals(player, pack.medals :: number, `CrateOpen:{crateId}`) then
+	local price = pack.medals :: number
+	if not Loader.InventoryService:TakeMedals(player, price, `CrateOpen:{crateId}`) then
 		return false, "NeedMedals"
 	end
-	local rewards = rollDrops(player, crate.drops, count, `MedalCrate:{crateId}`, crateId)
+	local rewards, failed = rollDrops(player, crate.drops, count, `MedalCrate:{crateId}`, crateId)
+	if failed >= count then
+		lastRolls[player] = nil
+		if not Loader.InventoryService:AddMedals(player, price, "CrateRefund") then
+			log:Error("%s lost %d Medals: %d %s crate(s) and the refund failed", player.Name, price, count, crateId)
+		end
+		return false, "GrantFailed"
+	end
+	-- A pack's discount is kept on the rolls that landed: only the failed rolls' share of the price comes back.
+	local refund = math.floor(price * failed / count)
+	if refund > 0 and not Loader.InventoryService:AddMedals(player, refund, "CrateRefund") then
+		log:Error("%s lost %d Medals: %d of %d %s rolls failed and the refund failed", player.Name, refund, failed, count, crateId)
+	end
 	log:Info("%s opened %d %s crate(s) for medals", player.Name, count, crateId)
 	self:SendResult(player, crateId, rewards, { count = count })
 	return true, nil
@@ -411,7 +463,7 @@ function CrateService:OpenFixedCrate(player: Player, crateId: string, count: num
 	if not crate or not contentsDefined(crate.drops) or not PlayerProfile.IsLoaded(player) then
 		return nil
 	end
-	return rollDrops(player, crate.drops, count, `FixedCrate:{crateId}`, nil, true)
+	return (rollDrops(player, crate.drops, count, `FixedCrate:{crateId}`, nil, true))
 end
 
 -- Gives `count` of reward item `itemId`'s fixed prize (its most likely one) without the item ever being held. Never
@@ -422,9 +474,9 @@ function CrateService:OpenFixedItem(player: Player, itemId: string, count: numbe
 		return nil
 	end
 	if item.opener == "SkinTicket" then
-		return openSkinTickets(player, count, true)
+		return (openSkinTickets(player, count, true))
 	elseif item.opener == "Drops" then
-		return rollDrops(player, item.drops :: { CrateConfig.Drop }, count, `FixedItem:{itemId}`, nil, true)
+		return (rollDrops(player, item.drops :: { CrateConfig.Drop }, count, `FixedItem:{itemId}`, nil, true))
 	end
 	return (openCoinRolls(player, itemId, count, true))
 end
@@ -477,7 +529,11 @@ end
 function CrateService:ClaimMeter(player: Player, crateId: string, itemId: string): string?
 	local crate = CrateConfig.Crates[crateId]
 	local goal = CrateConfig.DupeMeter[crateId]
-	if not crate or not goal or not PlayerProfile.IsLoaded(player) then
+	if not PlayerProfile.IsLoaded(player) then
+		return "Try again"
+	end
+	if not crate or not goal then
+		log:Warn("%s asked to claim the meter of %s, which has none", player.Name, crateId)
 		return "Unknown crate"
 	end
 	if meterOf(player, crateId) < goal then
@@ -489,7 +545,9 @@ function CrateService:ClaimMeter(player: Player, crateId: string, itemId: string
 			pick = drop
 		end
 	end
-	if not pick or (pick.kind ~= "Skin" and pick.kind ~= "Explosion") then
+	-- A jackpot drop is a premium item at a tiny chance; picking it from a meter would make it a sure thing.
+	if not pick or pick.jackpot or (pick.kind ~= "Skin" and pick.kind ~= "Explosion") then
+		log:Warn("%s asked to claim %s from the %s meter, which it can't pay", player.Name, itemId, crateId)
 		return "Pick something from this crate"
 	end
 	if Loader.InventoryService:Owns(player, pick.kind, pick.id) then
@@ -500,7 +558,11 @@ function CrateService:ClaimMeter(player: Player, crateId: string, itemId: string
 		return "Try again"
 	end
 	if not Loader.InventoryService:GrantCosmetic(player, pick.kind, pick.id) then
-		Loader.DataManager:SetValue(player, `CrateDupeMeter.{crateId}`, goal)
+		if Loader.DataManager:SetValue(player, `CrateDupeMeter.{crateId}`, goal) == nil then
+			log:Error("%s lost a full %s meter: %s %s and the refund failed", player.Name, crateId, pick.kind, pick.id)
+		else
+			log:Error("%s: %s %s from the %s meter failed; refunded", player.Name, pick.kind, pick.id, crateId)
+		end
 		return "Try again"
 	end
 	local rewards: { Reward } = { { kind = pick.kind, id = pick.id, amount = 1 } }
@@ -550,18 +612,30 @@ function CrateService:OpenItem(player: Player, itemId: string, count: number): (
 		return false, "NotOwned"
 	end
 	if not Inventory:TakeKeys(player, keyCost, `CrateOpen:{itemId}`) then
-		Inventory:AddItem(player, itemId, count)
+		if not Inventory:AddItem(player, itemId, count) then
+			log:Error("%s lost %d %s: the keys failed and so did returning the item", player.Name, count, itemId)
+		end
 		return false, "NeedKeys"
 	end
 
 	local rewards: { Reward }
 	local unpicked: { number }? = nil
+	local failed: number
 	if item.opener == "SkinTicket" then
-		rewards = openSkinTickets(player, count)
+		rewards, failed = openSkinTickets(player, count)
 	elseif item.opener == "Drops" then
-		rewards = rollDrops(player, item.drops :: { CrateConfig.Drop }, count, `Item:{itemId}`)
+		rewards, failed = rollDrops(player, item.drops :: { CrateConfig.Drop }, count, `Item:{itemId}`)
 	else
-		rewards, unpicked = openCoinRolls(player, itemId, count)
+		rewards, unpicked, failed = openCoinRolls(player, itemId, count)
+	end
+	if failed >= count then
+		lastRolls[player] = nil
+		local itemBack = Inventory:AddItem(player, itemId, count)
+		local keysBack = keyCost <= 0 or Inventory:GrantOne(player, { kind = "Keys", amount = keyCost }, "CrateRefund")
+		if not itemBack or not keysBack then
+			log:Error("%s lost %d %s (%d keys): open and refund failed", player.Name, count, itemId, keyCost)
+		end
+		return false, "GrantFailed"
 	end
 	self:SendResult(player, itemId, rewards, { unpicked = unpicked })
 	return true, nil

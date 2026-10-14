@@ -6,12 +6,11 @@ local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard"
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PartyConfig = require("@game/ReplicatedStorage/Shared/Config/Core/PartyConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local FriendBoostUpdate = Packet("FriendBoostUpdate")
 local RequestFriendBoostData = Packet("RequestFriendBoostData")
-
-local BOOST_PER_FRIEND = 0.05
 
 local FriendBoostService = {}
 
@@ -82,7 +81,7 @@ function FriendBoostService:GetFriendCount(player: Player): number
 end
 
 function FriendBoostService:GetMultiplier(player: Player): number
-	return 1 + countOf(player) * BOOST_PER_FRIEND
+	return 1 + countOf(player) * PartyConfig.FriendBoostPerFriend
 end
 
 function FriendBoostService:Init()

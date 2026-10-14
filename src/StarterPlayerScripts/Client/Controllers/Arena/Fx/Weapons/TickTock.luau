@@ -3,6 +3,7 @@ local RunService = game:GetService("RunService")
 
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -133,9 +134,10 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 				local rng = FxArena.rng
 				local shake = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0, 1), 0) * RATTLE_SHAKE * alarm
 				local tilt = math.sin(elapsed * RATTLE_SPEED) * RATTLE_TILT * alarm
-				body:PivotTo(CFrame.new(position + shake) * CFrame.Angles(0, 0, -turned / radius + tilt))
+				local turn = CFrame.Angles(0, 0, -turned / radius + tilt)
+				body:PivotTo(CFrame.new(ArenaScale.Out(position + shake)) * turn)
 			end
-			glow.CFrame = CFrame.new(position + Vector3.new(0, 0, GLOW_Z))
+			glow.CFrame = CFrame.new(ArenaScale.Out(position + Vector3.new(0, 0, GLOW_Z)))
 			glow.Transparency = 0.25 + 0.7 * (0.5 + 0.5 * math.cos(phase))
 		end,
 		Finish = function()
@@ -169,7 +171,7 @@ local function clockSpark(center: Vector3, theta: number)
 	local travel = direction * CLOCK_SPEED * CLOCK_SECONDS
 	for _, part in { face, hand } do
 		if part then
-			FxArena.Tween(part, CLOCK_SECONDS, { CFrame = part.CFrame + travel, Transparency = 1 })
+			FxArena.Tween(part, CLOCK_SECONDS, { CFrame = ArenaScale.InFrame(part.CFrame) + travel, Transparency = 1 })
 		end
 	end
 end
@@ -197,11 +199,11 @@ local function faceFliesOff(center: Vector3, radius: number)
 		local x = center.X + (toX - center.X) * t
 		local y = center.Y + (landY - center.Y) * t + radius * 0.9 * 4 * t * (1 - t)
 		local at = CFrame.new(x, y, center.Z) * CFrame.Angles(0, 0, -side * FACE_SPIN * t * (1 - t * 0.6))
-		face.CFrame = at * FACE_TURN
+		face.CFrame = ArenaScale.OutFrame(at * FACE_TURN)
 		for index, hand in { long, short } do
 			local turn = HANDS_SPIN * t * (if index == 1 then 1 else 0.3)
 			local arm = at * CFrame.Angles(0, 0, -turn)
-			hand.CFrame = arm * CFrame.new(0, hand.Size.Y / 2, 0) + front
+			hand.CFrame = ArenaScale.OutFrame(arm * CFrame.new(0, ArenaScale.Unstuds(hand.Size.Y) / 2, 0) + front)
 		end
 		return true
 	end)

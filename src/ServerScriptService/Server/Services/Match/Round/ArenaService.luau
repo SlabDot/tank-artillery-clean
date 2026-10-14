@@ -73,6 +73,8 @@ export type Tank = {
 	weaponLevels: { [string]: number },
 	weaponStars: { [string]: number },
 	alive: boolean,
+	-- Its player left and nobody drives it: it is off the field rather than destroyed.
+	left: boolean?,
 	ammo: { [string]: number },
 	unlocked: { [string]: boolean },
 	-- Every weapon the account level unlocks; DraftService deals hands from its limited ones.
@@ -131,6 +133,7 @@ local function view(tank: Tank): { [string]: any }
 		fuel = tank.fuel,
 		maxFuel = tank.maxFuel,
 		alive = tank.alive,
+		left = tank.left,
 		ammo = tank.ammo,
 	}
 end
@@ -588,12 +591,62 @@ function ArenaService:GiveControl(player: Player, tank: Tank)
 	sendView(tank)
 end
 
+-- Hands `player`'s tank to a bot called `botName` when they leave (a taken-over tank back to its bot, or their own to a
+-- stand-in): it plays on for the team from its next turn.
+function ArenaService:HandToBot(player: Player, botName: string)
+	local tank = tankOf[player]
+	if not tank then
+		return
+	end
+	tankOf[player] = nil
+	tank.player = nil
+	tank.bot = true
+	tank.name = botName
+	tank.moveDir = 0
+	local arena = arenas[tank.matchId]
+	if arena and arena.activeTank == tank then
+		arena.activeTank = nil
+	end
+	sendView(tank)
+end
+
+-- Brings a destroyed tank back at full health, armor and fuel (a paid stage respawn). A tank that fell into the void
+-- comes back on the nearest solid ground.
+function ArenaService:Revive(tank: Tank)
+	local heights = self:Heights(tank.matchId)
+	local width = Terrain.Width(heights)
+	local floor = ArenaConfig.MinHeight + TankConfig.Fall.OutStuds + 1
+	local x = math.clamp(tank.x, EDGE_MARGIN, math.max(EDGE_MARGIN, width - EDGE_MARGIN))
+	for step = 0, width, 2 do
+		local found = false
+		for _, candidate in { x + step, x - step } do
+			if candidate > EDGE_MARGIN and candidate < width - EDGE_MARGIN and Terrain.HeightAt(heights, candidate) > floor then
+				x = candidate
+				found = true
+				break
+			end
+		end
+		if found then
+			break
+		end
+	end
+	tank.x = x
+	tank.y = Terrain.HeightAt(heights, x)
+	tank.alive = true
+	tank.health = tank.maxHealth
+	tank.armor = tank.maxArmor
+	tank.fuel = tank.maxFuel
+	tank.moveDir = 0
+	sendView(tank)
+end
+
 function ArenaService:Remove(player: Player)
 	local tank = tankOf[player]
 	if not tank or not tank.alive then
 		return
 	end
 	tank.alive = false
+	tank.left = true
 	tank.moveDir = 0
 	local arena = arenas[tank.matchId]
 	if arena and arena.activeTank == tank then
@@ -628,7 +681,9 @@ function ArenaService:Start()
 	PacketGuard.connect(RequestArenaState, "RequestArenaState", 1, function(player)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil
-		if arena then
+		local match = Loader.RoundService:MatchOf(player)
+		-- A player who left a round still in play keeps their wreck there, but no longer sees that arena.
+		if arena and match and match.id == arena.matchId then
 			ArenaState:FireClient(player, snapshot(arena))
 		end
 	end)
@@ -707,6 +762,9 @@ function ArenaService:Start()
 					continue
 				end
 				local moved = tryMove(tank, dt, arena.heights)
+				if moved then
+					Loader.FieldService:DriveOver(arena.matchId, tank)
+				end
 				if moved and broadcast then
 					sent = true
 					fireArena(arena, TankUpdate, moveView(tank))

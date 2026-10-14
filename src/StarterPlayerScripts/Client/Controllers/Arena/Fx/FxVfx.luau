@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxQuality = require("./FxQuality")
 
@@ -282,7 +283,8 @@ local function play(template: Instance, position: Vector3, radius: number, turn:
 	local effect = template:Clone() :: Model
 	local authored = template:GetAttribute(RADIUS_ATTRIBUTE)
 	effect:ScaleTo(radius / (if type(authored) == "number" then authored else AUTHORED_RADIUS))
-	effect:PivotTo(CFrame.new(position) * (turn or CFrame.identity))
+	ArenaScale.Fit(effect)
+	effect:PivotTo(ArenaScale.OutFrame(CFrame.new(position) * (turn or CFrame.identity)))
 	if turn then
 		-- Emitter acceleration is in world space, so it has to be turned with the effect by hand.
 		for _, emitter in effect:GetDescendants() do
@@ -374,7 +376,8 @@ function FxVfx.Effect(name: string, position: Vector3, radius: number, delay: nu
 end
 
 -- Starts a WeaponFx effect that stays on until released: emitters with a rate keep running, the rest burst once,
--- beams show. The caller places and moves its parts; nil when effects are off or it is missing.
+-- beams show. The caller places and moves its parts (it comes drawn: ArenaScale); nil when effects are off or it is
+-- missing.
 function FxVfx.Hold(name: string, at: CFrame): Model?
 	local template = source(WEAPON_FX, name)
 	local container = parent
@@ -382,7 +385,8 @@ function FxVfx.Hold(name: string, at: CFrame): Model?
 		return nil
 	end
 	local effect = template:Clone()
-	effect:PivotTo(at)
+	ArenaScale.Fit(effect)
+	effect:PivotTo(ArenaScale.OutFrame(at))
 	effect.Parent = container
 	for _, item in effect:GetDescendants() do
 		if item:IsA("ParticleEmitter") then
@@ -421,8 +425,9 @@ function FxVfx.ShellKit(weaponId: any, studs: number, at: CFrame, container: Ins
 	local kit = template:Clone()
 	local extents = kit:GetExtentsSize()
 	kit:ScaleTo(studs / math.max(extents.X, extents.Y, extents.Z, 0.1))
+	ArenaScale.Fit(kit)
 	-- Placed before parenting, or its trails streak in from where the template was authored.
-	kit:PivotTo(at)
+	kit:PivotTo(ArenaScale.OutFrame(at))
 	kit.Parent = container
 	return kit
 end

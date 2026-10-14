@@ -6,6 +6,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxCamera = require("../FxCamera")
 local FxDraw = require("../FxDraw")
@@ -20,9 +21,9 @@ local DRONE_MODEL = "Skybreaker_Marker"
 local CYAN = Color3.fromRGB(90, 190, 255)
 local CORE = Color3.fromRGB(225, 245, 255)
 local SPARKS = { CYAN, CORE }
-local SATELLITE_STUDS = 54
--- The satellite hangs this far above where the strikes start falling.
-local SATELLITE_ABOVE = 8
+local SATELLITE_STUDS = 96
+-- The satellite hangs this far above where the strike starts falling, high in the sky.
+local SATELLITE_ABOVE = 55
 local ARRIVE_FROM = 70
 local ARRIVE_SECONDS = 0.4
 local UNFOLD_SECONDS = 0.25
@@ -37,18 +38,20 @@ local BEAM_WIDTH = 5
 local CORE_WIDTH = 2
 local FLICKER = 0.18
 local FLICKER_SPEED = 40
--- The laser leaves the satellite this long before the first strike lands, so it reaches the ground with the blast.
+-- The laser leaves the satellite this long before the strike lands, so it reaches the ground with the blast.
 local BEAM_LEAD = 0.14
 local SPARK_EVERY = 0.06
 local HOTSPOT_SIZE = 4
-local BEAM_HOLD = 0.2
-local BEAM_FADE = 0.25
+-- After the strike lands the laser keeps burning the spot this long, then thins out over BEAM_FADE.
+local BEAM_HOLD = 2.5
+local BEAM_FADE = 0.5
+local SINK_SECONDS = 0.4
 local FLARE_SIZE = 4
-local FRAME_WIDTH = 230
+local FRAME_WIDTH = 320
 -- The laser's tip glides between strike spots at this speed (studs per second of shot time), so the strikes read as
 -- one continuous ray sweeping the ground rather than separate shots; the authored beam is drawn this much thicker.
 local SWEEP_SPEED = 80
-local BEAM_STRENGTH = 1.8
+local BEAM_STRENGTH = 2.6
 -- While the satellite charges, rings close in on the marked area from this wide, one every CHARGE_EVERY seconds.
 local CHARGE_FROM = 26
 local CHARGE_EVERY = 0.3
@@ -89,8 +92,8 @@ end
 
 -- Stretches a part between two points.
 local function span(part: BasePart, from: Vector3, to: Vector3, width: number)
-	part.Size = Vector3.new(width, width, math.max((to - from).Magnitude, 0.1))
-	part.CFrame = CFrame.lookAt((from + to) / 2, to)
+	part.Size = ArenaScale.Vector(Vector3.new(width, width, math.max((to - from).Magnitude, 0.1)))
+	part.CFrame = ArenaScale.OutFrame(CFrame.lookAt((from + to) / 2, to))
 end
 
 local function panels(model: Model): { { part: BasePart, final: CFrame } }
@@ -114,13 +117,13 @@ local function summon(userId: number, x: number, surface: number, level: number?
 		return
 	end
 	local rest = FxArena.World(x, surface + TUNE.height + SATELLITE_ABOVE, -1)
-	model:PivotTo(CFrame.new(rest + Vector3.new(0, ARRIVE_FROM, 0)))
+	model:PivotTo(CFrame.new(ArenaScale.Out(rest + Vector3.new(0, ARRIVE_FROM, 0))))
 	local folded = panels(model)
 	local emitterPart = model:FindFirstChild("DownNeon", true)
 	local glowing: BasePart? = if emitterPart and emitterPart:IsA("BasePart") then emitterPart else nil
 	satellites[userId] = {
 		emitter = function(): Vector3
-			return if glowing then glowing.Position else model:GetPivot().Position
+			return ArenaScale.In(if glowing then glowing.Position else model:GetPivot().Position)
 		end,
 		target = FxArena.World(x, surface, rest.Z - FxArena.origin.Z),
 	}
@@ -132,7 +135,8 @@ local function summon(userId: number, x: number, surface: number, level: number?
 	FxDraw.Later(ARRIVE_SECONDS, function()
 		local pivot = model:GetPivot()
 		for _, panel in folded do
-			FxArena.Tween(panel.part, UNFOLD_SECONDS, { CFrame = pivot * panel.final }, Enum.EasingStyle.Back)
+			local unfolded = ArenaScale.InFrame(pivot * panel.final)
+			FxArena.Tween(panel.part, UNFOLD_SECONDS, { CFrame = unfolded }, Enum.EasingStyle.Back)
 		end
 		for _, part in neonParts(model) do
 			FxArena.Tween(part, UNFOLD_SECONDS, { Color = CYAN })
@@ -152,7 +156,7 @@ local function deployDrone(userId: number, landing: Vector3, seconds: number)
 	local hover = landing + Vector3.new(0, DRONE_HOVER, 0)
 	local drone = FxKitArt.Prop(DRONE_MODEL, DRONE_STUDS, nil, seconds)
 	if drone then
-		drone:PivotTo(CFrame.new(hover))
+		drone:PivotTo(CFrame.new(ArenaScale.Out(hover)))
 		for _, part in neonParts(drone) do
 			part.Color = CYAN
 		end
@@ -200,7 +204,7 @@ local function markerRider(info: FxKitTypes.ShellInfo): FxKitTypes.Rider
 		Finish = function(position: Vector3)
 			local arena = position - FxArena.origin
 			local surface = Terrain.HeightAt(FxArena.heights, arena.X)
-			local seconds = strikeSeconds() + 0.3
+			local seconds = strikeSeconds() + BEAM_HOLD + BEAM_FADE + 0.3
 			FxCamera.Frame(FxDraw.At(arena.X, surface + (TUNE.height + SATELLITE_ABOVE) / 2), FRAME_WIDTH, seconds)
 			summon(info.userId, arena.X, surface, info.level, seconds)
 			chargeUp(arena.X, surface)
@@ -251,9 +255,17 @@ local function sweep(firing: Firing, aim: Vector3, now: number): Vector3
 	return moved
 end
 
+-- Once the strike lands the beam bores down the shaft it digs (the weapon's `shaftDepth` tune), over SINK_SECONDS.
+local function sinkOf(firing: Firing, now: number): number
+	if now < firing.first then
+		return 0
+	end
+	return (TUNE.shaftDepth or 0) * math.min(1, (now - firing.first) / SINK_SECONDS)
+end
+
 local function placeAt(part: Instance?, at: Vector3)
 	if part and part:IsA("BasePart") then
-		part.CFrame = CFrame.new(at) * part.CFrame.Rotation
+		part.CFrame = CFrame.new(ArenaScale.Out(at)) * part.CFrame.Rotation
 	end
 end
 
@@ -275,7 +287,8 @@ local function stopHum(hum: Sound?)
 	task.delay(LASER_HUM_FADE, hum.Destroy, hum)
 end
 
--- The authored laser, reaching down from the satellite with the first strike and held until the last one lands.
+-- The authored laser, reaching down from the satellite as the strike lands, burning the spot for BEAM_HOLD with
+-- sparks, then thinning out.
 local function holdLaser(userId: number, satellite: Satellite, firing: Firing, finished: () -> ()): boolean
 	local folder = FxDraw.Folder()
 	local laser = FxVfx.Hold(BEAM_FX, CFrame.new(satellite.emitter()))
@@ -283,19 +296,19 @@ local function holdLaser(userId: number, satellite: Satellite, firing: Firing, f
 		return false
 	end
 	local origin, finish, column = laser:FindFirstChild("Origin"), laser:FindFirstChild("End"), laser:FindFirstChild("AreaBeam")
-	if column and column:IsA("BasePart") then
-		column.Size = Vector3.new(column.Size.X, column.Size.Y * BEAM_STRENGTH, column.Size.Z * BEAM_STRENGTH)
-	end
+	local thickness = if column and column:IsA("BasePart") then Vector2.new(column.Size.Y, column.Size.Z) else Vector2.zero
+	local beams: { { beam: Beam, width0: number, width1: number } } = {}
 	for _, part in laser:GetDescendants() do
 		if part:IsA("Beam") then
-			part.Width0 *= BEAM_STRENGTH
-			part.Width1 *= BEAM_STRENGTH
+			table.insert(beams, { beam = part, width0 = part.Width0 * BEAM_STRENGTH, width1 = part.Width1 * BEAM_STRENGTH })
 		end
 	end
+	local nextSpark = 0
 	local connection: RBXScriptConnection? = nil
 	connection = RunService.Heartbeat:Connect(function()
 		local now = FxArena.Clock()
-		if not FxArena.active or FxDraw.Folder() ~= folder or now > firing.last + BEAM_HOLD then
+		local endAt = firing.last + BEAM_HOLD
+		if not FxArena.active or FxDraw.Folder() ~= folder or now > endAt + BEAM_FADE then
 			(connection :: RBXScriptConnection):Disconnect()
 			finished()
 			FxVfx.Release(laser)
@@ -305,12 +318,23 @@ local function holdLaser(userId: number, satellite: Satellite, firing: Firing, f
 			return
 		end
 		local from, to = satellite.emitter(), sweep(firing, aimOf(satellite, firing, now), now)
+		to -= Vector3.new(0, sinkOf(firing, now), 0)
 		local tip = from:Lerp(to, math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1))
+		local pulse = (1 + math.sin(now * FLICKER_SPEED) * FLICKER) * (1 - math.clamp((now - endAt) / BEAM_FADE, 0, 1))
+		for _, entry in beams do
+			entry.beam.Width0 = entry.width0 * pulse
+			entry.beam.Width1 = entry.width1 * pulse
+		end
 		placeAt(origin, from)
 		placeAt(finish, tip)
+		if now >= firing.first and now <= endAt and now >= nextSpark then
+			nextSpark = now + SPARK_EVERY
+			FxDraw.Spray(to, 3, SPARKS, 32, true, 0.4)
+		end
 		if column and column:IsA("BasePart") then
-			column.Size = Vector3.new(math.max((tip - from).Magnitude, 0.1), column.Size.Y, column.Size.Z)
-			column.CFrame = CFrame.lookAt((from + tip) / 2, tip) * CFrame.Angles(0, math.pi / 2, 0)
+			local length = ArenaScale.Studs(math.max((tip - from).Magnitude, 0.1))
+			column.Size = Vector3.new(length, thickness.X * BEAM_STRENGTH * pulse, thickness.Y * BEAM_STRENGTH * pulse)
+			column.CFrame = ArenaScale.OutFrame(CFrame.lookAt((from + tip) / 2, tip) * CFrame.Angles(0, math.pi / 2, 0))
 		end
 	end)
 	return true
@@ -358,6 +382,7 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 			return
 		end
 		local from, to = satellite.emitter(), sweep(firing, aimOf(satellite, firing, now), now)
+		to -= Vector3.new(0, sinkOf(firing, now), 0)
 		local reach = math.clamp((now - (firing.first - BEAM_LEAD)) / BEAM_LEAD, 0, 1)
 		local fade = math.clamp((now - endAt) / BEAM_FADE, 0, 1)
 		local flicker = 1 + math.sin(now * FLICKER_SPEED) * FLICKER
@@ -370,8 +395,8 @@ local function fireLaser(userId: number, satellite: Satellite, firing: Firing)
 		if reach < 1 then
 			return
 		end
-		hotspot.Position = to
-		hotspot.Size = Vector3.one * HOTSPOT_SIZE * width
+		hotspot.Position = ArenaScale.Out(to)
+		hotspot.Size = ArenaScale.Vector(Vector3.one * HOTSPOT_SIZE * width)
 		hotspot.Transparency = 0.2 + 0.8 * fade
 		if now >= nextSpark and fade == 0 then
 			nextSpark = now + SPARK_EVERY

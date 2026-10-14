@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBlasts = require("../FxBlasts")
 local FxDraw = require("../FxDraw")
@@ -98,7 +99,8 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 		local tooth = FxKitArt.Piece("ZipTooth", TOOTH_SIZE, GOLD, CFrame.new(center + offset), TOOTH_SECONDS)
 		if tooth then
 			local spin = CFrame.Angles(0, 0, side * math.rad(120))
-			local goal = { CFrame = tooth.CFrame * spin + Vector3.new(0, TOOTH_RISE, 0), Transparency = 1 }
+			local rise = Vector3.new(0, TOOTH_RISE, 0)
+			local goal = { CFrame = ArenaScale.InFrame(tooth.CFrame) * spin + rise, Transparency = 1 }
 			FxArena.Tween(tooth, TOOTH_SECONDS, goal)
 		end
 	end

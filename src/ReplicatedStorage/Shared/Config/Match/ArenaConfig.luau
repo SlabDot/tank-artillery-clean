@@ -7,6 +7,10 @@ local ArenaConfig = {}
 ArenaConfig.Columns = 1200
 ArenaConfig.ColumnWidth = 0.5
 ArenaConfig.Depth = 10
+-- The client draws the arena (ground, tanks, shells, effects, backdrop and camera alike) at this fraction of its
+-- simulated size, so the picture is unchanged but the farthest backdrop sits about 100 studs from the camera: low
+-- graphics levels stop drawing anything past about 300. Gameplay always runs at full size.
+ArenaConfig.ViewScale = 1 / 32
 -- 0 lets blasts dig right through the map: below TankConfig.Fall.OutStuds is the void.
 ArenaConfig.MinHeight = 0
 ArenaConfig.MaxHeight = 220

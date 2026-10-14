@@ -29,6 +29,8 @@ BotConfig.RefinePasses = 2
 BotConfig.GoodEnough = 1.5
 -- Simulated shots per server frame while thinking, shared by every bot on the server.
 BotConfig.PlansPerFrame = 20
+-- And at most this many seconds of them per frame, so a slow plan never stalls the server.
+BotConfig.PlanBudgetSeconds = 0.003
 
 -- Chance per turn to spend a limited-ammo weapon instead of the default one.
 BotConfig.SpecialChance = 0.45

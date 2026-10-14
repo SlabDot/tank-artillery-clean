@@ -377,6 +377,15 @@ local function dailyLeft(): number
 	return left
 end
 
+-- PLAY stops counting today's challenges once the Play menu has been opened; the DAILY tab keeps its count.
+local function playCount(): number
+	local seen = Loader.SeenController
+	if state and seen and seen:DailySeen(state.day) then
+		return 0
+	end
+	return dailyLeft()
+end
+
 local function paintBadges()
 	local left = dailyLeft()
 	local daily = find(root, "tab_daily")
@@ -452,9 +461,9 @@ function CampaignController:Refresh()
 	end)
 end
 
--- Today's daily challenges not yet cleared (the Quests panel's CHALLENGES badge).
+-- Today's daily challenges not yet cleared, or 0 once the Play menu has been opened today (the PLAY badge).
 function CampaignController:DailyLeft(): number
-	return dailyLeft()
+	return playCount()
 end
 
 function CampaignController:Show()
@@ -797,6 +806,12 @@ function CampaignController:Start()
 		return
 	end
 	janitor:Add(StageState.OnClientEvent:Connect(onState), "Disconnect")
+	janitor:Add(LobbyPanels.Changed:Connect(function(name: string?)
+		local seen = Loader.SeenController
+		if name == MODES_PANEL and state and seen then
+			seen:MarkDaily(state.day)
+		end
+	end), "Disconnect")
 	janitor:Add(StageResult.OnClientEvent:Connect(function(data: any)
 		if type(data) == "table" then
 			showResult(data)

@@ -81,8 +81,14 @@ function DailyRewardService:Claim(player: Player): boolean
 		return false
 	end
 	local DataManager = Loader.DataManager
-	DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
-	DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
+	-- Saved before paying, so a claim that could not be recorded is never paid (and so never repeatable).
+	if
+		not DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
+		or not DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
+	then
+		log:Error("could not save %s's day %d claim; nothing paid", player.Name, status.day)
+		return false
+	end
 	local paid = Loader.InventoryService:Grant(player, reward.grants, "Daily")
 	if not paid or #paid < #reward.grants then
 		log:Error("day %d paid %s of %d grants to %s", status.day, tostring(paid and #paid), #reward.grants, player.Name)

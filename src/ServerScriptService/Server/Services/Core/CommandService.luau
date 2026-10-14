@@ -12,6 +12,7 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local AirdropConfig = require("@game/ReplicatedStorage/Shared/Config/Match/AirdropConfig")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
@@ -86,10 +87,12 @@ local function isAdmin(player: Player): boolean
 end
 
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /ko, /item id|all [n], /clearitems, /starter, /firstmatch, /keys n, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
+	.. "/starter, /firstmatch, /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
 	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
+	.. "/airdrop [weapon|health|armor] [weaponId], /suddendeath, "
 	.. "/supply [add n|match n|fill|all|lock [seconds]|unlock|reroll|reset]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
@@ -321,6 +324,54 @@ handlers["weapons"] = function(player, args)
 	reply(player, `Every weapon x{count} for this match`, "success")
 end
 
+-- A jet drops an airdrop crate into your match now: random contents, or the kind asked for (a Weapon crate can be
+-- given its weapon).
+handlers["airdrop"] = function(player, args)
+	local tank = ownTank(player)
+	if not tank then return end
+	local wanted = if args[1] then string.lower(args[1]) else nil
+	local contents: AirdropConfig.Contents? = nil
+	for _, kind in AirdropConfig.Order do
+		if string.lower(kind) == wanted then
+			contents = kind
+		end
+	end
+	if wanted and not contents then
+		reply(player, "Usage: /airdrop [weapon|health|armor] [weaponId]", "error")
+		return
+	end
+	local weaponId: string? = nil
+	if args[2] then
+		for id in WeaponConfig.Weapons do
+			if string.lower(id) == string.lower(args[2]) then
+				weaponId = id
+			end
+		end
+		if not weaponId then
+			reply(player, `No weapon called {args[2]}`, "error")
+			return
+		end
+		contents = "Weapon"
+	end
+	local crate = Loader.FieldService:DropAirdrop(tank.matchId, contents, weaponId)
+	if crate then
+		reply(player, `Airdrop incoming: {crate.contents}{if weaponId then " (" .. weaponId .. ")" else ""}`, "success")
+	else
+		reply(player, "No open ground for a crate right now", "error")
+	end
+end
+
+-- Starts Sudden Death in your match now (RoundConfig.SuddenDeath), whatever the round.
+handlers["suddendeath"] = function(player)
+	local tank = ownTank(player)
+	if not tank then return end
+	if Loader.TurnService:StartSuddenDeath(tank.matchId) then
+		reply(player, "Sudden Death!", "success")
+	else
+		reply(player, "Sudden Death has already begun, or turns have not started yet", "error")
+	end
+end
+
 -- The weapon test range (BotConfig.TestRange): a duel against a dummy that never shoots, with every weapon refilled
 -- each turn and no end until /endtest.
 handlers["testrange"] = function(player)
@@ -480,6 +531,44 @@ handlers["item"] = function(player, args)
 		end
 	end
 	reply(player, `Unknown item '{query}'. Ids: {itemIds()}`, "error")
+end
+
+local function crateIds(): string
+	local ids = {}
+	for id in CrateConfig.Crates do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	return `shop crates: {table.concat(ids, ", ")}; items: {itemIds()}`
+end
+
+-- Opens a shop crate or an item straight into the reward reveal, free, to test how each one looks. Shop crates roll
+-- like a bought one, so an account barred from paid random items needs /lootbox on first.
+handlers["crate"] = function(player, args)
+	local query = (args[1] or ""):lower()
+	local count = math.clamp(math.floor(tonumber(args[2]) or 1), 1, CrateConfig.MaxOpenPerRequest)
+	local Crates = Loader.CrateService
+	for id in CrateConfig.Crates do
+		if id:lower() == query then
+			local rewards = Crates:OpenPaid(player, id, count)
+			if not rewards then
+				reply(player, `{id} didn't open: try /lootbox on`, "error")
+				return
+			end
+			Crates:SendResult(player, id, rewards)
+			reply(player, `Opened {count} {id}`, "success")
+			return
+		end
+	end
+	for id in CrateConfig.Items do
+		if id:lower() == query then
+			Loader.InventoryService:AddItem(player, id, count)
+			local ok, reason = Crates:OpenItem(player, id, count)
+			reply(player, if ok then `Opened {count} {id}` else `{id} didn't open: {reason}`, if ok then "success" else "error")
+			return
+		end
+	end
+	reply(player, `Usage: /crate <id> [count]. {crateIds()}`, "error")
 end
 
 -- The lobby Supply Drop: /supply alone shows its state; add n Medals, match n (replays a lobby return after a match

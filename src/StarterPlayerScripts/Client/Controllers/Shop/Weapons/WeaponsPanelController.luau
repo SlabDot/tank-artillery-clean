@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local LobbyPanels = require("../../Lobby/LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local ArenaArsenal = require("../../Arena/View/ArenaArsenal")
@@ -45,6 +46,7 @@ type Entry = WeaponsPanelEntries.Entry
 
 local WeaponsPanelController = {}
 
+local log = Log.new("WeaponsPanelController")
 local janitor = Janitor.new()
 local root: GuiObject? = nil
 local countLabel: TextLabel? = nil
@@ -246,7 +248,7 @@ local function bind(): boolean
 	local scroller = Kit.Child(frame, "list")
 	local card = Kit.GuiOf(frame, "info_card")
 	if not frame or not frame:IsA("GuiObject") or not scroller or not scroller:IsA("ScrollingFrame") or not card then
-		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME} is missing its list or info_card`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing its list or info_card", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	local stripBound = WeaponsPanelStrip.Bind(scroller, janitor, {
@@ -260,7 +262,7 @@ local function bind(): boolean
 		onClick = onCardClicked,
 	})
 	if not stripBound then
-		warn(`[WeaponsPanelController] {GUI_NAME}/{ROOT_NAME}/list has no card holding weapon_name`)
+		log:WarnOnce("weapon_name", "%s/%s/list has no card holding weapon_name", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	frame.Visible = false

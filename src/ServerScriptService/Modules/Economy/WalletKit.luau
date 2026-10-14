@@ -1,5 +1,7 @@
 --!strict
 -- Game-agnostic multi-currency wallet over pluggable balance adapters, with all-or-nothing multi-currency spends.
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 export type Adapter = {
 	-- nil while the player's balance isn't available (data not loaded).
 	get: (player: Player) -> number?,
@@ -26,6 +28,8 @@ WalletClass.__index = WalletClass
 export type Wallet = typeof(setmetatable({} :: WalletData, WalletClass))
 
 local WalletKit = {}
+
+local log = Log.new("WalletKit")
 
 local function isAmount(value: any): boolean
 	return type(value) == "number" and value == value and value >= 0 and value < math.huge
@@ -108,9 +112,21 @@ function WalletClass.Spend(self: Wallet, player: Player, cost: Cost, reason: str
 	for currency, amount in pairs(charges) do
 		if not self._options.currencies[currency].remove(player, amount, reason) then
 			for refundCurrency, refund in pairs(charged) do
-				self._options.currencies[refundCurrency].add(player, refund, "Refund")
-				self:_notify(player, refundCurrency, refund, "Refund")
+				if self._options.currencies[refundCurrency].add(player, refund, "Refund") then
+					self:_notify(player, refundCurrency, refund, "Refund")
+				else
+					log:Error(
+						"%s refund of %d %s for %s (%d) failed after %s could not be charged: the player lost it",
+						self.name,
+						refund,
+						refundCurrency,
+						player.Name,
+						player.UserId,
+						currency
+					)
+				end
 			end
+			log:Warn("%s charge of %d %s for %s failed (%s)", self.name, amount, currency, player.Name, reason)
 			return false, "CantAfford"
 		end
 		charged[currency] = amount

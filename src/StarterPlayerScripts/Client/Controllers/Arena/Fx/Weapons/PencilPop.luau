@@ -1,4 +1,5 @@
 --!strict
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxDraw = require("../FxDraw")
 local FxKitTypes = require("../FxKitTypes")
@@ -38,7 +39,7 @@ local function eraserModel(): Model
 	model.Name = "Eraser"
 	SceneryParts.Part("Rubber", Vector3.new(1.6, 0.9, 0.8), ERASER_PINK, CFrame.new(0, -0.2, 0), model)
 	SceneryParts.Part("Sleeve", Vector3.new(1.65, 0.6, 0.85), SLEEVE, CFrame.new(0, 0.45, 0), model)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 

@@ -3,6 +3,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
@@ -10,6 +11,7 @@ local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local RandomOdds = require("@game/ReplicatedStorage/Shared/Util/Data/RandomOdds")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local LevelTrack = require("../Progress/LevelTrack")
@@ -204,6 +206,24 @@ local function bind(): boolean
 	connect(find(root, "levels_button"), function()
 		LobbyPanels.Open(LEVELS_PANEL)
 	end)
+	-- Both reach the road's crates through Robux, so their odds show before buying: VIP opens the VIP road, and the
+	-- Tank Club doubles every level reward as well as opening it.
+	local vipItems = RandomOdds.VipRoadItems()
+	local clubItems = RandomOdds.LevelRoadItems()
+	for _, id in vipItems do
+		if not table.find(clubItems, id) then
+			table.insert(clubItems, id)
+		end
+	end
+	for cardName, items in ({ vip_card = vipItems, club_card = clubItems } :: { [string]: { string } }) do
+		local card = find(root, cardName)
+		connect(card and find(card, "odds_button"), function()
+			local odds = Loader.OddsPanelController
+			if odds then
+				odds:ShowItems(items)
+			end
+		end)
+	end
 	connect(find(root, "premium_button"), function()
 		pcall(function()
 			MarketplaceService:PromptPremiumPurchase(Players.LocalPlayer)

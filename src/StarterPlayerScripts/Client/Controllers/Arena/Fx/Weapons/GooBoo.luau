@@ -2,6 +2,7 @@
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("../ArenaScale")
 local FxArena = require("../FxArena")
 local FxBits = require("../FxBits")
 local FxBlasts = require("../FxBlasts")
@@ -52,7 +53,7 @@ local function blob(): Model
 	for _, side in { -1, 1 } do
 		SceneryParts.Ball("Eye", 0.35, GOO[3], Vector3.new(side * 0.5, 0.6, 1.6), model)
 	end
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	return model
 end
 
@@ -140,7 +141,7 @@ local function wisp(position: Vector3)
 		SceneryParts.Ball("Eye", 0.4, GOO[3], Vector3.new(side * 0.45, 0.35, WISP_SIZE.Z / 2), model)
 	end
 	SceneryParts.Ball("Mouth", 0.5, GOO[3], Vector3.new(0, -0.3, WISP_SIZE.Z / 2), model)
-	model.WorldPivot = CFrame.new()
+	model.WorldPivot = ArenaScale.OutFrame(CFrame.new())
 	model.Parent = folder
 	FxSound.Cue("GooBoo", "Boo", position)
 	FxKitArt.FadeModel(model, WISP_SECONDS)

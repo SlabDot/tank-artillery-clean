@@ -1,6 +1,7 @@
 -- Holds the loading screen until the join is usable: game loaded, server framework ready, profile loaded and
--- the lobby HUD art preloaded (on a match server: the arena drawn and the match screens' art). A slow save fails closed with a status line rather than a dataless reveal; the only
--- fail-open is the 45s failsafe, so an unresolved milestone can never trap a player on the screen.
+-- the lobby HUD art preloaded (in a match: the arena drawn and the match screens' art). A slow server or save fails
+-- closed with a status line asking for a rejoin, never a reveal onto unbound screens; only the arena and art waits
+-- give up and open anyway.
 
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -26,8 +27,8 @@ if not template then
 	return
 end
 
--- Long enough to read a tip or two; failure paths and the failsafe ignore it.
-local MIN_SHOW_SECONDS = 7.0
+-- Long enough for the logo and a tip to land; failure paths and the failsafe ignore it.
+local MIN_SHOW_SECONDS = 3.0
 -- Arriving by teleport (to a match, or back to a lobby) the player already sat through the doors on the way, so the
 -- screen they teleported with stays up and the doors open as soon as the join is usable: no second loading show.
 local ARRIVE_MIN_SECONDS = 0.4
@@ -47,6 +48,10 @@ local MATCH_SERVER_ATTRIBUTE = "MatchServer"
 local ARENA_DRAWN_ATTRIBUTE = "ArenaDrawn"
 local ARENA_WAIT_SECONDS = 20
 local ARENA_STUCK_SECONDS = 8
+-- A new player (no XP yet) is sent into their first match on the lobby server a moment after their save loads, so
+-- the screen waits this long for InMatch and then for the arena too, rather than opening onto the empty lobby.
+local IN_MATCH_ATTRIBUTE = "InMatch"
+local FIRST_MATCH_WAIT_SECONDS = 3
 local MATCH_GUIS = { MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true }
 -- The match's weapon roll and the first match's starter rolls spin through every weapon's icon, set by code, so the
 -- icons (and the starter rolls' strip, inside LobbyReveal) are fetched too: no blank tiles flicking past.
@@ -314,9 +319,17 @@ if tipsLabel and tipsLabel:IsA("TextLabel") then
 	tipsLabel.Text = tipText()
 end
 
+local showContent: () -> ()
+
 local function setStuck(message: string?)
 	if stuckMessage == message then return end
 	stuckMessage = message
+	-- The teleport's own cover hides this screen's status line, so a stall drops it to show what is wrong.
+	if message and arrivingGui then
+		arrivingGui:Destroy()
+		arrivingGui = nil
+		showContent()
+	end
 	swapTip()
 end
 
@@ -402,20 +415,27 @@ end
 if content and content:IsA("GuiObject") then
 	content.Visible = false
 end
-task.spawn(function()
-	if arrivingGui then
+local contentShown = false
+function showContent()
+	if contentShown then
 		return
 	end
-	preloadWithin({ loadingGui }, ART_WAIT_SECONDS)
-	enterContent()
-	while loadingGui.Parent and not leaving do
-		task.wait(TIP_SECONDS)
-		if not stuckMessage then
-			tipIndex = tipIndex % #TIPS + 1
-			swapTip()
+	contentShown = true
+	task.spawn(function()
+		preloadWithin({ loadingGui }, ART_WAIT_SECONDS)
+		enterContent()
+		while loadingGui.Parent and not leaving do
+			task.wait(TIP_SECONDS)
+			if not stuckMessage then
+				tipIndex = tipIndex % #TIPS + 1
+				swapTip()
+			end
 		end
-	end
-end)
+	end)
+end
+if not arrivingGui then
+	showContent()
+end
 
 local function pop(item: Instance?, amount: number)
 	if not item or not item:IsA("GuiObject") then return end
@@ -612,8 +632,8 @@ local function reveal()
 	loadingGui:Destroy()
 end
 
--- Absolute failsafe: if some milestone silently never resolves, don't trap the
--- player on the screen forever.
+-- Past this the screen stops waiting on the arena and art; with no server framework or save it asks for a rejoin
+-- instead, since opening would show screens no controller has bound.
 local FAILSAFE_SECONDS = 45
 -- A stage that hangs this long says so instead of rotating tips over a frozen bar; past SLOW_SECONDS in all, the
 -- screen warns that a rejoin may help, before the failsafe opens it anyway.
@@ -625,10 +645,15 @@ task.delay(SLOW_SECONDS, function()
 	end
 end)
 task.delay(FAILSAFE_SECONDS, function()
-	if not revealed then
-		warn(("[LoadingHandler] %ds failsafe hit — revealing without full readiness.")
-			:format(FAILSAFE_SECONDS))
+	if revealed then
+		return
+	end
+	if ReplicatedStorage:GetAttribute("ServerFrameworkReady") and player:GetAttribute("DataLoaded") == true then
+		warn(("[LoadingHandler] %ds failsafe hit: revealing before the arena or art finished"):format(FAILSAFE_SECONDS))
 		reveal()
+	else
+		warn(("[LoadingHandler] %ds failsafe hit: no server or save yet, asking for a rejoin"):format(FAILSAFE_SECONDS))
+		setStuck("Something went wrong loading the game. Please leave and rejoin.")
 	end
 end)
 
@@ -676,7 +701,18 @@ task.spawn(function()
 	end
 	setStuck(nil)
 
-	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) == true then
+	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) ~= true and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
+		local data = player:WaitForChild("PlayerData", FIRST_MATCH_WAIT_SECONDS)
+		local xp = data and data:WaitForChild("Xp", FIRST_MATCH_WAIT_SECONDS)
+		if xp and xp:IsA("NumberValue") and xp.Value <= 0 then
+			local giveUp = os.clock() + FIRST_MATCH_WAIT_SECONDS
+			while player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true and os.clock() < giveUp do
+				task.wait(0.05)
+			end
+		end
+	end
+
+	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) == true or player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
 		setStage(0.7, 1, "BUILDING THE BATTLEFIELD")
 		local giveUp = os.clock() + ARENA_WAIT_SECONDS
 		local warnAt = os.clock() + ARENA_STUCK_SECONDS

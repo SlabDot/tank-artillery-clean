@@ -19,6 +19,8 @@ export type Drop = {
 	duplicateMedals: number?,
 	-- Weapon XP for that weapon instead, when the player already has this Weapon.
 	duplicateXp: number?,
+	-- A premium item in a Medal crate at a tiny chance: rollable, but never picked from a full dupe meter.
+	jackpot: boolean?,
 }
 
 -- A Robux pack names a DevProducts product; a Medal pack costs `medals` and is opened in game.
@@ -84,7 +86,6 @@ local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
 	{ id = "PopShot", name = "Pop Shot", rarity = "Common" },
 	{ id = "TripleScoop", name = "Triple Scoop", rarity = "Common" },
 	{ id = "TickTock", name = "Tick-Tock", rarity = "Common" },
-	{ id = "KittyLitter", name = "Kitty Litter", rarity = "Uncommon" },
 	{ id = "DonutDash", name = "Donut Dash", rarity = "Uncommon" },
 	{ id = "DragonSneeze", name = "Dragon Sneeze", rarity = "Uncommon" },
 	{ id = "YoYo", name = "Yo-Yo", rarity = "Uncommon" },
@@ -106,6 +107,7 @@ local FREE_WEAPONS: { { id: string, name: string, rarity: string } } = {
 	{ id = "StompStack", name = "Stomp Stack", rarity = "Epic" },
 	{ id = "CrayonRain", name = "Crayon Rain", rarity = "Epic" },
 	{ id = "UnicornDart", name = "Unicorn Dart", rarity = "Legendary" },
+	{ id = "KittyLitter", name = "Kitty Litter", rarity = "Legendary" },
 	{ id = "PuppyPatrol", name = "Puppy Patrol", rarity = "Legendary" },
 	{ id = "ZapBug", name = "Zap Bug", rarity = "Legendary" },
 	{ id = "PiggyPlunge", name = "Piggy Plunge", rarity = "Legendary" },
@@ -132,8 +134,8 @@ local FREE_WEAPON_DROPS = weaponDrops(FREE_WEAPON_ODDS)
 local WEAPON_CRATE_DROPS = weaponDrops(WEAPON_CRATE_ODDS)
 
 local FREE_EXPLOSION_DROPS: { Drop } = {
-	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 10 },
-	{ kind = "Explosion", id = "BubbleBurst", name = "Bubble Burst", weight = 28, duplicateMedals = 10 },
+	{ kind = "Explosion", id = "ClassicKaboom", name = "Classic Kaboom", weight = 45, duplicateMedals = 15 },
+	{ kind = "Explosion", id = "BubbleBurst", name = "Bubble Burst", weight = 28, duplicateMedals = 15 },
 	{ kind = "Explosion", id = "SlimeSplash", name = "Slime Splash", weight = 15, duplicateMedals = 15 },
 	{ kind = "Explosion", id = "FrostyFizzle", name = "Frosty Fizzle", weight = 7, duplicateMedals = 25 },
 	{ kind = "Explosion", id = "PetalPop", name = "Petal Pop", weight = 3, duplicateMedals = 40 },
@@ -148,9 +150,9 @@ local EXPLOSION_DROPS: { Drop } = {
 }
 
 local FREE_SKIN_DROPS: { Drop } = {
-	{ kind = "Skin", id = "Cardboard", name = "Cardboard", weight = 30, duplicateMedals = 10 },
-	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 22, duplicateMedals = 10 },
-	{ kind = "Skin", id = "Wooden", name = "Wooden", weight = 16, duplicateMedals = 10 },
+	{ kind = "Skin", id = "Cardboard", name = "Cardboard", weight = 30, duplicateMedals = 15 },
+	{ kind = "Skin", id = "Scrapyard", name = "Scrapyard", weight = 22, duplicateMedals = 15 },
+	{ kind = "Skin", id = "Wooden", name = "Wooden", weight = 16, duplicateMedals = 15 },
 	{ kind = "Skin", id = "Brick", name = "Brick", weight = 11, duplicateMedals = 15 },
 	{ kind = "Skin", id = "Pencil", name = "Pencil", weight = 8, duplicateMedals = 15 },
 	{ kind = "Skin", id = "Garden", name = "Garden", weight = 5, duplicateMedals = 25 },
@@ -167,6 +169,50 @@ local SKIN_DROPS: { Drop } = {
 	{ kind = "Skin", id = "Arcade", name = "Arcade", weight = 5, duplicateMedals = 100 },
 	{ kind = "Skin", id = "Dragon", name = "Dragon", weight = 0.5, duplicateMedals = 200 },
 }
+
+-- The Medal crates' jackpot: each also holds its Robux crate's premium items at a tiny chance, so a player who only
+-- grinds Medals can still land one. A copy of a premium drop with its jackpot weight; weights are against the Medal
+-- crate's own total (Weapons ~82, Skin ~100, Blast ~98.5), so 0.1 is about 1 in 1,000 crates.
+local function jackpot(premium: { Drop }, weights: { [string]: number }): { Drop }
+	local drops: { Drop } = {}
+	for _, drop in premium do
+		local weight = weights[drop.id]
+		if weight then
+			table.insert(drops, {
+				kind = drop.kind,
+				id = drop.id,
+				name = drop.name,
+				weight = weight,
+				duplicateMedals = drop.duplicateMedals,
+				jackpot = true,
+			})
+		end
+	end
+	return drops
+end
+
+local function withJackpot(base: { Drop }, extra: { Drop }): { Drop }
+	local drops = table.clone(base)
+	table.move(extra, 1, #extra, #drops + 1, drops)
+	return drops
+end
+
+-- About 1 in 500 Weapons Crates holds a War weapon (Skybreaker alone about 1 in 17,000).
+local WEAPON_JACKPOT = jackpot(WAR_DROPS, {
+	SteelStampede = 0.08,
+	WarthogRun = 0.04,
+	BunkerBuster = 0.02,
+	Doomsday = 0.01,
+	Skybreaker = 0.005,
+})
+-- About 1 in 330 Skin Crates holds a premium skin; about 1 in 350 Blast Crates a premium explosion.
+local SKIN_JACKPOT = jackpot(SKIN_DROPS, { Pirate = 0.15, Balloon = 0.08, Pixel = 0.04, Arcade = 0.02, Dragon = 0.005 })
+local EXPLOSION_JACKPOT = jackpot(EXPLOSION_DROPS, {
+	GalaxyGulp = 0.15,
+	DragonHiccup = 0.08,
+	JackpotJamboree = 0.04,
+	RoyalCatastrophe = 0.005,
+})
 
 -- Weapon XP lands on a random weapon the player already has, so the crate never skips an unlock level.
 local WEAPON_XP_DROPS: { Drop } = {
@@ -349,7 +395,7 @@ CrateConfig.Crates = {
 		order = 1,
 		enabled = true,
 		packs = WEAPON_PACKS,
-		drops = WEAPON_CRATE_DROPS,
+		drops = withJackpot(WEAPON_CRATE_DROPS, WEAPON_JACKPOT),
 	},
 	FreeExplosion = {
 		id = "FreeExplosion",
@@ -357,7 +403,7 @@ CrateConfig.Crates = {
 		order = 5,
 		enabled = true,
 		packs = COSMETIC_PACKS,
-		drops = FREE_EXPLOSION_DROPS,
+		drops = withJackpot(FREE_EXPLOSION_DROPS, EXPLOSION_JACKPOT),
 	},
 	Explosion = {
 		id = "Explosion",
@@ -377,7 +423,7 @@ CrateConfig.Crates = {
 		order = 3,
 		enabled = true,
 		packs = COSMETIC_PACKS,
-		drops = FREE_SKIN_DROPS,
+		drops = withJackpot(FREE_SKIN_DROPS, SKIN_JACKPOT),
 	},
 	Skin = {
 		id = "Skin",
@@ -460,9 +506,9 @@ CrateConfig.Items = {
 CrateConfig.Starter = {
 	id = "Starter",
 	name = "Starter Crates",
-	weapons = { "PopShot", "TripleScoop", "TickTock", "KittyLitter", "DonutDash" },
+	weapons = { "PopShot", "TripleScoop", "TickTock", "YoYo", "DonutDash" },
 	-- Reveal tier per weapon (Common, Rare, Epic, Legendary); unlisted ones show as Common.
-	revealTiers = { KittyLitter = "Rare", DonutDash = "Epic" } :: { [string]: string },
+	revealTiers = { YoYo = "Rare", DonutDash = "Epic" } :: { [string]: string },
 	delaySeconds = 4,
 }
 
@@ -475,8 +521,11 @@ CrateConfig.DupeMeter = {} :: { [string]: number }
 -- SecondsPerMedal for each Medal it would have paid, kept between MinSeconds and MaxSeconds.
 CrateConfig.DuplicateXpBoost = { Chance = 0.35, SecondsPerMedal = 12, MinSeconds = 300, MaxSeconds = 1800 }
 
--- A skin ticket rolls the Skin Crate odds over the paid skins the player does not own yet.
+-- A skin ticket has SkinTicketChance of a paid skin the player does not own yet, rolled with the SkinTicketCrate odds;
+-- otherwise it opens one SkinTicketConsolationCrate.
 CrateConfig.SkinTicketCrate = "Skin"
+CrateConfig.SkinTicketChance = 0.2
+CrateConfig.SkinTicketConsolationCrate = "FreeSkin"
 -- Paid when a skin ticket is opened by a player who owns every paid skin.
 CrateConfig.SkinTicketFallbackMedals = 100
 -- Most items one OpenCrate request may open.

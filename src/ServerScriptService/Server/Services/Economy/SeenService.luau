@@ -9,6 +9,7 @@ local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProf
 local Arsenal = require("@game/ServerScriptService/Modules/Weapons/Arsenal")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 
@@ -17,6 +18,8 @@ local MarkSeen = Packet("MarkSeen")
 local RequestSeen = Packet("RequestSeen")
 
 local SEEN_KEY = "SeenItems"
+-- Today's Daily Challenges were looked at ("Daily:<day>"), so their badge stays off until the next day's.
+local DAILY_KIND = "Daily"
 -- Set once a profile's collection so far has been marked seen, so only what comes after it shows as NEW.
 local READY_MARK = "_"
 local MARK_GAP = 0.05
@@ -72,6 +75,32 @@ local function mark(player: Player, kind: string, id: string)
 	Loader.DataManager:SetValue(player, `{SEEN_KEY}.{kind}:{id}`, true)
 end
 
+local function dailySeen(seen: { [string]: boolean }): number?
+	local latest: number? = nil
+	for key in seen do
+		local day = tonumber((string.match(key, `^{DAILY_KIND}:(%d+)$`)))
+		if day and (latest == nil or day > latest) then
+			latest = day
+		end
+	end
+	return latest
+end
+
+-- Only today's mark is kept, so the saved table never grows a day at a time.
+local function markDaily(player: Player, id: string)
+	local seen = seenOf(player)
+	local day = StageConfig.Day(os.time())
+	if not seen or tonumber(id) ~= day then
+		return
+	end
+	for key in table.clone(seen) do
+		if string.match(key, `^{DAILY_KIND}:`) and key ~= `{DAILY_KIND}:{day}` then
+			Loader.DataManager:SetValue(player, `{SEEN_KEY}.{key}`, nil)
+		end
+	end
+	mark(player, DAILY_KIND, tostring(day))
+end
+
 -- A profile's first load marks everything it already has, or a returning player's whole collection reads NEW.
 local function markCollection(player: Player)
 	for _, kind in KINDS do
@@ -102,7 +131,7 @@ function SeenService:Send(player: Player)
 		end
 		new[kind] = ids
 	end
-	SeenState:FireClient(player, { new = new })
+	SeenState:FireClient(player, { new = new, daily = dailySeen(seen) })
 end
 
 local function queueSend(player: Player)
@@ -135,6 +164,10 @@ function SeenService:Start()
 			return
 		end
 		local kind = data.kind
+		if kind == DAILY_KIND then
+			markDaily(player, data.id)
+			return
+		end
 		if not table.find(KINDS, kind) or catalogue(kind)[data.id] == nil or not owns(player, kind, data.id) then
 			return
 		end

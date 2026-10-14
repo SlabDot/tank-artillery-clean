@@ -113,7 +113,10 @@ function ClassService:Grant(player: Player, classId: string): boolean
 	if not byId[classId] or not PlayerProfile.IsLoaded(player) then
 		return false
 	end
-	Loader.DataManager:SetValue(player, `OwnedClasses.{classId}`, true)
+	if Loader.DataManager:SetValue(player, `OwnedClasses.{classId}`, true) == nil then
+		log:Error("granting class %s to %s failed to save", classId, player.Name)
+		return false
+	end
 	GameEvents.ClassUnlocked:Fire(player, classId :: any)
 	self:SendSnapshot(player)
 	return true
@@ -130,7 +133,10 @@ function ClassService:Equip(player: Player, classId: string): (boolean, string?)
 	if Loader.RoundService:IsInRound(player) then
 		return false, "InRound"
 	end
-	Loader.DataManager:SetValue(player, "EquippedClass", classId)
+	if Loader.DataManager:SetValue(player, "EquippedClass", classId) == nil then
+		log:Warn("equipping class %s for %s failed to save", classId, player.Name)
+		return false, "NotLoaded"
+	end
 	GameEvents.ClassEquipped:Fire(player, classId :: any)
 	self:SendSnapshot(player)
 	return true, nil

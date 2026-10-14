@@ -88,8 +88,24 @@ local function fire()
 	if not ArenaContext.IsMyTurn() or ArenaContext.waitingForShot then
 		return
 	end
+	local hold = ArenaContext.fireHold
+	if hold then
+		hold()
+		return
+	end
 	ArenaContext.waitingForShot = true
 	FireShot:Fire({ angle = ArenaContext.angle, power = ArenaContext.power, weaponId = ArenaContext.weaponId })
+end
+
+local function driveInput(move: number): number
+	if ArenaContext.moveLock then
+		return 0
+	end
+	local only = ArenaContext.moveOnly
+	if move ~= 0 and only ~= 0 and move ~= only then
+		return ArenaContext.moveAssist
+	end
+	return if move ~= 0 then move else ArenaContext.moveAssist
 end
 
 local function myAmmo(): { [string]: number }
@@ -116,6 +132,11 @@ end
 
 -- Aims so the aim's own point lands on `point` (viewport pixels).
 local function aimToward(point: Vector2)
+	local hold = ArenaContext.aimHold
+	if hold then
+		hold()
+		return
+	end
 	local pivot, radius = AimGuide.PivotOnScreen()
 	if not pivot or not ArenaContext.MyTank() or radius <= 0 then
 		return
@@ -370,7 +391,10 @@ function ArenaInput.Step(dt: number)
 	local held = ArenaContext.held
 	local mine = ArenaContext.MyTank()
 	if ArenaContext.IsMyTurn() and mine and mine.alive then
-		if held.angle ~= 0 or held.power ~= 0 then
+		local hold = ArenaContext.aimHold
+		if hold and (held.angle ~= 0 or held.power ~= 0) then
+			hold()
+		elseif held.angle ~= 0 or held.power ~= 0 then
 			local angle = ArenaContext.angle + held.angle * ANGLE_RATE * dt
 			local power = ArenaContext.power + held.power * POWER_RATE * dt
 			local lock = ArenaContext.aimLock
@@ -387,7 +411,7 @@ function ArenaInput.Step(dt: number)
 
 	if ArenaContext.CanMove() then
 		local now = os.clock()
-		local move = if ArenaContext.moveLock then 0 else held.move
+		local move = driveInput(held.move)
 		if move ~= lastSentMove or (move ~= 0 and now - lastMoveSend >= MOVE_REFRESH) then
 			lastSentMove = move
 			lastMoveSend = now
@@ -400,6 +424,10 @@ function ArenaInput.Step(dt: number)
 end
 
 ArenaInput.Fire = fire
+
+function ArenaInput.SetAim(angle: number, power: number)
+	setAim(angle, power, true)
+end
 
 function ArenaInput.SelectWeapon(id: string)
 	if ArenaArsenal.IsAvailable(id, myAmmo()) then

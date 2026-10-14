@@ -34,6 +34,7 @@ local REMATCH_GAP = 10
 local REMATCH_TRIES = 3
 local REMATCH_CHECK_SECONDS = 30
 local HINT_STEPS: { [string]: number } = {
+	Drive = Funnel.HintDrive,
 	Aim = Funnel.HintAim,
 }
 -- The funnel step that finishes each guide step. Play finishes by joining a queue.
@@ -49,8 +50,10 @@ local GUIDE_STEPS: { [string]: number } = {
 }
 local GUIDE_CRATES: { [string]: string } = {
 	Crate = FirstMatchConfig.LevelCrate,
+}
+-- The victory crate fills the player's Supply Drop, where the guide has them CLAIM it.
+local GUIDE_DROPS: { [string]: string } = {
 	WeaponCrate = FirstMatchConfig.VictoryCrate,
-	Complete = FirstMatchConfig.MedalBag,
 }
 
 local FirstMatchService = {}
@@ -63,6 +66,8 @@ local lastRematch: { [Player]: number } = {}
 local rematchFailures: { [Player]: number } = {}
 -- Set while a reported guide step is being carried out, which can yield before the step moves on.
 local finishing: { [Player]: boolean } = {}
+-- Players who left the guide on READY? and came back: they go on to play on their own.
+local pastPlay: { [Player]: boolean } = {}
 -- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]).
 local GUIDE_LEVEL = 2
 -- The step a client reports to skip the rest of the tutorial.
@@ -100,7 +105,10 @@ end
 -- invite waits for their first real match.
 local function applies(player: Player, step: string): boolean
 	if step == "BuyCrate" then
-		return RandomItemPolicy.IsAllowed(player)
+		-- One short of the crate (the quest Medals already spent) is never sent to a shop that turns them away.
+		local crate = CrateConfig.Crates[FirstMatchConfig.BuyCrate]
+		local price = if crate and crate.packs[1] then crate.packs[1].medals or 0 else 0
+		return RandomItemPolicy.IsAllowed(player) and Loader.CurrencyService:Get(player, "Medals") >= price
 	elseif step == "Invite" then
 		local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
 		return played >= FirstMatchConfig.InviteAfterMatches
@@ -157,8 +165,13 @@ local function refreshGuide(player: Player)
 		player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
 		return
 	end
-	local index = if forced() then guideAt[player] or 1 else guideIndexFor(player)
-	setGuideIndex(player, nextApplicable(player, index))
+	local index = nextApplicable(player, if forced() then guideAt[player] or 1 else guideIndexFor(player))
+	local flow = FirstMatchConfig.LobbyFlow
+	if flow[index] == "Play" and not forced() and (guideAt[player] == nil or pastPlay[player]) then
+		pastPlay[player] = true
+		index = nextApplicable(player, index + 1)
+	end
+	setGuideIndex(player, index)
 end
 
 -- Ends the tutorial for good: progress moves past the guide's last step, so no server shows it again.
@@ -207,6 +220,32 @@ local function openGuideCrate(player: Player, itemId: string): boolean
 	return ok
 end
 
+-- A drop with no room (every prize already filled) gets the crate opened straight away.
+local function fillDrop(player: Player, step: string)
+	local itemId = GUIDE_DROPS[step]
+	if Loader.SupplyDropService:GuidePrize(player, itemId) then
+		return
+	end
+	if Loader.InventoryService:AddItem(player, itemId, 1) then
+		Loader.CrateService:OpenItem(player, itemId, 1)
+	else
+		log:Error("could not give %s the guide's %s", player.Name, itemId)
+	end
+end
+
+-- The first Beginner quests pay the Medals the Skin Crate step spends; what the player left unclaimed is claimed
+-- for them.
+local function claimBeginnerQuests(player: Player)
+	local Quests = Loader.QuestService
+	local state = Quests:GetState(player)
+	local board = state and state.boards.Beginner
+	for _, quest in (if board then board.quests else {}) do
+		if quest.complete and not quest.claimed then
+			Quests:Claim(player, "Beginner", quest.id)
+		end
+	end
+end
+
 local function rematch(player: Player)
 	local now = os.clock()
 	if now - (lastRematch[player] or -math.huge) < REMATCH_GAP or player:GetAttribute("InMatch") == true then
@@ -244,17 +283,13 @@ local function finishGuideStep(player: Player, step: string)
 		return
 	end
 	local reached = Loader.AnalyticsService:GetOnboardingStep(player)
-	-- The step is logged before anything that can fail, so a re-report after an error never grants the crate twice.
-	if step == "WeaponCrate" and reached < Funnel.GuideWeaponCrate then
-		funnel(player, Funnel.GuideWeaponCrate)
-		if not Loader.InventoryService:AddItem(player, FirstMatchConfig.VictoryCrate, 1) then
-			log:Error("could not give %s the guide's %s", player.Name, FirstMatchConfig.VictoryCrate)
-		end
-	elseif step == "Complete" and reached < Funnel.TrainingComplete then
-		funnel(player, Funnel.TrainingComplete)
-		if not Loader.InventoryService:AddItem(player, FirstMatchConfig.MedalBag, 1) then
-			log:Error("could not give %s the guide's %s", player.Name, FirstMatchConfig.MedalBag)
-		end
+	-- The step is logged once the crate is opened (GameEvents.CrateOpened); until then a re-report finds it already
+	-- waiting in the drop (GuidePrize). Its weapon's upgrade is readied with it, for the WEAPONS step after the claim.
+	if step == "WeaponCrate" and (reached < Funnel.GuideWeaponCrate or forced()) then
+		fillDrop(player, step)
+		readyUpgrade(player)
+	elseif step == "Complete" then
+		claimBeginnerQuests(player)
 	end
 	-- The level-up crate is the level road's reward, claimed there by the player; one who closed the road without
 	-- claiming still gets it.
@@ -262,11 +297,10 @@ local function finishGuideStep(player: Player, step: string)
 		Loader.RewardService:ClaimLevel(player, GUIDE_LEVEL)
 	end
 	local crate = GUIDE_CRATES[step]
-	local opened = crate ~= nil and openGuideCrate(player, crate)
-	if step == "WeaponCrate" and opened then
-		readyUpgrade(player)
+	if crate then
+		openGuideCrate(player, crate)
 	end
-	if step ~= "Play" then
+	if step ~= "Play" and step ~= "WeaponCrate" then
 		funnel(player, GUIDE_STEPS[step])
 	end
 	advanceGuide(player)
@@ -436,6 +470,10 @@ local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, w
 		Loader.RewardService:RaiseToLevel(player, GUIDE_LEVEL)
 		whenClosed(matchId, function()
 			if player.Parent and not Loader.RoundService:MatchOf(player) then
+				-- Played in this lobby, the player is back without a fresh join (which logs it on a match server's return).
+				if not ServerRole.IsMatchServer() then
+					funnel(player, Funnel.LobbyShown)
+				end
 				refreshGuide(player)
 			end
 		end)
@@ -473,7 +511,13 @@ function FirstMatchService:Start()
 		end
 		-- A skip only counts while there is a tutorial to skip: each one also sends an analytics event.
 		if name == SKIP_STEP then
-			if player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil or inFirstMatch(player) then
+			-- Skipping the lobby guide keeps its victory crate (the level crate and quest Medals wait on their own).
+			local inGuide = player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil
+			if inGuide and Loader.AnalyticsService:GetOnboardingStep(player) < Funnel.GuideWeaponCrate then
+				fillDrop(player, "WeaponCrate")
+				readyUpgrade(player)
+			end
+			if inGuide or inFirstMatch(player) then
 				skipGuide(player)
 			end
 			return
@@ -481,6 +525,10 @@ function FirstMatchService:Start()
 		local hint = HINT_STEPS[name]
 		if hint and inFirstMatch(player) then
 			funnel(player, hint)
+			-- How often the lesson had to do a step for the player (drive them, set the aim): where it loses them.
+			if data.assisted == true then
+				Loader.AnalyticsService:LogCustom(player, "TutorialAssisted", hint)
+			end
 		elseif
 			GUIDE_STEPS[name]
 			and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == name
@@ -523,6 +571,11 @@ function FirstMatchService:Start()
 		end
 	end)
 	GameEvents.RoundEnded:Connect(onRoundEnded)
+	GameEvents.CrateOpened:Connect(function(player: Player, itemId: string)
+		if itemId == FirstMatchConfig.VictoryCrate and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil then
+			funnel(player, Funnel.GuideWeaponCrate)
+		end
+	end)
 	GameEvents.MatchClosed:Connect(function(matchId: number)
 		local list: { () -> () } = afterMatch[matchId] or {}
 		afterMatch[matchId] = nil
@@ -546,6 +599,7 @@ function FirstMatchService:Start()
 		rematchFailures[player] = nil
 		lastRematch[player] = nil
 		finishing[player] = nil
+		pastPlay[player] = nil
 	end)
 end
 

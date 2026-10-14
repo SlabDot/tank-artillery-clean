@@ -55,7 +55,12 @@ local function grant(player: Player, reward: VipTrackConfig.Reward, source: stri
 		return inventory:GrantCosmetic(player, "Explosion", id)
 			or inventory:AddMedals(player, duplicate, `{source}:Duplicate`)
 	end
-	return inventory:Grant(player, VipTrackConfig.Grants(reward), source) ~= nil
+	local grants = VipTrackConfig.Grants(reward)
+	local paid = inventory:Grant(player, grants, source)
+	if paid and #paid < #grants then
+		log:Error("%s paid %d of %d grants to %s", source, #paid, #grants, player.Name)
+	end
+	return paid ~= nil
 end
 
 -- Pays one reached level's VIP reward once; false when not VIP, not reached, or already paid.
@@ -122,7 +127,9 @@ function VipTrackService:Start()
 			return
 		end
 		-- No toast: the reveal and the coins flying to the counter already show the claim.
-		claim(player, level)
+		if not claim(player, level) and player:GetAttribute("DataLoaded") == true and level > reached(player) then
+			log:Warn("%s claimed VIP level %d at level %d", player.Name, level, reached(player))
+		end
 	end)
 	ClaimAllVipRewards.OnServerEvent:Connect(function(player: Player)
 		local now = os.clock()

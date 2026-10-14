@@ -1,6 +1,7 @@
 --!strict
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxBits = require("./FxBits")
 local FxBlasts = require("./FxBlasts")
@@ -86,7 +87,7 @@ local function jet(origin: Vector3, angle: number, length: number, width: number
 	if glow and not FxArena.quality.low then
 		local light = Instance.new("PointLight")
 		light.Color = FLAME.Mid[1]
-		light.Range = FLAME.LightRange
+		light.Range = ArenaScale.Studs(FLAME.LightRange)
 		light.Brightness = FLAME.LightBrightness
 		light.Parent = part
 		FxArena.Tween(light, FLAME.Seconds, { Brightness = 0 }, QUAD, IN)

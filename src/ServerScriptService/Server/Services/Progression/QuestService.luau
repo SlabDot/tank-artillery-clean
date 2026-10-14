@@ -27,6 +27,7 @@ local BOARD_ORDER: { QuestConfig.BoardId } = { "Daily", "Beginner" }
 local ACTION_GAP = 0.25
 local DAY_CHECK_SECONDS = 30
 local MAX_ID_LENGTH = 64
+local UNSCORED_PRACTICE: { [string]: boolean } = { Solo = true, Bot = true, Stage = true, Custom = true }
 
 type BoardId = QuestConfig.BoardId
 type Runtime = {
@@ -223,10 +224,18 @@ local function noteWeapon(player: Player, weaponId: string)
 	end
 end
 
+local function retryPending(runtime: Runtime, player: Player)
+	local left = runtime.kit:RetryPending(player)
+	if left > 0 then
+		local key = `{player.UserId}:{runtime.id}`
+		log:WarnOnce(key, "%s still has %d unpaid %s quest rewards", player.Name, left, runtime.id)
+	end
+end
+
 local function settleMatch(matchId: number, won: (Player) -> boolean)
 	local RoundService = Loader.RoundService
 	for _, player in RoundService:GetPlayers(matchId) do
-		if player.Parent and RoundService:GetStatus(player) ~= "Left" then
+		if player.Parent and RoundService:GetStatus(player, matchId) ~= "Left" then
 			matchFinished:Fire(player, won(player))
 		end
 	end
@@ -325,7 +334,7 @@ local function newBoard(id: BoardId, config: QuestConfig.Board, mode: QuestKit.M
 			if raw and type(raw.Weapons) == "table" then
 				raw.Weapons[tostring(quest.id)] = nil
 			end
-			runtime.kit:RetryPending(player)
+			retryPending(runtime, player)
 		end,
 	})
 	runtime = { id = id, config = config, kit = kit, byId = byId, positions = positions }
@@ -452,16 +461,19 @@ function QuestService:ResetDaily(player: Player, free: boolean?): boolean
 	if not runtime or not raw then
 		return false
 	end
+	-- Claimed before paying: a finished quest that can't be claimed blocks the reset rather than being rolled away.
+	for _, entry in rows(runtime, player) do
+		if entry.complete and not entry.claimed and not self:Claim(player, "Daily", entry.id) then
+			log:Warn("%s's daily reset stopped: finished quest %s could not be claimed", player.Name, entry.id)
+			notify(player, "Claim your finished quests first.", "error")
+			return false
+		end
+	end
 	local cost = if free then 0 else QuestConfig.DailyResetCost
 	if cost > 0 and not medals:Spend(player, { Medals = cost }, "QuestReset") then
 		notify(player, `You need {cost} Medals for new daily quests.`, "error")
 		self:SendState(player)
 		return false
-	end
-	for _, entry in rows(runtime, player) do
-		if entry.complete and not entry.claimed then
-			self:Claim(player, "Daily", entry.id)
-		end
 	end
 	rollDaily(raw, today(), freshPicks(if type(raw.Picks) == "table" then raw.Picks else {}))
 	runtime.kit:Refresh(player)
@@ -578,8 +590,11 @@ function QuestService:Start()
 			return
 		end
 		teamMatchPending = nil
+		-- RoundService names no winner for these, but the winning side still arrives here.
+		local unscored = UNSCORED_PRACTICE[Loader.RoundService:PracticeKind(matchId) or ""]
 		settleMatch(matchId, function(player)
-			return winnerTeam ~= nil and Loader.RoundService:GetTeam(player) == winnerTeam
+			local scored = not unscored or Loader.RoundService:EarnedWin(matchId, player)
+			return scored and winnerTeam ~= nil and Loader.RoundService:GetTeam(player) == winnerTeam
 		end)
 	end)
 
@@ -607,7 +622,7 @@ function QuestService:Start()
 
 	PlayerProfile.OnLoaded(function(player)
 		for _, runtime in boards do
-			runtime.kit:RetryPending(player)
+			retryPending(runtime, player)
 			runtime.kit:Refresh(player)
 		end
 		self:SendState(player)

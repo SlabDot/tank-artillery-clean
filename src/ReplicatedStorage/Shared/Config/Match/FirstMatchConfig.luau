@@ -58,7 +58,7 @@ FirstMatchConfig.DriveSpot = 239
 FirstMatchConfig.DriveSpotReach = 4
 
 -- The player's turns in their first match last this long, so reading the hints never runs their clock out.
-FirstMatchConfig.TurnSeconds = 60
+FirstMatchConfig.TurnSeconds = 150
 
 -- Client hint timings. The first hint waits out the map title (about 3.6 s).
 FirstMatchConfig.HintStartDelay = 3.6
@@ -98,9 +98,9 @@ FirstMatchConfig.CrateSkin = "Scrapyard"
 FirstMatchConfig.CrateWeapon = "PopcornParty"
 -- The crate the guide has them buy with the medal bag (its 1-crate Medal pack).
 FirstMatchConfig.BuyCrate = "FreeSkin"
--- How long a crate hint is up before the crate opens by itself; a tap opens it at once.
+-- How long a Supply Drop hint (VICTORY!) is up before the drop fills and its CLAIM is ringed; a tap moves on at once.
 FirstMatchConfig.CrateHintSeconds = 1.6
--- How long TRAINING DONE! is up before its chest opens by itself; a tap opens it at once.
+-- How long TRAINING DONE! is up before the guide moves on to spending; a tap moves on at once.
 FirstMatchConfig.CompleteSeconds = 2.4
 -- Guide crates that always reveal at this tier (RewardRevealController), whatever their odds say.
 FirstMatchConfig.RevealTiers = { MedalBag = "Legendary" } :: { [string]: string }
@@ -120,19 +120,23 @@ FirstMatchConfig.LobbyHints = {
 	Tanks = { title = "NEW SKIN!", keys = "Click TANKS", touch = "Tap TANKS", pad = "Press A on TANKS" },
 	Equip = { title = "EQUIP IT!", keys = "Click EQUIP", touch = "Tap EQUIP", pad = "Press A on EQUIP" },
 	Rematch = { title = "TRY IT OUT!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
-	WeaponCrate = { title = "VICTORY!", keys = "Click to open your crate", touch = "Tap to open your crate", pad = "Press A to open your crate" },
+	WeaponCrate = { title = "VICTORY!", keys = "Your win filled a Supply Drop" },
 	Weapons = { title = "NEW WEAPON!", keys = "Click WEAPONS", touch = "Tap WEAPONS", pad = "Press A on WEAPONS" },
 	Upgrade = { title = "UPGRADE IT!", keys = "Click UPGRADE", touch = "Tap UPGRADE", pad = "Press A on UPGRADE" },
 	Complete = {
 		title = "TRAINING DONE!",
-		keys = "Click to open your prize",
-		touch = "Tap to open your prize",
-		pad = "Press A to open your prize",
+		keys = "Your rewards are in!",
 	},
+	Quests = { title = "QUEST REWARDS!", keys = "Click QUESTS", touch = "Tap QUESTS", pad = "Press A on QUESTS" },
 	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
 	Buy = { title = "GET A SKIN!", keys = "Click 150", touch = "Tap 150", pad = "Press A on 150" },
 	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
-	Invite = { title = "PLAY WITH FRIENDS!", keys = "Click INVITE", touch = "Tap INVITE", pad = "Press A on INVITE" },
+	Invite = {
+		title = "PLAY WITH FRIENDS!",
+		keys = "Click your party",
+		touch = "Tap your party",
+		pad = "Press A on your party",
+	},
 	InviteParty = { title = "INVITE A FRIEND", keys = "Close it to carry on", pad = "Press B to carry on" },
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
@@ -146,12 +150,31 @@ FirstMatchConfig.Hints = {
 		touch = "Hold the arrow to the flag",
 		pad = "Left stick to the flag",
 	},
+	WrongWay = {
+		title = "OTHER WAY!",
+		keys = "Hold D to drive up the hill",
+		touch = "Hold the arrow toward the flag",
+		pad = "Push the left stick right",
+	},
+	DriveFirst = {
+		title = "DRIVE FIRST!",
+		keys = "Hold D to reach the flag",
+		touch = "Hold the arrow to the flag",
+		pad = "Left stick to the flag",
+	},
+	StayHere = { title = "GREAT SPOT!", keys = "Shoot from up here" },
 	Pick = { title = "PICK POPCORN PARTY", keys = "Click it, or Q / E", touch = "Tap it", pad = "LB / RB" },
 	Aim = {
 		title = "AIM AT THE RING",
 		keys = "Click the ring, or arrow keys",
 		touch = "Tap arrows to {power} · {angle}°",
 		pad = "Right stick to the ring",
+	},
+	AimFree = {
+		title = "AIM OVER THE HILL",
+		keys = "Drag to aim, or arrow keys",
+		touch = "Tap the arrows to aim",
+		pad = "Right stick to aim",
 	},
 	Fire = { title = "FIRE!", keys = "Click FIRE or Space", touch = "Tap FIRE", pad = "Press A" },
 	Nice = { title = "PERFECT!", keys = "" },

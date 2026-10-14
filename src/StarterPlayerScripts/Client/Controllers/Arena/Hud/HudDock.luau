@@ -13,6 +13,9 @@ local HudWidgets = require("./HudWidgets")
 local InputMode = require("../../Core/System/InputMode")
 
 local FUEL_BAR = "fuel_bar"
+-- Without touch the drive arrows are hidden, so the fuel bar moves down into their slot in the dock (authored on the
+-- bar as this attribute); with touch it sits above the dock where it was authored.
+local FUEL_DESK_ATTRIBUTE = "DeskPosition"
 -- Width of the soft step at the fill's edge, as a share of the bar.
 local FUEL_EDGE = 0.002
 local DIAL_PANELS = { "power_panel", "angle_panel" }
@@ -45,6 +48,7 @@ local ui: {
 	fuelGauge: GuiObject?,
 	fuelPulse: NumberValue?,
 	fuelTween: Tween?,
+	fuelHome: UDim2?,
 	powerText: TextLabel?,
 	angleText: TextLabel?,
 	dials: { GuiObject },
@@ -94,6 +98,7 @@ local function bindFuel(battle: Instance)
 		end)
 	end
 	ui.fuelGauge = bar
+	ui.fuelHome = bar.Position
 	ui.fuelPulse = HudFx.Factor(bar, "LowFuel")
 	local fill = HudWidgets.Find(bar, "fill/level")
 	ui.fuelCut = if fill and fill:IsA("UIGradient") then fill else nil
@@ -205,6 +210,11 @@ end
 local function showDials(touch: boolean)
 	for _, panel in ui.dials do
 		panel.Visible = touch
+	end
+	local fuel, home = ui.fuelGauge, ui.fuelHome
+	local desk = if fuel then fuel:GetAttribute(FUEL_DESK_ATTRIBUTE) else nil
+	if fuel and home then
+		fuel.Position = if not touch and typeof(desk) == "UDim2" then desk else home
 	end
 end
 

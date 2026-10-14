@@ -17,6 +17,19 @@ MatchOffersConfig.DoubleMedals = {
 MatchOffersConfig.BotTakeover = {
 	Product = "BotTakeover",
 	Robux = 9,
+	-- The same takeover bought with Medals instead: a steep price, so it is a real choice to spend them on it.
+	Medals = 39,
+}
+
+-- Respawn after your tank is destroyed in a Campaign or Daily Challenge stage: the stage pauses on a CONTINUE?
+-- countdown, and buying brings your tank back at full health. As often as you like, each one paid.
+MatchOffersConfig.StageRespawn = {
+	Product = "StageRespawn",
+	Robux = 15,
+	-- How long the CONTINUE? countdown waits before the stage counts as lost.
+	ContinueSeconds = 10,
+	-- Extra time once the purchase prompt opens, so paying never races the countdown.
+	PromptGraceSeconds = 30,
 }
 
 return MatchOffersConfig

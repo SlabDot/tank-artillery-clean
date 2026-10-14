@@ -1,6 +1,7 @@
 --!strict
 
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
 local FxQuality = require("./FxQuality")
 local SceneryParts = require("./SceneryParts")
@@ -57,14 +58,25 @@ local function freeSlot(now: number): Slot?
 	return slot
 end
 
+local function drawnSize(size: NumberSequence): NumberSequence
+	local scale = ArenaScale.scale
+	local points = {}
+	for _, point in size.Keypoints do
+		table.insert(points, NumberSequenceKeypoint.new(point.Time, point.Value * scale, point.Envelope * scale))
+	end
+	return NumberSequence.new(points)
+end
+
+-- Bursts are given full size (ArenaScale) and drawn shrunk.
 local function style(emitter: ParticleEmitter, burst: Burst)
+	local scale = ArenaScale.scale
 	emitter.Color = burst.color
-	emitter.Size = burst.size
+	emitter.Size = if scale == 1 then burst.size else drawnSize(burst.size)
 	emitter.Transparency = burst.transparency
 	emitter.Lifetime = burst.lifetime
-	emitter.Speed = burst.speed
+	emitter.Speed = NumberRange.new(burst.speed.Min * scale, burst.speed.Max * scale)
 	emitter.SpreadAngle = burst.spread
-	emitter.Acceleration = burst.acceleration or Vector3.zero
+	emitter.Acceleration = ArenaScale.Vector(burst.acceleration or Vector3.zero)
 	emitter.Drag = burst.drag or 0
 	emitter.Rotation = burst.rotation or NO_SPIN
 	emitter.RotSpeed = burst.rotSpeed or NO_SPIN
@@ -84,7 +96,8 @@ function FxBursts.Emit(position: Vector3, count: number, burst: Burst, direction
 	if not slot then
 		return
 	end
-	slot.anchor.CFrame = if direction then CFrame.lookAt(position, position + direction) else CFrame.new(position)
+	local at = if direction then CFrame.lookAt(position, position + direction) else CFrame.new(position)
+	slot.anchor.CFrame = ArenaScale.OutFrame(at)
 	style(slot.emitter, burst)
 	slot.emitter:Emit(FxArena.Count(count))
 	slot.freeAt = now + burst.lifetime.Max

@@ -7,6 +7,7 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ArenaScale = require("../Fx/ArenaScale")
 local TankModel = require("./TankModel")
 
 -- The arena camera narrows the view to 20 degrees; the lobby goes back to the Roblox default.
@@ -44,6 +45,8 @@ export type TankView = {
 	fuel: number,
 	maxFuel: number,
 	alive: boolean,
+	-- Its player left and nobody drives it: it fades off the field instead of being destroyed.
+	left: boolean?,
 	ammo: { [string]: number },
 	color: Color3,
 	team: number,
@@ -61,6 +64,7 @@ export type TankView = {
 	arrow: TextLabel?,
 	recoilAt: number?,
 	shownAlive: boolean?,
+	shownLeft: boolean?,
 	markerShown: boolean?,
 	aimingTag: boolean?,
 	arrowShown: boolean?,
@@ -70,7 +74,8 @@ export type TankView = {
 	damageStage: number?,
 }
 
-export type Turn = { userId: number, timer: TimerKit.Timer, wind: number, pregame: boolean }
+-- `airdrop`: nobody's turn while a round-start airdrop lands.
+export type Turn = { userId: number, timer: TimerKit.Timer, wind: number, pregame: boolean, airdrop: boolean? }
 -- `grab` is where the press landed and `handle` where the aim's own point was then, both in viewport pixels.
 export type Drag = { input: InputObject, angle: number, power: number, grab: Vector2, handle: Vector2 }
 
@@ -98,10 +103,21 @@ local ArenaContext = {
 	held = { angle = 0, power = 0, move = 0 },
 	-- An aim the held arrows stop on when they reach it (the first match's coaching), so a held arrow cannot run past.
 	aimLock = nil :: { angle: number, power: number }?,
-	-- Set by the first-match lesson while the tank is parked on its spot: drive input is ignored.
+	-- Set by the first-match lesson before its drive step and while the tank is parked on its spot: drive input is
+	-- ignored.
 	moveLock = false,
+	-- The first-match drive step: only this way drives (0 for either), and the lesson drives this way itself (0 for
+	-- not).
+	moveOnly = 0,
+	moveAssist = 0,
+	-- While the first-match lesson has not reached FIRE, a fire press calls this rather than firing; during its drive
+	-- step, aim input calls aimHold rather than moving the aim.
+	aimHold = nil :: (() -> ())?,
+	fireHold = nil :: (() -> ())?,
 	-- This match fights with every weapon at level 1 (RoundConfig.WeaponLevelCapBelowLevel).
 	baseWeapons = false,
+	-- Sudden Death (RoundConfig.SuddenDeath) has begun; its banner has played.
+	suddenDeath = false,
 	waitingForShot = false,
 	shotActive = false,
 	-- The turn's one shot has been fired; its shell landing does not hand the turn back before the next one starts.
@@ -150,6 +166,7 @@ function ArenaContext.CanAim(): boolean
 	return ArenaContext.IsMyTurn() and not ArenaContext.waitingForShot and mine ~= nil and mine.alive
 end
 
+-- `size` is full size (ArenaScale); the part is drawn shrunk.
 function ArenaContext.MakePart(size: Vector3, color: Color3, parent: Instance): Part
 	local part = Instance.new("Part")
 	part.Anchored = true
@@ -158,7 +175,7 @@ function ArenaContext.MakePart(size: Vector3, color: Color3, parent: Instance): 
 	part.CanTouch = false
 	part.CastShadow = false
 	part.Material = Enum.Material.SmoothPlastic
-	part.Size = size
+	part.Size = ArenaScale.Vector(size)
 	part.Color = color
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
@@ -176,6 +193,7 @@ end
 function ArenaContext.Clear()
 	ArenaContext.janitor:Cleanup()
 	ArenaContext.baseWeapons = false
+	ArenaContext.suddenDeath = false
 	ArenaContext.folder = nil
 	ArenaContext.markers = nil
 	ArenaContext.stageCamera = nil

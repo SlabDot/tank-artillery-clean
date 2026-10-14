@@ -4,6 +4,15 @@ local MatchmakingConfig = {}
 
 -- Seconds the longest-waiting player in a queue waits for real opponents before bots fill the empty seats.
 MatchmakingConfig.BotFillSeconds = 30
+-- The searching bar fills the empty seats one by one over the last this-many seconds before bots join, so the wait
+-- looks like players arriving.
+MatchmakingConfig.FakeFillSeconds = 18
+-- A game made in PLAY HERE starts by itself AutoStartSeconds after it opens (with bots in the empty seats when they
+-- are on), or FullStartSeconds after its last seat fills; the host can still press START sooner.
+MatchmakingConfig.Rooms = {
+	AutoStartSeconds = 60,
+	FullStartSeconds = 5,
+}
 -- A live lobby has two queues: "Local" matches only the players in this server and plays the match right here (up to
 -- MaxLocalMatches side by side), "Global" matches across every lobby and teleports to a match server. A queue request
 -- that names neither (the queue zones, Play Again from a match server) uses this one.
@@ -31,16 +40,6 @@ MatchmakingConfig.Global = {
 	ArriveSeconds = 25,
 	-- Once everyone has arrived, the round starts after this short beat.
 	ReadySeconds = 2,
-	-- After the first PLAY AGAIN on a match server, the others have this long to choose before the rematch starts
-	-- without them (they go to a lobby, bots take their seats).
-	RematchWaitSeconds = 15,
-	-- Then the players staying vote on the ground for this long (less once all have voted).
-	RematchVoteSeconds = 10,
-	-- A real match rematches on its server only with at least this many of its players; fewer go back through the
-	-- queue to meet new ones. Practice always rematches.
-	RematchMinPlayers = 2,
-	-- A VIP's terrain vote counts this many times.
-	VipVoteWeight = 2,
 	-- Retries for reserving a match server and for a teleport that failed.
 	Retries = 3,
 	RetrySeconds = 2,

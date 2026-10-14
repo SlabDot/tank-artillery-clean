@@ -62,17 +62,32 @@ ResultsConfig.Revive = {
 	Label = "Revive Everyone",
 }
 
--- Play Again asks for the same kind of round once the lobby is back. In a party only the leader can press it;
--- it then brings everyone.
+-- The result screen's choice (RematchService): PLAY AGAIN with how many are in, the bar's countdown, and what
+-- happens next. In a party only the leader chooses PLAY AGAIN, for everyone.
 ResultsConfig.PlayAgain = {
 	Label = "PLAY AGAIN",
+	-- Players in for it, out of everyone still choosing.
+	Count = "PLAY AGAIN %d/%d",
 	-- A lost stage (Daily Challenge or campaign) replays it.
 	Retry = "RETRY",
-	Queued = "QUEUED (%d)",
 	Again = "READY!",
-	-- On a match server, the bar over the buttons while players ready up: ready, players here, seconds left.
-	Rematch = "READY %d/%d  ·  %d",
-	Leader = "WAITING FOR LEADER",
+	AgainCount = "READY! %d/%d",
+	Leader = "LEADER DECIDES",
+	-- The bar over the buttons: before everyone's buttons have shown, then the seconds left to choose.
+	Waiting = "WAITING FOR PLAYERS...",
+	Choose = "CHOOSE  ·  %d",
+	Chosen = "WAITING FOR PLAYERS  ·  %d",
+	-- A real match needs this many staying to rematch here.
+	Need = "NEEDS %d TO PLAY AGAIN",
+	Bot = "+1 BOT",
+	Bots = "+%d BOTS",
+	-- Each player's row on the choice; DECIDING gets animated dots.
+	Status = { In = "READY!", Out = "LEAVING", Deciding = "DECIDING" },
+	-- What happens next, shown as the doors close.
+	Starting = "GET READY!",
+	Home = "BACK TO THE LOBBY",
+	Alone = "NOBODY ELSE STAYED",
+	Finding = "FINDING NEW PLAYERS...",
 }
 
 return ResultsConfig

@@ -55,6 +55,9 @@ export type Input = {
 	originY: number,
 	blastMul: number,
 	damageMul: number,
+	-- BlastOps.Blast's team damage shares, set in team modes.
+	friendly: { [number]: number }?,
+	reflect: number?,
 	field: { Field.Object }?,
 	-- Forces a behaviour with several looks to one of them (the weapon preview shows each Variety ball in turn).
 	variant: number?,
@@ -360,6 +363,9 @@ function PlanCore.Blast(ctx: Ctx, spec: BlastSpec)
 		damage = (weapon.damage + (weapon.maxDamage - weapon.damage) * bonus) * share * bubbleDamage,
 		maxDamage = weapon.maxDamage * share * bubbleDamage,
 		frost = frost,
+		friendly = input.friendly,
+		reflect = input.reflect,
+		shooterId = input.shooterId,
 		effect = spec.effect or "Carve",
 		shape = spec.shape or "Circle",
 		directId = spec.directId,

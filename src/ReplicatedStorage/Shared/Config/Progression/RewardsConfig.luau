@@ -123,11 +123,11 @@ RewardsConfig.PickCardMini = {
 RewardsConfig.PickCards = { PickCard = RewardsConfig.PickCard, PickCardMini = RewardsConfig.PickCardMini }
 
 RewardsConfig.CoinGacha = {
-	{ amount = 5, weight = 45 },
-	{ amount = 15, weight = 30 },
-	{ amount = 25, weight = 17 },
-	{ amount = 50, weight = 6 },
-	{ amount = 125, weight = 2 },
+	{ amount = 25, weight = 50 },
+	{ amount = 40, weight = 30 },
+	{ amount = 60, weight = 14 },
+	{ amount = 100, weight = 5 },
+	{ amount = 200, weight = 1 },
 } :: { CoinRoll }
 
 -- Weapons, skins, effects and fuel unlock from the level itself (WeaponConfig, SkinConfig, ExplosionConfig,

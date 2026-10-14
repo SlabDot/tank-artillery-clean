@@ -42,23 +42,64 @@ local WIGGLE_DEGREES = 4
 
 local OFFER = MatchOffersConfig.DoubleMedals
 
--- The results screen's DOUBLE IT card, pinned to the panel's right edge: shown when the match just paid enough Medals,
--- until it is bought, the offer window closes or the next round begins. A choice on the screen, never a popup.
+-- The results screen's DOUBLE IT card, in the slot right of the panel: shown when the match just paid enough Medals,
+-- until it is bought, the offer window closes or the next round begins. When the PLAY AGAIN choice takes that slot the
+-- card moves into the choice's empty `double_slot` if the player is choosing alone, and makes way for the player list
+-- if not. A choice on the screen, never a popup.
 local DoubleMedalsController = {}
 
 local screen: GuiObject? = nil
 local card: GuiObject? = nil
 local cardHome = UDim2.new()
+local cardSize = UDim2.new()
+local cardAnchor = Vector2.zero
+local panel: Instance? = nil
+local choice: GuiObject? = nil
+local players: GuiObject? = nil
+local slot: GuiObject? = nil
 local x2Tilt = 0
 local button: ImageButton? = nil
 local pop: UIScale? = nil
 local token = 0
 
+local function undock(target: GuiObject)
+	target.Parent = panel
+	target.AnchorPoint = cardAnchor
+	target.Size = cardSize
+	target.Position = cardHome
+end
+
+local function dock(target: GuiObject, into: GuiObject)
+	target.Parent = into
+	target.AnchorPoint = Vector2.new(0.5, 0.5)
+	target.Size = UDim2.fromScale(1, 1)
+	target.Position = UDim2.fromScale(0.5, 0.5)
+end
+
 local function hide()
 	token += 1
 	if card then
 		card.Visible = false
+		undock(card)
 	end
+end
+
+local function choosingAlone(): boolean
+	return players == nil or not players.Visible
+end
+
+-- Puts the card where it belongs now: beside the panel, or inside the choice once that is up. False when the choice
+-- needs the room for its player list.
+local function place(target: GuiObject): boolean
+	if not choice or not choice.Visible then
+		undock(target)
+		return true
+	end
+	if not slot or not choosingAlone() then
+		return false
+	end
+	dock(target, slot)
+	return true
 end
 
 local function gainText(medals: number, shown: number): string
@@ -109,9 +150,14 @@ local function sweep(target: ImageButton, shown: number)
 end
 
 local function enter(target: GuiObject, medals: number, shown: number)
-	target.Position = cardHome + SLIDE_FROM
+	if not place(target) then
+		hide()
+		return
+	end
+	local home = target.Position
+	target.Position = home + SLIDE_FROM
 	target.Visible = true
-	UiTheme.Tween(target, SLIDE_SECONDS, { Position = cardHome }, Enum.EasingStyle.Back)
+	UiTheme.Tween(target, SLIDE_SECONDS, { Position = home }, Enum.EasingStyle.Back)
 	if pop then
 		pop.Scale = POP_FROM
 		TweenService:Create(pop, TweenInfo.new(POP_SECONDS, Enum.EasingStyle.Back), { Scale = 1 }):Play()
@@ -157,6 +203,7 @@ local function show(medals: number)
 		price.Text = ShopText.RobuxAmount(OFFER.Product, OFFER.Robux)
 	end
 	card.Visible = false
+	undock(card)
 	-- The match pays out before the results screen is up (a victory splash can play first), so the card waits for it.
 	task.spawn(function()
 		local root = screen
@@ -188,10 +235,40 @@ local function bind(gui: Instance)
 	end
 	card = node
 	cardHome = node.Position
+	cardSize = node.Size
+	cardAnchor = node.AnchorPoint
+	panel = node.Parent
 	local x2 = node:FindFirstChild("x2_text")
 	x2Tilt = if x2 and x2:IsA("GuiObject") then x2.Rotation else 0
 	local root = gui:FindFirstChild(CARD_PATH[1])
 	screen = if root and root:IsA("GuiObject") then root else nil
+	local holder = root and root:FindFirstChild("choice")
+	choice = if holder and holder:IsA("GuiObject") then holder else nil
+	local list = holder and holder:FindFirstChild("players")
+	players = if list and list:IsA("GuiObject") then list else nil
+	local room = holder and holder:FindFirstChild("double_slot")
+	slot = if room and room:IsA("GuiObject") then room else nil
+	-- The choice fills in its player list just after it shows, so where the card goes is decided a moment later.
+	local function replace()
+		task.defer(function()
+			local current = card
+			if not current or not current.Visible then
+				return
+			end
+			local was = current.Parent
+			if not place(current) then
+				hide()
+			elseif current.Parent ~= was then
+				HudFx.Pop(current, POP_FROM)
+			end
+		end)
+	end
+	if choice then
+		choice:GetPropertyChangedSignal("Visible"):Connect(replace)
+	end
+	if players then
+		players:GetPropertyChangedSignal("Visible"):Connect(replace)
+	end
 	button = found
 	pop = node:FindFirstChildOfClass("UIScale")
 	node.Visible = false

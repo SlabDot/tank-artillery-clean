@@ -28,6 +28,10 @@ export type Blast = {
 	carves: { { number } }?,
 	-- From a Frost Bubble: distance per fuel for enemies this blast damages, on their next turn.
 	frost: number?,
+	-- Team damage: each teammate's userId to the share of damage it takes, and the share the shooter takes instead.
+	friendly: { [number]: number }?,
+	reflect: number?,
+	shooterId: number?,
 	-- Drawing hints passed through to clients untouched.
 	fx: { [string]: any }?,
 }
@@ -195,12 +199,26 @@ function BlastOps.Apply(
 	local first, last = reshape(heights, blast)
 	BlastOps.Settle(heights, tanks)
 
-	local hits: { Hit } = {}
+	local blastDamages: { [TankLike]: number } = {}
+	local reflected = 0
 	for _, tank in tanks do
 		local peak = if tank.alive then peakFor(blast, tank) else nil
-		local blastDamage = if peak and peak > 0
-			then math.clamp(math.floor(peak * damageMul + 0.5), 1, WeaponConfig.MaxHitDamage)
-			else 0
+		local scaled = if peak and peak > 0 then peak * damageMul else 0
+		local share = if blast.friendly then blast.friendly[tank.userId] else nil
+		if share then
+			reflected += scaled * (blast.reflect or 0)
+			scaled *= share
+		end
+		blastDamages[tank] = if scaled > 0 then math.clamp(math.floor(scaled + 0.5), 1, WeaponConfig.MaxHitDamage) else 0
+	end
+	local shooter = if reflected > 0 then BlastOps.Find(tanks, blast.shooterId) else nil
+	if shooter then
+		blastDamages[shooter] += math.clamp(math.floor(reflected + 0.5), 1, WeaponConfig.MaxHitDamage)
+	end
+
+	local hits: { Hit } = {}
+	for _, tank in tanks do
+		local blastDamage = blastDamages[tank]
 		local fallDamage = if tank.alive then fallDamageFor((before[tank] or tank.y) - tank.y) else 0
 		if tank.alive and tank.y <= ArenaConfig.MinHeight + TankConfig.Fall.OutStuds then
 			fallDamage = tank.armor + tank.health

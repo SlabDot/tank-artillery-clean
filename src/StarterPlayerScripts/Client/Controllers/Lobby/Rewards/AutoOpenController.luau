@@ -1,8 +1,9 @@
 --!strict
 -- There is no inventory screen: whatever reward item the player is given (a crate from a level-up, a daily reward's
--- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal. The first waits its
--- turn in the lobby's pace (LobbyPace: no panel open, a calm moment after arriving or after the last popup); the rest
--- follow it one after another, even over a lobby menu (the reveal hides the menu and brings it back). Nothing opens
+-- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal. One the player has
+-- just claimed opens at once, over the menu they claimed it in; one that was already waiting takes its turn in the
+-- lobby's pace (LobbyPace: no panel open, a calm moment after arriving or after the last popup). The rest follow one
+-- after another, even over a lobby menu (the reveal hides the menu and brings it back). Nothing opens
 -- over a match, its result screen, the doors back, a reveal or other popup already up, or the lobby guide (which opens
 -- its own crates at its own steps). Opening goes through the same OpenCrate request as ever, so the server still
 -- checks every item is owned.
@@ -28,6 +29,8 @@ local BETWEEN_SECONDS = 0.6
 -- How long an open waits for the server's answer before trying again.
 local ANSWER_SECONDS = 6
 local GUIDE_ATTRIBUTE = "LobbyGuide"
+-- An item given this recently, in the lobby, was just claimed: it opens without waiting for the lobby's pace.
+local CLAIMED_SECONDS = 4
 local PANEL_PREFIX = "Panel:"
 -- Focus keys of plain menus, which a reveal may open over.
 local MENU_KEYS: { [string]: boolean } = { Collection = true, Mastery = true, CodePanel = true }
@@ -37,6 +40,8 @@ local AutoOpenController = {}
 local player = Players.LocalPlayer
 local items: { [string]: number } = {}
 local running = true
+local known = false
+local claimedAt = -math.huge
 -- Items the server would not open, by the count they were refused at: skipped until that count changes, so a crate
 -- that can't open yet never retries (and shows its refusal) over and over.
 local refused: { [string]: number } = {}
@@ -114,6 +119,17 @@ function AutoOpenController:Start()
 		if type(fresh) ~= "table" then
 			return
 		end
+		local gained = false
+		for itemId, count in fresh do
+			if type(itemId) == "string" and type(count) == "number" then
+				local item = CrateConfig.Items[itemId]
+				gained = gained or (item ~= nil and item.opener ~= nil and count > (items[itemId] or 0))
+			end
+		end
+		if known and gained and player:GetAttribute("InMatch") ~= true then
+			claimedAt = os.clock()
+		end
+		known = true
 		table.clear(items)
 		for itemId, count in fresh do
 			if type(itemId) == "string" and type(count) == "number" then
@@ -128,7 +144,8 @@ function AutoOpenController:Start()
 		while running do
 			local itemId = if inLobby() then nextItem() else nil
 			chaining = chaining and itemId ~= nil
-			if itemId and (chaining or LobbyPace.Ready(MOMENT)) then
+			local claimed = os.clock() - claimedAt < CLAIMED_SECONDS
+			if itemId and (chaining or claimed or LobbyPace.Ready(MOMENT)) then
 				if not chaining then
 					LobbyPace.Shown(MOMENT)
 					chaining = true

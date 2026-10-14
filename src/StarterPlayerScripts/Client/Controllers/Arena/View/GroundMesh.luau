@@ -25,6 +25,8 @@ local DECOR_SEED = 4117
 local FRONT = Vector3.new(0, 0, 1)
 -- Just inside the art strip's last row: textures wrap, so v = 1 would bleed the strip's top row in.
 local UV_EDGE = 0.995
+-- Below the art strip the ground reads one texel of its last row: stretching that whole row down drew it as streaks.
+local DEEP_UV = Vector2.new(0.5, UV_EDGE)
 -- Layers share one mesh, so they are stacked a hair apart toward the camera instead of in separate parts.
 local DEPTH = { dirt = 0, crust = 0.02, rim = 0.03, scallop = 0.04, grass = 0.05, tuft = 0.06 }
 local MESH_NAMES = { "Dirt", "Crust", "Scallops", "Rims", "Grass" }
@@ -210,7 +212,8 @@ local function place(lowX: number, highX: number)
 				dirtMesh:SetUV(dirtUVs[1][index], Vector2.new(u, math.clamp((was - p.Y) / texture.Depth, 0, UV_EDGE)))
 				setVertex(dirtMesh, dirtRows[2][index], Vector2.new(x, floor), DEPTH.dirt)
 				dirtMesh:SetUV(dirtUVs[2][index], Vector2.new(u, UV_EDGE))
-				dirtMesh:SetUV(dirtUVs[3][index], Vector2.new(u, UV_EDGE))
+				dirtMesh:SetUV(dirtUVs[3][index], DEEP_UV)
+				dirtMesh:SetUV(dirtUVs[4][index], DEEP_UV)
 			else
 				for depth, stratum in spec.Strata do
 					local floor = Vector2.new(x, math.min(p.Y, stratumAt(stratum, x)))
@@ -283,8 +286,10 @@ local function build(spec: SceneryConfig.VectorGround)
 	dirtRows = {}
 	if spec.Texture then
 		dirtUVs = {}
-		for _ = 1, 3 do
-			table.insert(dirtRows, addVertices(dirtMesh, #xs))
+		for row = 1, 4 do
+			if row <= 3 then
+				table.insert(dirtRows, addVertices(dirtMesh, #xs))
+			end
 			local uvs = table.create(#xs, 0)
 			for index = 1, #xs do
 				uvs[index] = dirtMesh:AddUV(Vector2.zero)
@@ -293,7 +298,8 @@ local function build(spec: SceneryConfig.VectorGround)
 		end
 		local white = color(dirtMesh, Color3.new(1, 1, 1))
 		addBand(dirtMesh, dirtRows[1], dirtRows[2], white, dirtNormal, dirtUVs[1], dirtUVs[2])
-		addBand(dirtMesh, dirtRows[2], dirtRows[3], white, dirtNormal, dirtUVs[2], dirtUVs[3])
+		-- The deep band has its own top UVs (row 4), so it can read one flat texel while the strip above keeps its art.
+		addBand(dirtMesh, dirtRows[2], dirtRows[3], white, dirtNormal, dirtUVs[4], dirtUVs[3])
 	else
 		for _ = 1, #spec.Strata + 2 do
 			table.insert(dirtRows, addVertices(dirtMesh, #xs))

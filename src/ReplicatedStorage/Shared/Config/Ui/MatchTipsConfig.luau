@@ -17,10 +17,10 @@ MatchTipsConfig.Tips = {
 	},
 	[2] = {
 		title = "SWITCH WEAPONS!",
-		keys = "Q / E, or click your weapon. Each blasts differently",
-		touch = "Tap your weapon. Each blasts differently",
-		pad = "LB / RB. Each blasts differently",
-		target = "HUD_1/Container_Bottom/Battle_HUD/weapon_button",
+		keys = "Click your inventory to pick one. Each blasts differently",
+		touch = "Tap your inventory to pick one. Each blasts differently",
+		pad = "Press Y to pick one. Each blasts differently",
+		target = "HUD_1/Container_Bottom/Battle_HUD/inventory_button",
 	},
 	[3] = {
 		title = "DRIVE FOR A BETTER SHOT!",

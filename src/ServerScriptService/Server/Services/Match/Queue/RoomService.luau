@@ -11,6 +11,7 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 
@@ -33,6 +34,8 @@ local ACTION_GAP = 0.5
 local CHALLENGE_GAP = 3
 -- Bots seated by a room take ids from here down, apart from the queue's and the practice bot's.
 local FIRST_BOT_ID = -300
+local AUTO_START_TICK = 0.5
+local ROOMS = MatchmakingConfig.Rooms
 
 -- Games players set up in this lobby: a host-run room anyone (or only the host's friends) can join, started by the
 -- host with bots in the empty seats if they want, and one-tap 1v1 challenges. Both play here as "Custom" matches,
@@ -48,6 +51,8 @@ type Room = {
 	-- The host's ArenaConfig.MapStyles pick.
 	mapStyle: string?,
 	members: { Player },
+	-- os.clock() when the room starts by itself (MatchmakingConfig.Rooms).
+	startsAt: number,
 }
 
 local log = Log.new("RoomService")
@@ -199,6 +204,7 @@ local function snapshot(): { [string]: any }
 			bots = room.bots,
 			members = members,
 			max = seatsOf(room.mode),
+			startsIn = math.max(0, room.startsAt - os.clock()),
 		})
 	end
 	table.sort(list, function(a, b)
@@ -314,6 +320,7 @@ local function create(player: Player, mode: any, friends: any, bots: any, terrai
 		bots = bots ~= false,
 		mapStyle = validStyle(terrain),
 		members = {},
+		startsAt = os.clock() + ROOMS.AutoStartSeconds,
 	}
 	rooms[room.id] = room
 	for _, member in group do
@@ -464,25 +471,29 @@ local function seatsFor(room: Room): { any }
 	return seats
 end
 
-local function start(player: Player)
-	local room = roomOf[player]
-	if not room or room.host ~= player then
-		return
-	end
+-- The host's START, or the room's timer running out (`auto`), which waits quietly until the room can start.
+local function startRoom(room: Room, auto: boolean)
+	local player = room.host
 	for _, member in room.members do
 		if not free(member) then
-			notify(player, `{member.DisplayName} isn't ready`)
+			if not auto then
+				notify(player, `{member.DisplayName} isn't ready`)
+			end
 			return
 		end
 	end
 	local seats = seatsFor(room)
 	if #seats < 2 then
-		notify(player, "Wait for someone to join, or turn bots on")
+		if not auto then
+			notify(player, "Wait for someone to join, or turn bots on")
+		end
 		return
 	end
 	local RoundService = Loader.RoundService
 	if not RoundService:CanStart() then
-		notify(player, "The arena is busy - try again in a moment")
+		if not auto then
+			notify(player, "The arena is busy - try again in a moment")
+		end
 		return
 	end
 	local members = table.clone(room.members)
@@ -496,13 +507,42 @@ local function start(player: Player)
 		return
 	end
 	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle }
-	log:Info("%s started their %s room with %d player(s)", player.Name, room.mode, #members)
+	log:Info("%s's %s room started with %d player(s)%s", player.Name, room.mode, #members, if auto then " (timer)" else "")
+end
+
+local function start(player: Player)
+	local room = roomOf[player]
+	if room and room.host == player then
+		startRoom(room, false)
+	end
+end
+
+local function fullStartAt(): number
+	return os.clock() + ROOMS.FullStartSeconds
+end
+
+-- A full room cuts its wait short, and one whose time is up starts as soon as it can.
+local function tickRooms()
+	local changed = false
+	for _, room in table.clone(rooms) do
+		if #room.members >= seatsOf(room.mode) and room.startsAt > fullStartAt() then
+			room.startsAt = fullStartAt()
+			changed = true
+		elseif os.clock() >= room.startsAt then
+			startRoom(room, true)
+		end
+	end
+	if changed then
+		broadcast()
+	end
 end
 
 local function setBots(player: Player, bots: any)
 	local room = roomOf[player]
 	if room and room.host == player then
 		room.bots = bots == true
+		-- Turning bots on after the timer ran out gives everyone a moment before it starts.
+		room.startsAt = math.max(room.startsAt, fullStartAt())
 		broadcast()
 	end
 end
@@ -587,43 +627,34 @@ local function respond(player: Player, fromId: any, accept: any)
 	setups[matchId] = { mode = "Duel", bots = false }
 end
 
--- PLAY AGAIN on a custom game: the same game again straight away, with everyone still on its result screen in their
--- teams and bots (if it had them) in the empty seats. False when it was not a custom game, or nobody is left.
-function RoomService:Rematch(matchId: number): boolean
+-- The seats for playing custom game `matchId` again (RematchService): `players` in their teams, and bots (if it had
+-- them) in the empty seats. Nil when it was not a custom game, or too few are left to play.
+function RoomService:RematchSeats(matchId: number, players: { Player }): { any }?
 	local setup = setups[matchId]
-	local RoundService = Loader.RoundService
-	local match = RoundService:Get(matchId)
-	if not setup or not match or match.phase ~= "Ending" then
-		return false
+	local match = Loader.RoundService:Get(matchId)
+	if not setup or not match or #players == 0 then
+		return nil
 	end
-	local players: { Player } = {}
 	local seats: { any } = {}
-	for player, entry in match.players do
-		if player.Parent and RoundService:MatchOf(player) == match then
-			table.insert(players, player)
+	for _, player in players do
+		local entry = match.players[player]
+		if entry then
 			table.insert(seats, { player = player, team = entry.team })
 		end
-	end
-	if #players == 0 then
-		return false
 	end
 	if setup.bots then
 		addBots(seats, setup.mode, players)
 	end
-	if #seats < 2 then
-		return false
+	return if #seats >= 2 then seats else nil
+end
+
+-- Custom game `matchId` is being played again as `nextId`: it keeps the room's setup.
+function RoomService:Adopt(matchId: number, nextId: number)
+	local setup = setups[matchId]
+	if setup then
+		setups[nextId] = setup
+		log:Info("custom %s game %d played again as %d", setup.mode, matchId, nextId)
 	end
-	RoundService:Close(matchId)
-	local started, nextId = RoundService:StartMatch(setup.mode, seats, "Custom", nil, setup.mapStyle)
-	if not started or not nextId then
-		for _, player in players do
-			notify(player, "Couldn't start the game again - try again")
-		end
-		return true
-	end
-	setups[nextId] = setup
-	log:Info("custom %s game %d played again as %d with %d player(s)", setup.mode, matchId, nextId, #players)
-	return true
 end
 
 -- After any party change: a party member never sits in a room their leader isn't in, and the leader's room takes
@@ -673,6 +704,17 @@ function RoomService:Start()
 			task.defer(followParties)
 		end)
 	end
+	task.spawn(function()
+		while true do
+			task.wait(AUTO_START_TICK)
+			local ok, err = pcall(function()
+				tickRooms()
+			end)
+			if not ok then
+				log:Error("room timer failed: %s", tostring(err))
+			end
+		end
+	end)
 	PacketGuard.connect(RequestRooms, "RequestRooms", 1, function(player)
 		RoomState:FireClient(player, snapshot())
 	end)

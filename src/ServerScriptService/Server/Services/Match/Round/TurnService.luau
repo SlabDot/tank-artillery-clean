@@ -31,6 +31,10 @@ local ShotResult = Packet("ShotResult")
 
 local TICK_SECONDS = 0.25
 local ARMOR_REFRESHED_TEXT = "ARMOR REFRESHED!"
+local TEAM_HARM_WARN_TEXT = "Careful! You keep hitting your team."
+local TEAM_HARM_PUNISH_TEXT = "Your hits on teammates now hurt YOU instead!"
+local TEAM_PROTECTED_TEXT = "%s's shots can't hurt you anymore."
+local FRIENDLY_FIRE = RoundConfig.FriendlyFire
 -- /ko's blast: small enough to spare a neighbour, so only the knocked-out tank is hit.
 local KNOCK_OUT_RADIUS = 6
 
@@ -67,7 +71,10 @@ type Turns = {
 	suddenDeath: boolean,
 	-- The tank whose turn waits while a round-start airdrop lands (`holding` is set meanwhile).
 	waiting: Tank?,
+	-- Each player's hits on their own teammates this match (RoundConfig.FriendlyFire).
+	teamHarm: { [Tank]: TeamHarm },
 }
+type TeamHarm = { damage: number, kills: number, warned: boolean, punished: boolean }
 
 local TurnService = {}
 
@@ -447,6 +454,37 @@ local function spareFromRookie(turns: Turns): { [Tank]: { health: number, armor:
 	return spared
 end
 
+-- Bots and stand-ins are never punished: only a player can grief their team on purpose.
+local function noteTeamHarm(turns: Turns, shooter: Tank, damage: number, killed: boolean)
+	local player: Player? = shooter.player
+	if not player then
+		return
+	end
+	local harm = turns.teamHarm[shooter]
+	if not harm then
+		harm = { damage = 0, kills = 0, warned = false, punished = false }
+		turns.teamHarm[shooter] = harm
+	end
+	harm.damage += damage
+	harm.kills += if killed then 1 else 0
+	if harm.punished then
+		return
+	end
+	if harm.damage >= FRIENDLY_FIRE.PunishDamage or harm.kills >= FRIENDLY_FIRE.TeamKills then
+		harm.punished = true
+		Notify:FireClient(player, { text = TEAM_HARM_PUNISH_TEXT, kind = "error" })
+		for _, tank in tanksOf(turns) do
+			if tank.player and tank ~= shooter and tank.team == shooter.team then
+				Notify:FireClient(tank.player, { text = string.format(TEAM_PROTECTED_TEXT, player.DisplayName), kind = "info" })
+			end
+		end
+		log:Info("match %d: %s punished for team damage (%d, %d kills)", turns.matchId, player.Name, harm.damage, harm.kills)
+	elseif not harm.warned and harm.damage >= FRIENDLY_FIRE.WarnDamage then
+		harm.warned = true
+		Notify:FireClient(player, { text = TEAM_HARM_WARN_TEXT, kind = "warn" })
+	end
+end
+
 local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: BlastOps.Blast, index: number)
 	local ArenaService = Loader.ArenaService
 	local RoundService = Loader.RoundService
@@ -498,6 +536,9 @@ local function applyBlast(turns: Turns, shooter: Tank, shot: ShotInfo, blast: Bl
 		-- by user id for the scoreboard.
 		local victim: any = tank.player or RoundService:BotProxy(tank.userId)
 		local friendly = tank == shooter or teammate
+		if teammate and tank ~= shooter then
+			noteTeamHarm(turns, shooter, hit.damage, hit.killed)
+		end
 		GameEvents.TankHit:Fire(tank.userId, if friendly then nil else shooter.userId, hit.damage, hit.killed == true)
 		if victim then
 			GameEvents.TankDamaged:Fire(victim, attacker, hit.damage)
@@ -608,11 +649,28 @@ local function projectilesPayload(plan: PlanCore.Plan): { { [string]: any } }
 	return list
 end
 
+local function friendlyShares(turns: Turns?, shooter: Tank, teams: boolean): ({ [number]: number }?, number?)
+	if not turns or not teams then
+		return nil, nil
+	end
+	local harm = turns.teamHarm[shooter]
+	local punished = harm ~= nil and harm.punished
+	local shares = {}
+	for _, tank in tanksOf(turns) do
+		if tank ~= shooter and tank.team == shooter.team then
+			shares[tank.userId] = if punished then 0 else FRIENDLY_FIRE.DamageMul
+		end
+	end
+	return shares, if punished then FRIENDLY_FIRE.DamageMul else nil
+end
+
 local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number): PlanCore.Input
 	local turns = turnsOf[tank.matchId]
 	local level = tank.weaponLevels[weapon.id] or 1
 	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, level)
 	local sudden = if turns and turns.suddenDeath then RoundConfig.SuddenDeath.DamageMul else 1
+	local teams = GameModes.IsTeams(Loader.RoundService:GetMode(tank.matchId))
+	local friendly, reflect = friendlyShares(turns, tank, teams)
 	return {
 		weapon = leveled,
 		heights = Loader.ArenaService:Heights(tank.matchId),
@@ -620,7 +678,7 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 		wind = if turns then turns.wind else 0,
 		shooterId = tank.userId,
 		shooterTeam = tank.team,
-		teams = GameModes.IsTeams(Loader.RoundService:GetMode(tank.matchId)),
+		teams = teams,
 		angle = angle,
 		power = power,
 		originX = tank.x,
@@ -628,6 +686,8 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 		originY = tank.y + TankConfig.BodySize.Y,
 		blastMul = tank.blastMul * blastMul,
 		damageMul = tank.damageMul * damageMul * sudden,
+		friendly = friendly,
+		reflect = reflect,
 		field = Loader.FieldService:Objects(tank.matchId),
 		level = level,
 	}
@@ -717,6 +777,7 @@ local function startTurns(matchId: number)
 		lastSide = 0,
 		heroTeam = nil,
 		suddenDeath = false,
+		teamHarm = {},
 	}
 	local teams: { [number]: { Tank } } = {}
 	local teamIds: { number } = {}

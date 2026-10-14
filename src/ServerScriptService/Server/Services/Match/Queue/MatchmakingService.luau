@@ -531,33 +531,31 @@ function MatchmakingService:_autoQueue()
 	end
 end
 
--- Training Camp (solo) and Practice Duels (against a bot) skip the queue when no round is running.
--- Play Again on the end screen asks for the same kind of round once the lobby is back: the same queue, or the
--- same practice. On a match server it is a rematch right there instead (MatchServerService:Rematch). In a party only the leader's press counts, and it brings the whole party.
+-- PLAY AGAIN on a result screen is a rematch in place (RematchService); without one (the first match) it asks for
+-- the same kind of round through the lobby.
 function MatchmakingService:PlayAgain(player: Player)
-	if ServerRole.IsMatchServer() and Loader.MatchServerService:Rematch(player) then
-		GameEvents.PlayAgainPressed:Fire(player)
+	if Loader.RematchService:Choose(player, "Again") then
 		return
 	end
 	self:QueueAgain(player)
 end
 
--- Play Again through the lobby: the same queue or practice once there.
-function MatchmakingService:QueueAgain(player: Player)
+-- Play Again through the lobby: the same queue or practice once there. RematchService sends a player here who wants
+-- to play again when too few others stayed for a rematch (`counted`: their press was already counted). False when
+-- it could not, and the player is still on the result screen.
+function MatchmakingService:QueueAgain(player: Player, counted: boolean?): boolean
 	local group = groupOf(player)
 	local RoundService = Loader.RoundService
 	local match = if RoundService then RoundService:MatchOf(player) else nil
-	if match and self:_againInPlace(player, match) then
-		GameEvents.PlayAgainPressed:Fire(player)
-		return
-	end
 	-- The first match and its rematch go back to the lobby guide instead.
 	if group[1] ~= player or queueMode[player] or not match or match.practice == "First" then
 		-- The result screen shows READY! the moment it is pressed; tell it how things really stand.
 		QueueState:FireClient(player, snapshotFor(player))
-		return
+		return false
 	end
-	GameEvents.PlayAgainPressed:Fire(player)
+	if not counted then
+		GameEvents.PlayAgainPressed:Fire(player)
+	end
 	again[player] = {
 		mode = match.mode,
 		scope = lastScope[player],
@@ -568,28 +566,6 @@ function MatchmakingService:QueueAgain(player: Player)
 	RoundService:LeaveEnding(group)
 	self:_playAgain()
 	broadcast()
-end
-
--- On a lobby server a custom game or a practice starts again right away instead of through the lobby: the result
--- screen's doors close over the switch, so the player never sees the lobby in between.
-function MatchmakingService:_againInPlace(player: Player, match: any): boolean
-	if ServerRole.IsMatchServer() or match.phase ~= "Ending" then
-		return false
-	end
-	if match.practice == "Custom" then
-		return Loader.RoomService:Rematch(match.id)
-	end
-	local practice = match.practice
-	if (practice ~= "Solo" and practice ~= "Bot" and practice ~= "Stage") or #groupOf(player) > 1 then
-		return false
-	end
-	Loader.RoundService:Close(match.id)
-	open = true
-	if practice == "Stage" then
-		self:_againStage(player, match.stage)
-	else
-		self:StartPractice(player, practice)
-	end
 	return true
 end
 

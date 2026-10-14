@@ -188,13 +188,28 @@ function WeaponView.Spin(model: Model): RBXScriptConnection
 	end)
 end
 
+-- Shots that land several blasts, each dealing `share` of the damage; nil for one blast.
+local function hitCount(weapon: WeaponConfig.Weapon): number?
+	local tune = weapon.tune
+	local count = if weapon.behavior == "Waves"
+		then (tune.waves or 1) * (tune.perWave or 1)
+		elseif weapon.behavior == "Drops" or weapon.behavior == "Zipper" then tune.count
+		else nil
+	return if count and count > 1 and tune.share then count else nil
+end
+
 function WeaponView.Stats(weapon: WeaponConfig.Weapon, level: number): { Stat }
 	local damageMul, blastMul = WeaponLevel.Multipliers(weapon.id, level)
 	local damage = math.floor(weapon.maxDamage * damageMul + 0.5)
 	local radius = math.floor(weapon.radius * blastMul + 0.5)
 	local ammo = weapon.ammo
+	-- A multi-hit weapon's maxDamage is never dealt by one blast, so the card shows each hit and how many there are.
+	local hits = hitCount(weapon)
+	local damageText = if hits
+		then string.format("%d x%d", math.floor(damage * weapon.tune.share + 0.5), hits)
+		else tostring(damage)
 	return {
-		{ label = "DAMAGE", value = tostring(damage), fraction = damage / maxDamage },
+		{ label = "DAMAGE", value = damageText, fraction = damage / maxDamage },
 		{ label = "RADIUS", value = tostring(radius), fraction = radius / maxRadius },
 		{
 			label = "AMMO",

@@ -366,15 +366,15 @@ local LUCKY_WHEEL_DROPS: { Drop } = {
 	{ kind = "Weapon", id = "UnicornDart", name = "Unicorn Dart", weight = 0.01, duplicateXp = 2500 },
 }
 
--- Cosmetic crates (skins, blasts) cost more and turn up less; the Weapons Crate costs less, since a weapon the player
--- already has still pays weapon XP.
+-- Cosmetic crates (skins, blasts) cost more and turn up less; the Weapons Crate costs a little less, since a weapon the
+-- player already has still pays weapon XP.
 local COSMETIC_PACKS: { Pack } = {
 	{ count = 1, medals = 150 },
 	{ count = 10, medals = 1350 },
 }
 local WEAPON_PACKS: { Pack } = {
-	{ count = 1, medals = 60 },
-	{ count = 10, medals = 540 },
+	{ count = 1, medals = 100 },
+	{ count = 10, medals = 900 },
 }
 
 CrateConfig.Crates = {

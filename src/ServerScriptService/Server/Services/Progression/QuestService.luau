@@ -20,6 +20,7 @@ local RequestQuests = Packet("RequestQuests")
 local ClaimQuest = Packet("ClaimQuest")
 local SkipQuest = Packet("SkipQuest")
 local ResetDailyQuests = Packet("ResetDailyQuests")
+local ClaimAllQuests = Packet("ClaimAllQuests")
 local Notify = Packet("Notify")
 
 local PROFILE_KEYS: { [string]: string } = { Daily = "DailyQuests", Beginner = "Quests" }
@@ -27,7 +28,9 @@ local BOARD_ORDER: { QuestConfig.BoardId } = { "Daily", "Beginner" }
 local ACTION_GAP = 0.25
 local DAY_CHECK_SECONDS = 30
 local MAX_ID_LENGTH = 64
-local UNSCORED_PRACTICE: { [string]: boolean } = { Solo = true, Bot = true, Stage = true, Custom = true }
+-- Quests count bot practice and stages too; a training round alone and custom games (friends trading wins) don't.
+local UNSCORED_PRACTICE: { [string]: boolean } = { Solo = true, Custom = true }
+local BOT_PRACTICE: { [string]: boolean } = { Bot = true, Stage = true }
 
 type BoardId = QuestConfig.BoardId
 type Runtime = {
@@ -241,6 +244,21 @@ local function settleMatch(matchId: number, won: (Player) -> boolean)
 	end
 end
 
+local function isBotPractice(matchId: number?): boolean
+	return BOT_PRACTICE[Loader.RoundService:PracticeKind(matchId) or ""] == true
+end
+
+-- Practice reports no bot as a victim to GameEvents.TankDamaged/TankDestroyed (rewards and stats skip it), so quests
+-- read those hits from TankHit instead.
+local function botPracticeShooter(victimId: number, shooterId: number?): Player?
+	local shooter = shooterId and Players:GetPlayerByUserId(shooterId)
+	if not shooter or Players:GetPlayerByUserId(victimId) then
+		return nil
+	end
+	local match = Loader.RoundService:MatchOf(shooter)
+	return if match and isBotPractice(match.id) then shooter else nil
+end
+
 local function bindKinds(runtime: Runtime)
 	local kit = runtime.kit
 	for _, kind in { "Win", "Play", "Damage", "Kill", "Shot", "Earn" } do
@@ -274,6 +292,12 @@ local function bindKinds(runtime: Runtime)
 	end)
 	kit:Track(GameEvents.TankDestroyed, "Kill", function(_victim: Player, killer: Player?)
 		return killer, 1
+	end)
+	kit:Track(GameEvents.TankHit, "Damage", function(victimId: number, shooterId: number?, amount: number)
+		return botPracticeShooter(victimId, shooterId), amount
+	end)
+	kit:Track(GameEvents.TankHit, "Kill", function(victimId: number, shooterId: number?, _amount: number, killed: boolean)
+		return if killed then botPracticeShooter(victimId, shooterId) else nil, 1
 	end)
 	kit:Track(GameEvents.ShotFired, "Shot", function(player: Player, weaponId: string)
 		return player, 1, { weapon = weaponId }
@@ -410,6 +434,36 @@ function QuestService:Claim(player: Player, boardId: string, questId: string): b
 	end
 	GameEvents.QuestClaimed:Fire(player, questId)
 	return true
+end
+
+local function nextClaimable(runtime: Runtime, player: Player): string?
+	for _, entry in rows(runtime, player) do
+		if entry.complete and not entry.claimed and not entry.locked then
+			return entry.id
+		end
+	end
+	return nil
+end
+
+-- Every finished quest on every board. A Beginner chain unlocks its next quest only as one is claimed, so each board
+-- is walked until nothing is left to claim.
+function QuestService:ClaimAll(player: Player): number
+	local claimed = 0
+	for _, id in BOARD_ORDER do
+		local runtime = boards[id]
+		if not runtime then
+			continue
+		end
+		for _ = 1, runtime.kit:Count() do
+			local questId = nextClaimable(runtime, player)
+			if not questId or not self:Claim(player, id, questId) then
+				break
+			end
+			claimed += 1
+		end
+	end
+	self:SendState(player)
+	return claimed
 end
 
 -- Swaps one unfinished daily quest for one not on today's board. The Daily board sells fresh quests, never finished
@@ -581,8 +635,10 @@ function QuestService:Start()
 			teamMatchPending = matchId
 			return
 		end
+		local botPractice = isBotPractice(matchId)
 		settleMatch(matchId, function(player)
 			return player == winner
+				or (outcome == "Won" and botPractice and Loader.RoundService:WinnerUserId(matchId) == player.UserId)
 		end)
 	end)
 	GameEvents.TeamRoundEnded:Connect(function(matchId: number, winnerTeam: number?)
@@ -605,6 +661,11 @@ function QuestService:Start()
 		local runtime, questId = parse(data, true)
 		if runtime and questId and allowAction(player) then
 			self:Claim(player, runtime.id, questId)
+		end
+	end)
+	ClaimAllQuests.OnServerEvent:Connect(function(player: Player)
+		if allowAction(player) then
+			self:ClaimAll(player)
 		end
 	end)
 	-- The row's paid button swaps a daily quest for another; no board sells a quest finished.

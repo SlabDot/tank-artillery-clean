@@ -40,9 +40,9 @@ LobbyPaceConfig.Unlocks = {
 	Quests = 3,
 	Crates = 3,
 	Gifts = 3,
-	Offers = 3,
-	Party = 4,
-	Profile = 4,
+	Offers = 1,
+	Party = 1,
+	Profile = 1,
 	Leaderboards = 4,
 	Event = 5,
 } :: { [string]: number }

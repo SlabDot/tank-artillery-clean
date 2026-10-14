@@ -13,6 +13,7 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local RewardFly = require("../../Core/Ui/RewardFly")
+local LobbyPace = require("../LobbyPace")
 
 local OpenCrate = Packet("OpenCrate")
 local PromptProduct = Packet("PromptProduct")
@@ -48,6 +49,8 @@ local RECHARGE_POP = 1.5
 local UNLOCK_GAP = 0.12
 -- Back in the lobby after a match elsewhere: wait for the HUD to slide in, then the Medals fly in.
 local RETURN_DELAY = 1.2
+-- A prize the lobby guide opens at once is filled and opened by separate changes; the toast waits for both.
+local ANNOUNCE_SETTLE = 1
 
 -- The lobby HUD's Supply Drop (SupplyDropService): the set's three prizes as a fanned deck. The front card (hero) is
 -- the prize to claim or the one filling up; the other two sit behind it in set order. Under the deck: Medals toward
@@ -338,18 +341,31 @@ local function notify(text: string, kind: string)
 	end
 end
 
--- Toasts for changes the player didn't cause from this card: a prize filled, or the recharge ended.
+-- A prize waits on the card and CLAIM would open it now.
+local function claimable(state: View): boolean
+	return state.earned > state.opened
+		and secondsLocked(state) <= 0
+		and LobbyPace.IsUnlocked("Supply")
+		and Players.LocalPlayer:GetAttribute("InMatch") ~= true
+end
+
+-- Toasts for changes the player didn't cause from this card: a prize filled, or the recharge ended; only while there
+-- is something to claim.
 local function announce()
 	if not card then
 		return
 	end
 	local state = view()
 	local locked = secondsLocked(state) > 0
-	if announcing and wasLocked and not locked and state.earned > state.opened then
+	if announcing and wasLocked and not locked and claimable(state) then
 		notify("Supply Drop recharged: claim your prizes!", "success")
 	end
 	if announcing and state.earned > lastEarned then
-		notify("Supply prize ready to claim!", "success")
+		task.delay(ANNOUNCE_SETTLE, function()
+			if claimable(view()) then
+				notify("Supply prize ready to claim!", "success")
+			end
+		end)
 	end
 	wasLocked = locked
 	lastEarned = state.earned

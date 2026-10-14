@@ -205,7 +205,7 @@ local function scoreDaily(
 		return 0, false
 	end
 	data():SetValue(player, `{DAILY_KEY}.Cleared.{stage.id}`, true)
-	local medals = pay(player, StageConfig.DailyMedals, `Daily:{stage.id}`)
+	local medals = pay(player, StageConfig.DailyMedalsFor(stage), `Daily:{stage.id}`)
 	local all = true
 	for _, id in StageConfig.DailyPicks(daily.Day) do
 		if id ~= stage.id and not daily.Cleared[id] then

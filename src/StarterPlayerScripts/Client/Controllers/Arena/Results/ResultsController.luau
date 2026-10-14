@@ -11,13 +11,11 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
-local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
-local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
@@ -29,16 +27,16 @@ local VictoryStage = require("../View/VictoryStage")
 local AvatarPortrait = require("../View/AvatarPortrait")
 local XpPop = require("../../Core/Ui/XpPop")
 local MapVote = require("./MapVote")
+local PlayerChips = require("./PlayerChips")
 
 local RoundResult = Packet("RoundResult")
 local RoundState = Packet("RoundState")
-local QueueState = Packet("QueueState")
-local RequestQueue = Packet("RequestQueue")
 local JoinQueue = Packet("JoinQueue")
 local LeaveMatch = Packet("LeaveMatch")
 local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
 local RematchState = Packet("RematchState")
+local RematchSeen = Packet("RematchSeen")
 
 local RESULTS_GUI = "MatchResults"
 local RESULTS_ROOT = "Results"
@@ -85,6 +83,11 @@ local BUTTON_DELAY = 0.8
 local PULSE_TILT = 3
 local PULSE_SECONDS = 0.7
 local CHOICE_STAGGER = 0.1
+local TIMER_TICK_SECONDS = 0.25
+local LEADER_WIGGLE = 6
+local NOTICE_POP = 0.6
+-- A rematch passes through a lobby state on its way to the next round; the doors stay shut over it.
+local REMATCH_HOLD_SECONDS = 6
 local BOOST_SLAM = 2.6
 local BOOST_SECONDS = 0.4
 local BOOST_TILT_FROM = -18
@@ -129,10 +132,16 @@ type Screen = {
 	standings: Instance?,
 	template: ImageLabel?,
 	footer: TextLabel?,
-	actions: GuiObject?,
+	choice: GuiObject?,
+	buttons: GuiObject?,
 	play: ImageButton?,
-	playText: TextLabel?,
+	playText: { TextLabel },
 	lobby: ImageButton?,
+	strip: PlayerChips.Strip?,
+	timerBar: GuiObject?,
+	timerText: { TextLabel },
+	timerFill: GuiObject?,
+	notice: { TextLabel },
 }
 type StatRow = {
 	userId: number,
@@ -162,12 +171,12 @@ local leaving = false
 local choiceToken = 0
 local pulse: Tween? = nil
 local defeatGrade: ColorCorrectionEffect? = nil
--- RematchState on a match server: who is in for the rematch, and when the ready-up ends.
-local rematchState: { [string]: any }? = nil
-local readyTicks = 0
--- The server's queue snapshot for this player: queued, a Play Again waiting for the lobby, and whether this
--- player decides for their party.
-local queue = { queued = false, size = 0, again = false, leader = true }
+-- The match's play-again session (RematchState), kept from before the card opens so a late card catches up.
+local rematch: { [string]: any }? = nil
+local resultMatchId: number? = nil
+-- PLAY AGAIN pressed here: shown at once, until the server's next state says how it stands.
+local pressed = false
+local timerTicks = 0
 
 local function resultKey(data: { [string]: any }): string
 	local outcome = data.outcome
@@ -191,6 +200,24 @@ end
 local function textAt(parent: Instance?, path: string): TextLabel?
 	local found = find(parent, path)
 	return if found and found:IsA("TextLabel") then found else nil
+end
+
+-- A label and its `<name>_shadow` copy, written together.
+local function textsAt(parent: Instance?, name: string): { TextLabel }
+	local list: { TextLabel } = {}
+	for _, path in { name, `{name}_shadow` } do
+		local label = textAt(parent, path)
+		if label then
+			table.insert(list, label)
+		end
+	end
+	return list
+end
+
+local function setTexts(labels: { TextLabel }, text: string)
+	for _, label in labels do
+		label.Text = text
+	end
 end
 
 -- The live match's label ("1v3" for an uneven team match), kept from RoundState for the results footer.
@@ -223,15 +250,35 @@ local function setPulse(button: GuiObject, on: boolean)
 	end
 end
 
--- A party member's PLAY AGAIN belongs to their leader: in the lobby the queue says who leads; on a match server the
--- roster's `PartyLeader` attribute does, and a member whose leader has already left chooses alone.
-local function waitsForLeader(): boolean
-	if not ServerRole.IsMatchServer() then
-		return not queue.leader
+local function mine(): string?
+	local state = rematch
+	return if pressed then "Again" elseif state then state.mine else nil
+end
+
+local function canPress(): boolean
+	local state = rematch
+	return not pressed and not leaving and (state == nil or state.canChoose == true)
+end
+
+-- PLAY AGAIN 2/4 while choosing (just PLAY AGAIN when you are the only one), READY! 2/4 once in, LEADER DECIDES for a
+-- party member whose leader has not chosen, RETRY on a lost stage.
+local function playLabel(): string
+	local labels = ResultsConfig.PlayAgain
+	local state = rematch
+	local again = if state then tonumber(state.again) or 0 else 0
+	local total = if state then tonumber(state.total) or 0 else 0
+	if pressed and state and state.mine ~= "Again" then
+		again += 1
 	end
-	local me = Players.LocalPlayer
-	local leader = me:GetAttribute("PartyLeader")
-	return type(leader) == "number" and leader ~= me.UserId and Players:GetPlayerByUserId(leader) ~= nil
+	local counted = total > 1
+	if mine() == "Again" then
+		return if counted then string.format(labels.AgainCount, again, total) else labels.Again
+	elseif state and state.waitingFor then
+		return labels.Leader
+	elseif stageRound and lastResult ~= nil and resultKey(lastResult) == "Lost" then
+		return labels.Retry
+	end
+	return if counted then string.format(labels.Count, again, total) else labels.Label
 end
 
 local function paintPlayAgain()
@@ -240,82 +287,162 @@ local function paintPlayAgain()
 		return
 	end
 	current.play.Visible = not tutorialRound
-	local labels = ResultsConfig.PlayAgain
-	local lost = lastResult ~= nil and resultKey(lastResult) == "Lost"
-	local rematch = rematchState
-	local leaderOnly = waitsForLeader() and not (rematch and rematch.mine)
-	local waiting = queue.queued or queue.again or leaderOnly
-	current.play.ImageColor3 = if waiting then QUEUED_TINT else Color3.new(1, 1, 1)
-	setPulse(current.play, not waiting and current.root.Visible)
-	if current.playText then
-		current.playText.Text = if rematch and rematch.mine
-			then labels.Again
-			elseif queue.queued then string.format(labels.Queued, queue.size)
-			elseif queue.again then labels.Again
-			elseif leaderOnly then labels.Leader
-			elseif stageRound and lost then labels.Retry
-			else labels.Label
-	end
+	local open = canPress()
+	current.play.ImageColor3 = if open then Color3.new(1, 1, 1) else QUEUED_TINT
+	setPulse(current.play, open and current.root.Visible)
+	setTexts(current.playText, playLabel())
 end
 
--- The ready-up bar over the buttons once someone on a match server pressed PLAY AGAIN: READY 2/4 and a countdown.
-local function paintReady()
+-- The bar over the buttons while players choose: WAITING FOR PLAYERS until everyone's buttons have shown, then the
+-- seconds left, draining.
+local function paintTimer()
 	local current = screen
-	local bar = current and find(current.actions, "timer_bar")
+	local bar = current and current.timerBar
 	if not current or not bar then
 		return
 	end
-	local rematch = rematchState
-	local endsAt = if rematch then tonumber(rematch.endsAt) else nil
-	bar.Visible = endsAt ~= nil and current.actions ~= nil and current.actions.Visible
-	if not endsAt or not rematch then
+	local state = rematch
+	local shown = state ~= nil and state.stage == "Choose" and (tonumber(state.total) or 0) > 1 and not leaving
+	bar.Visible = shown
+	if not shown or not state then
 		return
 	end
-	local left = math.max(0, endsAt - Workspace:GetServerTimeNow())
-	local text = textAt(bar, "timer_text")
-	if text then
-		local ready, total = tonumber(rematch.ready) or 0, tonumber(rematch.total) or 0
-		text.Text = string.format(ResultsConfig.PlayAgain.Rematch, ready, total, math.ceil(left))
-	end
-	local fill = find(bar, "fill")
-	if fill then
-		local fraction = math.clamp(left / MatchmakingConfig.Global.RematchWaitSeconds, 0, 1)
-		fill.Size = UDim2.fromScale(fraction, 1)
+	local labels = ResultsConfig.PlayAgain
+	local endsAt = tonumber(state.endsAt)
+	local duration = math.max(1, tonumber(state.duration) or 1)
+	local left = if endsAt then math.max(0, endsAt - Workspace:GetServerTimeNow()) else duration
+	local text = if not endsAt
+		then labels.Waiting
+		elseif mine() == "Again" then string.format(labels.Chosen, math.ceil(left))
+		else string.format(labels.Choose, math.ceil(left))
+	setTexts(current.timerText, text)
+	if current.timerFill then
+		current.timerFill.Size = UDim2.fromScale(math.clamp(left / duration, 0, 1), 1)
 	end
 end
 
-local function runReady()
-	readyTicks += 1
-	local token = readyTicks
+local function runTimer()
+	timerTicks += 1
+	local token = timerTicks
 	task.spawn(function()
-		while token == readyTicks and screen and screen.root.Visible and rematchState do
-			paintReady()
-			task.wait(0.25)
+		while token == timerTicks and screen and screen.root.Visible do
+			paintTimer()
+			task.wait(TIMER_TICK_SECONDS)
 		end
 	end)
 end
 
--- The result card shows on its own for RoundConfig.Phases.Ending, then LOBBY and PLAY AGAIN come up beside the
--- timer; the round waits for the choice (EndingChoice) rather than sending everyone off.
+local function chipRows(state: { [string]: any }): { PlayerChips.Row }
+	local rows: { PlayerChips.Row } = {}
+	local me = Players.LocalPlayer.UserId
+	for _, player in if type(state.players) == "table" then state.players else {} do
+		if type(player) ~= "table" or type(player.userId) ~= "number" then
+			continue
+		end
+		local choice = if pressed and player.userId == me then "Again" else player.choice
+		table.insert(rows, {
+			userId = player.userId,
+			name = tostring(player.name or "?"),
+			status = if choice == "Again" then "In" elseif choice == "Lobby" or choice == "Gone" then "Out" else "Deciding",
+			leader = if type(player.leader) == "number" then player.leader else nil,
+		})
+	end
+	return rows
+end
+
+-- Everything on the choice: who is in, the buttons and the bar. Only once the choice is showing.
+local function paintChoice(animate: boolean)
+	local current = screen
+	if not current or not current.choice or not current.choice.Visible then
+		return
+	end
+	paintPlayAgain()
+	paintTimer()
+	local strip = current.strip
+	local state = rematch
+	if not strip then
+		return
+	end
+	local rows = if state then chipRows(state) else {}
+	strip.frame.Visible = #rows > 1
+	PlayerChips.Paint(strip, rows, if state then tonumber(state.bots) or 0 else 0, animate)
+end
+
+local function showNotice(text: string)
+	local current = screen
+	if not current then
+		return
+	end
+	if current.buttons then
+		current.buttons.Visible = false
+	end
+	if current.timerBar then
+		current.timerBar.Visible = false
+	end
+	setTexts(current.notice, text)
+	for _, label in current.notice do
+		label.Visible = true
+		HudFx.Pop(label, NOTICE_POP)
+	end
+end
+
+-- It is settled what happens to this player: the doors shut on GET READY!, BACK TO THE LOBBY or NOBODY ELSE STAYED.
+-- A rematch keeps them shut through the switch, until the new arena opens them.
+local function goNext(state: { [string]: any })
+	if leaving then
+		return
+	end
+	leaving = true
+	timerTicks += 1
+	local labels = ResultsConfig.PlayAgain
+	local doors = Loader.TransitionController
+	if state.go == "Rematch" then
+		if doors then
+			doors:HoldShut(REMATCH_HOLD_SECONDS)
+		end
+		showNotice(labels.Starting)
+	else
+		showNotice(if state.go == "Queue" then labels.Alone else labels.Home)
+	end
+	paintPlayAgain()
+	if doors then
+		doors:Cover()
+	end
+end
+
+-- The result card shows on its own for RoundConfig.Phases.Ending, then the choice comes up: who is in, the bar, LOBBY
+-- and PLAY AGAIN. The server counts this player's time to choose from here (RematchSeen).
 local function revealChoice(current: Screen)
 	choiceToken += 1
 	local token = choiceToken
-	local actions = current.actions
-	if not actions then
+	local choice = current.choice
+	if not choice then
 		return
 	end
-	actions.Visible = false
+	choice.Visible = false
 	task.delay(RoundConfig.Phases.Ending, function()
 		if token ~= choiceToken or not current.root.Visible then
 			return
 		end
-		actions.Visible = true
-		paintPlayAgain()
+		choice.Visible = true
+		for _, label in current.notice do
+			label.Visible = false
+		end
+		if current.buttons then
+			current.buttons.Visible = true
+		end
+		RematchSeen:Fire({ matchId = resultMatchId })
+		paintChoice(true)
+		runTimer()
 		for index, button in { current.lobby, current.play } do
 			if button and button.Visible then
 				HudFx.Pop(button, 0, index * CHOICE_STAGGER)
 				task.delay(index * CHOICE_STAGGER, Sfx.Play, "UI_Pop")
 			end
+		end
+		local state = rematch
+		if state and state.stage == "Go" then
+			goNext(state)
 		end
 	end)
 end
@@ -338,8 +465,8 @@ local function leaveBehindDoors(send: () -> ())
 			local current = screen
 			if current and current.root.Visible then
 				leaving = false
-				queue.again = false
-				paintPlayAgain()
+				pressed = false
+				paintChoice(false)
 			end
 		end)
 	end)
@@ -547,7 +674,7 @@ local function playEntrance(current: Screen)
 			HudFx.Pop(slot.tile, 0, REWARD_DELAY + (index - 1) * REWARD_STAGGER)
 		end
 	end
-	if not current.actions and current.play then
+	if not current.choice and current.play then
 		HudFx.Pop(current.play, 0, BUTTON_DELAY)
 	end
 end
@@ -640,7 +767,6 @@ local function show(data: { [string]: any }, withSound: boolean)
 			playResultSound(key)
 		end
 		playEntrance(current)
-		RequestQueue:Fire({})
 		RequestMatchStats:Fire({})
 	end
 end
@@ -663,14 +789,17 @@ end
 local function hide()
 	hideSplashes()
 	lastResult = nil
-	rematchState = nil
-	readyTicks += 1
-	queue.again = false
+	rematch = nil
+	pressed = false
+	timerTicks += 1
 	MapVote.Hide()
 	if screen then
 		screen.root.Visible = false
 		if screen.play then
 			setPulse(screen.play, false)
+		end
+		if screen.strip then
+			PlayerChips.Clear(screen.strip)
 		end
 	end
 	clearRows()
@@ -831,29 +960,24 @@ local function showSplash(key: string, data: { [string]: any }): boolean
 	return true
 end
 
+-- PLAY AGAIN never leaves the card: the server answers with who is in, and the doors shut once it is settled.
 local function bindPlay(button: ImageButton)
 	HudWidgets.PressFeedback(button)
 	button.Activated:Connect(function()
-		-- On a match server PLAY AGAIN is a rematch right here: the card stays up until it starts.
-		if ServerRole.IsMatchServer() and not tutorialRound then
-			if waitsForLeader() then
-				return
-			end
-			if not queue.again then
-				queue.again = true
-				paintPlayAgain()
-				JoinQueue:Fire({ again = true })
-			end
+		if tutorialRound or leaving then
 			return
 		end
-		if queue.queued or queue.again or not queue.leader then
+		local state = rematch
+		if state and state.waitingFor then
+			HudFx.Wiggle(button, LEADER_WIGGLE)
 			return
 		end
-		queue.again = true
-		paintPlayAgain()
-		leaveBehindDoors(function()
-			JoinQueue:Fire({ again = true })
-		end)
+		if not canPress() then
+			return
+		end
+		pressed = true
+		paintChoice(false)
+		JoinQueue:Fire({ again = true })
 	end)
 end
 
@@ -864,6 +988,21 @@ local function bindLobby(button: ImageButton)
 			LeaveMatch:Fire({})
 		end)
 	end)
+end
+
+-- The rows are sized by width, which automatic canvas sizing ignores, so the canvas follows the layout.
+local function fitCanvas(list: Instance?)
+	local layout = list and list:FindFirstChildOfClass("UIListLayout")
+	if not list or not list:IsA("ScrollingFrame") or not layout then
+		return
+	end
+	local padding = list:FindFirstChildOfClass("UIPadding")
+	local function fit()
+		local edges = if padding then padding.PaddingTop.Offset + padding.PaddingBottom.Offset else 0
+		list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + edges)
+	end
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+	fit()
 end
 
 local function bindScreen(gui: Instance)
@@ -877,9 +1016,11 @@ local function bindScreen(gui: Instance)
 	local banner = find(root, "banner")
 	local panel = find(root, "panel")
 	local template = find(panel, `standings/{ROW_TEMPLATE}`)
-	local actions = find(root, "footer")
-	local play = find(actions, "play_button")
-	local lobby = find(actions, "lobby_button")
+	local choice = find(root, "choice")
+	local play = find(choice, "buttons/play_button")
+	local lobby = find(choice, "buttons/lobby_button")
+	local players = find(choice, "players")
+	local timerBar = find(choice, "timer_bar")
 	local rewards = {}
 	for _, reward in REWARDS do
 		local tile = find(panel, `rewards/{reward.tile}`)
@@ -894,7 +1035,9 @@ local function bindScreen(gui: Instance)
 	end
 	if template then
 		template.Visible = false
+		fitCanvas(template.Parent)
 	end
+	fitCanvas(players)
 	local titles: { TextLabel } = {}
 	local title = textAt(panel, "title")
 	if title then
@@ -921,15 +1064,23 @@ local function bindScreen(gui: Instance)
 		standings = template and template.Parent,
 		template = if template and template:IsA("ImageLabel") then template else nil,
 		footer = textAt(panel, "mode_frame/info_text"),
-		actions = actions,
+		choice = if choice and choice:IsA("GuiObject") then choice else nil,
+		buttons = find(choice, "buttons"),
 		play = if play and play:IsA("ImageButton") then play else nil,
-		playText = textAt(play, "play_text"),
+		playText = textsAt(play, "play_text"),
 		lobby = if lobby and lobby:IsA("ImageButton") then lobby else nil,
+		strip = if players and players:IsA("GuiObject") then PlayerChips.Bind(players) else nil,
+		timerBar = if timerBar and timerBar:IsA("GuiObject") then timerBar else nil,
+		timerText = textsAt(timerBar, "timer_text"),
+		timerFill = find(timerBar, "fill"),
+		notice = textsAt(find(root, "notice"), "notice_text"),
 	}
 	screen = current
-	local timerBar = find(actions, "timer_bar")
-	if timerBar then
-		timerBar.Visible = false
+	if current.timerBar then
+		current.timerBar.Visible = false
+	end
+	for _, label in current.notice do
+		label.Visible = false
 	end
 	if current.play then
 		bindPlay(current.play)
@@ -937,7 +1088,7 @@ local function bindScreen(gui: Instance)
 	if current.lobby then
 		bindLobby(current.lobby)
 	else
-		warn(`[ResultsController] {RESULTS_GUI}/{RESULTS_ROOT}/footer/lobby_button is missing: no early LOBBY`)
+		warn(`[ResultsController] {RESULTS_GUI}/{RESULTS_ROOT}/choice/buttons/lobby_button is missing: no early LOBBY`)
 	end
 	paintPlayAgain()
 end
@@ -960,6 +1111,9 @@ function ResultsController:Start()
 		if type(data) ~= "table" then
 			return
 		end
+		resultMatchId = if type(data.matchId) == "number" then data.matchId else nil
+		rematch = nil
+		pressed = false
 		local quips = Loader.QuipController
 		local wait = if quips then quips:SplashLeft() else 0
 		task.delay(wait, function()
@@ -983,7 +1137,7 @@ function ResultsController:Start()
 		if data.phase == "Ending" then
 			return
 		end
-		-- Sent to the lobby by someone else's choice (the party leader's PLAY AGAIN): the doors close over the switch,
+		-- Sent to the lobby by someone else's choice (the party leader's LOBBY): the doors close over the switch,
 		-- as they do for one's own.
 		local doors = Loader.TransitionController
 		local current = screen
@@ -994,44 +1148,27 @@ function ResultsController:Start()
 		hide()
 	end), "Disconnect")
 
-	-- A leader who leaves frees their members to choose for themselves.
-	janitor:Add(Players.PlayerRemoving:Connect(function()
-		task.defer(paintPlayAgain)
-	end), "Disconnect")
-
+	-- Kept even before the card opens, so a card that opens late shows where everyone is at once.
 	janitor:Add(RematchState.OnClientEvent:Connect(function(data: any)
-		if type(data) ~= "table" or not (self:IsOpen() or MapVote.IsOpen()) then
+		if type(data) ~= "table" or data.matchId ~= resultMatchId then
 			return
 		end
-		if data.stage == "Vote" then
-			readyTicks += 1
-			if screen then
-				screen.root.Visible = false
+		pressed = false
+		rematch = data
+		local current = screen
+		local choosing = current ~= nil and current.choice ~= nil and current.choice.Visible
+		if data.stage == "Vote" and data.mine == "Again" and not leaving then
+			timerTicks += 1
+			if current then
+				current.root.Visible = false
 			end
 			MapVote.Show(data)
-			return
-		end
-		local starting = rematchState == nil
-		rematchState = data
-		queue.again = data.mine == true or queue.again
-		paintPlayAgain()
-		paintReady()
-		if starting then
-			runReady()
+		elseif data.stage == "Go" and (choosing or MapVote.IsOpen()) then
+			goNext(data)
+		else
+			paintChoice(false)
 		end
 	end), "Disconnect")
-
-	janitor:Add(QueueState.OnClientEvent:Connect(function(data: any)
-		if type(data) ~= "table" then
-			return
-		end
-		queue.size = if type(data.size) == "number" then data.size else 0
-		queue.queued = data.inQueue == true
-		queue.again = data.again == true
-		queue.leader = data.leader ~= false
-		paintPlayAgain()
-	end), "Disconnect")
-
 end
 
 return ResultsController

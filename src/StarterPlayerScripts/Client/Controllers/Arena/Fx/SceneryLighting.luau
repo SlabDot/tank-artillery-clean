@@ -43,6 +43,7 @@ local function snapshot(): () -> ()
 	local ambient, outdoor = Lighting.Ambient, Lighting.OutdoorAmbient
 	local brightness, clockTime, fogEnd = Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd
 	local exposure = Lighting.ExposureCompensation
+	local diffuse, specular = Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale
 	local atmospheres: { [Atmosphere]: number } = {}
 	for _, child in Lighting:GetChildren() do
 		if child:IsA("Atmosphere") then
@@ -57,6 +58,8 @@ local function snapshot(): () -> ()
 		Lighting.ClockTime = clockTime
 		Lighting.FogEnd = fogEnd
 		Lighting.ExposureCompensation = exposure
+		Lighting.EnvironmentDiffuseScale = diffuse
+		Lighting.EnvironmentSpecularScale = specular
 		for atmosphere, density in atmospheres do
 			if atmosphere.Parent then
 				atmosphere.Density = density
@@ -93,6 +96,10 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	Lighting.FogEnd = NO_FOG
 	if art then
 		Lighting.ExposureCompensation = 0
+		-- The skybox is the map's own art; lighting the ground from it tints every 3D colour with the sky (a cyan sky
+		-- turned the tan sand grey-green), so 3D parts are lit only by the sun and the flat ambient.
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
 	end
 
 	local fancy = not quality.low
@@ -102,7 +109,7 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	grade.Saturation = if art then (if artGrade then artGrade.Saturation else ART.Saturation) else LIGHTING.Saturation
 	grade.Brightness = if art then (if artGrade then artGrade.Brightness else ART.GradeBrightness) else 0
 	grade.Contrast = if art then ART.Contrast else LIGHTING.Contrast
-	grade.TintColor = if art then WHITE else theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
+	grade.TintColor = if art then (if artGrade then artGrade.Tint else WHITE) else theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
 	-- The art maps' grade is what calms their colours, so low graphics keep it too; it is a cheap effect.
 	grade.Enabled = fancy or art
 	grade.Parent = Lighting

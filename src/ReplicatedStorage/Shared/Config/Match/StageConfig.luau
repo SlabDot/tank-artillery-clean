@@ -136,9 +136,13 @@ StageConfig.Chapters = {
 
 -- Three of these are picked for each day (UTC); clearing all three pays that day's DailyPrizes entry.
 StageConfig.DailyCount = 3
-StageConfig.DailyMedals = 12
+StageConfig.DailyMedals = 20
+-- A boss daily (`boss`) is the hardest of the day and pays this instead.
+StageConfig.DailyBossMedals = 40
 -- SKIP on a daily card: a Robux product (DevProducts.DailySkip) that counts that challenge as cleared, Medals and all.
 StageConfig.DailySkipProduct = "DailySkip"
+-- A daily is fought on one of these rough ArenaConfig.MapStyles, picked at random; gentle ground made them too easy.
+StageConfig.DailyMapStyles = { "Mountains", "Spiky" }
 -- Clearing all three pays one prize that changes every day, cycling this list: Medals, or an item (CrateConfig.Items)
 -- opened at once. An account that may not get random items (a SKIP is bought with Robux) gets NoRandomMedals instead.
 export type Prize = { kind: "Medals" | "Item", amount: number?, id: string? }
@@ -389,6 +393,10 @@ end
 function StageConfig.DailyPrize(day: number): Prize
 	local prizes = StageConfig.DailyPrizes
 	return prizes[day % #prizes + 1]
+end
+
+function StageConfig.DailyMedalsFor(stage: Stage): number
+	return if stage.boss then StageConfig.DailyBossMedals else StageConfig.DailyMedals
 end
 
 -- Stars earned: 1 for winning, +1 at or above the stage's health share, +1 within its turn count.

@@ -85,6 +85,16 @@ RoundConfig.SuddenDeath = {
 	StripArmor = true,
 }
 
+-- In team modes a hit on a teammate deals DamageMul of its damage. A player whose hits on teammates add up to
+-- WarnDamage in one match is warned; at PunishDamage, or TeamKills teammates destroyed, their shots stop hurting
+-- teammates for the rest of the match and what a teammate would have taken hits the shooter's own tank instead.
+RoundConfig.FriendlyFire = {
+	DamageMul = 0.5,
+	WarnDamage = 50,
+	PunishDamage = 100,
+	TeamKills = 2,
+}
+
 RoundConfig.Scoring = {
 	-- Tie-break when the turn limit is reached: most health wins.
 	TurnLimitWinnerByHealth = true,

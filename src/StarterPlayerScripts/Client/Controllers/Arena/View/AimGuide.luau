@@ -12,31 +12,35 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
 
--- Dots sit this far apart along the path, so the guide reads the same length at any power and with any weapon.
-local AIM_DOTS = 14
-local AIM_DOT_SPACING = 5.5
--- Zoomed out, dots spread to at least this many screen pixels apart so the arc never clumps into a blob.
+-- A dot for every this much flight time, so a harder shot spreads them further out. Scaled from the 0.07 s the guide
+-- had at 1.6 SpeedPerPower, so a power number draws the same arc it did then.
+local AIM_DOTS = 10
+local AIM_DOT_SECONDS = 0.07 * 1.6 / ArenaConfig.SpeedPerPower
+-- Dots never sit closer than this many screen pixels, so a soft shot or a zoomed-out view never clumps into a blob.
 local AIM_DOT_MIN_GAP_PIXELS = 22
+-- A cone weapon's straight guide places a dot every this many studs.
+local CONE_DOT_SPACING = 5.5
 -- The weapon's upgrade perk: each level past 1 lengthens its guide by this many dots.
 local AIM_DOTS_PER_LEVEL = 2
 local AIM_DOT_POOL = AIM_DOTS + AIM_DOTS_PER_LEVEL * (WeaponUpgradeConfig.MaxLevel - 1)
 local AIM_STEP_SECONDS = 0.01
 local AIM_MAX_SECONDS = 4
 -- Dots are sized in screen pixels, so they read the same at every zoom: the first this big, shrinking to the last.
-local AIM_DOT_PIXELS = 15
-local AIM_DOT_END_PIXELS = 7
+local AIM_DOT_PIXELS = 12
+local AIM_DOT_END_PIXELS = 6
 -- The ink ring round each dot, in pixels a side.
 local AIM_DOT_OUTLINE = 3
 -- Those pixel sizes are for a screen this tall; others scale them, within these bounds, so a phone's arc stays fine.
 local AIM_DOT_SCREEN = 760
 local AIM_DOT_MIN_SCALE, AIM_DOT_MAX_SCALE = 0.5, 1.3
--- How much the last dot fades.
+-- How much the last dot's ink rim fades. The white core never fades: see-through, it showed the ink behind it and
+-- read grey.
 local AIM_DOT_FADE = 0.35
 local AIM_DOT_COLOR = Color3.fromRGB(255, 255, 255)
 local AIM_INK_COLOR = Color3.fromRGB(21, 23, 28)
 -- A drag this long (a share of the screen's height) sweeps power from nothing to full, so a phone's small
--- screen still gives fine control.
-local AIM_REACH_SCREEN = 0.32
+-- screen still gives fine control. At 0.32 a cursor a third of the screen away was already full power.
+local AIM_REACH_SCREEN = 0.5
 local AIM_TEMPLATE_FOLDER = "Assets"
 local AIM_TEMPLATE = "AimRing"
 -- Pixels between the bottom of the tank and the readout under it.
@@ -101,28 +105,29 @@ local function weaponLevel(id: string): number
 	return math.clamp(levels:GetLevel(id), 1, WeaponUpgradeConfig.MaxLevel)
 end
 
--- Evenly spaced points along the first stretch of the shell's arc, ignoring wind.
+-- Points along the first moments of the shell's flight, ignoring wind: one every AIM_DOT_SECONDS, at least `minGap`
+-- studs apart.
 local function arcPoints(
 	startX: number,
 	startY: number,
 	angle: number,
 	speed: number,
 	count: number,
-	spacing: number
+	minGap: number
 ): { Vector2 }
 	local radians = math.rad(angle)
 	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
 	local points: { Vector2 } = {}
 	local last = Vector2.new(startX, startY)
-	local travelled = 0
+	local nextAt = AIM_DOT_SECONDS
 	local t = 0
 	while #points < count and t < AIM_MAX_SECONDS do
 		t += AIM_STEP_SECONDS
 		local point = Vector2.new(startX + vx * t, startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t)
-		travelled += (point - last).Magnitude
-		last = point
-		if travelled >= spacing * (#points + 1) then
+		if t >= nextAt and (point - last).Magnitude >= minGap then
 			table.insert(points, point)
+			last = point
+			nextAt = t + AIM_DOT_SECONDS
 		end
 	end
 	return points
@@ -161,16 +166,16 @@ local function updateDots()
 	local angle, power = ArenaContext.angle, ArenaContext.power
 	local weaponId = ArenaContext.weaponId
 	local weapon = WeaponConfig.Weapons[weaponId]
-	local spacing = math.max(AIM_DOT_SPACING, AIM_DOT_MIN_GAP_PIXELS * screenScale * studsPerPixel)
+	local minGap = AIM_DOT_MIN_GAP_PIXELS * screenScale * studsPerPixel
 	local points: { Vector2 } = {}
 	if visible and mine then
 		local startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
 		if weapon and weapon.behavior == "Cone" then
-			points = conePoints(startX, startY, angle, weapon, spacing)
+			points = conePoints(startX, startY, angle, weapon, math.max(CONE_DOT_SPACING, minGap))
 		else
 			local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
 			local count = AIM_DOTS + AIM_DOTS_PER_LEVEL * (weaponLevel(weaponId) - 1)
-			points = arcPoints(startX, startY, angle, speed, count, spacing)
+			points = arcPoints(startX, startY, angle, speed, count, minGap)
 		end
 	end
 	local width = Terrain.Width(ArenaContext.heights)
@@ -191,7 +196,7 @@ local function updateDots()
 		local fade = AIM_DOT_FADE * along
 		dot.core.Size = ArenaScale.Vector(Vector3.one * size)
 		dot.core.Position = ArenaScale.Out(position)
-		dot.core.Transparency = fade
+		dot.core.Transparency = 0
 		-- Pushed back from the camera so the white dot sits in front and only the ink's rim shows round it.
 		dot.ink.Size = ArenaScale.Vector(Vector3.one * inkSize)
 		dot.ink.Position = ArenaScale.Out(position + look * inkSize)
@@ -239,7 +244,7 @@ function AimGuide.Build(screen: ScreenGui, container: Instance)
 	end
 	for index = 1, AIM_DOT_POOL do
 		dots[index] = {
-			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.SmoothPlastic),
+			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.Neon),
 			ink = ball(`DotInk_{index}`, AIM_INK_COLOR, Enum.Material.SmoothPlastic),
 		}
 		dotShown[index] = false

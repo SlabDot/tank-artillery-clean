@@ -159,7 +159,7 @@ Packet("ClaimMastery", Packet.Any) -- client -> server { weaponId }
 Packet("CollectionState", Packet.Any) -- server -> client { points, level, claimed }
 Packet("ClaimCollection", Packet.Any) -- client -> server {}
 Packet("ClientError", Packet.Any) -- client -> server { message, trace } (a client script error, for ErrorReportService)
-Packet("RematchState", Packet.Any) -- server -> client { ready, total, mine, votes, myVote, options } (match server results)
+Packet("RematchState", Packet.Any) -- server -> client a match's PLAY AGAIN session: choices, vote, what happens next (RematchService)
 Packet("MapVote", Packet.Any) -- client -> server { style } the map type for the rematch
 Packet("AimHint", Packet.Any) -- both ways: client asks { weaponId, key }; server answers { key, angle?, power? } (first match)
 Packet("AirdropCollected", Packet.Any) -- server -> match { id, x, y, userId, contents, weaponId?, amount }
@@ -167,5 +167,7 @@ Packet("DeclineRespawn", Packet.Any) -- client -> server {} the destroyed stage 
 Packet("TakeOverWithMedals", Packet.Any) -- client -> server {} a destroyed player buys a Bot Takeover with Medals
 Packet("LiveEvents", Packet.Any) -- server -> client { events = { { eventId?, title?, text?, image?, startsAt?, endsAt? } } }
 Packet("RequestLiveEvents", Packet.Any) -- client -> server {} asks for LiveEvents
+Packet("RematchSeen", Packet.Any) -- client -> server { matchId } the result screen's PLAY AGAIN / LOBBY just showed
+Packet("ClaimAllQuests", Packet.Any) -- client -> server {} (claim every finished quest on every board)
 
 return {}

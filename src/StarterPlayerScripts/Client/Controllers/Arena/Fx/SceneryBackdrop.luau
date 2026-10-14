@@ -291,7 +291,7 @@ local function buildHaze(context: SceneryContext.Context, folder: Folder)
 	veil.BorderSizePixel = 0
 	veil.Size = UDim2.fromScale(1, 1)
 	veil.BackgroundColor3 = context.theme.skyBottom
-	veil.BackgroundTransparency = HAZE.Transparency
+	veil.BackgroundTransparency = context.theme.haze or HAZE.Transparency
 	veil.Parent = gui
 	gui.Parent = part
 end

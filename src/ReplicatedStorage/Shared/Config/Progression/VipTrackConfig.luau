@@ -73,7 +73,7 @@ VipTrackConfig.DuplicateMedals = { Skin = 150, PaidSkin = 600, Weapon = 600, Exp
 VipTrackConfig.NoRandomMedals = {
 	PickCard = 25,
 	WheelSpin = 40,
-	CoinGacha = 20,
+	CoinGacha = 40,
 	SkinTicket = 600,
 	UniversalCrate = 25,
 	RareCrate = 60,

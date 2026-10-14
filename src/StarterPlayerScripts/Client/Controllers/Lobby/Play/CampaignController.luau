@@ -304,7 +304,7 @@ local function paintDaily()
 		end
 		setText(card, "enemy_text", `VS {enemiesOf(stage)}`)
 		paintChip(find(card, "twist"), twistOf(stage))
-		setText(card, "reward_text", `+{StageConfig.DailyMedals}`)
+		setText(card, "reward_text", `+{StageConfig.DailyMedalsFor(stage)}`)
 		local reward = find(card, "reward")
 		if reward then
 			reward.Visible = not cleared
@@ -569,7 +569,7 @@ local function showResult(data: any)
 		local tip = find(view, "tip_text")
 		if tip then
 			tip.Visible = not won
-			tip.Text = if daily then `WIN IT FOR +{StageConfig.DailyMedals} MEDALS` else "TRY A DIFFERENT WEAPON OR ANGLE!"
+			tip.Text = if daily then `WIN IT FOR +{StageConfig.DailyMedalsFor(stage)} MEDALS` else "TRY A DIFFERENT WEAPON OR ANGLE!"
 		end
 		local skip = find(view, "skip_button")
 		if skip then

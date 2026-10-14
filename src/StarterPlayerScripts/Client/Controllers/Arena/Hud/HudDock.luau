@@ -58,7 +58,7 @@ local ui: {
 	fuelHome: UDim2?,
 	powerText: TextLabel?,
 	angleText: TextLabel?,
-	dials: { GuiObject },
+	driveButtons: { GuiObject },
 	fireButton: ImageButton?,
 	fireText: TextLabel?,
 	fireTextColor: Color3?,
@@ -67,7 +67,7 @@ local ui: {
 	firePress: NumberValue?,
 	firePulse: NumberValue?,
 	fireTween: Tween?,
-} = { dials = {} }
+} = { driveButtons = {} }
 local fireReady = false
 local fireState = ""
 local refusedAt = -math.huge
@@ -125,7 +125,7 @@ local function bindDial(panel: Instance?, key: string, leftStep: number): TextLa
 	HudWidgets.BindHold(HudWidgets.Find(panel, "left_button"), key, leftStep)
 	HudWidgets.BindHold(HudWidgets.Find(panel, "right_button"), key, -leftStep)
 	if panel:IsA("GuiObject") then
-		table.insert(ui.dials, panel)
+		panel.Visible = true
 	end
 	local value = HudWidgets.Find(panel, "value_box/value_text")
 	if value then
@@ -227,11 +227,12 @@ local function bindMeter(battle: Instance, name: string): HudTypes.Meter?
 	return meter
 end
 
--- The POWER and ANGLE panels and the drive arrows are touch controls; a mouse and keyboard or a gamepad has its
--- own. Following the preferred input keeps a touch laptop right whichever way it is being used.
-local function showDials(touch: boolean)
-	for _, panel in ui.dials do
-		panel.Visible = touch
+-- The drive arrows are touch controls; a mouse and keyboard or a gamepad has its own. Following the preferred input
+-- keeps a touch laptop right whichever way it is being used. The POWER and ANGLE panels show on every input, so the
+-- power is always readable.
+local function showDriveButtons(touch: boolean)
+	for _, button in ui.driveButtons do
+		button.Visible = touch
 	end
 	local fuel, home = ui.fuelGauge, ui.fuelHome
 	local desk = if fuel then fuel:GetAttribute(FUEL_DESK_ATTRIBUTE) else nil
@@ -240,10 +241,10 @@ local function showDials(touch: boolean)
 	end
 end
 
-local function bindTouchDials()
-	showDials(InputMode.IsTouch())
+local function bindDriveButtons()
+	showDriveButtons(InputMode.IsTouch())
 	InputMode.Changed:Connect(function(mode: InputMode.Mode)
-		showDials(mode == "Touch")
+		showDriveButtons(mode == "Touch")
 	end)
 end
 
@@ -258,10 +259,10 @@ function HudDock.Bind(battle: Instance)
 		local button = HudWidgets.Find(battle, name)
 		if button and button:IsA("GuiButton") then
 			HudWidgets.BindHold(button, "move", direction)
-			table.insert(ui.dials, button)
+			table.insert(ui.driveButtons, button)
 		end
 	end
-	bindTouchDials()
+	bindDriveButtons()
 	bindFire(battle)
 	bindLeave(battle)
 	-- Stickers are opened by StickerController, so the sticker button only gets hover here.

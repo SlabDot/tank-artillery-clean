@@ -7,6 +7,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -219,6 +220,21 @@ local function paintCards()
 	end
 end
 
+local function secondsLeft(): number?
+	local startsIn = queue.startsIn
+	return if startsIn then startsIn - (os.clock() - queue.since) else nil
+end
+
+-- Bots take the empty seats when the countdown ends; the bar shows them arriving one by one before that.
+local function seatsShown(): number
+	local left = secondsLeft()
+	if not left or queue.size >= queue.max then
+		return queue.size
+	end
+	local progress = math.clamp(1 - left / MatchmakingConfig.FakeFillSeconds, 0, 1)
+	return queue.size + math.floor((queue.max - queue.size) * progress)
+end
+
 -- One dot per seat in the match; filled dots are the players already waiting.
 local function paintSlots()
 	local frame, template = searchSlots, slotTemplate
@@ -247,9 +263,10 @@ local function paintSlots()
 	end
 	local filled = frame:GetAttribute("FilledColor")
 	local empty = frame:GetAttribute("EmptyColor")
+	local seats = seatsShown()
 	for _, dot in frame:GetChildren() do
 		if dot.Name == "slot" and dot ~= template and dot:IsA("ImageLabel") then
-			local taken = dot.LayoutOrder <= queue.size
+			local taken = dot.LayoutOrder <= seats
 			local color = if taken then filled else empty
 			if typeof(color) == "Color3" and dot.ImageColor3 ~= color then
 				dot.ImageColor3 = color
@@ -296,14 +313,15 @@ local function paintSearch()
 	end
 	paintSlots()
 	-- `startsIn` counts down to the bot fill from the first queued player, so only a full lobby is a found match.
-	local startsIn = queue.startsIn
-	local found = startsIn ~= nil and queue.max > 0 and queue.size >= queue.max
+	local left = secondsLeft()
+	local found = left ~= nil and queue.max > 0 and seatsShown() >= queue.max
 	if searchTitle then
 		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
 		local waitingHere = scope == "Local" and localBusy
 		searchTitle.Text = if found
 			then "MATCH FOUND"
 			elseif waitingHere then `WAITING FOR A FREE ARENA{dots}`
+			elseif seatsShown() > queue.size then `PLAYERS JOINING{dots}`
 			else `SEARCHING FOR PLAYERS{dots}`
 		if found and not shownFound then
 			UiMotion.Pop(searchTitle, 1.35)
@@ -312,7 +330,7 @@ local function paintSearch()
 		shownFound = found
 	end
 	if searchTime then
-		searchTime.Text = if startsIn then formatClock(startsIn - (os.clock() - queue.since)) else formatClock(os.clock() - queue.since)
+		searchTime.Text = formatClock(if left then left else os.clock() - queue.since)
 	end
 end
 
@@ -684,7 +702,8 @@ function QueueController:Start()
 			return
 		end
 		inMatch = data.phase ~= "Lobby" and RoundView.InMatch(data, Players.LocalPlayer.UserId)
-		if inMatch then
+		-- Only while it is open: closing it again mid-close restarts the close animation.
+		if inMatch and LobbyPanels.Current() == PANEL_NAME then
 			LobbyPanels.Close(PANEL_NAME)
 		end
 		paintSearch()

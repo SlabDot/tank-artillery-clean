@@ -29,6 +29,9 @@ local openWhenShut = false
 local shutCount = 0
 local shutAt = 0
 local lobbyToken = 0
+-- Until this os.clock time a lobby state leaves the doors shut: a rematch passes through one on its way to the next
+-- round, and the doors open on the new arena instead.
+local holdUntil = 0
 local onShut: { () -> () } = {}
 local onOpening: { () -> () } = {}
 local onOpen: { () -> () } = {}
@@ -137,6 +140,11 @@ function TransitionController:WhenOpening(callback: () -> ())
 	table.insert(onOpening, callback)
 end
 
+-- Keeps the doors shut through a lobby state for up to `seconds` (a rematch switching rounds behind them).
+function TransitionController:HoldShut(seconds: number)
+	holdUntil = os.clock() + seconds
+end
+
 function TransitionController:IsOpen(): boolean
 	return state == "Open"
 end
@@ -168,7 +176,7 @@ local function onRoundState(data: any)
 				TransitionController:Cover()
 			end
 		end)
-	elseif data.phase == "Lobby" and state ~= "Open" then
+	elseif data.phase == "Lobby" and state ~= "Open" and os.clock() >= holdUntil then
 		-- The arena is cleared and the lobby camera restored on this same packet; let that render first.
 		task.spawn(function()
 			RunService.RenderStepped:Wait()

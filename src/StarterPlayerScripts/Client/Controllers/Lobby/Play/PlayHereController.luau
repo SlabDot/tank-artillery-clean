@@ -56,6 +56,13 @@ local ROW_TEXT_FILL = 0.72
 -- your own.
 local ROOM_TEXT_WIDE = 0.54
 local ROOM_TEXT_NARROW = 0.3
+local TIMER_PAINT_SECONDS = 0.25
+-- How long the room view stays as it was while the panel closes for its match.
+local START_HOLD_SECONDS = 2
+-- The room timer turns red and pops every second for its last this-many seconds.
+local TIMER_URGENT_SECONDS = 10
+-- A seat's name grows to this share of its box at most, so short and long names come out about the same size.
+local SEAT_NAME_FILL = 0.85
 local ROW_TEXT = { "title_text", "info_text", "name_text", "status_text" }
 local PILL_SECONDS = 0.22
 local SEAT_FILLED = Color3.fromRGB(46, 50, 68)
@@ -77,6 +84,9 @@ type RoomView = {
 	bots: boolean,
 	max: number,
 	members: { { userId: number, name: string, team: number? } },
+	-- Seconds until the room starts by itself, as sent; `startsAt` is when that is on this client's clock.
+	startsIn: number?,
+	startsAt: number?,
 }
 
 -- The Play menu's tabs: PLAY HERE (this lobby's games, made by players, and everyone here, with one-tap 1v1
@@ -111,6 +121,17 @@ local TERRAIN_UNPICKED_FADE = 0.35
 local pick = { mode = "Teams", friends = false, bots = true, terrain = 1 }
 local offerFrom: number? = nil
 local offerUntil = 0
+-- The games list's rows, for the countdown in each one's player count.
+local timedRows: { { row: Instance, room: RoomView } } = {}
+local lastRoomId: number? = nil
+local holdUntil = 0
+local shownSecond = -1
+local timerStyle = ""
+-- The members the room view last showed, so a seat that just filled pops.
+local seenRoomId: number? = nil
+local seenMembers: { [number]: boolean } = {}
+-- Seat names already resizing with their box (the first seat is the template, reused every paint).
+local fittedNames: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 local function find(parent: Instance?, name: string): any
 	return if parent then parent:FindFirstChild(name, true) else nil
@@ -228,6 +249,56 @@ local function roomOfMine(): RoomView?
 	return nil
 end
 
+local function formatClock(seconds: number): string
+	local whole = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", whole // 60, whole % 60)
+end
+
+local function secondsLeft(room: RoomView): number
+	return if room.startsAt then room.startsAt - os.clock() else 0
+end
+
+-- Out of time, a room starts as soon as it has two tanks: bots, or a second player.
+local function canStart(room: RoomView): boolean
+	return room.bots or #room.members > 1
+end
+
+local function roomInfo(room: RoomView): string
+	local left = secondsLeft(room)
+	local timer = if left > 0 then `  {formatClock(left)}` else ""
+	return `{#room.members} / {room.max} PLAYERS{if room.friends then "  FRIENDS ONLY" else ""}{timer}`
+end
+
+local function paintRoomTimer(room: RoomView)
+	local view = roomView
+	if not view then
+		return
+	end
+	local left = secondsLeft(room)
+	local full = #room.members >= room.max
+	show(view, "timer_text", left > 0)
+	local timer = find(view, "timer_text")
+	local second = math.ceil(left)
+	if left > 0 and timer and second ~= shownSecond then
+		shownSecond = second
+		local urgent = second <= TIMER_URGENT_SECONDS
+		local style = if urgent then "Red" else "Blue"
+		setText(view, "timer_text", formatClock(left), if style ~= timerStyle then style else nil)
+		timerStyle = style
+		if urgent then
+			UiMotion.Pop(timer, 1.25)
+		end
+	end
+	setText(view, "waiting_text", if left > 0 then "STARTS WHEN THE TIMER ENDS"
+		elseif canStart(room) then "STARTING..."
+		else "WAITING FOR PLAYERS...")
+	setText(view, "hint_text", if follower() then "YOUR PARTY LEADER RUNS THIS GAME"
+		elseif full then "ALL SEATS FULL!"
+		elseif left <= 0 and canStart(room) then "STARTING..."
+		elseif left > 0 and room.bots then "INVITE PLAYERS → BOTS FILL THE REST AT 0:00"
+		else "INVITE PLAYERS FROM THE LIST →")
+end
+
 -- The open game's own lobby, in place of the games list: every seat with its player (or open), sides for team
 -- modes, and the host's BOTS and START.
 local function paintRoomView(room: RoomView)
@@ -288,6 +359,25 @@ local function paintRoomView(room: RoomView)
 			headshot(who.userId, find(seat, "avatar"))
 		end
 		seat.Parent = holder
+		local name = find(seat, "name_text")
+		local limit = name and name:FindFirstChildOfClass("UITextSizeConstraint")
+		if limit and not fittedNames[name] then
+			fittedNames[name] = true
+			local function fit()
+				limit.MaxTextSize = math.max(1, math.floor(name.AbsoluteSize.Y * SEAT_NAME_FILL))
+			end
+			name:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+			fit()
+		end
+		if who and seenRoomId == room.id and not seenMembers[who.userId] then
+			UiMotion.Pop(seat, 1.12)
+			Sfx.Play("UI_Pop")
+		end
+	end
+	seenRoomId = room.id
+	table.clear(seenMembers)
+	for _, member in room.members do
+		seenMembers[member.userId] = true
 	end
 	show(view, "bots_button", host)
 	show(view, "start_button", host)
@@ -298,9 +388,7 @@ local function paintRoomView(room: RoomView)
 		bots.ImageColor3 = if room.bots then BOTS_ON else UNPICKED
 		setText(bots, "button_text", if room.bots then "BOTS: ON" else "BOTS: OFF")
 	end
-	setText(view, "hint_text", if follower() then "YOUR PARTY LEADER RUNS THIS GAME"
-		elseif #room.members < room.max then "INVITE PLAYERS FROM THE LIST →"
-		else "ALL SEATS FULL!")
+	paintRoomTimer(room)
 end
 
 -- Scaled text shrinks to fit, so a long name came out smaller than a short one (and wrapped onto two tiny lines).
@@ -340,6 +428,7 @@ local function paintRooms()
 		paintRoomView(mine)
 	end
 	clearRows(holder, "room_row", template)
+	table.clear(timedRows)
 	show(find(herePage, "games"), "empty_text", #rooms == 0)
 	show(find(herePage, "games"), "create_button", mine == nil)
 	for index, room in rooms do
@@ -363,7 +452,8 @@ local function paintRooms()
 				label.Size = UDim2.fromScale(if isMine then ROOM_TEXT_NARROW else ROOM_TEXT_WIDE, label.Size.Y.Scale)
 			end
 		end
-		setText(row, "info_text", `{#room.members} / {room.max} PLAYERS{if room.friends then "  FRIENDS ONLY" else ""}`)
+		setText(row, "info_text", roomInfo(room))
+		table.insert(timedRows, { row = row :: Instance, room = room })
 		show(row, "friends_icon", false)
 		headshot(room.hostId, find(row, "avatar"))
 		show(row, "join_button", not isMine and not follower() and room.max - #room.members >= partyReal)
@@ -395,6 +485,7 @@ local function paintRooms()
 			RoomAction:Fire({ action = "bots", bots = not botsOn })
 		end, listJanitor)
 		connect(find(row, "leave_button"), function()
+			lastRoomId = nil
 			RoomAction:Fire({ action = "leave" })
 		end, listJanitor)
 		row.Parent = holder
@@ -825,10 +916,27 @@ local function bindOffer()
 	end), "Disconnect")
 end
 
-local function repaint()
+local function menuOpen(): boolean
 	local menu = background and background.Parent
-	if menu and menu:IsA("GuiObject") and menu.Visible then
+	return menu ~= nil and menu:IsA("GuiObject") and menu.Visible
+end
+
+local function repaint()
+	if menuOpen() and os.clock() >= holdUntil then
 		paintHere()
+	end
+end
+
+local function paintTimers()
+	if os.clock() < holdUntil then
+		return
+	end
+	local mine = roomOfMine()
+	if mine and roomView and roomView.Visible then
+		paintRoomTimer(mine)
+	end
+	for _, entry in timedRows do
+		setText(entry.row, "info_text", roomInfo(entry.room))
 	end
 end
 
@@ -890,6 +998,7 @@ local function bind(): boolean
 				return
 			end
 			Sfx.Play("UI_Close")
+			lastRoomId = nil
 			RoomAction:Fire({ action = "leave" })
 		end)
 		connect(find(roomView, "start_button"), function()
@@ -948,10 +1057,32 @@ local function onRooms(data: any)
 	local list: { RoomView } = {}
 	for _, room in data.rooms do
 		if type(room) == "table" and type(room.id) == "number" and type(room.members) == "table" then
+			room.startsAt = if type(room.startsIn) == "number" then os.clock() + room.startsIn else nil
 			table.insert(list, room :: any)
 		end
 	end
+	-- The server closes a room as its match starts. The panel closes on the room as it was instead of flipping to the
+	-- games list first, so it is gone before the match's doors close.
+	local wasMine = lastRoomId
+	local stillOpen = false
+	for _, room in list do
+		stillOpen = stillOpen or room.id == wasMine
+	end
 	rooms = list
+	local mine = roomOfMine()
+	lastRoomId = if mine then mine.id else nil
+	if wasMine and not stillOpen and Players.LocalPlayer:GetAttribute(QUEUE_MODE_ATTRIBUTE) == nil and menuOpen() then
+		holdUntil = os.clock() + START_HOLD_SECONDS
+		show(roomView, "timer_text", false)
+		setText(roomView, "hint_text", "STARTING...")
+		setText(roomView, "waiting_text", "STARTING...")
+		local hint = find(roomView, "hint_text")
+		if hint then
+			UiMotion.Pop(hint, 1.3)
+		end
+		LobbyPanels.Close(MODES_PANEL)
+		return
+	end
 	repaint()
 end
 
@@ -992,6 +1123,14 @@ function PlayHereController:Start()
 	janitor:Add(QueueState.OnClientEvent:Connect(onQueue), "Disconnect")
 	janitor:Add(PartyState.OnClientEvent:Connect(onParty), "Disconnect")
 	janitor:Add(ChallengeOffer.OnClientEvent:Connect(onOffer), "Disconnect")
+	local nextTimerPaint = 0
+	janitor:Add(RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		if now >= nextTimerPaint and menuOpen() then
+			nextTimerPaint = now + TIMER_PAINT_SECONDS
+			paintTimers()
+		end
+	end), "Disconnect")
 	for _, player in Players:GetPlayers() do
 		watch(player)
 	end

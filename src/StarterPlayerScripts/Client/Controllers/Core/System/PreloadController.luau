@@ -7,14 +7,14 @@ local SoundService = game:GetService("SoundService")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
-local WeaponSoundConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponSoundConfig")
+local WeaponArt = require("@game/ReplicatedStorage/Shared/Util/Match/WeaponArt")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 
 local ArenaState = Packet("ArenaState")
 local TankUpdate = Packet("TankUpdate")
 
--- Weapon art that otherwise loads on first use (Assets/<folder>), which hitched a player's first shot of each weapon.
-local ASSET_FOLDERS = { "WeaponModels", "ShellFx", "ImpactFx", "WeaponFx", "ExplosionFx", "Emojis" }
+-- Weapon art that otherwise loads on first use, which hitched a player's first shot of each weapon.
+local ASSET_FOLDERS = WeaponArt.Folders
 -- Match art fetched after the weapons: map objects, the winners' stage and the animals behind the tanks.
 local LATER_FOLDERS = { "FieldFx", "VictoryStage", "Animals" }
 -- Tank skins are fetched by their meshes and textures only, never whole: a model may hold Animations, whose clip data
@@ -101,26 +101,6 @@ local function preload(list: { Instance })
 	end
 end
 
-local function soundNames(weaponId: string): { string }
-	local sound = WeaponSoundConfig.Weapons[weaponId]
-	local names: { string } = {}
-	if not sound then
-		return names
-	end
-	for _, key in { "fire", "impact", "layer", "incoming" } do
-		local name = (sound :: any)[key]
-		if type(name) == "string" then
-			table.insert(names, name)
-		end
-	end
-	for _, cue in (sound :: any).cues or {} do
-		if type(cue) == "table" and type(cue.sound) == "string" then
-			table.insert(names, cue.sound)
-		end
-	end
-	return names
-end
-
 -- One weapon's art and sounds, right away: as soon as it is in any tank's hand (the player's or an enemy's), before
 -- anyone fires it.
 function PreloadController:Weapon(weaponId: string)
@@ -128,23 +108,7 @@ function PreloadController:Weapon(weaponId: string)
 		return
 	end
 	fetched[weaponId] = true
-	local list: { Instance } = {}
-	local prefix = `{weaponId}_`
-	for _, name in ASSET_FOLDERS do
-		local folder = assetFolder(name)
-		for _, item in if folder then folder:GetChildren() else {} do
-			if item.Name == weaponId or string.sub(item.Name, 1, #prefix) == prefix then
-				table.insert(list, item)
-			end
-		end
-	end
-	local sounds = SoundService:FindFirstChild(SOUND_FOLDER)
-	for _, name in soundNames(weaponId) do
-		local sound = sounds and sounds:FindFirstChild(name)
-		if sound then
-			table.insert(list, sound)
-		end
-	end
+	local list = WeaponArt.List(weaponId)
 	if #list > 0 then
 		task.spawn(pcall, ContentProvider.PreloadAsync, ContentProvider, list)
 	end

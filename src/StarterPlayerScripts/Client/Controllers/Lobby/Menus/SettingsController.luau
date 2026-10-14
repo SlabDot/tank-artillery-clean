@@ -47,6 +47,8 @@ local OFF_TEXT_FADE = 0.45
 local TOGGLE_POP = 1.12
 -- A tap on the switch can also reach the row underneath; presses this close together count once.
 local TOGGLE_DEBOUNCE = 0.15
+-- On a tab without RESET the list runs down to here (a fraction of the background) instead of stopping above it.
+local FULL_LIST_BOTTOM = 0.95
 
 type TabId = "Audio" | "Game" | "Account"
 type Row = {
@@ -65,24 +67,61 @@ local function statNumber(value: any): number
 	return math.max(0, tonumber(value) or 0)
 end
 
--- The account tab's career cards, filled from the PlayerStats snapshot.
-local ACCOUNT_STATS: { { title: string, read: (StatSnapshot) -> string } } = {
-	{ title = "Matches", read = function(s) return Format.Comma(statNumber(s.stats.matches)) end },
-	{ title = "Win Rate", read = function(s) return `{statNumber(s.stats.winRate)}%` end },
-	{ title = "Kills", read = function(s) return Format.Comma(statNumber(s.stats.kills)) end },
-	{ title = "K/D", read = function(s) return string.format("%.1f", statNumber(s.stats.kd)) end },
-	{ title = "Total Damage", read = function(s) return Format.Comma(statNumber(s.stats.damage)) end },
-	{ title = "Avg Damage", read = function(s) return Format.Comma(statNumber(s.stats.avgDamage)) end },
-	{ title = "Accuracy", read = function(s) return `{statNumber(s.stats.accuracy)}%` end },
-	{ title = "Best Streak", read = function(s) return tostring(statNumber(s.stats.bestWinStreak)) end },
+-- The account tab's career cards, filled from the PlayerStats snapshot. Icons match the Profile panel's stat cards.
+local ACCOUNT_STATS: { { title: string, icon: string, read: (StatSnapshot) -> string } } = {
+	{
+		title = "Matches",
+		icon = "rbxassetid://70531758830992",
+		read = function(s) return Format.Comma(statNumber(s.stats.matches)) end,
+	},
+	{
+		title = "Win Rate",
+		icon = "rbxassetid://127347580173138",
+		read = function(s) return `{statNumber(s.stats.winRate)}%` end,
+	},
+	{
+		title = "Kills",
+		icon = "rbxassetid://118158497437578",
+		read = function(s) return Format.Comma(statNumber(s.stats.kills)) end,
+	},
+	{
+		title = "K/D",
+		icon = "rbxassetid://70664032117325",
+		read = function(s) return string.format("%.1f", statNumber(s.stats.kd)) end,
+	},
+	{
+		title = "Total Damage",
+		icon = "rbxassetid://131356240191865",
+		read = function(s) return Format.Comma(statNumber(s.stats.damage)) end,
+	},
+	{
+		title = "Avg Damage",
+		icon = "rbxassetid://131356240191865",
+		read = function(s) return Format.Comma(statNumber(s.stats.avgDamage)) end,
+	},
+	{
+		title = "Accuracy",
+		icon = "rbxassetid://138413079574782",
+		read = function(s) return `{statNumber(s.stats.accuracy)}%` end,
+	},
+	{
+		title = "Best Streak",
+		icon = "rbxassetid://138510664454338",
+		read = function(s) return tostring(statNumber(s.stats.bestWinStreak)) end,
+	},
 	{
 		title = "Favorite Weapon",
+		icon = "rbxassetid://116177259588869",
 		read = function(s)
 			local top = s.topWeapons[1]
 			return if type(top) == "table" and type(top.name) == "string" then string.upper(top.name) else "-"
 		end,
 	},
-	{ title = "Tank", read = function(s) return if type(s.tank) == "string" then string.upper(s.tank) else "-" end },
+	{
+		title = "Tank",
+		icon = "rbxassetid://73479603818298",
+		read = function(s) return if type(s.tank) == "string" then string.upper(s.tank) else "-" end,
+	},
 }
 
 local TABS: { { id: TabId, button: string } } = {
@@ -438,7 +477,7 @@ local function bindProfile(janitor: any, card: GuiObject, playerData: Instance):
 	local bar = card:FindFirstChild(BAR_NAME)
 	local mask = ensureMask(bar and bar:FindFirstChild("BarMoving"))
 	bindLevel(janitor, playerData, function(level, into, need)
-		setLabel(card, "level_text", `LEVEL {level}`)
+		setLabel(card, "level_text", tostring(level))
 		setLabel(card, "xp_text", `{Format.Comma(into)} / {Format.Comma(need)} XP`)
 		if mask then
 			UiMotion.Fill(mask, Vector2.new((if need > 0 then into / need else 1) - MASK_EDGE, 0), FILL_SECONDS)
@@ -470,6 +509,10 @@ local function bindStats(janitor: any, addFrame: AddFrame, rowTemplate: GuiObjec
 				end
 				if value then
 					value.Text = "-"
+				end
+				local icon = slot:FindFirstChild("stat_icon")
+				if icon and icon:IsA("ImageLabel") then
+					icon.Image = stat.icon
 				end
 				cells[first + offset - 1] = { title = title, value = value }
 			end
@@ -542,6 +585,8 @@ local function bindTabs(
 	local baseColors: { [GuiObject]: Color3 } = {}
 	local baseImages: { [GuiObject]: string } = {}
 	local activeImage = if buttonsFrame then buttonsFrame:GetAttribute(ACTIVE_TAB_ATTRIBUTE) else nil
+	local listSize = scroll.Size
+	local fullListSize = UDim2.new(listSize.X.Scale, listSize.X.Offset, FULL_LIST_BOTTOM - scroll.Position.Y.Scale, 0)
 
 	local tabScales: { [GuiObject]: UIScale } = {}
 
@@ -576,7 +621,9 @@ local function bindTabs(
 			end
 		end
 		if resetHolder then
-			resetHolder.Visible = #resets[tab] > 0
+			local hasReset = #resets[tab] > 0
+			resetHolder.Visible = hasReset
+			scroll.Size = if hasReset then listSize else fullListSize
 		end
 		scroll.CanvasPosition = Vector2.zero
 		UiMotion.Stagger(tabRows[tab])

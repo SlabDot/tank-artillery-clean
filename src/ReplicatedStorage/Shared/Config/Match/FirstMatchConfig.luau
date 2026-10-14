@@ -26,12 +26,6 @@ FirstMatchConfig.Bot = {
 	MissDistance = 45,
 	Health = 60,
 	Armor = 0,
-	-- In the rematch, the first shot that hurts the bot leaves it at least this share of its health, so it lives to
-	-- shoot back: it aims RematchMissDistance short, close enough to hit, but never takes the player below
-	-- RematchPlayerFloor of theirs.
-	RematchFloor = 0.2,
-	RematchMissDistance = 4,
-	RematchPlayerFloor = 0.5,
 }
 
 -- The first match's drawn ground (studs from the left edge; the arena is 600 wide). The player spawns at about 199
@@ -59,6 +53,12 @@ FirstMatchConfig.DriveSpotReach = 4
 
 -- The player's turns in their first match last this long, so reading the hints never runs their clock out.
 FirstMatchConfig.TurnSeconds = 150
+-- The first match has no draft to read, so its pre-game is only a beat before the first turn.
+FirstMatchConfig.PreGameSeconds = 2
+-- The player's first shot flies in still air. Their second is the wind lesson, in a wind of this strength (either
+-- way), and after it the wind drifts as usual at this share of its normal strength.
+FirstMatchConfig.LessonWind = 5
+FirstMatchConfig.WindScale = 0.5
 
 -- Client hint timings. The first hint waits out the map title (about 3.6 s).
 FirstMatchConfig.HintStartDelay = 3.6
@@ -119,7 +119,6 @@ FirstMatchConfig.LobbyHints = {
 	Claim = { title = "CLAIM IT!", keys = "Click CLAIM", touch = "Tap CLAIM", pad = "Press A on CLAIM" },
 	Tanks = { title = "NEW SKIN!", keys = "Click TANKS", touch = "Tap TANKS", pad = "Press A on TANKS" },
 	Equip = { title = "EQUIP IT!", keys = "Click EQUIP", touch = "Tap EQUIP", pad = "Press A on EQUIP" },
-	Rematch = { title = "TRY IT OUT!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
 	WeaponCrate = { title = "VICTORY!", keys = "Your win filled a Supply Drop" },
 	Weapons = { title = "NEW WEAPON!", keys = "Click WEAPONS", touch = "Tap WEAPONS", pad = "Press A on WEAPONS" },
 	Upgrade = { title = "UPGRADE IT!", keys = "Click UPGRADE", touch = "Tap UPGRADE", pad = "Press A on UPGRADE" },
@@ -143,7 +142,6 @@ FirstMatchConfig.LobbyHints = {
 
 FirstMatchConfig.Hints = {
 	Goal = { title = "BEAT YOUR RIVAL!", keys = "Last tank standing wins" },
-	Rematch = { title = "NEW WEAPON!", keys = "Popcorn Party: 5 shots at once" },
 	Move = {
 		title = "DRIVE UP THE HILL!",
 		keys = "Hold D to reach the flag",
@@ -163,11 +161,10 @@ FirstMatchConfig.Hints = {
 		pad = "Left stick to the flag",
 	},
 	StayHere = { title = "GREAT SPOT!", keys = "Shoot from up here" },
-	Pick = { title = "PICK POPCORN PARTY", keys = "Click it, or Q / E", touch = "Tap it", pad = "LB / RB" },
 	Aim = {
 		title = "AIM AT THE RING",
 		keys = "Click the ring, or arrow keys",
-		touch = "Tap arrows to {power} · {angle}°",
+		touch = "Tap arrows: angle {angle}°, power {power}",
 		pad = "Right stick to the ring",
 	},
 	AimFree = {
@@ -180,6 +177,7 @@ FirstMatchConfig.Hints = {
 	Nice = { title = "PERFECT!", keys = "" },
 	Hit = { title = "HIT!", keys = "" },
 	Miss = { title = "SO CLOSE!", keys = "Wind changes every turn" },
+	Wind = { title = "MIND THE WIND!", keys = "It pushes your shell. The ring allows for it" },
 	YourTurn = {
 		title = "YOUR TURN",
 		keys = "Aim, mind the wind, then Space",

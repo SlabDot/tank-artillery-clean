@@ -384,7 +384,7 @@ local function onTurn(data: any)
 		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
 		if data.pregame ~= true and data.turnNumber ~= aimResetTurn then
 			aimResetTurn = data.turnNumber
-			mine.angle = if mine.angle > 90 then TankConfig.AngleMax - TankConfig.AngleStart else TankConfig.AngleStart
+			mine.angle = if mine.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
 			mine.power = TankConfig.PowerStart
 		end
 		context.angle, context.power = mine.angle, mine.power

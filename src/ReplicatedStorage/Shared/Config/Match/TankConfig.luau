@@ -48,8 +48,8 @@ TankConfig.Fall = { SafeStuds = 3, DamagePerStud = 3, MaxDamage = 35, OutStuds =
 -- Seconds of full-rate fuel a tank can hold; keeps the server from trusting a long held-key packet.
 TankConfig.MoveIntentTimeout = 0.5
 
-TankConfig.AngleMin = 0
-TankConfig.AngleMax = 180
+TankConfig.AngleMin = -30
+TankConfig.AngleMax = 210
 TankConfig.AngleStart = 55
 TankConfig.PowerMin = 5
 TankConfig.PowerMax = 100

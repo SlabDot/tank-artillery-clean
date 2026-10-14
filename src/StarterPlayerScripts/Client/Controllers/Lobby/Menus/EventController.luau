@@ -17,6 +17,7 @@ local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local LobbyPanels = require("../LobbyPanels")
+local LobbyPace = require("../LobbyPace")
 
 local LiveEvents = Packet("LiveEvents")
 local RequestLiveEvents = Packet("RequestLiveEvents")
@@ -29,8 +30,9 @@ local PANEL_NAME = "Event"
 -- Upcoming events change rarely; this keeps a countdown honest across a long session.
 local FETCH_SECONDS = 600
 local RETRY_SECONDS = 30
--- The popup waits this long after the lobby is clear, so it never lands on top of a reveal that is about to start.
-local SHOW_DELAY = 2
+-- The popup is an offer in the lobby's pace (LobbyPace): never for a new player, never on top of a reveal.
+local MOMENT = "Event"
+local UNLOCK = "Event"
 local CHECK_SECONDS = 1
 -- Studio has no published events: this Workspace attribute (true) shows a sample one to preview the popup.
 local PREVIEW_ATTRIBUTE = "EventPreview"
@@ -261,7 +263,7 @@ local function refresh()
 	event = choose()
 	local button = hudButton
 	if button then
-		button.Visible = event ~= nil
+		button.Visible = event ~= nil and LobbyPace.IsUnlocked(UNLOCK)
 	end
 	paint()
 end
@@ -322,7 +324,6 @@ local function playedARound(): boolean
 end
 
 local function autoShow()
-	local clearSince: number? = nil
 	while true do
 		task.wait(CHECK_SECONDS)
 		refresh()
@@ -332,13 +333,10 @@ local function autoShow()
 			and key ~= nil
 			and not shownThisSession[key]
 			and not (current.going and not live(current))
-		if due and lobbyClear() and playedARound() then
-			clearSince = clearSince or os.clock()
-			if os.clock() - (clearSince :: number) >= SHOW_DELAY and EventController:Show() then
-				shownThisSession[key :: string] = true
-			end
-		else
-			clearSince = nil
+		local ready = due and LobbyPace.IsUnlocked(UNLOCK) and lobbyClear() and playedARound()
+		if ready and LobbyPace.Ready(MOMENT) and EventController:Show() then
+			LobbyPace.Shown(MOMENT)
+			shownThisSession[key :: string] = true
 		end
 	end
 end

@@ -15,6 +15,9 @@ local PlayerStats = Packet("PlayerStats")
 local RequestPlayerStats = Packet("RequestPlayerStats")
 
 local REQUEST_GAP = 1
+-- The client paces its lobby by how many matches the player has played (LobbyPaceConfig).
+local MATCHES_ATTRIBUTE = "MatchesPlayed"
+local MATCHES_PATH = "Stats.MatchesPlayed"
 local TOP_WEAPONS = 5
 -- The Profile page is pushed a fresh snapshot this long after any of these saved values change, so it is already
 -- current when opened after a match; changes within the wait (every shot's weapon use) share one push.
@@ -150,6 +153,10 @@ function PlayerStatsService:_countShot(player: Player, weaponId: string)
 	DataManager:SetValue(player, path, count(DataManager:GetValue(player, path)) + 1)
 end
 
+function PlayerStatsService:_publishMatches(player: Player)
+	player:SetAttribute(MATCHES_ATTRIBUTE, count(Loader.DataManager:GetValue(player, MATCHES_PATH)))
+end
+
 function PlayerStatsService:Init() end
 
 function PlayerStatsService:Start()
@@ -163,8 +170,12 @@ function PlayerStatsService:Start()
 		if PUSH_ROOTS[string.match(path, "^[^%.]+") or path] then
 			self:_pushSoon(player)
 		end
+		if path == MATCHES_PATH or path == "Stats" then
+			self:_publishMatches(player)
+		end
 	end)
 	PlayerProfile.OnLoaded(function(player: Player)
+		self:_publishMatches(player)
 		self:_pushSoon(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player)

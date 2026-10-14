@@ -21,6 +21,7 @@ local Badge = require("../../Core/Ui/Badge")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local RewardFly = require("../../Core/Ui/RewardFly")
 local HudMenuMotion = require("./HudMenuMotion")
+local LobbyPace = require("../LobbyPace")
 
 local RoundState = Packet("RoundState")
 local ClaimQuest = Packet("ClaimQuest")
@@ -599,9 +600,10 @@ function LobbyHudController:Start()
 	local cratesButton = frame:FindFirstChild(CRATES_BUTTON, true)
 	if cratesButton and cratesButton:IsA("GuiObject") then
 		local function showCratesButton()
-			cratesButton.Visible = player:GetAttribute(POLICY_ATTRIBUTE) == true
+			cratesButton.Visible = player:GetAttribute(POLICY_ATTRIBUTE) == true and LobbyPace.IsUnlocked("Crates")
 		end
 		janitor:Add(player:GetAttributeChangedSignal(POLICY_ATTRIBUTE):Connect(showCratesButton), "Disconnect")
+		janitor:Add(LobbyPace.OnUnlocksChanged(showCratesButton), "Disconnect")
 		showCratesButton()
 	end
 	local playButton = child(child(child(frame, "Button_Container"), "button_background"), "play_button")
@@ -630,10 +632,6 @@ function LobbyHudController:Start()
 	end)
 	bindBadges(frame)
 	connect(playButton, function()
-		local guide = Loader.LobbyGuideController
-		if guide and guide:TakePlay() then
-			return
-		end
 		local queue = Loader.QueueController
 		if queue then
 			queue:OpenModes()

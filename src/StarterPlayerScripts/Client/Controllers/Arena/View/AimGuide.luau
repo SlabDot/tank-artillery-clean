@@ -15,6 +15,8 @@ local ArenaContext = require("./ArenaContext")
 -- Dots sit this far apart along the path, so the guide reads the same length at any power and with any weapon.
 local AIM_DOTS = 14
 local AIM_DOT_SPACING = 5.5
+-- Zoomed out, dots spread to at least this many screen pixels apart so the arc never clumps into a blob.
+local AIM_DOT_MIN_GAP_PIXELS = 22
 -- The weapon's upgrade perk: each level past 1 lengthens its guide by this many dots.
 local AIM_DOTS_PER_LEVEL = 2
 local AIM_DOT_POOL = AIM_DOTS + AIM_DOTS_PER_LEVEL * (WeaponUpgradeConfig.MaxLevel - 1)
@@ -100,7 +102,14 @@ local function weaponLevel(id: string): number
 end
 
 -- Evenly spaced points along the first stretch of the shell's arc, ignoring wind.
-local function arcPoints(startX: number, startY: number, angle: number, speed: number, count: number): { Vector2 }
+local function arcPoints(
+	startX: number,
+	startY: number,
+	angle: number,
+	speed: number,
+	count: number,
+	spacing: number
+): { Vector2 }
 	local radians = math.rad(angle)
 	local vx, vy = math.cos(radians) * speed, math.sin(radians) * speed
 	local points: { Vector2 } = {}
@@ -112,7 +121,7 @@ local function arcPoints(startX: number, startY: number, angle: number, speed: n
 		local point = Vector2.new(startX + vx * t, startY + vy * t - 0.5 * ArenaConfig.Gravity * t * t)
 		travelled += (point - last).Magnitude
 		last = point
-		if travelled >= AIM_DOT_SPACING * (#points + 1) then
+		if travelled >= spacing * (#points + 1) then
 			table.insert(points, point)
 		end
 	end
@@ -120,14 +129,20 @@ local function arcPoints(startX: number, startY: number, angle: number, speed: n
 end
 
 -- A cone weapon reaches only as far as its cloud, in a straight line, so its guide stops where the cloud does.
-local function conePoints(startX: number, startY: number, angle: number, weapon: WeaponConfig.Weapon): { Vector2 }
+local function conePoints(
+	startX: number,
+	startY: number,
+	angle: number,
+	weapon: WeaponConfig.Weapon,
+	spacing: number
+): { Vector2 }
 	local share = (ArenaContext.power - TankConfig.PowerMin) / (TankConfig.PowerMax - TankConfig.PowerMin)
 	local minRange = weapon.tune.minRange or 0
 	local range = weapon.radius * (minRange + (1 - minRange) * math.clamp(share, 0, 1))
 	local direction = Vector2.new(math.cos(math.rad(angle)), math.sin(math.rad(angle)))
 	local points: { Vector2 } = {}
-	for index = 1, math.min(AIM_DOT_POOL, math.floor(range / AIM_DOT_SPACING)) do
-		table.insert(points, Vector2.new(startX, startY) + direction * AIM_DOT_SPACING * index)
+	for index = 1, math.min(AIM_DOT_POOL, math.floor(range / spacing)) do
+		table.insert(points, Vector2.new(startX, startY) + direction * spacing * index)
 	end
 	return points
 end
@@ -146,14 +161,16 @@ local function updateDots()
 	local angle, power = ArenaContext.angle, ArenaContext.power
 	local weaponId = ArenaContext.weaponId
 	local weapon = WeaponConfig.Weapons[weaponId]
+	local spacing = math.max(AIM_DOT_SPACING, AIM_DOT_MIN_GAP_PIXELS * screenScale * studsPerPixel)
 	local points: { Vector2 } = {}
 	if visible and mine then
 		local startX, startY = Ballistics.Muzzle(mine.x, mine.y + TankConfig.BodySize.Y, angle)
 		if weapon and weapon.behavior == "Cone" then
-			points = conePoints(startX, startY, angle, weapon)
+			points = conePoints(startX, startY, angle, weapon, spacing)
 		else
 			local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
-			points = arcPoints(startX, startY, angle, speed, AIM_DOTS + AIM_DOTS_PER_LEVEL * (weaponLevel(weaponId) - 1))
+			local count = AIM_DOTS + AIM_DOTS_PER_LEVEL * (weaponLevel(weaponId) - 1)
+			points = arcPoints(startX, startY, angle, speed, count, spacing)
 		end
 	end
 	local width = Terrain.Width(ArenaContext.heights)
@@ -220,7 +237,7 @@ function AimGuide.Build(screen: ScreenGui, container: Instance)
 		part.Transparency = 1
 		return part
 	end
-	for index = 1, AIM_DOTS do
+	for index = 1, AIM_DOT_POOL do
 		dots[index] = {
 			core = ball(`Dot_{index}`, AIM_DOT_COLOR, Enum.Material.SmoothPlastic),
 			ink = ball(`DotInk_{index}`, AIM_INK_COLOR, Enum.Material.SmoothPlastic),

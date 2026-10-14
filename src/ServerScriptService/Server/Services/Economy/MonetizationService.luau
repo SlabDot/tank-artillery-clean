@@ -17,6 +17,7 @@ local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftCo
 local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
+local LobbyPaceConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/LobbyPaceConfig")
 local ReceiptLedger = require("@game/ServerScriptService/Modules/Economy/ReceiptLedger")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerProfile = require("@game/ServerScriptService/Modules/Core/PlayerProfile")
@@ -190,9 +191,12 @@ function MonetizationService:_publishStarter(player: Player)
 	end
 end
 
+-- Not before the HUD's offer card is unlocked (LobbyPaceConfig), so the clock never runs on an offer nobody can see.
 local function freeInLobby(player: Player): boolean
 	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
-	return played >= 1 and player:GetAttribute("LobbyGuide") == nil and player:GetAttribute("InMatch") ~= true
+	return played >= LobbyPaceConfig.Unlocks.Offers
+		and player:GetAttribute("LobbyGuide") == nil
+		and player:GetAttribute("InMatch") ~= true
 end
 
 -- The offer clock starts the first time the player is free in a lobby, where the offer can be seen.

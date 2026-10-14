@@ -14,6 +14,7 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local Funnel = require("@game/ReplicatedStorage/Shared/Config/Core/OnboardingFunnel")
+local LobbyPaceConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/LobbyPaceConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
@@ -28,11 +29,8 @@ local AIM_HINT_GAP = 0.3
 local AIM_HINT_KEY_MAX = 80
 -- The lobby guide step (one of FirstMatchConfig.LobbyFlow) a player back from their first match is on.
 local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
--- 1 in a player's first match against the Rookie Bot, 2 in the rematch the lobby guide sends them to.
+-- Set (to 1) while a player is in their first match against the Rookie Bot, for the client's lesson and stickers.
 local ROUND_ATTRIBUTE = "FirstMatchRound"
-local REMATCH_GAP = 10
-local REMATCH_TRIES = 3
-local REMATCH_CHECK_SECONDS = 30
 local HINT_STEPS: { [string]: number } = {
 	Drive = Funnel.HintDrive,
 	Aim = Funnel.HintAim,
@@ -62,8 +60,6 @@ local log = Log.new("FirstMatchService")
 local fellBack: { [Player]: boolean } = {}
 local claimed: { [Player]: boolean } = {}
 local guideAt: { [Player]: number } = {}
-local lastRematch: { [Player]: number } = {}
-local rematchFailures: { [Player]: number } = {}
 -- Set while a reported guide step is being carried out, which can yield before the step moves on.
 local finishing: { [Player]: boolean } = {}
 -- Players who left the guide on READY? and came back: they go on to play on their own.
@@ -149,9 +145,24 @@ local function guideDue(player: Player): boolean
 	return played <= FirstMatchConfig.LobbyGuideMaxMatches and reached >= Funnel.MatchFinished
 end
 
+-- A step whose lobby feature the player has not played enough matches to see yet: the guide pauses on it and they
+-- play on their own until it unlocks, so the guide spreads over their first few lobby visits.
+local function waitsForMatches(player: Player, step: string?): boolean
+	local feature = if step then LobbyPaceConfig.GuideSteps[step] else nil
+	local needed = if feature then LobbyPaceConfig.Unlocks[feature] else nil
+	if not needed or forced() then
+		return false
+	end
+	return (tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0) < needed
+end
+
 local function setGuideIndex(player: Player, index: number)
 	guideAt[player] = index
 	local step = FirstMatchConfig.LobbyFlow[index]
+	if waitsForMatches(player, step) then
+		player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
+		return
+	end
 	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at Play.
 	if step == "Play" then
 		Loader.MonetizationService:StartStarterOffer(player)
@@ -246,42 +257,7 @@ local function claimBeginnerQuests(player: Player)
 	end
 end
 
-local function rematch(player: Player)
-	local now = os.clock()
-	if now - (lastRematch[player] or -math.huge) < REMATCH_GAP or player:GetAttribute("InMatch") == true then
-		return
-	end
-	lastRematch[player] = now
-	local function failed()
-		log:Warn("%s's rematch against the Rookie Bot did not start", player.Name)
-		rematchFailures[player] = (rematchFailures[player] or 0) + 1
-		-- Rather than a TRY IT OUT! that never works: the guide carries on without the rematch.
-		if rematchFailures[player] >= REMATCH_TRIES then
-			advanceGuide(player)
-		end
-	end
-	if not Loader.MatchmakingService:StartFirstMatch(player) then
-		failed()
-		return
-	end
-	-- A live lobby only starts the server reservation and teleport here; if the player is still in this lobby and
-	-- out of any match a while later, it did not work.
-	task.delay(REMATCH_CHECK_SECONDS, function()
-		local stillWaiting = player.Parent ~= nil
-			and lastRematch[player] == now
-			and player:GetAttribute("InMatch") ~= true
-			and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == "Rematch"
-		if stillWaiting then
-			failed()
-		end
-	end)
-end
-
 local function finishGuideStep(player: Player, step: string)
-	if step == "Rematch" then
-		rematch(player)
-		return
-	end
 	local reached = Loader.AnalyticsService:GetOnboardingStep(player)
 	-- The step is logged once the crate is opened (GameEvents.CrateOpened); until then a re-report finds it already
 	-- waiting in the drop (GuidePrize). Its weapon's upgrade is readied with it, for the WEAPONS step after the claim.
@@ -309,17 +285,6 @@ end
 local function cameBackWithRequest(player: Player): boolean
 	local data: any = player:GetJoinData().TeleportData
 	return type(data) == "table" and type(data.again) == "table"
-end
-
--- True once the lobby guide has given `player` the victory weapon, so a first match is the rematch that teaches it.
-function FirstMatchService:IsRematch(player: Player): boolean
-	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
-	return played >= 1 and Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.GuideWeapons
-end
-
--- The weapon a player's hand must hold in their rematch, so its hint has something to pick; nil anywhere else.
-function FirstMatchService:FeaturedWeapon(player: Player): string?
-	return if inFirstMatch(player) and self:IsRematch(player) then FirstMatchConfig.CrateWeapon else nil
 end
 
 -- True when `player`'s starter rolls play in the first match rather than as soon as their profile loads.
@@ -413,17 +378,8 @@ local function whenClosed(matchId: number, callback: () -> ())
 	table.insert(list, callback)
 end
 
--- A win in the rematch moves the lobby guide on to TRAINING COMPLETE!, once they are back in the lobby.
-local function onRematchWon(player: Player, matchId: number)
-	whenClosed(matchId, function()
-		if player.Parent and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == "Rematch" then
-			advanceGuide(player)
-		end
-	end)
-end
-
 -- After a real match the funnel counts it as their first one finished (unless the match was abandoned), and the
--- guide may have its invite step waiting.
+-- guide may have its next step waiting (a paused one, or the invite).
 local function onRealRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome)
 	for _, player in Loader.RoundService:GetPlayers(matchId) do
 		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
@@ -431,7 +387,7 @@ local function onRealRoundEnded(matchId: number, outcome: GameEvents.RoundOutcom
 			funnel(player, Funnel.RealMatchFinished)
 			reached = Funnel.RealMatchFinished
 		end
-		if reached >= Funnel.QueueEntered and reached < Funnel.Final then
+		if reached >= Funnel.LobbyShown and reached < Funnel.Final then
 			whenClosed(matchId, function()
 				-- Someone who left the results early may already be in their next match: that one's end refreshes it.
 				if player.Parent and not Loader.RoundService:MatchOf(player) then
@@ -451,15 +407,7 @@ local function onRoundEnded(matchId: number, outcome: GameEvents.RoundOutcome, w
 		if not player.Parent then
 			continue
 		end
-		local round = player:GetAttribute(ROUND_ATTRIBUTE)
 		player:SetAttribute(ROUND_ATTRIBUTE, nil)
-		if round == 2 then
-			Loader.AnalyticsService:LogCustom(player, "RematchWon", if winner == player then 1 else 0)
-			if winner == player then
-				onRematchWon(player, matchId)
-			end
-			continue
-		end
 		-- Quitting the first match is not finishing it: no guide follows, and they are sent to it again next join.
 		if outcome == "Abandoned" then
 			continue
@@ -558,11 +506,8 @@ function FirstMatchService:Start()
 			return
 		end
 		for _, player in players do
-			local rematchRound = FirstMatchService:IsRematch(player)
-			player:SetAttribute(ROUND_ATTRIBUTE, if rematchRound then 2 else 1)
-			if not rematchRound then
-				funnel(player, Funnel.MatchStarted)
-			end
+			player:SetAttribute(ROUND_ATTRIBUTE, 1)
+			funnel(player, Funnel.MatchStarted)
 		end
 	end)
 	GameEvents.ShotFired:Connect(function(player: Player)
@@ -596,8 +541,6 @@ function FirstMatchService:Start()
 		fellBack[player] = nil
 		claimed[player] = nil
 		guideAt[player] = nil
-		rematchFailures[player] = nil
-		lastRematch[player] = nil
 		finishing[player] = nil
 		pastPlay[player] = nil
 	end)

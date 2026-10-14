@@ -190,7 +190,7 @@ ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2
 
 ArenaConfig.Gravity = 60
-ArenaConfig.SpeedPerPower = 1.6
+ArenaConfig.SpeedPerPower = 2.3
 ArenaConfig.SimStep = 1 / 60
 ArenaConfig.MaxFlightSeconds = 20
 -- Samples sent to clients are this many sim steps apart.

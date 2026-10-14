@@ -15,6 +15,7 @@ local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local LobbyPanels = require("../LobbyPanels")
+local LobbyPace = require("../LobbyPace")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local Badge = require("../../Core/Ui/Badge")
 local UiFocus = require("../../Core/Ui/UiFocus")
@@ -43,6 +44,7 @@ local PLAY_NARROW = 0.58
 local PLAY_WIDE = 0.8
 local STAR_GAP = 0.35
 -- The stars popup waits for the lobby, like the level road's prompt: after the results, out of the arena.
+local RESULT_MOMENT = "CampaignResult"
 local RESULT_GIVE_UP_SECONDS = 90
 local RESULT_FOCUS = "StageResult"
 local IN_MATCH_ATTRIBUTE = "InMatch"
@@ -544,12 +546,16 @@ local function showResult(data: any)
 	local mine = resultToken
 	task.spawn(function()
 		local giveUp = os.clock() + RESULT_GIVE_UP_SECONDS
-		while mine == resultToken and os.clock() < giveUp and not lobbyClear() do
+		local function turn(): boolean
+			return lobbyClear() and LobbyPace.Ready(RESULT_MOMENT)
+		end
+		while mine == resultToken and os.clock() < giveUp and not turn() do
 			task.wait(0.5)
 		end
-		if mine ~= resultToken or not lobbyClear() then
+		if mine ~= resultToken or not turn() then
 			return
 		end
+		LobbyPace.Shown(RESULT_MOMENT)
 		local won = data.won == true
 		local earned = if type(data.stars) == "number" then data.stars else 0
 		local daily = StageConfig.IsDaily(stage.id)

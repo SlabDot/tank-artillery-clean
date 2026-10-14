@@ -9,14 +9,17 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local LobbyPace = require("../LobbyPace")
 
 local StreakSaveOffer = Packet("StreakSaveOffer")
 local PromptProduct = Packet("PromptProduct")
 local RestoreStreakWithMedals = Packet("RestoreStreakWithMedals")
 
 local GUI_NAME = "StreakSave"
--- Shown after the results screen has had its moment.
+-- Shown after the results screen has had its moment, then only when the lobby's pace gives it a turn (LobbyPace).
 local SHOW_DELAY = 3
+local MOMENT = "StreakSave"
+local TURN_POLL_SECONDS = 0.5
 local POP_FROM = 0.6
 local POP_SECONDS = 0.45
 local DROP_FROM = UDim2.fromScale(0, -0.12)
@@ -87,6 +90,7 @@ local function hide()
 	offerToken += 1
 	local token = offerToken
 	showJanitor:Cleanup()
+	LobbyPace.SetBusy(GUI_NAME, false)
 	local view = ui
 	if not view or not view.backdrop.Visible then
 		return
@@ -158,6 +162,7 @@ local function show(data: { [string]: any }, token: number)
 	setText(view.step, if step >= steps then "TODAY'S TOP PRICE" else "EACH RESTORE TODAY COSTS MORE")
 	local fresh = not view.backdrop.Visible
 	view.backdrop.Visible = true
+	LobbyPace.SetBusy(GUI_NAME, true)
 	if fresh then
 		animateIn(view, streak)
 		Sfx.Play("Reveal_Chime")
@@ -193,6 +198,19 @@ local function show(data: { [string]: any }, token: number)
 	end), "Disconnect")
 end
 
+-- Dropped if the offer runs out or a newer one replaces it first.
+local function awaitTurn(data: { [string]: any }, token: number)
+	task.wait(SHOW_DELAY)
+	while token == offerToken and os.time() < data.expiresAt do
+		if LobbyPace.Ready(MOMENT) then
+			LobbyPace.Shown(MOMENT)
+			show(data, token)
+			return
+		end
+		task.wait(TURN_POLL_SECONDS)
+	end
+end
+
 local function onOffer(data: any)
 	if type(data) ~= "table" then
 		return
@@ -212,7 +230,7 @@ local function onOffer(data: any)
 	if showing then
 		show(data, token)
 	else
-		task.delay(SHOW_DELAY, show, data, token)
+		task.spawn(awaitTurn, data, token)
 	end
 end
 

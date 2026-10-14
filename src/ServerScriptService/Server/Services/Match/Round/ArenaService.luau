@@ -329,7 +329,7 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		look = if bot then bot.look else nil,
 		x = x,
 		y = Terrain.HeightAt(arena.heights, x),
-		angle = if x < Terrain.Width(arena.heights) / 2 then TankConfig.AngleStart else TankConfig.AngleMax - TankConfig.AngleStart,
+		angle = if x < Terrain.Width(arena.heights) / 2 then TankConfig.AngleStart else 180 - TankConfig.AngleStart,
 		power = TankConfig.PowerStart,
 		health = health,
 		maxHealth = maxHealth,

@@ -19,8 +19,6 @@ local SELF_HIT_PENALTY = 1000
 -- A hinted aim must land a blast this close (studs) to the opponent's middle, so it reads as a hit.
 local COACH_REACH = 5
 local COACH_PASSES = 5
-local FIRST_MATCH_ROUND_ATTRIBUTE = "FirstMatchRound"
-local REMATCH_ROUND = 2
 -- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
 local TRAINING_BOT = {
 	userId = BotConfig.UserId,
@@ -367,9 +365,7 @@ end
 -- still fly at the player but always land in front of them.
 local function shortOf(tank: Tank, target: Tank): Tank
 	local toward = if target.x >= tank.x then 1 else -1
-	local rematch = target.player ~= nil and target.player:GetAttribute(FIRST_MATCH_ROUND_ATTRIBUTE) == REMATCH_ROUND
-	local miss = if rematch then FirstMatchConfig.Bot.RematchMissDistance else FirstMatchConfig.Bot.MissDistance
-	local x = target.x - toward * miss
+	local x = target.x - toward * FirstMatchConfig.Bot.MissDistance
 	return { x = x, y = Terrain.HeightAt(Loader.ArenaService:Heights(tank.matchId), x) }
 end
 

@@ -1,9 +1,10 @@
 --!strict
--- The first match's hints. Round 1 teaches aiming: a gold ring marks an aim that hits the opponent this turn (the
--- server plans it with the weapon held, wind included), the player drags to it and fires. Round 2 (the rematch the
--- lobby guide sends them to) first has them pick the weapon they just won. After the lesson the ring goes and the
--- player aims on their own; each shot still gets a HIT! or a SO CLOSE!. The battlefield is only dimmed for the HUD
--- buttons, never while aiming.
+-- The first match's hints. It teaches driving and aiming: a gold ring marks an aim that hits the opponent this turn
+-- (the server plans it with the weapon held, wind included), the player drags to it and fires. The first shot flies in
+-- still air; on the second the wind arrives (TurnService) and the ring shows it once more, beside MIND THE WIND! and a
+-- ring round the wind gauge. After that the ring goes and the player aims on their own; each shot still gets a HIT! or
+-- a SO CLOSE!. The battlefield is only dimmed for the HUD buttons, never while aiming. Its hint also carries the match
+-- tips of later matches (ShowTip).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -36,15 +37,14 @@ local GUI_NAME = "MatchTutorial"
 local ROOT_NAME = "Hint"
 local RING_NAME = "aim_target"
 local HUD_GUI = "MatchHud"
-local GRID_GUI = "MatchWeaponGrid"
 local BATTLE_HUD = { "HUD_1", "Container_Bottom", "Battle_HUD" }
-local FIRST_STEPS = { "Goal", "Move", "Aim", "Fire" }
-local REMATCH_STEPS = { "Rematch", "Pick", "Aim", "Fire" }
-local ROUND_ATTRIBUTE = "FirstMatchRound"
+local STEPS = { "Goal", "Move", "Aim", "Fire" }
+-- The wind gauge, ringed on the second shot (MatchHud).
+local WIND_GAUGE = { "HUD_1", "Wind_Container", "wind_gauge" }
 -- Reported to end the whole tutorial (FirstMatchService).
 local SKIP_STEP = "Skip"
 -- Taught controls get a STEP n/total line and a PERFECT! beat once done.
-local COUNTED: { [string]: boolean } = { Move = true, Pick = true, Aim = true, Fire = true }
+local COUNTED: { [string]: boolean } = { Move = true, Aim = true, Fire = true }
 -- Hints that stand in for the current step's own (a blocked input, no aim that hits) and keep its STEP line.
 local VARIANTS: { [string]: boolean } = { WrongWay = true, DriveFirst = true, StayHere = true, AimFree = true }
 -- Of those, the ones that keep pointing where the step does.
@@ -54,7 +54,7 @@ local BLOCKED: { [string]: boolean } = { WrongWay = true, DriveFirst = true, Sta
 -- A blocked input keeps its hint up this long after the last try.
 local BLOCKED_SECONDS = 1.5
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
-local REPORTED: { [string]: string } = { Move = "Drive", Pick = "Weapon", Aim = "Aim" }
+local REPORTED: { [string]: string } = { Move = "Drive", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
 -- On a touch screen aiming is taught on the dials' arrows: tap until the readout matches the ring. Angle goes up on
 -- the angle dial's left arrow, power up on the power dial's right one (HudDock).
@@ -62,16 +62,15 @@ local ANGLE_UP, ANGLE_DOWN = "angle_panel/left_button", "angle_panel/right_butto
 local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_button"
 -- Touch steps that point at a dial arrow rather than drag.
 local ARROW_STEPS: { [string]: boolean } = { Aim = true }
-local INVENTORY_BUTTON = "inventory_button"
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
-local DIMMED: { [string]: boolean } = { Move = true, WrongWay = true, DriveFirst = true, Pick = true, Fire = true }
+local DIMMED: { [string]: boolean } = { Move = true, WrongWay = true, DriveFirst = true, Fire = true }
 -- The drive step is done once the tank reaches the flag (FirstMatchConfig.DriveSpot), or its fuel is nearly gone.
 local MOVE_FUEL_SHARE = 0.1
 -- The flag marking the drive step's spot (ReplicatedStorage.Assets), its pivot set on the ground.
 local FLAG_ASSET = "TutorialFlag"
 -- No taught step can strand a player: after this much of their own turn time on it, the lesson does it for them
--- (drives to the flag, holds the weapon, sets the aim on the ring) and moves on.
-local STEP_GIVE_UP: { [string]: number } = { Move = 30, Pick = 25, Aim = 40 }
+-- (drives to the flag, sets the aim on the ring) and moves on.
+local STEP_GIVE_UP: { [string]: number } = { Move = 30, Aim = 40 }
 -- The lesson's own drive to the flag stops trying after this long (something in the way).
 local ASSIST_DRIVE_SECONDS = 8
 -- A player doing nothing on a taught step this long sees its hint wiggle, and pop again this often while it lasts.
@@ -116,10 +115,13 @@ local hand: GuideHand.Hand? = nil
 local skip: GuideSkip.Skip? = nil
 -- Set once the player skips: no more hints this match, and the server ends the lobby guide too.
 local skipped = false
+-- SKIP shows on the match's first step only, so it is offered up front and never sits over the later lessons.
+local skipStep: string? = nil
 local battleHud: Instance? = nil
+local windGauge: GuiObject? = nil
 local lesson = Janitor.new()
 local matchId: number? = nil
-local steps = FIRST_STEPS
+local steps = STEPS
 local step = 0
 local coaching = false
 local stepStarted = 0
@@ -127,6 +129,8 @@ local niceUntil = 0
 local resultUntil = 0
 local result: string? = nil
 local healthAtShot: number? = nil
+-- Shots the player has fired this match.
+local shots = 0
 local shown: string? = nil
 local shownTarget: GuiObject? = nil
 local shownMode = InputMode.Get()
@@ -190,18 +194,6 @@ local function hudButton(path: string): GuiObject?
 		return node
 	end
 	return nil
-end
-
--- The won weapon's tile while the weapon grid is open, else the inventory button that opens it.
-local function pickTarget(): GuiObject?
-	if HudWeapons.IsOpen() then
-		local grid = ArenaContext.player.PlayerGui:FindFirstChild(GRID_GUI)
-		local tile = grid and grid:FindFirstChild(FirstMatchConfig.CrateWeapon, true)
-		if tile and tile:IsA("GuiObject") then
-			return tile
-		end
-	end
-	return hudButton(INVENTORY_BUTTON)
 end
 
 local function ringPoint(): Vector2?
@@ -301,8 +293,8 @@ end
 local function targetOf(name: string?): GuiObject?
 	if name == "Move" or name == "WrongWay" or name == "DriveFirst" then
 		return driveTarget()
-	elseif name == "Pick" then
-		return pickTarget()
+	elseif name == "Wind" then
+		return windGauge
 	elseif name == "Fire" then
 		return hudButton(FIRE_BUTTON)
 	elseif name and ARROW_STEPS[name] and InputMode.IsTouch() then
@@ -329,8 +321,17 @@ local function show(name: string?)
 		GuidePointer.Show(pointer, if hint then target else nil, pointAs ~= nil and DIMMED[pointAs] == true)
 	end
 	gesture(if hint then pointAs else nil, target)
+	if hint and not coaching and skipStep == nil then
+		skipStep = base
+	end
+	local number: number?, total = nil, 0
+	if base then
+		number, total = stepNumber(base)
+	end
 	if skip then
-		GuideSkip.Show(skip, hint ~= nil and not coaching)
+		-- Also on a counted step that points at nothing (the text alone in the middle), where it is in no one's way.
+		local free = number ~= nil and target == nil
+		GuideSkip.Show(skip, hint ~= nil and not coaching and (base == skipStep or free))
 	end
 	if not hint or not name then
 		view.root.Visible = false
@@ -338,7 +339,6 @@ local function show(name: string?)
 	end
 	setText(view.title, hint.title, true)
 	setText(view.keys, keys, keys ~= "")
-	local number, total = stepNumber(base :: string)
 	if view.step then
 		setText(view.step, if number then `STEP {number}/{total}` else "", number ~= nil and not coaching)
 	end
@@ -469,7 +469,7 @@ local function stop()
 	assistStarted = nil
 	nudge(false)
 	step, coaching = 0, false
-	niceUntil, resultUntil, result, healthAtShot = 0, 0, nil, nil
+	niceUntil, resultUntil, result, healthAtShot, shots = 0, 0, nil, nil, 0
 	AimCoach.Reset()
 	show(nil)
 	paintRing(false)
@@ -493,7 +493,8 @@ end
 
 local function checkOnTarget()
 	local now = os.clock()
-	if coaching then
+	-- The wind lesson (the second shot) keeps the ring, so it still turns green.
+	if coaching and shots ~= 1 then
 		onTarget = false
 	elseif now - checkedAt >= ON_TARGET_SECONDS then
 		checkedAt = now
@@ -505,6 +506,7 @@ end
 local function watchShot(shooting: boolean)
 	if shooting and healthAtShot == nil and ArenaContext.turn and ArenaContext.turn.userId == ArenaContext.player.UserId then
 		healthAtShot = AimCoach.OpponentHealth()
+		shots += 1
 		coaching = true
 		step = #steps + 1
 	elseif not shooting and healthAtShot ~= nil then
@@ -522,7 +524,7 @@ end
 
 local function lessonStep(name: string)
 	local elapsed = os.clock() - stepStarted
-	if name == "Goal" or name == "Rematch" then
+	if name == "Goal" then
 		show(name)
 		if elapsed >= FirstMatchConfig.GoalSeconds then
 			advance()
@@ -537,9 +539,7 @@ local function lessonStep(name: string)
 	local timedOut = giveUp ~= nil and stepActive >= giveUp
 	if timedOut and name ~= "Move" then
 		local aim = solution()
-		if name == "Pick" then
-			ArenaInput.SelectWeapon(FirstMatchConfig.CrateWeapon)
-		elseif name == "Aim" and aim then
+		if name == "Aim" and aim then
 			ArenaInput.SetAim(aim.angle, aim.power)
 			onTarget = true
 		end
@@ -569,12 +569,6 @@ local function lessonStep(name: string)
 		elseif mine.fuel <= mine.maxFuel * MOVE_FUEL_SHARE or stuck then
 			advance(assistStarted ~= nil)
 		end
-	elseif name == "Pick" then
-		show(name)
-		local held = ArenaContext.weaponId == FirstMatchConfig.CrateWeapon
-		if held or not HudWeapons.HasAmmo(FirstMatchConfig.CrateWeapon) then
-			advance()
-		end
 	elseif name == "Aim" then
 		local known = AimCoach.Known(ArenaContext.weaponId)
 		show(if stayHere() then "StayHere" elseif known and solution() == nil then "AimFree" else name)
@@ -601,9 +595,14 @@ local function lessonStep(name: string)
 	end
 end
 
+-- The second shot, the first in wind: the ring shows it once more.
+local function windLesson(): boolean
+	return coaching and shots == 1
+end
+
 -- Whose turn it is is the match header's job; the coaching only speaks on the player's own turns.
 local function coach()
-	show(if ArenaContext.CanAim() then "YourTurn" else nil)
+	show(if not ArenaContext.CanAim() then nil elseif windLesson() then "Wind" else "YourTurn")
 end
 
 local function update()
@@ -639,7 +638,7 @@ local function update()
 	lastAim.angle, lastAim.power, lastAim.weaponId = ArenaContext.angle, ArenaContext.power, ArenaContext.weaponId
 	watchShot(ArenaContext.shotActive)
 	checkOnTarget()
-	local aiming = ArenaContext.CanAim() and not coaching and (name == "Aim" or name == "Fire")
+	local aiming = ArenaContext.CanAim() and ((not coaching and (name == "Aim" or name == "Fire")) or windLesson())
 	-- On a touch screen the arrows teach aiming: their readout and the hint carry the numbers, so the drag ring
 	-- stays away. Any aim that comes near the one that hits locks onto it (ArenaInput).
 	local touch = InputMode.IsTouch()
@@ -764,7 +763,7 @@ end
 local function begin()
 	local forMatch = matchId
 	-- Driving waits for the drive step, so nobody burns the fuel the hill needs before being told where to go.
-	ArenaContext.moveLock = ArenaContext.player:GetAttribute(ROUND_ATTRIBUTE) ~= 2
+	ArenaContext.moveLock = true
 	lesson:Add(task.spawn(function()
 		while ArenaContext.inArena and ArenaContext.turn == nil do
 			task.wait(0.2)
@@ -774,7 +773,6 @@ local function begin()
 			if matchId ~= forMatch then
 				return
 			end
-			steps = if ArenaContext.player:GetAttribute(ROUND_ATTRIBUTE) == 2 then REMATCH_STEPS else FIRST_STEPS
 			lesson:Add(task.delay(FirstMatchConfig.HintStartDelay, function()
 				goTo(1)
 				coaching = false
@@ -797,6 +795,7 @@ local function onRoundState(data: any)
 		return
 	end
 	matchId = data.matchId
+	skipStep = nil
 	stop()
 	begin()
 end
@@ -850,6 +849,11 @@ local function bind()
 			node = node and node:WaitForChild(part, 10)
 		end
 		battleHud = node
+		local gauge: Instance? = hud
+		for _, part in WIND_GAUGE do
+			gauge = gauge and gauge:WaitForChild(part, 10)
+		end
+		windGauge = if gauge and gauge:IsA("GuiObject") then gauge else nil
 		local top: Instance? = hud
 		for _, part in HEADER_PATH do
 			top = top and top:WaitForChild(part, 10)
@@ -865,6 +869,31 @@ end
 
 function FirstMatchController:HintShowing(): boolean
 	return parts ~= nil and parts.root.Visible
+end
+
+-- A later match's tip (MatchTipsController) in this hint, ringing `target` without dimming the battlefield; nil hides
+-- it. Never while the lesson itself runs.
+function FirstMatchController:ShowTip(hint: FirstMatchConfig.Hint?, target: GuiObject?)
+	local view = parts
+	if not view or self:InLesson() then
+		return
+	end
+	if pointer then
+		GuidePointer.Show(pointer, if hint then target else nil, false)
+	end
+	if not hint then
+		view.root.Visible = false
+		return
+	end
+	local keys = hintText(hint)
+	setText(view.title, hint.title, true)
+	setText(view.keys, keys, keys ~= "")
+	if view.step then
+		setText(view.step, "", false)
+	end
+	view.root.Visible = true
+	UiMotion.Pop(view.root, 1.2)
+	Sfx.Play("UI_Pop", 0.7, 1.1)
 end
 
 function FirstMatchController:Init() end

@@ -25,6 +25,7 @@ local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaArsenal = require("../../Arena/View/ArenaArsenal")
 local ShopText = require("../../Shop/Views/ShopText")
+local LobbyPace = require("../LobbyPace")
 
 local PromptProduct = Packet("PromptProduct")
 local CosmeticsSnapshot = Packet("CosmeticsSnapshot")
@@ -355,7 +356,9 @@ local function swap(offer: Offer)
 end
 
 local function hidden(): boolean
-	return ServerRole.IsMatchServer() or Players.LocalPlayer:GetAttribute(GUIDE_ATTRIBUTE) ~= nil
+	return ServerRole.IsMatchServer()
+		or Players.LocalPlayer:GetAttribute(GUIDE_ATTRIBUTE) ~= nil
+		or not LobbyPace.IsUnlocked("Offers")
 end
 
 local function step()

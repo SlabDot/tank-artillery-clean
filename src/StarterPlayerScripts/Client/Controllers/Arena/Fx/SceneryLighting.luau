@@ -96,12 +96,15 @@ function SceneryLighting.Apply(theme: SceneryConfig.Theme, quality: FxQuality.Pr
 	end
 
 	local fancy = not quality.low
+	local artGrade = ART.Grades[theme.name]
 	local grade = Instance.new("ColorCorrectionEffect")
 	grade.Name = "ArenaColorGrade"
-	grade.Saturation = if art then ART.Saturation else LIGHTING.Saturation
+	grade.Saturation = if art then (if artGrade then artGrade.Saturation else ART.Saturation) else LIGHTING.Saturation
+	grade.Brightness = if art then (if artGrade then artGrade.Brightness else ART.GradeBrightness) else 0
 	grade.Contrast = if art then ART.Contrast else LIGHTING.Contrast
 	grade.TintColor = if art then WHITE else theme.tint:Lerp(WHITE, LIGHTING.TintBlend)
-	grade.Enabled = fancy
+	-- The art maps' grade is what calms their colours, so low graphics keep it too; it is a cheap effect.
+	grade.Enabled = fancy or art
 	grade.Parent = Lighting
 	janitor:Add(grade, "Destroy")
 

@@ -1,10 +1,11 @@
 --!strict
 -- There is no inventory screen: whatever reward item the player is given (a crate from a level-up, a daily reward's
--- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal, even while a lobby
--- menu is open (the reveal hides the menu and brings it back). It waits for the lobby: nothing opens over a match, its
--- result screen, the doors back, a reveal or other popup already up, or the lobby guide (which opens its own crates at
--- its own steps). Opening goes through the same OpenCrate request as
--- ever, so the server still checks every item is owned.
+-- wheel spin, a timer gift's pick-a-card) opens by itself, one at a time, each in the usual reveal. The first waits its
+-- turn in the lobby's pace (LobbyPace: no panel open, a calm moment after arriving or after the last popup); the rest
+-- follow it one after another, even over a lobby menu (the reveal hides the menu and brings it back). Nothing opens
+-- over a match, its result screen, the doors back, a reveal or other popup already up, or the lobby guide (which opens
+-- its own crates at its own steps). Opening goes through the same OpenCrate request as ever, so the server still
+-- checks every item is owned.
 local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
@@ -14,12 +15,14 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local ArenaContext = require("../../Arena/View/ArenaContext")
+local LobbyPace = require("../LobbyPace")
 
 local OpenCrate = Packet("OpenCrate")
 local InventoryUpdate = Packet("InventoryUpdate")
 local RequestInventory = Packet("RequestInventory")
 
 local POLL_SECONDS = 0.5
+local MOMENT = "Reveal"
 -- A beat between one reveal closing and the next item opening.
 local BETWEEN_SECONDS = 0.6
 -- How long an open waits for the server's answer before trying again.
@@ -121,9 +124,15 @@ function AutoOpenController:Start()
 	task.spawn(function()
 		ClientReady.WaitForLoadingDone()
 		RequestInventory:Fire({})
+		local chaining = false
 		while running do
 			local itemId = if inLobby() then nextItem() else nil
-			if itemId then
+			chaining = chaining and itemId ~= nil
+			if itemId and (chaining or LobbyPace.Ready(MOMENT)) then
+				if not chaining then
+					LobbyPace.Shown(MOMENT)
+					chaining = true
+				end
 				open(itemId)
 			else
 				task.wait(POLL_SECONDS)

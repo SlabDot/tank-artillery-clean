@@ -3,8 +3,10 @@
 -- claim the level-up crate on the level road, equip its skin, claim the victory crate from the Supply Drop and upgrade
 -- its weapon, claim the first Beginner quests and buy a crate with their Medals, then PLAY. The server names the current
 -- step in the LobbyGuide attribute and moves it on when a step is reported done (TutorialStep), so it picks up where
--- they left off on any server. Each step spotlights its button (the lobby greys out around it), counts as STEP n of
--- the flow and ends on NICE!. While it runs, items wait to auto-open and toasts wait for its hint to go.
+-- they left off on any server. The server pauses it on a step whose button the player has not unlocked yet
+-- (LobbyPaceConfig.GuideSteps), so it spreads over their first few lobby visits. Each step spotlights its button (the
+-- lobby greys out around it), counts as STEP n of the flow and ends on NICE!. While it runs, items wait to auto-open
+-- and toasts wait for its hint to go.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -48,14 +50,12 @@ local BEGINNER_BOARD = "Beginner"
 local COINS_WAIT = 0.8
 local SHOP_PANEL = "Shop"
 local PARTY_PANEL = "Party"
-local STARTER_PANEL = "StarterPack"
 local PARTY_GUI = "LobbyParty"
 local CLOSE_BUTTON = "close"
 -- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]), and the mirrored
 -- folder of claimed level rewards.
 local GUIDE_LEVEL = 2
 local CLAIMED_LEVELS = "ClaimedLevelRewards"
-local STARTER_WAIT = 3
 -- Hints over an open panel that ring its close button: the panel is the point, so it is never greyed out.
 local UNDIMMED: { [string]: boolean } = { InviteParty = true }
 -- The HUD party card, and the clear button over it that opens the party panel.
@@ -107,9 +107,8 @@ local guide = Janitor.new()
 -- What one step listens to, dropped when the step ends or the guide is cut off mid-step.
 local stepJanitor = Janitor.new()
 local running = false
--- While the rematch step is up, PLAY starts the rematch instead of opening the mode picker.
-local takingPlay = false
-local playTaken = false
+-- SKIP shows only on the first step the guide shows each time it starts (a new player, or one back mid-guide).
+local skipStep: string? = nil
 -- The hint on screen, so it can be drawn again for a different input device.
 local shownArgs: { name: string?, target: GuidePointer.Target?, number: number? } = {}
 
@@ -132,12 +131,8 @@ local function clear(): boolean
 	return wanted() and LobbyPanels.Current() == nil and not UiFocus.IsFocused()
 end
 
--- Each frame the hint is up: at its authored spot over the lobby, beside what it rings over a panel.
-local function place()
-	local view = parts
-	if not view or not view.root.Visible then
-		return
-	end
+-- At its authored spot over the lobby, beside what it rings over a panel.
+local function placeHint(view: Parts)
 	local root = view.root
 	-- Next to whatever is ringed, so on a small screen it never lands on the top bar or the medal counter.
 	local guide = pointer
@@ -170,6 +165,27 @@ local function place()
 	else
 		root.AnchorPoint = Vector2.new(0.5, 0)
 		root.Position = UDim2.fromOffset(x, hole.Max.Y + gap)
+	end
+end
+
+-- SKIP is offered on the guide's first step, and on any counted step whose hint sits alone at its centre spot.
+local function skipWanted(): boolean
+	local counted = shownArgs.number ~= nil and shownArgs.number <= COUNTED_STEPS
+	local centred = not (pointer and pointer.hole) and LobbyPanels.Current() == nil
+	return current() == skipStep or (counted and centred)
+end
+
+-- Each frame the hint is up. SKIP rides on the hint's far side from what it rings (a hint anchored by its bottom sits
+-- above its target), so it never covers the button the step asks for.
+local function place()
+	local view = parts
+	if not view or not view.root.Visible then
+		return
+	end
+	placeHint(view)
+	if skip then
+		GuideSkip.Show(skip, skipWanted())
+		GuideSkip.Follow(skip, view.root, view.root.AnchorPoint.Y == 1, GuiService.TopbarInset.Max.Y)
 	end
 end
 
@@ -207,8 +223,11 @@ local function show(name: string?, target: GuidePointer.Target?, number: number?
 	if hint and gamepad and target and typeof(target) == "Instance" then
 		Loader.GamepadController:Offer(target :: GuiObject)
 	end
-	if skip then
-		GuideSkip.Show(skip, hint ~= nil)
+	if hint and skipStep == nil then
+		skipStep = current()
+	end
+	if skip and not hint then
+		GuideSkip.Show(skip, false)
 	end
 	if not hint then
 		view.root.Visible = false
@@ -420,27 +439,6 @@ local function equipSkin(number: number): boolean
 	return true
 end
 
--- PLAY, but into the rematch: the press is taken before the mode picker opens, and the server sends them to the
--- Rookie Bot.
-local function rematch(number: number): boolean
-	local target = findButton(PLAY_BUTTON)
-	if not target then
-		return false
-	end
-	playTaken, takingPlay = false, true
-	show("Rematch", target, number)
-	waitUntil(function()
-		return playTaken or panelOpened()
-	end)
-	takingPlay = false
-	show(nil)
-	if not playTaken then
-		return false
-	end
-	report("Rematch")
-	return true
-end
-
 -- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP); it counts once the
 -- panel closes, upgraded or not, so a missing upgrade never strands the guide.
 local function upgradeWeapon(number: number): boolean
@@ -585,27 +583,7 @@ local function invite(): boolean
 	return true
 end
 
--- Once training is over, the Starter Pack gets its one showing before the player heads into real matches. The panel
--- decides whether it can be offered at all (bought, expired, barred by policy) and says so.
-local function offerStarterPack()
-	local panel = Loader.StarterPackPanelController
-	if not panel or type(panel.OfferOnce) ~= "function" then
-		return
-	end
-	-- The server starts the offer as this step begins; its end time can replicate a moment after the step does.
-	if not waitUntil(function()
-		return panel:OfferOnce()
-	end, STARTER_WAIT) then
-		return
-	end
-	waitUntil(function()
-		return LobbyPanels.Current() ~= STARTER_PANEL
-	end)
-	waitUntil(clear)
-end
-
 local function play(number: number): boolean
-	offerStarterPack()
 	local target = findButton(PLAY_BUTTON)
 	if not target then
 		return false
@@ -627,8 +605,6 @@ local function runStep(step: string, number: number): boolean
 		return claimQuests(number)
 	elseif step == "Tanks" then
 		return equipSkin(number)
-	elseif step == "Rematch" then
-		return rematch(number)
 	elseif step == "Weapons" then
 		return upgradeWeapon(number)
 	elseif step == "BuyCrate" then
@@ -643,7 +619,6 @@ end
 
 local function finish()
 	running = false
-	takingPlay, playTaken = false, false
 	stepJanitor:Cleanup()
 	guide:Cleanup()
 	show(nil)
@@ -654,6 +629,7 @@ local function run()
 		return
 	end
 	running = true
+	skipStep = nil
 	guide:Add(task.spawn(function()
 		ClientReady.WaitForLoadingDone(FirstMatchConfig.ClaimWaitSeconds)
 		task.wait(FirstMatchConfig.LobbyGuideDelay)
@@ -735,15 +711,6 @@ end
 -- True while a guide hint is on screen.
 function LobbyGuideController:IsShowing(): boolean
 	return parts ~= nil and parts.root.Visible
-end
-
--- Called by the lobby's PLAY button first; true when the guide has taken the press.
-function LobbyGuideController:TakePlay(): boolean
-	if not takingPlay then
-		return false
-	end
-	playTaken = true
-	return true
 end
 
 function LobbyGuideController:Init() end

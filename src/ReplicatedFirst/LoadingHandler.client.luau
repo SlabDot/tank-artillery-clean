@@ -12,6 +12,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -42,6 +43,14 @@ local REVEAL_GUIS = { LobbyHud = true, LobbyParty = true }
 local COVER_GUIS = { MatchTransition = true, MatchVersus = true, MatchDeathmatch = true }
 -- The reveal waits this long at most for them.
 local ASSET_WAIT_SECONDS = 4
+-- The lobby world's meshes and textures load from the moment the game has loaded, alongside the server and save
+-- waits, so the doors open on a finished lobby rather than one popping in; the reveal waits this long at most for it.
+local LOBBY_WAIT_SECONDS = 8
+-- Past this, once the save has loaded, a TAP TO SKIP line lets the player open the doors without waiting out the art.
+local SKIP_AFTER_SECONDS = 8
+local SKIP_FADE_SECONDS = 0.3
+local SKIP_TEXT = { Touch = "TAP TO SKIP", Gamepad = "PRESS A TO SKIP" }
+local SKIP_TEXT_DEFAULT = "CLICK TO SKIP"
 -- Joining a match server, the screen stays up until ArenaController has drawn the arena (its ground, scenery and
 -- tanks loaded), at most this long, then loads the match screens' art: no bare sky or half-drawn HUD on arrival.
 local MATCH_SERVER_ATTRIBUTE = "MatchServer"
@@ -52,10 +61,12 @@ local ARENA_STUCK_SECONDS = 8
 -- the screen waits this long for InMatch and then for the arena too, rather than opening onto the empty lobby.
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local FIRST_MATCH_WAIT_SECONDS = 3
-local MATCH_GUIS = { MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true }
+-- LobbyReveal plays the first match's starter rolls and their YOU GOT 5 WEAPONS! cards moments after the doors open.
+local MATCH_GUIS =
+	{ MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true, LobbyReveal = true }
 -- The match's weapon roll and the first match's starter rolls spin through every weapon's icon, set by code, so the
--- icons (and the starter rolls' strip, inside LobbyReveal) are fetched too: no blank tiles flicking past.
-local ROLLS_GUI, ROLLS_FRAME = "LobbyReveal", "rolls"
+-- icons are fetched too: no blank tiles flicking past. Every account holds the starter weapons, so their models,
+-- effects and sounds are fetched as well: no first shot waiting on its shell.
 
 local function weaponIcons(): { string }
 	local icons = {}
@@ -74,6 +85,21 @@ local function weaponIcons(): { string }
 		end
 	end)
 	return icons
+end
+
+local function starterWeaponArt(): { Instance }
+	local art = {}
+	pcall(function()
+		local shared = ReplicatedStorage:WaitForChild("Shared")
+		local CrateConfig = require(shared.Config.Economy.CrateConfig)
+		local WeaponArt = require(shared.Util.Match.WeaponArt)
+		for _, weaponId in CrateConfig.Starter.weapons do
+			for _, item in WeaponArt.List(weaponId) do
+				table.insert(art, item)
+			end
+		end
+	end)
+	return art
 end
 local TIP_SECONDS = 4.5
 local TIP_FADE_SECONDS = 0.25
@@ -131,6 +157,7 @@ local barFill = bar and bar:FindFirstChild("BarItself")
 local tank = bar and bar:FindFirstChild("Tank")
 local loadingText = find("Loading")
 local tipsLabel = find("Tips")
+local skipLabel = find("skip")
 
 local function tween(target: Instance, seconds: number, props: { [string]: any }, style: Enum.EasingStyle?, direction: Enum.EasingDirection?)
 	pcall(function()
@@ -548,8 +575,9 @@ local function sideThread(fn: () -> ())
 	table.insert(sideThreads, task.spawn(fn))
 end
 
--- Idempotent: reached by the normal path or by the failsafe.
+-- Idempotent: reached by the normal path, the skip line or the failsafe.
 local revealed = false
+local skipConn: RBXScriptConnection? = nil
 local function reveal()
 	if revealed then return end
 	revealed = true
@@ -557,6 +585,10 @@ local function reveal()
 
 	for _, t in ipairs(sideThreads) do
 		pcall(task.cancel, t)
+	end
+	if skipConn then
+		skipConn:Disconnect()
+		skipConn = nil
 	end
 
 	finishProgressBar()
@@ -632,6 +664,44 @@ local function reveal()
 	loadingGui:Destroy()
 end
 
+local SKIP_INPUTS = {
+	[Enum.UserInputType.MouseButton1] = true,
+	[Enum.UserInputType.Touch] = true,
+}
+local SKIP_KEYS = { [Enum.KeyCode.ButtonA] = true, [Enum.KeyCode.Space] = true, [Enum.KeyCode.Return] = true }
+
+local function skipText(): string
+	local ok, preferred = pcall(function()
+		return UserInputService.PreferredInput.Name
+	end)
+	return if ok and SKIP_TEXT[preferred] then SKIP_TEXT[preferred] else SKIP_TEXT_DEFAULT
+end
+
+-- Only past the server and save waits: skipping those would open onto screens no controller has bound.
+local function offerSkip()
+	local wait = SKIP_AFTER_SECONDS - (os.clock() - shownAt)
+	if wait > 0 then
+		task.wait(wait)
+	end
+	if revealed or not skipLabel or not skipLabel:IsA("TextLabel") then
+		return
+	end
+	skipLabel.Text = skipText()
+	skipLabel.TextTransparency = 1
+	skipLabel.Visible = true
+	tween(skipLabel, SKIP_FADE_SECONDS, { TextTransparency = 0 })
+	local stroke = skipLabel:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Transparency = 1
+		tween(stroke, SKIP_FADE_SECONDS, { Transparency = 0 })
+	end
+	skipConn = UserInputService.InputBegan:Connect(function(input)
+		if SKIP_INPUTS[input.UserInputType] or SKIP_KEYS[input.KeyCode] then
+			task.spawn(reveal)
+		end
+	end)
+end
+
 -- Past this the screen stops waiting on the arena and art; with no server framework or save it asks for a rejoin
 -- instead, since opening would show screens no controller has bound.
 local FAILSAFE_SECONDS = 45
@@ -669,6 +739,15 @@ task.spawn(function()
 		game.Loaded:Wait()
 	end
 	setStuck(nil)
+	local lobbyArtLoaded = true
+	local lobby = Workspace:FindFirstChild("Lobby")
+	if lobby and Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) ~= true then
+		lobbyArtLoaded = false
+		task.spawn(function()
+			pcall(function() ContentProvider:PreloadAsync({ lobby }) end)
+			lobbyArtLoaded = true
+		end)
+	end
 	-- ServerLoader sets this once every service has Init'd, so controllers and
 	-- their packets are live from here on.
 	setStage(0.2, 0.45, "WAKING THE SERVER")
@@ -700,6 +779,7 @@ task.spawn(function()
 		return
 	end
 	setStuck(nil)
+	task.spawn(offerSkip)
 
 	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) ~= true and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
 		local data = player:WaitForChild("PlayerData", FIRST_MATCH_WAIT_SECONDS)
@@ -724,22 +804,23 @@ task.spawn(function()
 		end
 		setStuck(nil)
 		local matchArt: { any } = weaponIcons()
+		for _, item in starterWeaponArt() do
+			table.insert(matchArt, item)
+		end
 		for _, gui in ipairs(hiddenGuis) do
 			if gui.Parent and MATCH_GUIS[gui.Name] then
 				table.insert(matchArt, gui)
-			elseif gui.Parent and gui.Name == ROLLS_GUI then
-				local rolls = gui:FindFirstChild(ROLLS_FRAME, true)
-				if rolls then
-					table.insert(matchArt, rolls)
-				end
 			end
 		end
 		preloadWithin(matchArt, ASSET_WAIT_SECONDS)
 	else
 		-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
 		setStage(0.7, 1, "PREPARING THE LOBBY")
-		local giveUp = os.clock() + ASSET_WAIT_SECONDS
-		while not revealArtLoaded and os.clock() < giveUp do
+		local hudGiveUp = os.clock() + ASSET_WAIT_SECONDS
+		local lobbyGiveUp = os.clock() + LOBBY_WAIT_SECONDS
+		while
+			(not revealArtLoaded and os.clock() < hudGiveUp) or (not lobbyArtLoaded and os.clock() < lobbyGiveUp)
+		do
 			task.wait(0.05)
 		end
 	end

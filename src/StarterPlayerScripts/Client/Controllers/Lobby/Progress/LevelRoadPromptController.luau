@@ -9,8 +9,10 @@ local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local LobbyPanels = require("../LobbyPanels")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local ArenaContext = require("../../Arena/View/ArenaContext")
+local LobbyPace = require("../LobbyPace")
 
 local PANEL_NAME = "LevelRewards"
+local MOMENT = "LevelUp"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local LEVEL_UP_SOUND = "Reveal_Chime"
@@ -23,16 +25,14 @@ local REVEAL_START_SECONDS = 1
 local REVEAL_GIVE_UP = 60
 
 -- Back in the lobby (after a round, on arriving from a match server, or levelling up right there) the player is told
--- about their level: a new level shows what it unlocked in the reveal, a reward not shown before opens the Level
--- Rewards road on it, and rewards already shown but still unclaimed get a toast with a CLAIM button instead of the
--- road popping open after every match.
+-- about their level, when the lobby's pace gives it a turn (LobbyPace): a new level shows what it unlocked in the
+-- reveal, and rewards waiting on the road get a toast with a CLAIM button. The road itself never opens by itself.
 local LevelRoadPromptController = {}
 
 local player = Players.LocalPlayer
 local token = 0
 -- The level the lobby last celebrated (nil until the player's XP arrives: a join never celebrates old levels).
 local seenLevel: number? = nil
-local announced: { [string]: boolean } = {}
 
 -- InMatch clears as the result screen opens, while the win or loss scene still plays: this waits until the arena is
 -- gone and the doors have opened back onto the lobby.
@@ -85,28 +85,29 @@ local function remind(count: number)
 	end)
 end
 
+-- Whether there is a level-up or a waiting reward to tell about; nil until the player's level is known.
+local function news(): boolean?
+	local rewards = Loader.LevelRewardsController
+	local level = rewards and rewards:Level()
+	if not rewards or not level then
+		return nil
+	end
+	seenLevel = seenLevel or level
+	return level > (seenLevel :: number) or rewards:HasClaimable()
+end
+
 local function tell()
 	local rewards = Loader.LevelRewardsController
 	local level = rewards and rewards:Level()
 	if not rewards or not level then
 		return
 	end
-	local from = seenLevel
+	local from = seenLevel or level
 	seenLevel = level
-	if from and level > from then
+	if level > from then
 		celebrate(from, level)
-		waitFor(clear, GIVE_UP_SECONDS)
 	end
-	local fresh = false
-	for _, key in rewards:PendingKeys() do
-		if not announced[key] then
-			announced[key] = true
-			fresh = true
-		end
-	end
-	if fresh then
-		LobbyPanels.Open(PANEL_NAME)
-	elseif rewards:HasClaimable() then
+	if rewards:HasClaimable() then
 		remind(rewards:PendingCount())
 	end
 end
@@ -119,7 +120,12 @@ function LevelRoadPromptController:Prompt()
 		task.wait(SETTLE_SECONDS)
 		local giveUp = os.clock() + GIVE_UP_SECONDS
 		while mine == token and os.clock() < giveUp do
-			if clear() then
+			local waiting = news()
+			if waiting == false then
+				return
+			end
+			if waiting and clear() and LobbyPace.Ready(MOMENT) then
+				LobbyPace.Shown(MOMENT)
 				tell()
 				return
 			end

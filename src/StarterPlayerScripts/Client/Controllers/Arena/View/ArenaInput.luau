@@ -146,8 +146,8 @@ local function aimToward(point: Vector2)
 		return
 	end
 	local degrees = math.deg(math.atan2(-offset.Y, offset.X))
-	if degrees < 0 then
-		degrees = if offset.X >= 0 then TankConfig.AngleMin else TankConfig.AngleMax
+	if degrees < -90 then
+		degrees += 360
 	end
 	local angle = math.clamp(degrees, TankConfig.AngleMin, TankConfig.AngleMax)
 	local power = math.clamp(offset.Magnitude / radius * TankConfig.PowerMax, TankConfig.PowerMin, TankConfig.PowerMax)

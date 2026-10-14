@@ -52,14 +52,6 @@ local function pool(tank: Tank): { string }
 	return list
 end
 
--- A first-match rematch always deals the weapon its hints teach.
-local function featured(tank: Tank, candidates: { string }): string?
-	local player: Player? = tank.player
-	local id = if player then Loader.FirstMatchService:FeaturedWeapon(player) else nil
-	local index = if id then table.find(candidates, id) else nil
-	return if index then table.remove(candidates, index) else nil
-end
-
 local function draw(tank: Tank, avoid: { string }): { string }
 	local candidates = {}
 	for _, id in pool(tank) do
@@ -71,10 +63,6 @@ local function draw(tank: Tank, avoid: { string }): { string }
 		candidates = pool(tank)
 	end
 	local cards = {}
-	local first = featured(tank, candidates)
-	if first then
-		table.insert(cards, first)
-	end
 	while #cards < DraftConfig.Choices and #candidates > 0 do
 		table.insert(cards, table.remove(candidates, rng:NextInteger(1, #candidates)) :: string)
 	end
@@ -112,7 +100,8 @@ local function freeRerolls(player: Player?): number
 	return if player and Club then Club:FreeRerollsLeft(player) else 0
 end
 
--- A new player's first match teaches the draft without selling rerolls.
+-- A new player's first match deals its hand without the draft screen and sells nothing: the draft is taught by a
+-- tip in a later match (MatchTipsConfig).
 local function isIntro(tank: Tank): boolean
 	return Loader.RoundService:PracticeKind(tank.matchId) == "First"
 end
@@ -223,7 +212,7 @@ function DraftService:Deal(tank: Tank)
 		granted = table.clone(cards),
 		allUsed = false,
 		endsAt = workspace:GetServerTimeNow() + DraftConfig.Seconds,
-		closed = false,
+		closed = isIntro(tank),
 		picked = nil,
 	}
 	hands[tank] = hand

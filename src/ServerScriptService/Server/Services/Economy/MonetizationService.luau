@@ -214,7 +214,16 @@ function MonetizationService:_startStarter(player: Player)
 	self:StartStarterOffer(player)
 end
 
--- Starts the offer clock now (the lobby guide's Play step shows the pack); does nothing once it has started.
+-- True while the Starter Pack can still be offered: not bought, not withdrawn, and its clock not run out.
+function MonetizationService:StarterOfferOpen(player: Player): boolean
+	local data = starterData(player)
+	if not data or data.Purchased == true or data.Available == false then
+		return false
+	end
+	return data.Started ~= true or self:StarterOfferEndsAt(player) > 0
+end
+
+-- Starts the offer clock now (the lobby guide's Starter Pack step shows the pack); does nothing once it has started.
 function MonetizationService:StartStarterOffer(player: Player)
 	local data = starterData(player)
 	if not player.Parent or not data or ServerRole.IsMatchServer() or data.Started == true or data.Purchased == true then

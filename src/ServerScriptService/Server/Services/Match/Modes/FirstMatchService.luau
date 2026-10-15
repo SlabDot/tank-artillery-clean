@@ -43,8 +43,10 @@ local GUIDE_STEPS: { [string]: number } = {
 	Weapons = Funnel.GuideWeapons,
 	Complete = Funnel.TrainingComplete,
 	BuyCrate = Funnel.GuideBuyCrate,
+	StarterPack = Funnel.GuideStarterPack,
 	Play = Funnel.QueueEntered,
 	Invite = Funnel.InviteShown,
+	Daily = Funnel.GuideDaily,
 }
 local GUIDE_CRATES: { [string]: string } = {
 	Crate = FirstMatchConfig.LevelCrate,
@@ -97,17 +99,33 @@ local function funnel(player: Player, step: number)
 	end
 end
 
+-- The match milestones between the guide's visits, once the guide steps before them are done: a player who played
+-- before finishing a visit's steps is counted as they finish them.
+local function catchUpMatches(player: Player)
+	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	for _, milestone in Funnel.MatchMilestones do
+		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		if reached >= milestone.after and reached < milestone.step and played >= milestone.matches then
+			funnel(player, milestone.step)
+		end
+	end
+end
+
 -- A player whose region bars paid random items is never sent to buy a crate (the shop hides them anyway), and the
--- invite waits for their first real match.
+-- invite waits for the match they queued for from READY?: it follows that match, and it must not take over the guide
+-- while they queue (QueueEntered counts only from READY? or a finished guide).
 local function applies(player: Player, step: string): boolean
 	if step == "BuyCrate" then
 		-- One short of the crate (the quest Medals already spent) is never sent to a shop that turns them away.
 		local crate = CrateConfig.Crates[FirstMatchConfig.BuyCrate]
 		local price = if crate and crate.packs[1] then crate.packs[1].medals or 0 else 0
 		return RandomItemPolicy.IsAllowed(player) and Loader.CurrencyService:Get(player, "Medals") >= price
-	elseif step == "Invite" then
+	elseif step == "StarterPack" then
+		return Loader.MonetizationService:StarterOfferOpen(player)
+	elseif step == "Invite" or step == "Daily" then
 		local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
 		return played >= FirstMatchConfig.InviteAfterMatches
+			and Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.RealMatchFinished
 	end
 	return true
 end
@@ -163,8 +181,8 @@ local function setGuideIndex(player: Player, index: number)
 		player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
 		return
 	end
-	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at Play.
-	if step == "Play" then
+	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at its step.
+	if step == "StarterPack" or step == "Play" then
 		Loader.MonetizationService:StartStarterOffer(player)
 	end
 	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, step)
@@ -279,6 +297,7 @@ local function finishGuideStep(player: Player, step: string)
 	if step ~= "Play" and step ~= "WeaponCrate" then
 		funnel(player, GUIDE_STEPS[step])
 	end
+	catchUpMatches(player)
 	advanceGuide(player)
 end
 
@@ -360,6 +379,8 @@ local function onProfileLoaded(player: Player)
 		if Analytics:GetOnboardingStep(player) >= Funnel.MatchFinished then
 			funnel(player, Funnel.LobbyShown)
 		end
+		-- A match played on a match server ends after they have gone home, so its milestone is counted on arrival.
+		catchUpMatches(player)
 		-- Warmed here so the guide's later policy checks answer without yielding.
 		task.spawn(RandomItemPolicy.IsAllowed, player)
 		-- Checking the random-item policy can yield, and profile-loaded hooks run one after another.
@@ -389,6 +410,9 @@ local function onRealRoundEnded(matchId: number, outcome: GameEvents.RoundOutcom
 		end
 		if reached >= Funnel.LobbyShown and reached < Funnel.Final then
 			whenClosed(matchId, function()
+				if player.Parent then
+					catchUpMatches(player)
+				end
 				-- Someone who left the results early may already be in their next match: that one's end refreshes it.
 				if player.Parent and not Loader.RoundService:MatchOf(player) then
 					refreshGuide(player)
@@ -441,6 +465,19 @@ local function checkConfig()
 	end
 	if not WeaponConfig.Weapons[FirstMatchConfig.CrateWeapon] then
 		log:Error("FirstMatchConfig.CrateWeapon %s is not a weapon", FirstMatchConfig.CrateWeapon)
+	end
+	for _, milestone in Funnel.MatchMilestones do
+		local feature = LobbyPaceConfig.GuideSteps[milestone.guideStep]
+		local needed = if feature then LobbyPaceConfig.Unlocks[feature] else nil
+		if needed ~= milestone.matches then
+			log:Warn(
+				"funnel step %s counts %d matches, but the guide's %s waits for %s",
+				Funnel.NameFor(milestone.step),
+				milestone.matches,
+				milestone.guideStep,
+				tostring(needed)
+			)
+		end
 	end
 end
 
@@ -517,8 +554,13 @@ function FirstMatchService:Start()
 	end)
 	GameEvents.RoundEnded:Connect(onRoundEnded)
 	GameEvents.CrateOpened:Connect(function(player: Player, itemId: string)
-		if itemId == FirstMatchConfig.VictoryCrate and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil then
+		local guide = player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE)
+		if itemId == FirstMatchConfig.VictoryCrate and guide ~= nil then
 			funnel(player, Funnel.GuideWeaponCrate)
+		end
+		-- GuideBuyCrate is passed by closing the shop too, so the purchase itself is its own event.
+		if itemId == FirstMatchConfig.BuyCrate and guide == "BuyCrate" then
+			Loader.AnalyticsService:LogCustom(player, "GuideCrateBought", 1)
 		end
 	end)
 	GameEvents.MatchClosed:Connect(function(matchId: number)

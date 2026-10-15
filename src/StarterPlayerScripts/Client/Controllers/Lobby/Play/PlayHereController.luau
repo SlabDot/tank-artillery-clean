@@ -17,6 +17,7 @@ local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local AvatarPortrait = require("../../Arena/View/AvatarPortrait")
 
 local RequestRooms = Packet("RequestRooms")
 local RoomState = Packet("RoomState")
@@ -79,11 +80,13 @@ type RoomView = {
 	id: number,
 	hostId: number,
 	hostName: string,
+	-- A bot host's outfit (a bot-hosted game, MatchmakingConfig.Rooms.BotRooms); nil for a player.
+	hostLook: any?,
 	mode: string,
 	friends: boolean,
 	bots: boolean,
 	max: number,
-	members: { { userId: number, name: string, team: number? } },
+	members: { { userId: number, name: string, team: number?, look: any? } },
 	-- Seconds until the room starts by itself, as sent; `startsAt` is when that is on this client's clock.
 	startsIn: number?,
 	startsAt: number?,
@@ -185,6 +188,33 @@ local function headshot(userId: number, image: ImageLabel?)
 			end
 		end
 	end)
+end
+
+-- A bot (with an outfit) shows it in the avatar's authored AvatarView; a player shows their headshot.
+local function portrait(userId: number, look: any?, image: ImageLabel?)
+	if not image then
+		return
+	end
+	if type(look) == "table" or image:FindFirstChild("AvatarView") then
+		AvatarPortrait.Fill(image, userId, look)
+	else
+		headshot(userId, image)
+	end
+end
+
+-- A label's height before any UIScale above it. A UITextSizeConstraint is in those units (UIScale multiplies the text
+-- after), so a cap taken from AbsoluteSize while the panel's open pop was still small kept the text tiny for good.
+local function unscaledHeight(label: GuiObject): number
+	local scale = 1
+	local node: Instance? = label
+	while node and node:IsA("GuiObject") do
+		local own = node:FindFirstChildOfClass("UIScale")
+		if own and own.Scale > 0 then
+			scale *= own.Scale
+		end
+		node = node.Parent
+	end
+	return label.AbsoluteSize.Y / scale
 end
 
 local function partySize(): number
@@ -356,7 +386,7 @@ local function paintRoomView(room: RoomView)
 		show(seat, "host_icon", who ~= nil and who.userId == room.hostId)
 		if who then
 			setText(seat, "name_text", string.upper(who.name))
-			headshot(who.userId, find(seat, "avatar"))
+			portrait(who.userId, who.look, find(seat, "avatar"))
 		end
 		seat.Parent = holder
 		local name = find(seat, "name_text")
@@ -364,7 +394,7 @@ local function paintRoomView(room: RoomView)
 		if limit and not fittedNames[name] then
 			fittedNames[name] = true
 			local function fit()
-				limit.MaxTextSize = math.max(1, math.floor(name.AbsoluteSize.Y * SEAT_NAME_FILL))
+				limit.MaxTextSize = math.max(1, math.floor(unscaledHeight(name) * SEAT_NAME_FILL))
 			end
 			name:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 			fit()
@@ -391,23 +421,25 @@ local function paintRoomView(room: RoomView)
 	paintRoomTimer(room)
 end
 
--- Scaled text shrinks to fit, so a long name came out smaller than a short one (and wrapped onto two tiny lines).
--- Each row label is sized from its box instead, and a name too long for it ends in "...".
+-- Every row label grows to the same share of its box, on one line, so short names and lines all match; one too long
+-- for its box shrinks just enough to fit rather than ending in "..." (a narrow window cut "EPIC'S FFA" to "EPIC'S...").
 local function fitRowText(row: Instance)
 	for _, name in ROW_TEXT do
 		local label = row:FindFirstChild(name, true)
 		if not label or not label:IsA("TextLabel") then
 			continue
 		end
+		local cap = label:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
+		cap.Parent = label
 		local function fit()
-			local height = label.AbsoluteSize.Y
+			local height = unscaledHeight(label)
 			if height > 0 then
-				label.TextSize = math.floor(height * ROW_TEXT_FILL)
+				cap.MaxTextSize = math.max(1, math.floor(height * ROW_TEXT_FILL))
 			end
 		end
-		label.TextScaled = false
+		label.TextScaled = true
 		label.TextWrapped = false
-		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label.TextTruncate = Enum.TextTruncate.None
 		label:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
 	end
@@ -455,7 +487,7 @@ local function paintRooms()
 		setText(row, "info_text", roomInfo(room))
 		table.insert(timedRows, { row = row :: Instance, room = room })
 		show(row, "friends_icon", false)
-		headshot(room.hostId, find(row, "avatar"))
+		portrait(room.hostId, room.hostLook, find(row, "avatar"))
 		show(row, "join_button", not isMine and not follower() and room.max - #room.members >= partyReal)
 		show(row, "start_button", isMine and host)
 		show(row, "bots_button", isMine and host)

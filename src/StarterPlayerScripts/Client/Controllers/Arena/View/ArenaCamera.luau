@@ -134,6 +134,10 @@ local function focusTarget(): Vector2?
 	end
 	local current = ArenaContext.turn
 	local tank = if current then ArenaContext.tanks[current.userId] else nil
+	-- In a team turn the player's side aims at once, so the camera stays on their own tank.
+	if current and current.userIds and ArenaContext.InTurn(ArenaContext.MyId()) then
+		tank = ArenaContext.MyTank()
+	end
 	if not tank or not tank.alive then
 		tank = ArenaContext.MyTank()
 	end

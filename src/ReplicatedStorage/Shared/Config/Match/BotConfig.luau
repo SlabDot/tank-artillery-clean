@@ -40,8 +40,8 @@ BotConfig.AngleJitter = 4
 BotConfig.PowerJitter = 6
 -- Each shot a bot has fired shrinks its error by this factor, down to ZeroInFloor of it, so a bot walks its shots in
 -- and a match against bots ends instead of trading misses.
-BotConfig.ZeroIn = 0.8
-BotConfig.ZeroInFloor = 0.3
+BotConfig.ZeroIn = 0.85
+BotConfig.ZeroInFloor = 0.7
 
 -- The admin /testrange: a duel against a target dummy that never shoots, never ends on its own, and refills every
 -- weapon each turn, for trying weapons out. /respawn brings the dummy back, /endtest closes it.
@@ -59,7 +59,7 @@ export type Style = { id: string, weight: number, aim: number, special: number, 
 -- `target` who it goes after (Nearest, Weakest, Leader = the healthiest, Random) and `drive` its chance to drive
 -- before a shot.
 BotConfig.Styles = {
-	{ id = "Sniper", weight = 1, aim = 0.7, special = 0.25, target = "Nearest", drive = 0.4 },
+	{ id = "Sniper", weight = 1, aim = 0.85, special = 0.25, target = "Nearest", drive = 0.4 },
 	{ id = "Bruiser", weight = 1, aim = 1, special = 0.75, target = "Weakest", drive = 0.55 },
 	{ id = "Scrapper", weight = 1, aim = 1, special = 0.45, target = "Leader", drive = 0.85 },
 	{ id = "Wildcard", weight = 1, aim = 1.4, special = 0.5, target = "Random", drive = 0.7 },
@@ -73,14 +73,14 @@ BotConfig.MissStuds = 22
 BotConfig.AimWobble = 0.25
 -- A queue or practice bot's factor on MissStuds (a stage bot's comes from its StageConfig skill), and the least share
 -- of the miss distance every miss keeps, so bots land fewer dead-on hits.
-BotConfig.Miss = 1.3
-BotConfig.MissFloor = 0.25
+BotConfig.Miss = 1.8
+BotConfig.MissFloor = 0.3
 
 -- Comeback, for shots at a player only: a factor on the miss distance that drifts each bot turn, by Smoothing of the
 -- gap, toward 1 + (the other side's average health share - the player's) * Strength, kept between Min and Max. A
 -- player far behind sees bots miss a little wider; one far ahead sees them tighten. Slow, so it never reads as a
 -- switch.
-BotConfig.Comeback = { Strength = 2, Smoothing = 0.4, Min = 0.6, Max = 2.6 }
+BotConfig.Comeback = { Strength = 2, Smoothing = 0.4, Min = 0.85, Max = 2.6 }
 
 -- In free-for-all, at most this share of the other bots aim at the same player (rounded up, at least one).
 BotConfig.MaxShareOnOne = 0.5

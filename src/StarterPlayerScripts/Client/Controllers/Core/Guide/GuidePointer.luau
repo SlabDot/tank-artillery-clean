@@ -3,6 +3,7 @@
 -- target and, for a HUD control, the rest of the screen dims to grey around a clear hole over it. A target is a HUD
 -- control or a spot on screen (a tank in the arena). The pieces are authored in the guide's ScreenGui (`Overlay`
 -- with `Top`/`Bottom`/`Left`/`Right`, and `highlight`); this only places and animates them.
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -39,6 +40,14 @@ function GuidePointer.ToScreen(object: GuiObject, screen: ScreenGui): Vector2
 	local overlay = screen:FindFirstChild("Overlay")
 	local origin = if overlay and overlay:IsA("GuiObject") then overlay.AbsolutePosition else screen.AbsolutePosition
 	return object.AbsolutePosition - origin
+end
+
+-- A viewport point (Camera:WorldToViewportPoint) in the guide screen's pixels. The guide screen ignores the safe area,
+-- so on a notched phone its corner is not the viewport's, and an unconverted point lands off by the notch.
+function GuidePointer.FromViewport(point: Vector2, screen: ScreenGui): Vector2
+	local overlay = screen:FindFirstChild("Overlay")
+	local origin = if overlay and overlay:IsA("GuiObject") then overlay.AbsolutePosition else screen.AbsolutePosition
+	return point - GuiService:GetGuiInset() - origin
 end
 
 -- The x a centred box `width` wide may take on the guide screen without running under a notch: inside `safe`, a

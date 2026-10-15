@@ -82,11 +82,14 @@ FirstMatchConfig.LobbyFlow = {
 	"Weapons",
 	"Complete",
 	"BuyCrate",
+	"StarterPack",
 	"Play",
 	"Invite",
+	"Daily",
 }
--- Invite is no numbered step: it waits until the player is back from their first real match (this many matches
--- played in all, the tutorial match included).
+-- StarterPack opens the Starter Pack as a popup (only while it can be bought). Invite and Daily are no numbered
+-- steps: they wait until the player is back from the match they queued for from READY? (and this many matches played
+-- in all, the tutorial match included); Daily, the Daily Challenges, is the last.
 FirstMatchConfig.InviteAfterMatches = 2
 -- The crates the guide opens, and what they hold (CrateConfig.Items). The first win pays the victory crate, whose
 -- weapon is topped up to its first upgrade so the guide can show upgrading it; TRAINING DONE! then pays the medal bag
@@ -153,6 +156,9 @@ FirstMatchConfig.LobbyHints = {
 		touch = "Tap X to carry on",
 		pad = "Press B to carry on",
 	},
+	Daily = { title = "DAILY CHALLENGES!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
+	DailyTab = { title = "DAILY CHALLENGES!", keys = "Click DAILY", touch = "Tap DAILY", pad = "Press A on DAILY" },
+	DailyDone = { title = "NEW EVERY DAY!", keys = "Three new challenges, each one pays Medals" },
 	Nice = { title = "NICE!", keys = "" },
 } :: { [string]: Hint }
 
@@ -170,17 +176,10 @@ FirstMatchConfig.Hints = {
 		touch = "Hold the arrow toward the flag",
 		pad = "Push the left stick right",
 	},
-	DriveFirst = {
-		title = "DRIVE FIRST!",
-		keys = "Hold D to reach the flag",
-		touch = "Hold the arrow to the flag",
-		pad = "Left stick to the flag",
-	},
-	StayHere = { title = "GREAT SPOT!", keys = "Shoot from up here" },
 	Aim = {
 		title = "AIM AT THE RING",
 		keys = "Click the ring, or arrow keys",
-		touch = "Tap arrows: angle {angle}°, power {power}",
+		touch = "Tap the arrows: {angle}°, power {power}",
 		pad = "Right stick to the ring",
 	},
 	AimFree = {

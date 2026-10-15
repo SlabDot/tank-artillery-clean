@@ -80,7 +80,7 @@ end
 
 local function finishedTurns(tank: Tank): number
 	local taken = Loader.TurnService:TurnsTaken(tank)
-	return if Loader.TurnService:CurrentTank(tank.matchId) == tank then taken - 1 else taken
+	return if Loader.TurnService:InTurn(tank) then taken - 1 else taken
 end
 
 -- Never in a new player's first match, which sells nothing.

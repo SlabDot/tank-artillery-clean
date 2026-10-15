@@ -38,6 +38,7 @@ local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
 local POLICY_ATTRIBUTE = "PaidRandomAllowed"
 local CLUB_ATTRIBUTE = "ClubMember"
 local CLUB_KIND = "Club"
+local CENTRED_PRICE_WIDTH = 0.8
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 local STARTER_KEY = "StarterPack"
 local BREATHE = 0.025
@@ -85,6 +86,8 @@ type Ui = {
 	button: ImageButton?,
 	priceIcon: ImageLabel?,
 	price: TextLabel?,
+	-- The price label's authored place beside its icon, kept to return to after a centred JOIN.
+	priceHome: { Position: UDim2, Size: UDim2 }?,
 	shine: UIGradient?,
 	contents: GuiObject?,
 	was: TextLabel?,
@@ -317,6 +320,12 @@ local function paint(offer: Offer)
 		view.priceIcon.Image = attribute(if offer.robux then "RobuxIcon" else "MedalIcon")
 		view.priceIcon.Visible = not club
 	end
+	-- The price sits right of its icon; with no icon (JOIN) it centres in the button.
+	local home = view.priceHome
+	if view.price and home then
+		view.price.Position = if club then UDim2.fromScale(0.5, home.Position.Y.Scale) else home.Position
+		view.price.Size = if club then UDim2.fromScale(CENTRED_PRICE_WIDTH, home.Size.Y.Scale) else home.Size
+	end
 	if view.button then
 		view.button.ImageColor3 = colorAttribute(
 			if club then "ClubColor" elseif offer.robux then "RobuxColor" else "MedalColor",
@@ -529,6 +538,7 @@ local function bind(gui: Instance): boolean
 	local gradient = shine and shine:FindFirstChildOfClass("UIGradient")
 	local contents = card:FindFirstChild("contents")
 	local was = child(card, "old_price")
+	local price = if button then textOf(button, "price_text") else nil
 	ui = {
 		card = card,
 		layouts = readLayouts(card),
@@ -541,7 +551,8 @@ local function bind(gui: Instance): boolean
 		tag = textOf(card, "tag_text"),
 		button = if button and button:IsA("ImageButton") then button else nil,
 		priceIcon = if priceIcon and priceIcon:IsA("ImageLabel") then priceIcon else nil,
-		price = if button then textOf(button, "price_text") else nil,
+		price = price,
+		priceHome = if price then { Position = price.Position, Size = price.Size } else nil,
 		shine = gradient,
 		contents = if contents and contents:IsA("GuiObject") then contents else nil,
 		was = if was and was:IsA("TextLabel") then was else nil,

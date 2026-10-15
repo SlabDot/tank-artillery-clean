@@ -70,7 +70,7 @@ local function stillTurn(tank: Tank, turn: number): boolean
 	local TurnService = Loader.TurnService
 	return tank.alive
 		and tank.bot
-		and TurnService:CurrentTank(tank.matchId) == tank
+		and TurnService:CanAct(tank)
 		and TurnService:TurnNumber(tank.matchId) == turn
 end
 

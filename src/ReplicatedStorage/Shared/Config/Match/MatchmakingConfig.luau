@@ -12,6 +12,19 @@ MatchmakingConfig.FakeFillSeconds = 18
 MatchmakingConfig.Rooms = {
 	AutoStartSeconds = 60,
 	FullStartSeconds = 5,
+	-- While fewer than WhenFewerThan player-made games are open, PLAY HERE also lists games hosted by bots: one per
+	-- entry of Sizes, with that many bots (a range) already seated, in one of Modes. Each counts down LifeSeconds (a
+	-- range); left alone it closes as if it had started, and a new one opens RespawnSeconds (a range) later. Its bot
+	-- stays the host: a player who joins is a guest, and it starts JoinStartSeconds later with its bots, and bots in any
+	-- seat still empty. They are listed below the games players made.
+	BotRooms = {
+		WhenFewerThan = 2,
+		Sizes = { { 1, 1 }, { 2, 3 } },
+		Modes = { "FFA", "Teams" },
+		LifeSeconds = { 35, 75 },
+		RespawnSeconds = { 4, 12 },
+		JoinStartSeconds = 10,
+	},
 }
 -- A live lobby has two queues: "Local" matches only the players in this server and plays the match right here (up to
 -- MaxLocalMatches side by side), "Global" matches across every lobby and teleports to a match server. A queue request

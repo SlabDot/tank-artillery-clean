@@ -68,6 +68,9 @@ local CRATE_PAGE = "c"
 local CRATE_FREE_PAGES: { [string]: boolean } = { w = true, e = true, s = true }
 local CRATE_FREE_TABS: { [string]: boolean } = { tab_weapons = true, tab_explosions = true, tab_skins = true }
 local CRATE_FREE_HOME = "tab_weapons"
+-- The tab row's grid shares its width among the tabs shown (four, or six without crates), each at most this share,
+-- so four tabs are not drawn at the size six need.
+local TAB_MAX_SHARE = 0.24
 -- The list holds every section; a tab scrolls to the first of its headers and lights while its sections are on top.
 local TAB_HEADERS: { [string]: { string } } = {
 	tab_crates = { "header_crates" },
@@ -245,6 +248,23 @@ local function shownTab(tab: string): string
 	return if cratesAllowed() then CRATES_TAB else CRATE_FREE_HOME
 end
 
+local function fitTabs()
+	local row: Instance? = nil
+	local shown = 0
+	for _, button in tabButtons do
+		row = button.Parent
+		if button.Visible then
+			shown += 1
+		end
+	end
+	local grid = row and row:FindFirstChildOfClass("UIGridLayout")
+	if not grid or shown == 0 then
+		return
+	end
+	local width = math.min(TAB_MAX_SHARE, (1 - grid.CellPadding.X.Scale * (shown - 1)) / shown)
+	grid.CellSize = UDim2.new(width, 0, grid.CellSize.Y.Scale, grid.CellSize.Y.Offset)
+end
+
 local function applyPolicy()
 	local list = scroll
 	local allowed = cratesAllowed()
@@ -269,6 +289,7 @@ local function applyPolicy()
 			button.Visible = not allowed
 		end
 	end
+	fitTabs()
 	currentPage = shownTab(currentPage)
 end
 
@@ -531,6 +552,23 @@ local function fitSlices(list: Instance)
 	end
 end
 
+-- Every tab's word is capped at this share of its tab's height, the size the longest (EXPLOSIONS) fits at, so the tabs
+-- read alike at any screen size.
+local TAB_TEXT_FILL = 0.38
+
+local function fitTabText(tab: GuiObject)
+	local label = tab:FindFirstChild("button_text")
+	local limit = label and label:FindFirstChildOfClass("UITextSizeConstraint")
+	if not limit then
+		return
+	end
+	local function fit()
+		limit.MaxTextSize = math.max(1, math.floor(tab.AbsoluteSize.Y * TAB_TEXT_FILL))
+	end
+	janitor:Add(tab:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit), "Disconnect")
+	fit()
+end
+
 -- The add button jumps to the medal bundles.
 local function bindMedalAdd(counter: Instance?)
 	local add = counter and counter:FindFirstChild("add_button")
@@ -617,6 +655,7 @@ local function bind(): boolean
 		if tab and tab:IsA("GuiButton") then
 			tabButtons[tabName] = tab
 			tabColors[tabName] = if tab:IsA("ImageButton") then tab.ImageColor3 else Color3.new(1, 1, 1)
+			fitTabText(tab)
 			janitor:Add(tab.Activated:Connect(function()
 				showPage(tabName, true)
 			end), "Disconnect")

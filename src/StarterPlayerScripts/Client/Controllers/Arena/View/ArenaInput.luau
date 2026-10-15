@@ -12,6 +12,7 @@ local ArenaCamera = require("./ArenaCamera")
 local ArenaContext = require("./ArenaContext")
 local AimGuide = require("./AimGuide")
 local HudWeapons = require("../Hud/HudWeapons")
+local InputMode = require("../../Core/System/InputMode")
 
 local AimUpdate = Packet("AimUpdate")
 local MoveIntent = Packet("MoveIntent")
@@ -19,6 +20,9 @@ local FireShot = Packet("FireShot")
 
 local ANGLE_RATE = 45
 local POWER_RATE = 35
+-- A press moves the aim exactly one degree or power point; only a press held this long sweeps it at the rates above.
+-- Sweeping from the first frame turned a quick tap into a jump of two or three, so odd numbers could not be hit.
+local AIM_REPEAT_DELAY = 0.3
 local MOVE_REFRESH = 0.2
 
 -- The gamepad: left stick drives, right stick aims (sideways turns the barrel, up and down sets power), the D-pad
@@ -33,6 +37,9 @@ local TRIGGER_DEADZONE = 0.1
 -- A dragged aim this close to ArenaContext.aimLock (degrees, power points) locks onto it.
 local SNAP_ANGLE = 4
 local SNAP_POWER = 5
+-- A finger is less exact than a mouse, so a touch drag snaps from further out.
+local TOUCH_SNAP_ANGLE = 9
+local TOUCH_SNAP_POWER = 12
 -- Zoom steps (mouse-wheel notches) per second with a trigger fully pulled.
 local TRIGGER_ZOOM_RATE = 4
 local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
@@ -62,6 +69,8 @@ local lastSentMove = 0
 -- never cleared by the pad letting go).
 local pad = { driveX = 0, aimX = 0, aimY = 0, nudge = 0, zoomIn = 0, zoomOut = 0 }
 local padHeld: { [string]: number } = { move = 0, angle = 0, power = 0 }
+-- When each aim key's current press began, and which way it pushes.
+local aimPress: { [string]: { at: number, dir: number }? } = {}
 
 local function sendAim(force: boolean?)
 	local now = os.clock()
@@ -88,23 +97,11 @@ local function fire()
 	if not ArenaContext.IsMyTurn() or ArenaContext.waitingForShot then
 		return
 	end
-	local hold = ArenaContext.fireHold
-	if hold then
-		hold()
-		return
-	end
 	ArenaContext.waitingForShot = true
 	FireShot:Fire({ angle = ArenaContext.angle, power = ArenaContext.power, weaponId = ArenaContext.weaponId })
 end
 
 local function driveInput(move: number): number
-	if ArenaContext.moveLock then
-		return 0
-	end
-	local only = ArenaContext.moveOnly
-	if move ~= 0 and only ~= 0 and move ~= only then
-		return ArenaContext.moveAssist
-	end
 	return if move ~= 0 then move else ArenaContext.moveAssist
 end
 
@@ -132,11 +129,6 @@ end
 
 -- Aims so the aim's own point lands on `point` (viewport pixels).
 local function aimToward(point: Vector2)
-	local hold = ArenaContext.aimHold
-	if hold then
-		hold()
-		return
-	end
 	local pivot, radius = AimGuide.PivotOnScreen()
 	if not pivot or not ArenaContext.MyTank() or radius <= 0 then
 		return
@@ -152,7 +144,10 @@ local function aimToward(point: Vector2)
 	local angle = math.clamp(degrees, TankConfig.AngleMin, TankConfig.AngleMax)
 	local power = math.clamp(offset.Magnitude / radius * TankConfig.PowerMax, TankConfig.PowerMin, TankConfig.PowerMax)
 	local lock = ArenaContext.aimLock
-	if lock and math.abs(angle - lock.angle) <= SNAP_ANGLE and math.abs(power - lock.power) <= SNAP_POWER then
+	local touch = InputMode.IsTouch()
+	local snapAngle = if touch then TOUCH_SNAP_ANGLE else SNAP_ANGLE
+	local snapPower = if touch then TOUCH_SNAP_POWER else SNAP_POWER
+	if lock and math.abs(angle - lock.angle) <= snapAngle and math.abs(power - lock.power) <= snapPower then
 		angle, power = lock.angle, lock.power
 	end
 	setAim(angle, power)
@@ -382,6 +377,24 @@ local function lockOn(from: number, to: number, target: number, key: string): nu
 	return target
 end
 
+-- The aim value after this frame of `key` held `dir`: one whole step on the press, a sweep once held.
+local function aimStep(key: string, value: number, dir: number, sweep: number): number
+	if dir == 0 then
+		aimPress[key] = nil
+		return value
+	end
+	local way = if dir > 0 then 1 else -1
+	local press = aimPress[key]
+	if not press or press.dir ~= way then
+		aimPress[key] = { at = os.clock(), dir = way }
+		return math.floor(value + 0.5) + way
+	end
+	if os.clock() - press.at < AIM_REPEAT_DELAY then
+		return value
+	end
+	return value + dir * sweep
+end
+
 function ArenaInput.Step(dt: number)
 	local zoom = (if pad.zoomIn > TRIGGER_DEADZONE then pad.zoomIn else 0)
 		- (if pad.zoomOut > TRIGGER_DEADZONE then pad.zoomOut else 0)
@@ -389,14 +402,16 @@ function ArenaInput.Step(dt: number)
 		ArenaCamera.WheelZoom(zoom * TRIGGER_ZOOM_RATE * dt)
 	end
 	local held = ArenaContext.held
+	for _, key in { "angle", "power" } do
+		if (held :: any)[key] == 0 then
+			aimPress[key] = nil
+		end
+	end
 	local mine = ArenaContext.MyTank()
 	if ArenaContext.IsMyTurn() and mine and mine.alive then
-		local hold = ArenaContext.aimHold
-		if hold and (held.angle ~= 0 or held.power ~= 0) then
-			hold()
-		elseif held.angle ~= 0 or held.power ~= 0 then
-			local angle = ArenaContext.angle + held.angle * ANGLE_RATE * dt
-			local power = ArenaContext.power + held.power * POWER_RATE * dt
+		if held.angle ~= 0 or held.power ~= 0 then
+			local angle = aimStep("angle", ArenaContext.angle, held.angle, ANGLE_RATE * dt)
+			local power = aimStep("power", ArenaContext.power, held.power, POWER_RATE * dt)
 			local lock = ArenaContext.aimLock
 			if lock then
 				angle = lockOn(ArenaContext.angle, angle, lock.angle, "angle")

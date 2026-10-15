@@ -49,6 +49,8 @@ export type Slot = {
 	portrait: ImageLabel,
 	portraitImage: string,
 	headshot: ImageLabel,
+	-- The skull over the portrait once the player is destroyed (authored, hidden).
+	skull: GuiObject?,
 	name: TextLabel,
 	health: Meter,
 	armor: Meter,
@@ -56,6 +58,7 @@ export type Slot = {
 	userId: number?,
 	painted: string,
 	lastTotal: number,
+	dead: boolean,
 }
 
 export type Pip = { on: GuiObject, off: GuiObject }

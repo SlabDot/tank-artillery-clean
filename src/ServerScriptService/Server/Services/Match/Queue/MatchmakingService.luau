@@ -553,8 +553,11 @@ function MatchmakingService:QueueAgain(player: Player, counted: boolean?): boole
 		QueueState:FireClient(player, snapshotFor(player))
 		return false
 	end
+	-- The leader's press takes the whole party along, so each member's match attempt ends in PLAY AGAIN too.
 	if not counted then
-		GameEvents.PlayAgainPressed:Fire(player)
+		for _, member in group do
+			GameEvents.PlayAgainPressed:Fire(member)
+		end
 	end
 	again[player] = {
 		mode = match.mode,

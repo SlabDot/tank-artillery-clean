@@ -115,7 +115,11 @@ end
 
 local function connect(button: Instance?, callback: () -> ())
 	if button and button:IsA("GuiButton") then
-		janitor:Add(button.Activated:Connect(callback), "Disconnect")
+		janitor:Add(button.Activated:Connect(function()
+			if not UiFocus.HudBusy() then
+				callback()
+			end
+		end), "Disconnect")
 	end
 end
 
@@ -237,7 +241,7 @@ local function gainedAway(): number
 	end)
 	local gained = if ok and type(data) == "table" then (data :: any).medalsGained else nil
 	local amount = if type(gained) == "table" then gained[tostring(Players.LocalPlayer.UserId)] else nil
-	log:Warn(
+	log:Debug(
 		"teleport data: ok=%s table=%s medalsGained=%s",
 		tostring(ok),
 		tostring(type(data) == "table"),
@@ -264,7 +268,7 @@ local function celebrateMedals()
 	end
 	view.held = 0
 	view.celebrating = true
-	log:Warn("medal fly-in: +%d", amount)
+	log:Debug("medal fly-in: +%d", amount)
 	local camera = Workspace.CurrentCamera
 	local middle = if camera then camera.ViewportSize / 2 else Vector2.new(400, 300)
 	RewardFly.Medals(middle, amount, function()

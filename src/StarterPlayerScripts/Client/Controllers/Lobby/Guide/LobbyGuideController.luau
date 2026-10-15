@@ -80,6 +80,12 @@ local WEAPONS_BUTTON = "weapons_button"
 local CRATES_BUTTON = "crates_button"
 local LEVEL_PLATE = "level_plate"
 local PLAY_BUTTON = "play_button"
+local STARTER_PANEL = "StarterPack"
+local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
+local MODES_PANEL = "GameModes"
+local MODES_GUI = "QueueGameModes"
+local DAILY_TAB = "tab_daily"
+local DAILY_PAGE = "daily_page"
 -- How long the shop gets to paint its crate cards before the guide points at one.
 local CARDS_WAIT = 3
 -- Over a panel the hint leaves the top of the screen (where panel headers are) and sits by what it rings, or near
@@ -654,6 +660,56 @@ local function invite(): boolean
 	return true
 end
 
+-- The Starter Pack opens as a popup (the server started its clock with this step); it counts once it closes, bought
+-- or not, and is skipped when it can't open.
+local function starterPack(): boolean
+	local packs = Loader.StarterPackPanelController
+	local function onOffer(): boolean
+		local endsAt = player:GetAttribute(STARTER_ATTRIBUTE)
+		return type(endsAt) == "number" and endsAt > os.time()
+	end
+	if packs and waitUntil(onOffer, CARDS_WAIT) and packs:OfferOnce() then
+		waitUntil(function()
+			return LobbyPanels.Current() ~= STARTER_PANEL
+		end)
+	end
+	report("StarterPack")
+	return true
+end
+
+-- The last step: PLAY, then the Play menu's DAILY tab, then what it holds, until the player taps or moves on.
+local function daily(): boolean
+	local target = findButton(PLAY_BUTTON)
+	if not target then
+		report("Daily")
+		return true
+	end
+	show("Daily", target)
+	waitUntil(panelOpened)
+	show(nil)
+	if LobbyPanels.Current() ~= MODES_PANEL then
+		return false
+	end
+	local page = findIn(MODES_GUI, DAILY_PAGE)
+	local function onDaily(): boolean
+		return page ~= nil and page.Visible and LobbyPanels.Current() == MODES_PANEL
+	end
+	if not onDaily() then
+		show("DailyTab", findIn(MODES_GUI, DAILY_TAB))
+		waitUntil(function()
+			return onDaily() or LobbyPanels.Current() ~= MODES_PANEL
+		end)
+		show(nil)
+	end
+	if onDaily() then
+		show("DailyDone")
+		holdOrTap(FirstMatchConfig.CompleteSeconds * 2, onDaily)
+		show(nil)
+	end
+	report("Daily")
+	return true
+end
+
 local function play(number: number): boolean
 	local target = findButton(PLAY_BUTTON)
 	if not target then
@@ -682,8 +738,12 @@ local function runStep(step: string, number: number): boolean
 		return buyCrate(number)
 	elseif step == "Play" then
 		return play(number)
+	elseif step == "StarterPack" then
+		return starterPack()
 	elseif step == "Invite" then
 		return invite()
+	elseif step == "Daily" then
+		return daily()
 	end
 	return false
 end

@@ -94,6 +94,8 @@ type Arena = {
 	seed: number,
 	mode: RoundConfig.ModeId,
 	activeTank: Tank?,
+	-- A team turn: every tank on the side may drive and aim until it locks in its shot.
+	squad: { [Tank]: boolean },
 	freeMove: boolean,
 	lastMoveBroadcast: number,
 	-- Every tank fights at weapon level 1 (RoundConfig.WeaponLevelCapBelowLevel).
@@ -211,6 +213,7 @@ local function playerFirst(seats: { Seat }): { Seat }
 	return ordered
 end
 
+-- Spawn slots run left to right, so a grouped seating is team 2's tanks then team 1's.
 local function teamSeating(seats: { Seat }): { Seat }
 	local sides: { { Seat } } = { {}, {} }
 	for _, seat in seats do
@@ -219,6 +222,11 @@ local function teamSeating(seats: { Seat }): { Seat }
 	shuffle(sides[1])
 	shuffle(sides[2])
 	local seating = {}
+	if math.random() < ArenaConfig.TeamSideBySideChance then
+		table.move(sides[2], 1, #sides[2], 1, seating)
+		table.move(sides[1], 1, #sides[1], #seating + 1, seating)
+		return seating
+	end
 	for index = 1, math.max(#sides[1], #sides[2]) do
 		for _, side in sides do
 			if side[index] then
@@ -393,9 +401,13 @@ local function tryMove(tank: Tank, dt: number, heights: Terrain.Heights)
 	return true
 end
 
+local function isActive(arena: Arena, tank: Tank): boolean
+	return tank == arena.activeTank or arena.squad[tank] == true
+end
+
 local function mayDrive(tank: Tank): boolean
 	local arena = arenas[tank.matchId]
-	return arena ~= nil and tank.alive and (tank == arena.activeTank or arena.freeMove)
+	return arena ~= nil and tank.alive and (isActive(arena, tank) or arena.freeMove)
 end
 
 function ArenaService:Heights(matchId: number): Terrain.Heights
@@ -493,6 +505,7 @@ function ArenaService:Build(seats: { Seat }, matchId: number, buildMode: RoundCo
 		seed = seed,
 		mode = arenaMode,
 		activeTank = nil,
+		squad = {},
 		freeMove = false,
 		lastMoveBroadcast = 0,
 		baseWeapons = arenaMode == "Beginner",
@@ -540,24 +553,63 @@ function ArenaService:Teardown(matchId: number)
 	end
 end
 
+-- A turn starts: a full tank of fuel, and a Frost Bubble's slow (if it was hit by one) spent on this turn.
+local function startTurn(arena: Arena, tank: Tank)
+	tank.fuel = tank.maxFuel
+	tank.studsPerFuel = TankConfig.StudsPerFuel * (tank.frostMul or 1)
+	tank.frostMul = nil
+	fireArena(arena, TankUpdate, view(tank))
+end
+
+local function clearTurn(arena: Arena)
+	local previous = arena.activeTank
+	if previous then
+		previous.moveDir = 0
+	end
+	for tank in arena.squad do
+		tank.moveDir = 0
+	end
+	arena.activeTank = nil
+	table.clear(arena.squad)
+end
+
 -- The tank whose turn it is in match `matchId` (nil between turns).
 function ArenaService:SetActive(matchId: number, tank: Tank?)
 	local arena = arenas[matchId]
 	if not arena then
 		return
 	end
-	local previous = arena.activeTank
-	if previous then
-		previous.moveDir = 0
+	clearTurn(arena)
+	if tank and tank.alive then
+		arena.activeTank = tank
+		startTurn(arena, tank)
 	end
-	local active = if tank and tank.alive then tank else nil
-	arena.activeTank = active
-	if active then
-		active.fuel = active.maxFuel
-		active.studsPerFuel = TankConfig.StudsPerFuel * (active.frostMul or 1)
-		active.frostMul = nil
-		fireArena(arena, TankUpdate, view(active))
+end
+
+-- A team turn in match `matchId`: every living tank in `tanks` may drive and aim at once.
+function ArenaService:SetSquad(matchId: number, tanks: { Tank })
+	local arena = arenas[matchId]
+	if not arena then
+		return
 	end
+	clearTurn(arena)
+	for _, tank in tanks do
+		if tank.alive then
+			arena.squad[tank] = true
+			startTurn(arena, tank)
+		end
+	end
+end
+
+-- A squad tank that locked in its shot stops where it is for the rest of the team turn.
+function ArenaService:Release(tank: Tank)
+	local arena = arenas[tank.matchId]
+	if not arena or not arena.squad[tank] then
+		return
+	end
+	arena.squad[tank] = nil
+	tank.moveDir = 0
+	fireArena(arena, TankUpdate, view(tank))
 end
 
 -- While on, every living tank in match `matchId` may drive (the pre-game). Fuel is topped up both ways; a turn
@@ -607,6 +659,9 @@ function ArenaService:HandToBot(player: Player, botName: string)
 	if arena and arena.activeTank == tank then
 		arena.activeTank = nil
 	end
+	if arena then
+		arena.squad[tank] = nil
+	end
 	sendView(tank)
 end
 
@@ -651,6 +706,9 @@ function ArenaService:Remove(player: Player)
 	local arena = arenas[tank.matchId]
 	if arena and arena.activeTank == tank then
 		arena.activeTank = nil
+	end
+	if arena then
+		arena.squad[tank] = nil
 	end
 	sendView(tank)
 end
@@ -702,7 +760,7 @@ function ArenaService:Start()
 	local function relayAim(player: Player, angle: number, power: number)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil
-		if not tank or not arena or tank ~= arena.activeTank then
+		if not tank or not arena or not isActive(arena, tank) then
 			return
 		end
 		lastAim[player] = os.clock()
@@ -758,7 +816,7 @@ function ArenaService:Start()
 			local broadcast = now - arena.lastMoveBroadcast >= MOVE_BROADCAST_GAP
 			local sent = false
 			for _, tank in arena.tanks do
-				if not tank.alive or (tank ~= arena.activeTank and not arena.freeMove) then
+				if not tank.alive or (not isActive(arena, tank) and not arena.freeMove) then
 					continue
 				end
 				local moved = tryMove(tank, dt, arena.heights)

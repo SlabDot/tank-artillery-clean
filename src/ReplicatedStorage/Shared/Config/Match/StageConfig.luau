@@ -50,10 +50,10 @@ StageConfig.CampaignOpen = false
 -- How a bot of each skill plays (BotService's tuning). `Miss` scales how far its planned misses land (BotConfig.Miss
 -- is a queue bot's) and `ZeroInFloor` how close its walked-in shots get at best (see BotConfig.ZeroIn).
 StageConfig.Skills = {
-	Easy = { ThinkSeconds = 2.2, AngleJitter = 7, PowerJitter = 9, SpecialChance = 0.2, Miss = 2.6, ZeroInFloor = 0.7 },
-	Normal = { ThinkSeconds = 1.8, AngleJitter = 4, PowerJitter = 5, SpecialChance = 0.4, Miss = 1.5, ZeroInFloor = 0.45 },
-	Hard = { ThinkSeconds = 1.4, AngleJitter = 2, PowerJitter = 3, SpecialChance = 0.55, Miss = 1, ZeroInFloor = 0.3 },
-	Boss = { ThinkSeconds = 1.6, AngleJitter = 2.5, PowerJitter = 3.5, SpecialChance = 0.6, Miss = 1.1, ZeroInFloor = 0.3 },
+	Easy = { ThinkSeconds = 2.2, AngleJitter = 7, PowerJitter = 9, SpecialChance = 0.2, Miss = 2.6, ZeroInFloor = 0.62 },
+	Normal = { ThinkSeconds = 1.8, AngleJitter = 4, PowerJitter = 5, SpecialChance = 0.4, Miss = 2, ZeroInFloor = 0.7 },
+	Hard = { ThinkSeconds = 1.4, AngleJitter = 2, PowerJitter = 3, SpecialChance = 0.55, Miss = 1.6, ZeroInFloor = 0.75 },
+	Boss = { ThinkSeconds = 1.6, AngleJitter = 2.5, PowerJitter = 3.5, SpecialChance = 0.6, Miss = 1.6, ZeroInFloor = 0.71 },
 }
 -- In a stage, the player's tank has this much more max health, and every bot's hitbox is this many studs wider all
 -- round, so a near miss on it still counts as a hit.

@@ -25,6 +25,8 @@ local CASCADE_WINDOW = 1
 local HEADSHOT = "rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150"
 local OUTSIDE_TOP = "-"
 local LOADING_TEXT = "LOADING..."
+-- players_scrolling's height while your pinned row shows under it; otherwise it runs to the panel's bottom.
+local SHORT_SIZE_ATTRIBUTE = "ShortSize"
 
 type Entry = { rank: number, userId: number, name: string, value: number }
 type Board = { rows: { Entry }, mine: number, myRank: number? }
@@ -39,6 +41,7 @@ local rowPool: { GuiObject } = {}
 local emptyMessage = ""
 local root: GuiObject? = nil
 local list: ScrollingFrame? = nil
+local listSizes: { full: UDim2, short: UDim2 }? = nil
 local rowTemplate: GuiObject? = nil
 local myRow: GuiObject? = nil
 local valueHeader: TextLabel? = nil
@@ -132,6 +135,9 @@ local function render(cascade: boolean)
 	-- Your pinned row only shows while you are outside the listed top; inside it you are already on the list.
 	if myRow then
 		myRow.Visible = not (board and board.myRank)
+		if parent and listSizes then
+			parent.Size = if myRow.Visible then listSizes.short else listSizes.full
+		end
 		paintRow(myRow, {
 			rank = if board then board.myRank or 0 else 0,
 			userId = me.UserId,
@@ -256,6 +262,19 @@ local function bind(): boolean
 	frame.Visible = false
 	root = frame
 	list = scrolling
+	local short = scrolling:GetAttribute(SHORT_SIZE_ATTRIBUTE)
+	listSizes = { full = scrolling.Size, short = if typeof(short) == "UDim2" then short else scrolling.Size }
+	-- AutomaticCanvasSize never grew for rows sized by an aspect ratio, so the list could not scroll: the canvas
+	-- follows the layout's content instead.
+	local layout = scrolling:FindFirstChildOfClass("UIListLayout")
+	if layout then
+		scrolling.AutomaticCanvasSize = Enum.AutomaticSize.None
+		local function fit()
+			scrolling.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y)
+		end
+		janitor:Add(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit), "Disconnect")
+		fit()
+	end
 	rowTemplate = template:Clone()
 	for _, child in scrolling:GetChildren() do
 		if child.Name == ROW_NAME then

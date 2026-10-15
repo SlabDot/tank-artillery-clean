@@ -74,7 +74,7 @@ function AimCoach.Solve(weaponId: string): Aim?
 	if key == answeredKey then
 		return answeredAim
 	end
-	local driving = ArenaContext.held.move ~= 0 and not ArenaContext.moveLock
+	local driving = ArenaContext.held.move ~= 0
 	local rolling = driving or math.abs(mine.displayX - mine.x) > SETTLE_STUDS
 	if rolling and answeredKey ~= nil then
 		return answeredAim

@@ -7,7 +7,9 @@ local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWidgets = require("./HudWidgets")
+local ArenaContext = require("../View/ArenaContext")
 local AvatarPortrait = require("../View/AvatarPortrait")
+local UiMotion = require("../../Core/Ui/UiMotion")
 
 local PER_SIDE = 5
 -- Up to this many a side every player gets a card; past it the header turns compact: just the player against the
@@ -17,7 +19,12 @@ local ALIVE_LABEL = "alive_text"
 local SIDES = { "Left", "Right" }
 -- The slot art is red on the left and blue on the right, so team 2 (red) takes the left side.
 local TEAM_SIDE: { [number]: string } = { [2] = "Left", [1] = "Right" }
-local DEAD_TRANSPARENCY = 0.5
+-- A destroyed player's card greys out under a skull: the art is tinted grey and the name turns grey.
+local DEAD_TRANSPARENCY = 0.2
+local DEAD_TINT = Color3.fromRGB(110, 110, 120)
+local DEAD_NAME = Color3.fromRGB(165, 165, 175)
+local ALIVE_TINT = Color3.new(1, 1, 1)
+local SKULL_POP = 1.4
 
 local Palette = HudStyle.Palette
 local CardBars = HudStyle.CardBars
@@ -48,6 +55,7 @@ local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
 	end
 	local portrait = HudWidgets.Find(root, "Portrait")
 	local headshot = HudWidgets.Find(root, "Portrait/Headshot")
+	local skull = HudWidgets.Find(root, "Portrait/dead_icon")
 	local name = HudWidgets.Find(root, "PlayerName")
 	local health = meterAt(root, "HealthBar")
 	local armor = meterAt(root, "ArmorBar")
@@ -76,6 +84,7 @@ local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
 		portrait = portrait,
 		portraitImage = portrait.Image,
 		headshot = headshot,
+		skull = if skull and skull:IsA("GuiObject") then skull else nil,
 		name = name,
 		health = health,
 		armor = armor,
@@ -83,6 +92,7 @@ local function bindSlot(header: Instance, slotName: string): HudTypes.Slot?
 		userId = nil,
 		painted = "",
 		lastTotal = -1,
+		dead = false,
 	}
 end
 
@@ -212,9 +222,19 @@ function HudPlayers.Clear()
 		slot.userId = nil
 		slot.painted = ""
 		slot.lastTotal = -1
+		slot.dead = false
 		slot.pop.Scale = 1
 		slot.root.Rotation = 0
 	end
+end
+
+-- The cards in use, shown or not (the top bar fit hides them all when they do not fit).
+function HudPlayers.Cards(): { GuiObject }
+	local cards: { GuiObject } = {}
+	for _, slot in slotOf do
+		table.insert(cards, slot.root)
+	end
+	return cards
 end
 
 function HudPlayers.SetCardsHidden(hidden: boolean)
@@ -313,8 +333,11 @@ local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boo
 	end
 	paintMeter(slot.health, health, row.maxHealth, row.userId, side)
 	paintMeter(slot.armor, if row.alive then row.armor or 0 else 0, row.maxArmor or 0, row.userId, authoredColor(slot.armor))
-	slot.name.Text = if row.left then `{row.name} - LEFT` elseif row.alive then row.name else `✖ {row.name}`
-	slot.name.TextColor3 = side
+	local skull = slot.skull
+	slot.name.Text = if row.left then `{row.name} - LEFT`
+		elseif row.alive or skull then row.name
+		else `✖ {row.name}`
+	slot.name.TextColor3 = if row.alive then side else DEAD_NAME
 	local total = health + (if row.alive then row.armor or 0 else 0)
 	if slot.lastTotal >= 0 and total < slot.lastTotal then
 		HudFx.Wiggle(slot.root, HudStyle.Motion.CardWiggle)
@@ -322,10 +345,22 @@ local function paintSlot(slot: HudTypes.Slot, row: HudTypes.TankRow, active: boo
 	end
 	slot.lastTotal = total
 	local fade = if row.alive then 0 else DEAD_TRANSPARENCY
+	local tint = if row.alive then ALIVE_TINT else DEAD_TINT
 	slot.root.ImageTransparency = fade
 	slot.portrait.ImageTransparency = fade
 	slot.headshot.ImageTransparency = fade
 	slot.name.TextTransparency = fade
+	slot.root.ImageColor3 = tint
+	slot.portrait.ImageColor3 = tint
+	slot.headshot.ImageColor3 = tint
+	local died = not row.alive and not slot.dead
+	slot.dead = not row.alive
+	if skull then
+		skull.Visible = not row.alive
+		if died then
+			UiMotion.Pop(skull, SKULL_POP)
+		end
+	end
 	UiTheme.Tween(slot.pop, 0.15, { Scale = if active then HudStyle.Timing.ActiveSlotScale else 1 })
 end
 
@@ -341,7 +376,12 @@ function HudPlayers.Paint(rows: { HudTypes.TankRow }, meUserId: number)
 		if not slot then
 			continue
 		end
-		local active = row.alive and row.userId == HudState.activeUserId
+		-- A team turn pops every card on the side still to lock in its shot.
+		local squadActive = ArenaContext.IsTeamTurn()
+			and not ArenaContext.shotActive
+			and ArenaContext.InTurn(row.userId)
+			and not ArenaContext.locked[row.userId]
+		local active = row.alive and (row.userId == HudState.activeUserId or squadActive)
 		local me = row.userId == meUserId
 		local key = `{row.health}|{row.maxHealth}|{row.armor}|{row.maxArmor}|{row.alive}|{active}|{me}|{myTeam}`
 		if slot.painted ~= key then

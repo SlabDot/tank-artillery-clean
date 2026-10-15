@@ -70,6 +70,28 @@ GameConfig.Admins = {
 	Names = {} :: { string },
 }
 
+-- Weapon testers: only these chat commands, and only on their own save (CommandService). /map pins the map for the
+-- whole server until /map random.
+GameConfig.Testers = {
+	UserIds = { 1630734506 } :: { number },
+	Commands = {
+		"help",
+		"reset",
+		"wipe",
+		"unlockweapons",
+		"lockweapons",
+		"unlockskins",
+		"weapons",
+		"xp",
+		"level",
+		"testrange",
+		"respawn",
+		"endtest",
+		"maps",
+		"map",
+	} :: { string },
+}
+
 -- Players who get a permanent Highlight (AdminHighlightService). Separate from Admins on
 -- purpose: being an admin does not glow, and glowing grants no commands.
 GameConfig.HighlightedUserIds = {} :: { number }

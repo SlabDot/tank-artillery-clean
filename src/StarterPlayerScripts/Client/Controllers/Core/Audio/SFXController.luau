@@ -109,6 +109,8 @@ local DEFINED: { [string]: string } = {
 	Blast_Doom = "94978851787238",
 	Tank_Hit = "9119072660",
 	Shell_Whoosh = "9126229715",
+	-- A free Creator Store falling whistle (Grummgus), 6 s: it fades in, then holds steady from about 3.4 s to 4.9 s.
+	Shell_Whistle = "116150406781332",
 	-- A reward card claimed (RewardFly): the same chime as collecting a reveal, so every claim sounds alike.
 	Claim = "91735091370012",
 	Reveal_Chime = "9048764475",
@@ -429,6 +431,16 @@ function SFXController:PlayLoop(soundName: string): Sound?
 	routeToGroup(clone)
 	clone.Parent = soundEffects
 	clone:Play()
+	return clone
+end
+
+-- A one-shot the caller owns, started `startAt` seconds in; Destroy it to cut it short.
+function SFXController:PlayFrom(soundName: string, startAt: number): Sound?
+	local clone = self:PlayLoop(soundName)
+	if clone then
+		clone.Looped = false
+		clone.TimePosition = startAt
+	end
 	return clone
 end
 

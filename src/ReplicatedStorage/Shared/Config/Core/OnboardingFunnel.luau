@@ -1,12 +1,15 @@
 --!strict
 -- The new-player funnel, in the order a new player meets it: the first match against the Rookie Bot (its starter
--- rolls, the drive and aim hints, the first shot), then the lobby guide (claim the level-up crate on the level road,
--- equip its skin, claim the victory crate from the Supply Drop, upgrade its weapon, claim the first Beginner quests,
--- spend their Medals on a crate), a real queue, that first real match finished (where most new players are lost or
--- kept), and then a nudge to invite a friend. FirstMatchService logs every step.
+-- rolls, the drive and aim hints, the first shot), then the lobby guide as it is spread over their first lobby visits
+-- (LobbyPaceConfig: a step whose button is still locked waits for more matches): claim the level-up crate and equip
+-- its skin; play their 2nd match; claim the victory crate from the Supply Drop and upgrade its weapon; play their 3rd
+-- match; claim the first Beginner quests, buy a crate and see the Starter Pack; the guide's PLAY, that match finished,
+-- a nudge to invite a friend, and the Daily Challenges. FirstMatchService logs every step.
 -- AnalyticsService:LogOnboardingStep dedupes against the persisted FunnelStep and keys the event by userId, so a
 -- step can land in a later session. Steps are a ladder: reaching one fills in any skipped before it, so only steps
--- every new player passes belong here (whether the first match was won is a custom event instead).
+-- every new player passes belong here (whether the first match was won, or a crate was really bought, is a custom
+-- event instead). The match milestones are logged once the guide steps before them are done, so a player who goes
+-- off to play before finishing a visit's steps is counted when they come back.
 -- The analytics dashboard keys history by step name: never rename a live step. Renumbering also changes what a
 -- saved FunnelStep means, so bump AnalyticsService's STORED_BASE with it to migrate saved players.
 
@@ -23,16 +26,38 @@ OnboardingFunnel.MatchFinished = 8
 OnboardingFunnel.LobbyShown = 9
 OnboardingFunnel.GuideCrate = 10
 OnboardingFunnel.GuideTanks = 11
-OnboardingFunnel.GuideWeaponCrate = 12
-OnboardingFunnel.GuideWeapons = 13
-OnboardingFunnel.TrainingComplete = 14
-OnboardingFunnel.GuideBuyCrate = 15
-OnboardingFunnel.QueueEntered = 16
-OnboardingFunnel.RealMatchFinished = 17
-OnboardingFunnel.InviteShown = 18
+OnboardingFunnel.SecondMatchFinished = 12
+OnboardingFunnel.GuideWeaponCrate = 13
+OnboardingFunnel.GuideWeapons = 14
+OnboardingFunnel.ThirdMatchFinished = 15
+OnboardingFunnel.TrainingComplete = 16
+OnboardingFunnel.GuideBuyCrate = 17
+OnboardingFunnel.GuideStarterPack = 18
+OnboardingFunnel.QueueEntered = 19
+OnboardingFunnel.RealMatchFinished = 20
+OnboardingFunnel.InviteShown = 21
+OnboardingFunnel.GuideDaily = 22
 
 -- Reaching this step ends the funnel.
-OnboardingFunnel.Final = OnboardingFunnel.InviteShown
+OnboardingFunnel.Final = OnboardingFunnel.GuideDaily
+
+-- Matches played in all (the tutorial match included) that pass a milestone, once the funnel step `after` is reached:
+-- the guide pauses there until that many matches unlock the button its next step (`guideStep`) needs. They must
+-- match LobbyPaceConfig (Unlocks of GuideSteps[guideStep]); FirstMatchService warns at startup when they do not.
+OnboardingFunnel.MatchMilestones = {
+	{
+		step = OnboardingFunnel.SecondMatchFinished,
+		after = OnboardingFunnel.GuideTanks,
+		matches = 2,
+		guideStep = "WeaponCrate",
+	},
+	{
+		step = OnboardingFunnel.ThirdMatchFinished,
+		after = OnboardingFunnel.GuideWeapons,
+		matches = 3,
+		guideStep = "Complete",
+	},
+} :: { { step: number, after: number, matches: number, guideStep: string } }
 
 OnboardingFunnel.Names = {
 	[1] = "Started",
@@ -46,13 +71,17 @@ OnboardingFunnel.Names = {
 	[9] = "LobbyShown",
 	[10] = "GuideCrate",
 	[11] = "GuideTanks",
-	[12] = "GuideWeaponCrate",
-	[13] = "GuideWeapons",
-	[14] = "TrainingComplete",
-	[15] = "GuideBuyCrate",
-	[16] = "QueueEntered",
-	[17] = "RealMatchFinished",
-	[18] = "InviteShown",
+	[12] = "SecondMatchFinished",
+	[13] = "GuideWeaponCrate",
+	[14] = "GuideWeapons",
+	[15] = "ThirdMatchFinished",
+	[16] = "TrainingComplete",
+	[17] = "GuideBuyCrate",
+	[18] = "GuideStarterPack",
+	[19] = "QueueEntered",
+	[20] = "RealMatchFinished",
+	[21] = "InviteShown",
+	[22] = "GuideDaily",
 } :: { [number]: string }
 
 function OnboardingFunnel.NameFor(step: number?): string

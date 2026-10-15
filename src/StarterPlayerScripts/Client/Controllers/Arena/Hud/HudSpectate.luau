@@ -27,6 +27,8 @@ local LEAVE_TEXT: HudConfirm.Text = {
 }
 -- Set by RoundService while a bot teammate can be taken over (MatchOffersConfig.BotTakeover).
 local CAN_TAKE_OVER_ATTRIBUTE = "CanTakeOver"
+-- Set while a destroyed stage player is offered CONTINUE? (HudContinue); spectating waits until that is answered.
+local RESPAWN_ENDS_ATTRIBUTE = "RespawnEndsAt"
 
 -- Shown once the player's tank is destroyed while the round goes on: whose turn the camera is following, a LEAVE
 -- that asks first (nothing is given up by then, but a party is), and TAKE OVER BOT while a bot teammate is alive,
@@ -34,6 +36,7 @@ local CAN_TAKE_OVER_ATTRIBUTE = "CanTakeOver"
 local HudSpectate = {}
 
 local ui: { root: GuiObject?, watching: TextLabel?, watchingShadow: TextLabel?, takeOver: GuiObject? } = {}
+local lastView: HudTypes.View? = nil
 
 local function paintTakeOver()
 	local offer = ui.takeOver
@@ -97,6 +100,11 @@ function HudSpectate.Bind(root: Instance?)
 	end
 	ui.root = root
 	root.Visible = false
+	Players.LocalPlayer:GetAttributeChangedSignal(RESPAWN_ENDS_ATTRIBUTE):Connect(function()
+		if lastView then
+			HudSpectate.Paint(lastView)
+		end
+	end)
 	ui.watching = label(root, "watching_text")
 	ui.watchingShadow = root:FindFirstChild("watching_text_shadow") :: TextLabel?
 	bindTakeOver(root)
@@ -137,9 +145,11 @@ function HudSpectate.Paint(view: HudTypes.View)
 	if not root then
 		return
 	end
+	lastView = view
 	local out = view.participant
 		and not view.alive
 		and ArenaContext.roundPhase == "Active"
+		and Players.LocalPlayer:GetAttribute(RESPAWN_ENDS_ATTRIBUTE) == nil
 		and fightGoesOn(view)
 	if root.Visible ~= out then
 		root.Visible = out
@@ -160,6 +170,7 @@ function HudSpectate.Paint(view: HudTypes.View)
 end
 
 function HudSpectate.Reset()
+	lastView = nil
 	if ui.root then
 		ui.root.Visible = false
 	end

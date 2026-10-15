@@ -169,5 +169,6 @@ Packet("LiveEvents", Packet.Any) -- server -> client { events = { { eventId?, ti
 Packet("RequestLiveEvents", Packet.Any) -- client -> server {} asks for LiveEvents
 Packet("RematchSeen", Packet.Any) -- client -> server { matchId } the result screen's PLAY AGAIN / LOBBY just showed
 Packet("ClaimAllQuests", Packet.Any) -- client -> server {} (claim every finished quest on every board)
+Packet("TeamLocks", Packet.Any) -- server -> client { turnNumber, locked = { userId } } who has locked in this team turn
 
 return {}

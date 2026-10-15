@@ -23,10 +23,15 @@ local UiFocus = {}
 local holders: { [string]: (() -> ()) | boolean } = {}
 -- Holders that keep the world sharp, because the panel shows something in it (the lobby tank).
 local sharp: { [string]: boolean } = {}
+-- Each holder's panel. A click that falls through a panel's plain art to the catcher behind it is inside the panel,
+-- not outside, so it closes nothing (and the HUD sliding back can never catch a second click).
+local areas: { [string]: GuiObject? } = {}
 local parts: { Part } = {}
 local peeks: { [GuiObject]: number } = {}
 local waiting: { () -> () } = {}
 local focused = false
+-- os.clock() when the last panel let go of focus; the HUD is still sliding back in for OUT_SECONDS after.
+local releasedAt = -math.huge
 local blurred = false
 local blur: BlurEffect? = nil
 local shade: Frame? = nil
@@ -48,7 +53,20 @@ local function tween(target: Instance, seconds: number, props: { [string]: any }
 	TweenService:Create(target, TweenInfo.new(seconds, style, Enum.EasingDirection.Out), props):Play()
 end
 
-local function dismiss()
+local function inside(area: GuiObject, point: Vector2): boolean
+	local at, size = area.AbsolutePosition, area.AbsoluteSize
+	return area.Visible and point.X >= at.X and point.X <= at.X + size.X and point.Y >= at.Y and point.Y <= at.Y + size.Y
+end
+
+local function dismiss(input: InputObject?)
+	if input then
+		local point = Vector2.new(input.Position.X, input.Position.Y)
+		for _, area in areas do
+			if area and inside(area, point) then
+				return
+			end
+		end
+	end
 	for _, close in table.clone(holders) do
 		if type(close) == "function" then
 			close()
@@ -120,6 +138,7 @@ local function apply()
 		end
 	end
 	if not want then
+		releasedAt = os.clock()
 		local ready = waiting
 		waiting = {}
 		for _, callback in ready do
@@ -134,16 +153,25 @@ function UiFocus.RegisterHud(frame: GuiObject, away: UDim2)
 end
 
 -- `onDismiss` closes this holder when the player clicks the shade outside the panel; `keepSharp` skips the blur.
-function UiFocus.Focus(key: string, onDismiss: (() -> ())?, keepSharp: boolean?)
+-- `area` is the panel itself: a click inside it never counts as outside.
+function UiFocus.Focus(key: string, onDismiss: (() -> ())?, keepSharp: boolean?, area: GuiObject?)
 	holders[key] = onDismiss or true
 	sharp[key] = keepSharp == true
+	areas[key] = area
 	apply()
 end
 
 -- Deferred so that swapping one panel for another (close then open) never flickers the HUD back in.
+-- True while a panel is open or the HUD is still sliding back from one. A HUD button ignores clicks then: the click
+-- that closed a panel, or the next one, would otherwise land on whatever button slides back under the cursor.
+function UiFocus.HudBusy(): boolean
+	return focused or os.clock() - releasedAt < OUT_SECONDS
+end
+
 function UiFocus.Unfocus(key: string)
 	holders[key] = nil
 	sharp[key] = nil
+	areas[key] = nil
 	task.defer(apply)
 end
 

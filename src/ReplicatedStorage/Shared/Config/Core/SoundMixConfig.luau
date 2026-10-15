@@ -8,9 +8,9 @@ export type Level = { volume: number, bus: Bus? }
 local SoundMixConfig = {}
 
 SoundMixConfig.SfxHeadroom = 0.5
-SoundMixConfig.MusicHeadroom = 0.2
+SoundMixConfig.MusicHeadroom = 0.16
 SoundMixConfig.OceanVolume = 0.12
-SoundMixConfig.MaxClipVolume = 0.75
+SoundMixConfig.MaxClipVolume = 1
 SoundMixConfig.DefaultLevel = 0.4
 SoundMixConfig.DefaultBus = "Ui"
 
@@ -102,7 +102,8 @@ SoundMixConfig.Levels = {
 	Tank_Kill = { volume = 0.45, bus = "Arena" },
 	Tank_Hit = { volume = 0.4, bus = "Arena" },
 	-- The engine loop is a quiet recording; at the cue level it was lost under the music.
-	Tank_Moving = { volume = 0.65, bus = "Arena" },
+	Tank_Moving = { volume = 1, bus = "Arena" },
+	Shell_Whistle = { volume = 0.25, bus = "Arena" },
 	Metal_Clang = { volume = 0.4, bus = "Arena" },
 	Jet_Pass = { volume = 0.5, bus = "Arena" },
 	Orbital_Whoosh = { volume = 0.45, bus = "Arena" },

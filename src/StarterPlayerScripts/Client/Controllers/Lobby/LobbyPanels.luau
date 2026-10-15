@@ -69,7 +69,7 @@ function LobbyPanels.Open(name: string)
 	current = name
 	UiFocus.Focus(`Panel:{name}`, function()
 		LobbyPanels.Close(name)
-	end, panel.sharp)
+	end, panel.sharp, frameOf(panel))
 	panel.open()
 	local frame = frameOf(panel)
 	if not frame and panel.root then

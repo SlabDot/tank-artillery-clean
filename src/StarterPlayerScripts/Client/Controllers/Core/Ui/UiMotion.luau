@@ -52,6 +52,9 @@ local UiMotion = {}
 local panels: { [GuiObject]: Panel } = setmetatable({} :: any, { __mode = "k" })
 local homes: { [GuiObject]: UDim2 } = setmetatable({} :: any, { __mode = "k" })
 local screens: { [GuiObject]: number } = setmetatable({} :: any, { __mode = "k" })
+-- Each sliding part's running slide, cancelled by the next: a close's slide-out still playing under a quick reopen (or
+-- a reopen's delayed slide-in landing during a close) left parts parked off-screen on an open panel.
+local slideTweens: { [GuiObject]: Tween } = setmetatable({} :: any, { __mode = "k" })
 local reveals: { [GuiObject]: Reveal } = setmetatable({} :: any, { __mode = "k" })
 -- Each wiggling object and the rotation it rests at.
 local wiggling: { [GuiObject]: number } = {}
@@ -155,18 +158,54 @@ function UiMotion.Rehome(target: GuiObject, position: UDim2)
 	end
 end
 
+local function stopSlide(target: GuiObject)
+	local running = slideTweens[target]
+	if running then
+		running:Cancel()
+		slideTweens[target] = nil
+	end
+end
+
+local function slideTo(
+	target: GuiObject,
+	seconds: number,
+	position: UDim2,
+	style: Enum.EasingStyle,
+	direction: Enum.EasingDirection
+)
+	stopSlide(target)
+	local slide = TweenService:Create(target, TweenInfo.new(seconds, style, direction), { Position = position })
+	slideTweens[target] = slide
+	slide:Play()
+end
+
 -- Full-screen panels open by sliding each part in from its own edge; scaling the whole screen would pull its edges in.
 function UiMotion.SlideIn(frame: GuiObject, slides: { Slide })
-	screens[frame] = (screens[frame] or 0) + 1
+	local token = (screens[frame] or 0) + 1
+	screens[frame] = token
 	frame.Visible = true
 	Sfx.Play("UI_Open")
+	local last = 0
 	for _, slide in slides do
-		local target, home = slide.target, homeOf(slide.target)
+		local target, home, delay = slide.target, homeOf(slide.target), slide.delay or 0
+		last = math.max(last, delay)
+		stopSlide(target)
 		target.Position = home + slide.from
-		task.delay(slide.delay or 0, function()
-			tween(target, SLIDE_IN_SECONDS, { Position = home }, Enum.EasingStyle.Quint)
+		task.delay(delay, function()
+			if screens[frame] == token then
+				slideTo(target, SLIDE_IN_SECONDS, home, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
 		end)
 	end
+	-- Whatever happened in between, an open panel ends with every part at home.
+	task.delay(last + SLIDE_IN_SECONDS, function()
+		if screens[frame] == token then
+			for _, slide in slides do
+				stopSlide(slide.target)
+				slide.target.Position = homeOf(slide.target)
+			end
+		end
+	end)
 end
 
 -- Slides the parts back out to their edges, then calls `done`. A reopen during it cancels the rest.
@@ -179,9 +218,8 @@ function UiMotion.SlideOut(frame: GuiObject, slides: { Slide }, done: () -> ())
 	screens[frame] = token
 	Sfx.Play("UI_Close")
 	for _, slide in slides do
-		local home = homeOf(slide.target)
-		local away = { Position = home + slide.from }
-		tween(slide.target, SLIDE_OUT_SECONDS, away, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local away = homeOf(slide.target) + slide.from
+		slideTo(slide.target, SLIDE_OUT_SECONDS, away, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	end
 	task.delay(SLIDE_OUT_SECONDS, function()
 		if screens[frame] ~= token then

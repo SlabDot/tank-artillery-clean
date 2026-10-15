@@ -191,8 +191,10 @@ local function bindFire(battle: Instance)
 			end
 			return
 		end
-		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent.
+		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent. A click that
+		-- sends nothing (the tutorial holding fire) keeps the label at FIRE, so the paint must not skip it as unchanged.
 		fireReady = false
+		HudState.cache.fire = nil
 		settleFire(false, false)
 		HudFx.Punch(button, Motion.FirePunch)
 		current.fire()

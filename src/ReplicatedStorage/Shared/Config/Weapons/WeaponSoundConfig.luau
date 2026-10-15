@@ -22,12 +22,14 @@ WeaponSoundConfig.DefaultFire = "Tank_Shot"
 WeaponSoundConfig.DefaultImpact = "Explosion"
 WeaponSoundConfig.TankHit = "Tank_Hit"
 WeaponSoundConfig.TankKill = "Tank_Kill"
-WeaponSoundConfig.ShellWhoosh = "Shell_Whoosh"
+WeaponSoundConfig.ShellWhistle = "Shell_Whistle"
 
--- A shell must fly this long, and still be this high above where it lands, for its whoosh to play.
-WeaponSoundConfig.ShellWhooshMinFlight = 2.2
-WeaponSoundConfig.ShellWhooshLeadSeconds = 0.9
-WeaponSoundConfig.ShellWhooshMinDrop = 12
+-- The lead shell of every shot fired from a barrel that flies at least this long carries a quiet whistle whose pitch
+-- follows its height: Pitch[1] at launch and landing, Pitch[2] at the top of the arc. It plays the clip's steady
+-- stretch between Loop[1] and Loop[2] seconds, wrapped round as needed, and cuts at the landing.
+WeaponSoundConfig.ShellWhistleMinFlight = 0.8
+WeaponSoundConfig.ShellWhistleLoop = { 3.4, 4.9 }
+WeaponSoundConfig.ShellWhistlePitch = { 0.8, 1.3 }
 
 -- Impact loudness and pitch follow blast radius relative to a Pop Shot blast.
 WeaponSoundConfig.ReferenceRadius = 12

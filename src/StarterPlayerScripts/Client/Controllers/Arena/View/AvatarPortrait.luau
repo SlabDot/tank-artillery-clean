@@ -75,6 +75,12 @@ local function withRig(look: any, key: string, done: (Model) -> ())
 			warn(`[AvatarPortrait] could not build an avatar: {made}`)
 			return
 		end
+		-- The built rig carries an Animate LocalScript, which runs (and errors) once cloned into a PlayerGui portrait.
+		for _, item in made:GetDescendants() do
+			if item:IsA("BaseScript") then
+				item:Destroy()
+			end
+		end
 		local humanoid = made:FindFirstChildOfClass("Humanoid")
 		if humanoid then
 			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None

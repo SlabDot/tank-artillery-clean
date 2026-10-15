@@ -32,14 +32,17 @@ local TILT_REACH = 4
 -- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
--- The tag's size against its authored one, before zoom and screen size bend it.
-local TAG_SIZE = 1.3
-local TAG_MIN_SCALE = 0.45
-local TAG_MAX_SCALE = 1.45
+-- The tag's size against its authored one, before zoom and screen size bend it. Kept small so bars never crowd the
+-- field; the floor keeps a name readable when zoomed right out.
+local TAG_SIZE = 1
+local TAG_MIN_SCALE = 0.55
+local TAG_MAX_SCALE = 1.1
 local TAG_COMPACT_ZOOM = 1.7
 local TANK_GLIDE = 12
 local MARKER_BOB = 1
 local YOUR_TURN_TAG = "YOU - YOUR TURN"
+local YOU_LOCKED_TAG = "YOU - LOCKED IN"
+local LOCKED_SUFFIX = " - LOCKED IN"
 -- An off-screen tank's name sits on the screen edge it is past (`Assets/EdgeArrow`), this share of the screen in.
 local EDGE_ARROW_TEMPLATE = "EdgeArrow"
 local EDGE_ARROW_INSET = 0.012
@@ -203,6 +206,11 @@ local function placeTank(tank: TankView)
 	)
 	-- While the player aims, their own bars step aside so they never hide the shot, but the tag and turn marker stay
 	-- so it is always clear which tank is theirs.
+	local locked = ArenaContext.IsTeamTurn() and not ArenaContext.shotActive and ArenaContext.locked[tank.userId] == true
+	if tank.lockedTag ~= locked then
+		tank.lockedTag = locked
+		tagLayout.width = 0
+	end
 	local aiming = isMe(tank) and ArenaContext.CanAim()
 	if tank.aimingTag ~= aiming then
 		tank.aimingTag = aiming
@@ -231,9 +239,9 @@ local function layoutTag(tank: TankView, scale: number, compact: boolean, studsP
 		return
 	end
 	local mine = isMe(tank)
-	label.Visible = not compact or mine
-	label.Text = if not mine then tank.name
+	label.Text = if not mine then (if tank.lockedTag then tank.name .. LOCKED_SUFFIX else tank.name)
 		elseif tank.aimingTag then YOUR_TURN_TAG
+		elseif tank.lockedTag then YOU_LOCKED_TAG
 		elseif compact then "You"
 		else `{tank.name} (You)`
 	local width, height = root.Size.X.Offset, root.Size.Y.Offset
@@ -614,7 +622,10 @@ function TankViews.Animate(dt: number)
 		if not marker then
 			continue
 		end
-		local active = tank.userId == activeId
+		-- A team turn marks every tank on the side still to lock in its shot.
+		local active = if current and current.userIds
+			then not ArenaContext.shotActive and ArenaContext.InTurn(tank.userId) and not ArenaContext.locked[tank.userId]
+			else tank.userId == activeId
 		if tank.markerShown ~= active then
 			tank.markerShown = active
 			marker.Visible = active

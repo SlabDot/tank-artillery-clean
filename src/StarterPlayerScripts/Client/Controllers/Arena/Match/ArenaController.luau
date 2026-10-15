@@ -38,11 +38,13 @@ local RequestRoundState = Packet("RequestRoundState")
 local LeaveMatch = Packet("LeaveMatch")
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
+local TeamLocks = Packet("TeamLocks")
 
 local BLAST_HOLD_SECONDS = 1.2
 -- What the player is told when the server turns a shot down, by TurnService:Fire's reason.
 local SHOT_REFUSED_TEXT: { [string]: string } = {
 	NotYourTurn = "It's not your turn any more",
+	LockedIn = "Your shot is already locked in",
 	OutOfAmmo = "Out of ammo - pick another weapon",
 	UnknownWeapon = "You can't fire that weapon",
 }
@@ -79,12 +81,27 @@ local function bannerText(): (string, number)
 	if current.airdrop then
 		return "", 0
 	end
-	local shooter = context.tanks[current.userId]
+	local shooter: ArenaContext.TankView? = context.tanks[current.userId]
+	local ids = current.userIds
+	if ids then
+		-- A team turn is the side's while any tank on it lives.
+		shooter = nil
+		for _, userId in ids do
+			local tank = context.tanks[userId]
+			if tank and (tank.alive or not shooter) then
+				shooter = tank
+			end
+		end
+	end
 	-- A tank destroyed on its own turn, or the shot that ended the round, leaves no turn to name.
 	if context.roundPhase == "Ending" or (shooter and not shooter.alive) then
 		return "", 0
 	end
-	local who = if current.userId == context.MyId() then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
+	local who = if ids and context.InTurn(context.MyId())
+		then "Your team's turn"
+		elseif ids then "Enemy team's turn"
+		elseif current.userId == context.MyId() then "Your turn"
+		else `{shooter and shooter.name or "..."}'s turn`
 	-- Once the shot is fired the clock stops showing until the next turn, so the shooter's callout never pops again.
 	if context.shotActive or context.turnSpent then
 		return who, 0
@@ -298,9 +315,11 @@ local function animateShot(data: { [string]: any })
 	end
 
 	context.shotActive = true
+	context.shotsInFlight += 1
 	context.waitingForShot = false
+	-- A team turn's chain overlaps its shells; the camera moves on to each new one as it launches.
 	context.shotId += 1
-	if context.turn and context.turn.userId == data.userId then
+	if context.turn and context.turn.userId == data.userId and not context.IsTeamTurn() then
 		context.turnSpent = true
 	end
 	local shooter = context.tanks[data.userId]
@@ -329,9 +348,12 @@ local function onBlast(data: any)
 		return
 	end
 	if data.final ~= false then
-		context.shotActive = false
-		context.shellFocus = nil
-		context.shotId += 1
+		context.shotsInFlight = math.max(0, context.shotsInFlight - 1)
+		if context.shotsInFlight == 0 then
+			context.shotActive = false
+			context.shellFocus = nil
+			context.shotId += 1
+		end
 	end
 	if type(data.x) == "number" and type(data.y) == "number" then
 		context.blastFocus = { at = Vector2.new(data.x, data.y), untilTime = os.clock() + BLAST_HOLD_SECONDS }
@@ -363,14 +385,31 @@ local function onTurn(data: any)
 		return
 	end
 	context.shotActive = false
+	context.shotsInFlight = 0
 	context.waitingForShot = false
 	context.turnSpent = false
+	local ids: { number }? = nil
+	if type(data.userIds) == "table" then
+		local list: { number } = {}
+		for _, userId in data.userIds do
+			if type(userId) == "number" then
+				table.insert(list, userId)
+			end
+		end
+		ids = list
+	end
+	if data.turnNumber ~= context.turnNumber then
+		table.clear(context.locked)
+	end
+	context.turnNumber = if type(data.turnNumber) == "number" then data.turnNumber else nil
 	context.turn = {
 		userId = data.userId,
 		timer = { startedAt = data.startedAt, duration = data.duration },
 		wind = if type(data.wind) == "number" then data.wind else 0,
 		pregame = data.pregame == true,
 		airdrop = data.airdrop == true,
+		userIds = ids,
+		team = if type(data.team) == "number" then data.team else nil,
 	}
 	if data.suddenDeath == true and not context.suddenDeath then
 		context.suddenDeath = true
@@ -380,7 +419,7 @@ local function onTurn(data: any)
 		end
 	end
 	local mine = context.MyTank()
-	if data.userId == context.MyId() and mine then
+	if context.InTurn(context.MyId()) and mine then
 		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
 		if data.pregame ~= true and data.turnNumber ~= aimResetTurn then
 			aimResetTurn = data.turnNumber
@@ -448,6 +487,18 @@ function ArenaController:Start()
 		local doors = Loader.TransitionController
 		doors:Cover(function()
 			buildArena(data)
+			-- The tanks are asked for first and on their own: queued behind the whole map's scenery, a skin not yet
+			-- in the cache (the opponent's) was often still downloading when the doors opened, and popped in.
+			local tanks = context.folder and context.folder:FindFirstChild("Tanks")
+			local tanksLoaded = tanks == nil
+			if tanks then
+				task.spawn(function()
+					pcall(function()
+						ContentProvider:PreloadAsync({ tanks })
+					end)
+					tanksLoaded = true
+				end)
+			end
 			local sceneryLoaded = false
 			task.spawn(function()
 				local scenery = Workspace:WaitForChild(SCENERY_FOLDER, TransitionConfig.MaxLoadSeconds)
@@ -464,7 +515,7 @@ function ArenaController:Start()
 				sceneryLoaded = true
 			end)
 			local function drawn(): boolean
-				return sceneryLoaded and GroundView.IsDrawn()
+				return tanksLoaded and sceneryLoaded and GroundView.IsDrawn()
 			end
 			doors:UncoverWhenDrawn(drawn)
 			task.spawn(function()
@@ -500,6 +551,20 @@ function ArenaController:Start()
 		end
 	end)
 	BlastResolved.OnClientEvent:Connect(onBlast)
+	TeamLocks.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or type(data.locked) ~= "table" or data.turnNumber ~= context.turnNumber then
+			return
+		end
+		table.clear(context.locked)
+		for _, userId in data.locked do
+			if type(userId) == "number" then
+				context.locked[userId] = true
+			end
+		end
+		if context.locked[context.MyId()] then
+			context.waitingForShot = false
+		end
+	end)
 	ShotResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or data.ok == true then
 			return

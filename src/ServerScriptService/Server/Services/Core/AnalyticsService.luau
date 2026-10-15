@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local Funnel = require("@game/ReplicatedStorage/Shared/Config/Core/OnboardingFunnel")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 
@@ -29,11 +31,15 @@ local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
 -- whose numbers mean other steps now. The numberings kept here, newest first, each map their steps onto the one
--- after them: base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at GuideTanks); base 3000 still
--- had the tutorial rematch's three steps (a player inside them resumes at TRAINING DONE!). A player saved under
--- anything older is past onboarding if they have played, else starts over.
-local STORED_BASE = 5000
+-- after them: base 6000 had no Starter Pack or Daily step (a player who had finished it stays finished); base 5000
+-- had no match milestones (a player past a guide step had played the matches it waits for);
+-- base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at GuideTanks); base 3000 still had the
+-- tutorial rematch's three steps (a player inside them resumes at TRAINING DONE!). A player saved under anything
+-- older is past onboarding if they have played, else starts over.
+local STORED_BASE = 7000
 local OLDER_NUMBERINGS: { { base: number, steps: { number } } } = {
+	{ base = 6000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 22 } },
+	{ base = 5000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17, 18, 19, 20 } },
 	{ base = 4000, steps = { 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 11, 12, 13, 14, 15, 16, 17, 18 } },
 	{ base = 3000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 13, 13, 14, 15, 16, 18 } },
 }
@@ -46,7 +52,35 @@ local funnelStep: { [number]: number } = {}
 -- Respawns re-run SpawnPlayer; only the first join counts.
 local loggedJoinSteps: { [number]: { [number]: boolean } } = {}
 
+-- A per-server budget kept well under Roblox's analytics rate limit, which also grows with the player count: a
+-- runaway caller loses its own events here instead of getting every event on the server throttled.
+local BUDGET_WINDOW = 60
+local BUDGET_BASE = 60
+local BUDGET_PER_PLAYER = 10
+local budgetStart = os.clock()
+local budgetUsed = 0
+local budgetDropped = 0
+
+local function withinBudget(): boolean
+	local now = os.clock()
+	if now - budgetStart >= BUDGET_WINDOW then
+		if budgetDropped > 0 then
+			warn(`[AnalyticsService] dropped {budgetDropped} event(s) over the per-minute budget`)
+		end
+		budgetStart, budgetUsed, budgetDropped = now, 0, 0
+	end
+	if budgetUsed >= BUDGET_BASE + BUDGET_PER_PLAYER * #Players:GetPlayers() then
+		budgetDropped += 1
+		return false
+	end
+	budgetUsed += 1
+	return true
+end
+
 local function safeLog(fn: (...any) -> ...any, ...)
+	if not withinBudget() then
+		return
+	end
 	local ok, err = pcall(fn, ...)
 	if not ok then
 		warn("[AnalyticsService] Log failed: " .. tostring(err))
@@ -287,30 +321,34 @@ end
 -- far fewer events. A flushed event carries the balance at flush time.
 local COALESCE_WINDOW = 30
 
--- Rewards bank at round end, so nothing trickles yet.
-local TRICKLE_BUCKETS: { [string]: boolean } = {}
+-- Grants paid in bursts: claiming every reached level at once, Mastery stars and Collection steps landing together.
+local TRICKLE_BUCKETS: { [string]: boolean } = {
+	Level = true,
+	Mastery = true,
+	Collection = true,
+}
 
 local function isTrickle(sku: string): boolean
 	local bucket = string.match(sku, "^([^:]+)") or sku
 	return TRICKLE_BUCKETS[bucket] == true
 end
 
-type Bucket = { flow: any, sku: string, amount: number }
+type Bucket = { flow: any, currency: string, sku: string, amount: number }
 local coalesced: { [Player]: { [string]: Bucket } } = {}
 
-local function accumulate(player: Player, flow: any, sku: string, amount: number)
+local function accumulate(player: Player, flow: any, currency: string, sku: string, amount: number)
 	local buckets = coalesced[player]
 	if not buckets then
 		buckets = {}
 		coalesced[player] = buckets
 	end
 	-- A source and a sink with the same sku must never be summed together.
-	local key = tostring(flow) .. "|" .. sku
+	local key = `{flow}|{currency}|{sku}`
 	local bucket = buckets[key]
 	if bucket then
 		bucket.amount += amount
 	else
-		buckets[key] = { flow = flow, sku = sku, amount = amount }
+		buckets[key] = { flow = flow, currency = currency, sku = sku, amount = amount }
 	end
 end
 
@@ -321,11 +359,11 @@ local function flushPlayer(player: Player)
 	-- The API needs a live player; a leaver loses the tail of their trickle.
 	if not (player and player.Parent) then return end
 
-	local balance, dims = currencyBalance(player), dimensions(player)
+	local dims = dimensions(player)
 	for _, bucket in pairs(buckets) do
 		if bucket.amount > 0 then
-			AnalyticsService:LogEconomyEvent(player, bucket.flow, CURRENCY_NAME,
-				bucket.amount, balance, txTypeFor(bucket.sku), bucket.sku, dims)
+			AnalyticsService:LogEconomyEvent(player, bucket.flow, bucket.currency, bucket.amount,
+				currencyBalance(player, bucket.currency), txTypeFor(bucket.sku), bucket.sku, dims)
 		end
 	end
 end
@@ -342,8 +380,8 @@ function AnalyticsService:LogCurrencySource(player: Player, amount: number, sku:
 	amount = math.floor(tonumber(amount) or 0)
 	if amount <= 0 or not CURRENCIES[currency or CURRENCY_NAME] then return end
 	sku = boundedSku(sku)
-	if isTrickle(sku) and (currency or CURRENCY_NAME) == CURRENCY_NAME then
-		accumulate(player, Enum.AnalyticsEconomyFlowType.Source, sku, amount)
+	if isTrickle(sku) then
+		accumulate(player, Enum.AnalyticsEconomyFlowType.Source, currency or CURRENCY_NAME, sku, amount)
 		return
 	end
 	self:LogEconomyEvent(player, Enum.AnalyticsEconomyFlowType.Source, currency or CURRENCY_NAME,
@@ -370,22 +408,55 @@ function AnalyticsService:Init()
 	end
 end
 
--- Where do players quit? Leave lines carry no UserId or name, only a bucket, and a per-server tally.
+-- Where do players quit? Leave lines carry no UserId or name, only where they were, and a per-server tally.
 local leaveTally: { [string]: number } = {}
 local leaveTotal = 0
 local TALLY_EVERY = 10
+-- A join still on the loading screen this long is warned about, and reported as an error past the second mark; a
+-- loading screen that took longer than SLOW_REVEAL_SECONDS is warned about once it hands off.
+local SLOW_LOADING_SECONDS = 30
+local STUCK_LOADING_SECONDS = 90
+local SLOW_REVEAL_SECONDS = 20
+local log = Log.new("Join")
+-- os.clock() at join, and the loading screen's own time once it handed off, by UserId.
+local joinedAt: { [number]: number } = {}
+local revealedAfter: { [number]: number } = {}
 
--- Attributes a leaver to the earliest thing that went wrong. Reads attributes and the funnel cache
--- because the profile is already released here.
-local function leaveBucket(player: Player): string
+local PHASE_NAMES: { [string]: string } = { Countdown = "Starting", Active = "Playing", Ending = "Results" }
+
+-- Where a player is right now, from their attributes and their match. Called as they leave, so every read is guarded.
+local function stageOf(player: Player): string
 	if player:GetAttribute("DataLoaded") ~= true then
-		return "Join:DuringProfileLoad"
+		return "Loading:Profile"
 	end
-	local step = funnelStep[player.UserId] or 0
-	if step < Funnel.Final then
-		return "Onboarding:" .. Funnel.NameFor(step)
+	if revealedAfter[player.UserId] == nil then
+		return "Loading:Screen"
 	end
-	return "Playing"
+	local ok, match = pcall(function()
+		return Loader.RoundService:MatchOf(player)
+	end)
+	if ok and match then
+		local phase = Loader.RoundService:GetPhase(match.id)
+		return `Match:{match.practice or "Real"}:{PHASE_NAMES[phase] or phase}`
+	end
+	if player:GetAttribute("InMatch") == true then
+		return if player:GetAttribute("FirstMatchRound") ~= nil then "Match:First" else "Match"
+	end
+	if ServerRole.IsMatchServer() then
+		return "MatchServer:Waiting"
+	end
+	local queue = player:GetAttribute("QueueMode")
+	if type(queue) == "string" then
+		return `Queue:{queue}`
+	end
+	if player:GetAttribute("RoomId") ~= nil then
+		return "Lobby:Room"
+	end
+	local guide = player:GetAttribute("LobbyGuide")
+	if type(guide) == "string" then
+		return `Guide:{guide}`
+	end
+	return "Lobby"
 end
 
 local function dumpTally(reason: string)
@@ -411,24 +482,50 @@ local function sessionBand(session: number): string
 	return "30m+"
 end
 
-local function logLeave(player: Player)
-	local joinTime = tonumber(player:GetAttribute("JoinTime"))
-	local session = joinTime and (os.time() - joinTime) or -1
-	local bucket = leaveBucket(player)
+local function funnelName(player: Player): string
+	local step = funnelStep[player.UserId] or 0
+	return if step >= Funnel.Final then "Done" else Funnel.NameFor(step)
+end
 
-	leaveTally[bucket] = (leaveTally[bucket] or 0) + 1
+local function logLeave(player: Player)
+	local joined = joinedAt[player.UserId]
+	local session = if joined then math.floor(os.clock() - joined) else -1
+	local stage = stageOf(player)
+	local funnel = funnelName(player)
+
+	leaveTally[stage] = (leaveTally[stage] or 0) + 1
 	leaveTotal += 1
 
 	-- The dashboard groups by unique message text, so the warn stays bounded; exact seconds only go to print.
-	print(("[Leave] where=%s session=%ss"):format(bucket, session >= 0 and tostring(session) or "?"))
-	warn(("[Leave] where=%s band=%s"):format(bucket, sessionBand(session)))
-
-	if bucket:sub(1, 5) == "Join:" then
-		warn(("[Leave] where=%s band=%s — player never became playable; see [JoinTiming]")
-			:format(bucket, sessionBand(session)))
+	print(("[Leave] stage=%s funnel=%s session=%ss"):format(stage, funnel, session >= 0 and tostring(session) or "?"))
+	warn(("[Leave] stage=%s funnel=%s band=%s"):format(stage, funnel, sessionBand(session)))
+	-- Leaving before the game ever showed is the loss to chase: an error, so it is in /errors and the error report.
+	if stage:sub(1, 8) == "Loading:" then
+		log:Error("player left still loading (%s) after %s; see [JoinTiming]", stage, sessionBand(session))
 	end
 
 	if leaveTotal % TALLY_EVERY == 0 then dumpTally("rolling") end
+end
+
+-- Warns while a join sits on the loading screen, and reports it as an error once it is plainly stuck.
+local function watchLoading(player: Player)
+	local userId = player.UserId
+	for _, mark in { SLOW_LOADING_SECONDS, STUCK_LOADING_SECONDS } do
+		local joined = joinedAt[userId]
+		if not joined then
+			return
+		end
+		task.wait(math.max(0, joined + mark - os.clock()))
+		if not player.Parent or revealedAfter[userId] ~= nil then
+			return
+		end
+		local text = ("still loading after %ds (%s, funnel=%s)"):format(mark, stageOf(player), funnelName(player))
+		if mark >= STUCK_LOADING_SECONDS then
+			log:Error(text)
+		else
+			log:Warn(text)
+		end
+	end
 end
 
 function AnalyticsService:LogProgressionComplete(player: Player, path: string, level: number)
@@ -449,6 +546,11 @@ function AnalyticsService:Start()
 		end
 	end)
 	local function logJoin(player: Player)
+		joinedAt[player.UserId] = os.clock()
+		if player:GetAttribute("JoinTime") == nil then
+			player:SetAttribute("JoinTime", os.time())
+		end
+		task.spawn(watchLoading, player)
 		AnalyticsService:LogJoinStep(player, 1)
 		if not player:GetAttribute("DataLoaded") then
 			player:GetAttributeChangedSignal("DataLoaded"):Wait()
@@ -468,10 +570,16 @@ function AnalyticsService:Start()
 	-- LogJoinStep dedupes, so a repeated or spoofed packet cannot spam the custom event.
 	JoinTelemetryPacket.OnServerEvent:Connect(function(player, data)
 		if AnalyticsService:LogJoinStep(player, JOIN_REVEALED) then
+			-- Past the loading screen even when the reported time is missing or garbled.
+			revealedAfter[player.UserId] = math.floor(os.clock() - (joinedAt[player.UserId] or os.clock()))
 			local secs = (type(data) == "table") and tonumber(data.revealSeconds) or nil
 			if secs and secs == secs and secs >= 0 then
 				secs = math.clamp(math.round(secs), 0, 600)
+				revealedAfter[player.UserId] = secs
 				AnalyticsService:LogCustom(player, "JoinRevealSeconds", secs)
+				if secs > SLOW_REVEAL_SECONDS then
+					log:Warn("slow loading screen: %ds before the game showed (funnel=%s)", secs, funnelName(player))
+				end
 				print(("[JoinTiming] #%s client REVEALED after %ds (loading screen handed off)")
 					:format(tostring(player:GetAttribute("JoinTag") or "?"), secs))
 			end
@@ -490,6 +598,8 @@ function AnalyticsService:Start()
 		pcall(flushPlayer, player)
 		loggedJoinSteps[player.UserId] = nil
 		funnelStep[player.UserId] = nil
+		joinedAt[player.UserId] = nil
+		revealedAfter[player.UserId] = nil
 	end)
 
 	game:BindToClose(function()

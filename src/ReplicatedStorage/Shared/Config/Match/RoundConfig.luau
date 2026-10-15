@@ -71,18 +71,32 @@ RoundConfig.Turn = {
 	-- Extra pause after the shot that settles the round, so everyone sees the death explosion before the results.
 	FinalBlowSeconds = 2.5,
 	-- Turns per player before the round is called by remaining health.
-	MaxRoundsPerPlayer = 12,
+	MaxRoundsPerPlayer = 30,
 	-- A player who lets this many turns time out in a row is dropped from the round.
 	MaxIdleTurns = 3,
 }
 
+-- Team turns: in team modes a turn is the whole side's. Every tank on it aims and drives at once and locks in its
+-- shot; once all are locked in (or Seconds run out, when anyone not locked in skips) the shots fire one at a time in
+-- lock-in order: each waits until the shot before it has landed and settled, plus ShotPause, so every shot is watched
+-- on its own and lands on the craters the earlier ones made.
+RoundConfig.TeamTurns = {
+	Enabled = true,
+	Seconds = 45,
+	ShotPause = 1,
+}
+
 -- Long matches get boring: from the start of round `Round` (every living tank has had that many turns minus one) every
 -- tank's armor is gone for good and every hit deals DamageMul times its damage, so the match ends soon. The first
--- match, solo training and the test range never get it. MaxRoundsPerPlayer still calls the round by health after.
+-- match, solo training and the test range never get it. From RampRound on, damage keeps rising by RampPerRound every
+-- round (players are told each time), so a long match ends in the fight rather than being called by health at
+-- MaxRoundsPerPlayer.
 RoundConfig.SuddenDeath = {
-	Round = 6,
+	Round = 9,
 	DamageMul = 1.5,
 	StripArmor = true,
+	RampRound = 25,
+	RampPerRound = 0.5,
 }
 
 -- In team modes a hit on a teammate deals DamageMul of its damage. A player whose hits on teammates add up to

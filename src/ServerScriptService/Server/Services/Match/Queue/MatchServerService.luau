@@ -120,15 +120,16 @@ end
 
 local function noteArrival(player: Player)
 	task.spawn(function()
-		local giveUp = os.clock() + DATA_WAIT_SECONDS
-		while player.Parent and player:GetAttribute("DataLoaded") ~= true and os.clock() < giveUp do
+		-- No time limit: a profile teleported in often waits on the lobby's session lock, and a reading taken any
+		-- later than arrival would hide what this match paid.
+		while player.Parent and player:GetAttribute("DataLoaded") ~= true do
 			task.wait(0.5)
 		end
 		local medals = if player.Parent then tonumber(Loader.DataManager:GetValue(player, "Medals")) else nil
 		if medals and arrivedWith[player] == nil then
 			arrivedWith[player] = medals
 		end
-		log:Warn("%s arrived with %s medals", player.Name, tostring(medals))
+		log:Debug("%s arrived with %s medals", player.Name, tostring(medals))
 	end)
 end
 
@@ -152,7 +153,7 @@ local function sendHome(players: { Player }, data: { [string]: any }?)
 		if before and now and now > before then
 			gained[tostring(player.UserId)] = now - before
 		end
-		log:Warn("sending %s home: medals %s -> %s", player.Name, tostring(before), tostring(now))
+		log:Debug("sending %s home: medals %s -> %s", player.Name, tostring(before), tostring(now))
 	end
 	if next(gained) then
 		local carried = table.clone(data or {})

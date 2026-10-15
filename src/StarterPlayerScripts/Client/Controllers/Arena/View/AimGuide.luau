@@ -8,6 +8,7 @@ local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConf
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("./ArenaContext")
@@ -45,6 +46,8 @@ local AIM_TEMPLATE_FOLDER = "Assets"
 local AIM_TEMPLATE = "AimRing"
 -- Pixels between the bottom of the tank and the readout under it.
 local READOUT_GAP = 6
+-- The readout shrinks with the screen (ScreenFit), but no smaller than this, so it stays as readable as the HUD's labels.
+local READOUT_MIN_FIT = 0.6
 
 local AimGuide = {}
 
@@ -53,6 +56,7 @@ type Dot = { core: Part, ink: Part }
 local dots: { Dot } = {}
 local dotShown: { boolean } = {}
 local readout: TextLabel? = nil
+local readoutSize = UDim2.new()
 
 -- Only the readout is taken from the authored AimRing; the arc of dots is the whole aim guide.
 local function buildReadout(screen: ScreenGui): TextLabel?
@@ -215,6 +219,8 @@ local function updateReadout()
 	if not base then
 		return
 	end
+	local fit = math.max(ScreenFit.Scale(), READOUT_MIN_FIT)
+	label.Size = UDim2.fromOffset(readoutSize.X.Offset * fit, readoutSize.Y.Offset * fit)
 	label.Position = UDim2.fromOffset(base.X, base.Y + READOUT_GAP)
 	label.Text = `{math.floor(ArenaContext.power + 0.5)}  ·  {math.floor(ArenaContext.angle + 0.5)}°`
 end
@@ -233,6 +239,7 @@ end
 
 function AimGuide.Build(screen: ScreenGui, container: Instance)
 	readout = buildReadout(screen)
+	readoutSize = if readout then readout.Size else UDim2.new()
 	local folder = ArenaContext.MakeFolder("AimGuide", container)
 	local function ball(name: string, color: Color3, material: Enum.Material): Part
 		local part = ArenaContext.MakePart(Vector3.one, color, folder)

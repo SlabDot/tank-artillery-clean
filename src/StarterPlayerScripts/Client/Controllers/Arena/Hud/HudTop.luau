@@ -189,6 +189,10 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	local lesson = tutorial ~= nil and tutorial:InLesson()
 	-- The tutorial's own hint says YOUR TURN where the callout would pop, a frame after the turn starts.
 	local side = sideOf(HudState.activeUserId)
+	-- A team turn names no one; a teammate who is out still reads their side's turn in green.
+	if side ~= "Mine" and string.find(who, "^Your team's turn") then
+		side = "Ally"
+	end
 	if changed("calloutWho", if isTurn then who else nil) and isTurn and not (lesson and side == "Mine") then
 		local look = CALLOUT[side]
 		popCallout(string.format(look.text, string.upper(string.match(who, "^(.+)'s turn$") or "")), look.style)

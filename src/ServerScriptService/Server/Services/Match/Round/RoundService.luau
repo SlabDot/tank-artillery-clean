@@ -100,6 +100,8 @@ local tookOver: { [Player]: number } = {}
 local testRanges: { [number]: boolean } = {}
 -- Stage matches paused on CONTINUE? after their player was destroyed, by match id (os.clock times).
 local respawnWindows: { [number]: { endsAt: number, declined: boolean } } = {}
+-- Stages whose CONTINUE? was passed up while a bot teammate still fought: they play on with the player spectating.
+local playingOn: { [number]: boolean } = {}
 local lastMatchId = 0
 local nextBotId = FIRST_BOT_ID
 
@@ -294,6 +296,7 @@ end
 local function awaitsRespawn(match: Match): boolean
 	return match.practice == "Stage"
 		and match.phase == "Active"
+		and not playingOn[match.id]
 		and countHumans(match, "Alive") == 0
 		and countHumans(match, "Dead") > 0
 end
@@ -309,6 +312,22 @@ end
 local function closeRespawn(match: Match)
 	respawnWindows[match.id] = nil
 	paintRespawn(match, nil)
+end
+
+local function teammateFights(match: Match): boolean
+	if not GameModes.IsTeams(match.mode) then
+		return false
+	end
+	for _, entry in match.players do
+		if entry.team ~= 0 then
+			for _, bot in match.bots do
+				if bot.team == entry.team and bot.status == "Alive" then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 local function firstAliveOf(match: Match, team: number): Player?
@@ -824,6 +843,7 @@ function RoundService:_close(match: Match, silent: boolean?)
 	matches[match.id] = nil
 	testRanges[match.id] = nil
 	respawnWindows[match.id] = nil
+	playingOn[match.id] = nil
 	for player in match.players do
 		if matchOfPlayer[player] == match then
 			matchOfPlayer[player] = nil
@@ -1016,6 +1036,11 @@ function RoundService:_tickMatch(match: Match)
 				return
 			end
 			closeRespawn(match)
+			if teammateFights(match) then
+				playingOn[match.id] = true
+				Loader.TurnService:Resume(match.id)
+				return
+			end
 			local lost = verdict(match) or botsWin(match)
 			RoundService:EndRound(match.id, lost.outcome, lost.winner, lost.winnerTeam, lost.winnerId)
 			return

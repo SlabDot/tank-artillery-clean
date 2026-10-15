@@ -185,6 +185,9 @@ ArenaConfig.SpawnInset = 0.08
 -- Spawns sit on a centred span this long for a duel (the 480-stud map's spacing), growing per extra tank so bigger
 -- matches spread out, up to the whole map inside SpawnInset.
 ArenaConfig.SpawnSpan = { Duel = 403.2, PerExtraTank = 75 }
+-- In team modes each side usually spawns together, team 2 on the left like its header cards; the rest of the time
+-- the sides alternate across the map.
+ArenaConfig.TeamSideBySideChance = 0.8
 -- Crater rims are smoothed over this many studs each side, this many times, so craters read as round bowls.
 ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2

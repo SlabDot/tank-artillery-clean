@@ -28,13 +28,19 @@ local FireShot = Packet("FireShot")
 local ShotFiredPacket = Packet("ShotFired")
 local BlastResolved = Packet("BlastResolved")
 local ShotResult = Packet("ShotResult")
+local TeamLocks = Packet("TeamLocks")
 
 local TICK_SECONDS = 0.25
 local ARMOR_REFRESHED_TEXT = "ARMOR REFRESHED!"
+local DAMAGE_UP_TEXT = "DAMAGE UP! Every hit now deals x%.1f"
 local TEAM_HARM_WARN_TEXT = "Careful! You keep hitting your team."
 local TEAM_HARM_PUNISH_TEXT = "Your hits on teammates now hurt YOU instead!"
 local TEAM_PROTECTED_TEXT = "%s's shots can't hurt you anymore."
 local FRIENDLY_FIRE = RoundConfig.FriendlyFire
+local TEAM_TURNS = RoundConfig.TeamTurns
+-- Practice kinds that keep one tank at a time: bot practice, the Campaign and Daily Challenges, solo training and the
+-- first match. Real team matches and custom team games take team turns.
+local SINGLE_TURN_KINDS: { [string]: boolean } = { Solo = true, Bot = true, First = true, Stage = true }
 -- /ko's blast: small enough to spare a neighbour, so only the knocked-out tank is hit.
 local KNOCK_OUT_RADIUS = 6
 
@@ -73,7 +79,12 @@ type Turns = {
 	waiting: Tank?,
 	-- Each player's hits on their own teammates this match (RoundConfig.FriendlyFire).
 	teamHarm: { [Tank]: TeamHarm },
+	-- Team turns (RoundConfig.TeamTurns): the side whose turn it is, and the shots its tanks locked in, in order.
+	teamTurns: boolean,
+	squad: { Tank }?,
+	locks: { Lock },
 }
+type Lock = { tank: Tank, weapon: WeaponConfig.Weapon }
 type TeamHarm = { damage: number, kills: number, warned: boolean, punished: boolean }
 
 local TurnService = {}
@@ -214,6 +225,21 @@ end
 
 -- From RoundConfig.SuddenDeath.Round on, armor is stripped for good, every hit deals more and no airdrop comes; the
 -- turn state carries it, so clients play the banner.
+-- The damage multiplier Sudden Death puts on every hit this round (1 before it), rising each round from RampRound.
+local function suddenMul(turns: Turns): number
+	local sudden = RoundConfig.SuddenDeath
+	if not turns.suddenDeath then
+		return 1
+	end
+	return sudden.DamageMul + math.max(0, turns.round - sudden.RampRound + 1) * sudden.RampPerRound
+end
+
+local function announceRamp(turns: Turns)
+	if turns.suddenDeath and turns.round >= RoundConfig.SuddenDeath.RampRound then
+		fire(turns, Notify, { text = string.format(DAMAGE_UP_TEXT, suddenMul(turns)), kind = "warn" })
+	end
+end
+
 local function startSuddenDeath(turns: Turns, forced: boolean?)
 	local sudden = RoundConfig.SuddenDeath
 	local practice = Loader.RoundService:PracticeKind(turns.matchId)
@@ -314,6 +340,130 @@ local function sendTurn(turns: Turns, tank: Tank)
 	})
 end
 
+local function lockOf(turns: Turns, tank: Tank): Lock?
+	for _, lock in turns.locks do
+		if lock.tank == tank then
+			return lock
+		end
+	end
+	return nil
+end
+
+-- Every living tank of the side whose turn it is has locked in its shot.
+local function allLocked(turns: Turns): boolean
+	for _, tank in (turns.squad or {}) :: { Tank } do
+		if isAlive(tank) and not lockOf(turns, tank) then
+			return false
+		end
+	end
+	return true
+end
+
+local function sendSquadTurn(turns: Turns)
+	local squad: { Tank } = turns.squad or {}
+	local ids = {}
+	for _, tank in squad do
+		table.insert(ids, tank.userId)
+	end
+	fire(turns, TurnState, {
+		userId = if squad[1] then squad[1].userId else 0,
+		userIds = ids,
+		team = if squad[1] then squad[1].team else 0,
+		startedAt = turns.timer.startedAt,
+		duration = turns.timer.duration,
+		wind = turns.wind,
+		turnNumber = turns.turnNumber,
+		suddenDeath = turns.suddenDeath,
+	})
+end
+
+local function sendLocks(turns: Turns)
+	local locked = {}
+	for _, lock in turns.locks do
+		table.insert(locked, lock.tank.userId)
+	end
+	fire(turns, TeamLocks, { turnNumber = turns.turnNumber, locked = locked })
+end
+
+-- The next side with a tank alive, round the sides in order; nil when none is left.
+local function nextSide(turns: Turns): number?
+	local sides = turns.sides or {}
+	for offset = 1, #sides do
+		local index = (turns.lastSide + offset - 1) % #sides + 1
+		for _, tank in sides[index].tanks do
+			if isAlive(tank) then
+				turns.lastSide = index
+				return tank.team
+			end
+		end
+	end
+	return nil
+end
+
+-- A team turn: the whole side drives, aims and locks in at once; the shots fire once all are in (resolveSquad).
+local function beginSquadTurn(turns: Turns, waiting: Tank?)
+	local team = if waiting and isAlive(waiting) then waiting.team else nextSide(turns)
+	if not team then
+		return
+	end
+	local squad = {}
+	for _, tank in tanksOf(turns) do
+		if tank.team == team and isAlive(tank) then
+			table.insert(squad, tank)
+		end
+	end
+	if #squad == 0 then
+		return
+	end
+	if turns.turnNumber >= RoundConfig.Turn.MaxRoundsPerPlayer * #(turns.sides or {}) then
+		endByHealth(turns)
+		return
+	end
+	local newRound = turns.round == 0
+	for _, tank in squad do
+		newRound = newRound or turns.roundTanks[tank] == true
+	end
+	if newRound then
+		turns.round += 1
+		table.clear(turns.roundTanks)
+		startSuddenDeath(turns)
+		announceRamp(turns)
+		local hold = Loader.FieldService:BeginRound(turns.matchId, turns.round, not turns.suddenDeath)
+		refreshArmor(turns)
+		if hold > 0 then
+			holdForAirdrop(turns, squad[1], hold)
+			return
+		end
+	end
+	for _, tank in squad do
+		turns.roundTanks[tank] = true
+		local taken = turns.turnsTaken[tank] or 0
+		turns.turnsTaken[tank] = taken + 1
+		if taken > 0 and taken % DraftConfig.TurnsPerHand == 0 then
+			Loader.DraftService:Deal(tank)
+		end
+		tank.angle = if tank.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
+		tank.power = TankConfig.PowerStart
+		Loader.ArenaService:SendTank(tank)
+	end
+	turns.turnNumber += 1
+	turns.current = squad[1]
+	turns.squad = squad
+	table.clear(turns.locks)
+	turns.wind = nextWind(turns, 1)
+	turns.timer = TimerKit.Start(TEAM_TURNS.Seconds)
+	Loader.ArenaService:SetSquad(turns.matchId, squad)
+	sendSquadTurn(turns)
+	sendLocks(turns)
+	for _, tank in squad do
+		if tank.player then
+			GameEvents.TurnStarted:Fire(tank.player, turns.turnNumber)
+		elseif Loader.BotService then
+			task.spawn(Loader.BotService.PlayTurn, Loader.BotService, tank, turns.turnNumber)
+		end
+	end
+end
+
 function beginTurn(turns: Turns)
 	-- A settled round (its last enemy just left) ends on RoundService's next tick; the survivor gets no turn first.
 	if turnsOf[turns.matchId] ~= turns or Loader.RoundService:IsDecided(turns.matchId) then
@@ -323,6 +473,10 @@ function beginTurn(turns: Turns)
 	turns.waiting = nil
 	if waiting then
 		turns.holding = false
+	end
+	if turns.teamTurns then
+		beginSquadTurn(turns, waiting)
+		return
 	end
 	local tank = if waiting and isAlive(waiting) then waiting else nextTank(turns)
 	if not tank then
@@ -338,6 +492,7 @@ function beginTurn(turns: Turns)
 		turns.round += 1
 		table.clear(turns.roundTanks)
 		startSuddenDeath(turns)
+		announceRamp(turns)
 		local hold = Loader.FieldService:BeginRound(turns.matchId, turns.round, not turns.suddenDeath)
 		refreshArmor(turns)
 		if hold > 0 then
@@ -599,7 +754,31 @@ local function finishTurn(turns: Turns, shotToken: number)
 	beginTurn(turns)
 end
 
--- Replays the planned timeline on the real arena. Errors are contained so a bad blast can never stall the round.
+-- Plays one step of a planned shot on the real arena; returns the shot's blast count so far. Errors are contained so a
+-- bad blast can never stall the round.
+local function runOp(turns: Turns, shooter: Tank, shot: ShotInfo, op: PlanCore.Op, index: number): number
+	local ok, err = pcall(function()
+		if op.pickup then
+			Loader.FieldService:Collect(turns.matchId, op.pickup, shooter)
+		end
+		if op.repair then
+			repair(turns, op.repair)
+		end
+		if op.pull then
+			applyPull(turns, op.pull)
+		elseif op.blast then
+			index += 1
+			applyBlast(turns, shooter, shot, op.blast, index)
+			Loader.FieldService:Settle(turns.matchId)
+		end
+	end)
+	if not ok then
+		log:Error("match %d shot step failed: %s", turns.matchId, tostring(err))
+	end
+	return index
+end
+
+-- Replays the planned timeline on the real arena.
 local function replay(turns: Turns, shooter: Tank, shot: ShotInfo, plan: PlanCore.Plan, shotToken: number)
 	local started = os.clock()
 	local index = 0
@@ -611,24 +790,7 @@ local function replay(turns: Turns, shooter: Tank, shot: ShotInfo, plan: PlanCor
 		if not live(turns, shotToken) then
 			return
 		end
-		local ok, err = pcall(function()
-			if op.pickup then
-				Loader.FieldService:Collect(turns.matchId, op.pickup, shooter)
-			end
-			if op.repair then
-				repair(turns, op.repair)
-			end
-			if op.pull then
-				applyPull(turns, op.pull)
-			elseif op.blast then
-				index += 1
-				applyBlast(turns, shooter, shot, op.blast, index)
-				Loader.FieldService:Settle(turns.matchId)
-			end
-		end)
-		if not ok then
-			log:Error("match %d shot step failed: %s", turns.matchId, tostring(err))
-		end
+		index = runOp(turns, shooter, shot, op, index)
 	end
 	local settled = Loader.RoundService:IsDecided(turns.matchId)
 	task.wait(RoundConfig.Turn.ResolveSeconds + (if settled then RoundConfig.Turn.FinalBlowSeconds else 0))
@@ -668,7 +830,7 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 	local turns = turnsOf[tank.matchId]
 	local level = tank.weaponLevels[weapon.id] or 1
 	local leveled, damageMul, blastMul = WeaponLevel.Apply(weapon, level)
-	local sudden = if turns and turns.suddenDeath then RoundConfig.SuddenDeath.DamageMul else 1
+	local sudden = if turns then suddenMul(turns) else 1
 	local teams = GameModes.IsTeams(Loader.RoundService:GetMode(tank.matchId))
 	local friendly, reflect = friendlyShares(turns, tank, teams)
 	return {
@@ -693,6 +855,167 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 	}
 end
 
+-- Tells every client a shot has left the barrel and returns what its blasts need.
+local function announceShot(
+	turns: Turns,
+	tank: Tank,
+	weapon: WeaponConfig.Weapon,
+	plan: PlanCore.Plan,
+	input: PlanCore.Input
+): ShotInfo
+	local shot: ShotInfo = {
+		userId = tank.userId,
+		weaponId = weapon.id,
+		damageMul = input.damageMul,
+		blasts = blastCount(plan),
+	}
+	local lead = plan.projectiles[1]
+	local leadSamples = if lead then lead.samples else {}
+	local leadEnd = leadSamples[#leadSamples]
+	fire(turns, ShotFiredPacket, {
+		userId = tank.userId,
+		weaponId = weapon.id,
+		weaponLevel = tank.weaponLevels[weapon.id] or 1,
+		weaponStars = tank.weaponStars[weapon.id] or 0,
+		angle = tank.angle,
+		power = tank.power,
+		samples = leadSamples,
+		flightSeconds = if lead then lead.flightSeconds else 0,
+		impact = if leadEnd then { x = leadEnd[1], y = leadEnd[2] } else nil,
+		projectiles = projectilesPayload(plan),
+		duration = plan.duration,
+		blasts = shot.blasts,
+		ammo = tank.ammo,
+	})
+	local player: Player? = tank.player
+	if player then
+		GameEvents.ShotFired:Fire(player, weapon.id)
+	end
+	return shot
+end
+
+type ChainShot = { lock: Lock, plan: PlanCore.Plan, input: PlanCore.Input, launch: number }
+type ChainStep = { at: number, order: number, shot: number, op: PlanCore.Op? }
+
+-- Plans the locked-in shots in order, each against the ground and tanks the earlier ones leave behind. They fire one at
+-- a time: each launches ShotPause after the previous shot has finished, so everyone watches one shell at a time.
+local function planChain(turns: Turns, locks: { Lock }): { ChainShot }
+	local heights = Terrain.Clone(Loader.ArenaService:Heights(turns.matchId))
+	local sims = simTanks(turns)
+	local simOf: { [number]: PlanCore.SimTank } = {}
+	for _, sim in sims do
+		simOf[sim.userId] = sim
+	end
+	local shots: { ChainShot } = {}
+	local launch = 0
+	for _, lock in locks do
+		local sim = simOf[lock.tank.userId]
+		if not sim or not sim.alive then
+			continue
+		end
+		local input = planInput(lock.tank, lock.weapon, lock.tank.angle, lock.tank.power)
+		input.heights = heights
+		input.tanks = sims
+		input.originX = sim.x
+		input.originY = sim.y + TankConfig.BodySize.Y
+		local plan = ShotPlan.Build(input)
+		for _, op in plan.ops do
+			if op.pull then
+				BlastOps.ApplyPull(heights, sims :: any, op.pull)
+			elseif op.blast then
+				BlastOps.Apply(heights, sims :: any, op.blast, input.damageMul)
+			end
+		end
+		table.insert(shots, { lock = lock, plan = plan, input = input, launch = launch })
+		launch += plan.duration + TEAM_TURNS.ShotPause
+	end
+	return shots
+end
+
+-- Fires the side's locked-in shots as one quick chain, then hands the turn on once the last has settled.
+local function runChain(turns: Turns, shots: { ChainShot }, shotToken: number)
+	local steps: { ChainStep } = {}
+	for index, chainShot in shots do
+		table.insert(steps, { at = chainShot.launch, order = 0, shot = index, op = nil })
+		for order, op in chainShot.plan.ops do
+			table.insert(steps, { at = chainShot.launch + op.at, order = order, shot = index, op = op })
+		end
+	end
+	table.sort(steps, function(a: ChainStep, b: ChainStep): boolean
+		if a.at ~= b.at then
+			return a.at < b.at
+		end
+		if a.shot ~= b.shot then
+			return a.shot < b.shot
+		end
+		return a.order < b.order
+	end)
+	local infos: { [number]: ShotInfo } = {}
+	local counts: { [number]: number } = {}
+	local started = os.clock()
+	for _, step in steps do
+		local wait = step.at - (os.clock() - started)
+		if wait > 0 then
+			task.wait(wait)
+		end
+		if not live(turns, shotToken) then
+			return
+		end
+		local chainShot = shots[step.shot]
+		local tank = chainShot.lock.tank
+		local op = step.op
+		if not op then
+			-- A tank destroyed by an earlier shot in the chain never fires.
+			if tank.alive then
+				infos[step.shot] = announceShot(turns, tank, chainShot.lock.weapon, chainShot.plan, chainShot.input)
+				counts[step.shot] = 0
+			end
+		elseif infos[step.shot] then
+			counts[step.shot] = runOp(turns, tank, infos[step.shot], op, counts[step.shot])
+		end
+	end
+	local settled = Loader.RoundService:IsDecided(turns.matchId)
+	task.wait(RoundConfig.Turn.ResolveSeconds + (if settled then RoundConfig.Turn.FinalBlowSeconds else 0))
+	finishTurn(turns, shotToken)
+end
+
+-- The team turn is over: the side's shots fire (or, with none locked in, the next side goes).
+local function resolveSquad(turns: Turns)
+	local locks = table.clone(turns.locks)
+	turns.squad = nil
+	table.clear(turns.locks)
+	turns.timer = TimerKit.Start(0)
+	Loader.ArenaService:SetActive(turns.matchId, nil)
+	if #locks == 0 then
+		beginTurn(turns)
+		return
+	end
+	turns.resolving = true
+	task.spawn(runChain, turns, planChain(turns, locks), turns.token)
+end
+
+-- A tank on the side whose turn it is locks in its shot: the aim and weapon are fixed, it stops driving, and once the
+-- whole side is in, the shots fire.
+local function lockIn(turns: Turns, tank: Tank, weapon: WeaponConfig.Weapon, angle: number, power: number)
+	tank.angle = math.clamp(angle, TankConfig.AngleMin, TankConfig.AngleMax)
+	tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
+	tank.moveDir = 0
+	if weapon.ammo ~= nil then
+		tank.ammo[weapon.id] -= 1
+	end
+	table.insert(turns.locks, { tank = tank, weapon = weapon })
+	local player: Player? = tank.player
+	if player then
+		idleTurns[player] = 0
+	end
+	Loader.ArenaService:Release(tank)
+	Loader.ArenaService:SendTank(tank)
+	sendLocks(turns)
+	if allLocked(turns) then
+		resolveSquad(turns)
+	end
+end
+
 local function handleFire(player: Player, data: any)
 	if type(data) ~= "table" then
 		return
@@ -703,6 +1026,48 @@ local function handleFire(player: Player, data: any)
 	end
 	local ok, reason = TurnService:Fire(Loader.ArenaService:TankOf(player), data.weaponId, angle, power)
 	ShotResult:FireClient(player, if ok then { ok = true } else { ok = false, reason = reason })
+end
+
+-- A player who let their turn run out; enough in a row drops them from the round.
+local function noteIdle(turns: Turns, player: Player)
+	local idle = (idleTurns[player] or 0) + 1
+	idleTurns[player] = idle
+	local studio = Loader.StudioTestService
+	local learning = Loader.RoundService:PracticeKind(turns.matchId) == "First"
+		or Loader.RoundService:IsTestRange(turns.matchId)
+	if idle >= RoundConfig.Turn.MaxIdleTurns and not learning and not (studio and studio:NeverDropIdle()) then
+		log:Info("%s dropped after %d idle turns", player.Name, idle)
+		Loader.RoundService:Drop(player, "Idle")
+	end
+end
+
+-- A team turn fires as soon as every living tank on the side is in, or when the clock runs out (anyone not in skips).
+local function tickSquad(turns: Turns)
+	local anyAlive = false
+	for _, tank in (turns.squad or {}) :: { Tank } do
+		anyAlive = anyAlive or isAlive(tank)
+	end
+	if not anyAlive then
+		turns.squad = nil
+		table.clear(turns.locks)
+		Loader.ArenaService:SetActive(turns.matchId, nil)
+		beginTurn(turns)
+		return
+	end
+	if allLocked(turns) then
+		resolveSquad(turns)
+		return
+	end
+	if not TimerKit.IsDone(turns.timer) then
+		return
+	end
+	for _, tank in (turns.squad or {}) :: { Tank } do
+		local player: Player? = tank.player
+		if player and isAlive(tank) and not lockOf(turns, tank) then
+			noteIdle(turns, player)
+		end
+	end
+	resolveSquad(turns)
 end
 
 local function tickMatch(turns: Turns)
@@ -718,6 +1083,10 @@ local function tickMatch(turns: Turns)
 		turns.preGame = nil
 		ArenaService:SetFreeMove(turns.matchId, false)
 	end
+	if turns.squad then
+		tickSquad(turns)
+		return
+	end
 	if not isAlive(turns.current) then
 		turns.current = nil
 		beginTurn(turns)
@@ -731,15 +1100,7 @@ local function tickMatch(turns: Turns)
 	ArenaService:SetActive(turns.matchId, nil)
 	turns.current = nil
 	if player then
-		local idle = (idleTurns[player] or 0) + 1
-		idleTurns[player] = idle
-		local studio = Loader.StudioTestService
-		local learning = Loader.RoundService:PracticeKind(turns.matchId) == "First"
-			or Loader.RoundService:IsTestRange(turns.matchId)
-		if idle >= RoundConfig.Turn.MaxIdleTurns and not learning and not (studio and studio:NeverDropIdle()) then
-			log:Info("%s dropped after %d idle turns", player.Name, idle)
-			Loader.RoundService:Drop(player, "Idle")
-		end
+		noteIdle(turns, player)
 	end
 	beginTurn(turns)
 end
@@ -778,6 +1139,9 @@ local function startTurns(matchId: number)
 		heroTeam = nil,
 		suddenDeath = false,
 		teamHarm = {},
+		teamTurns = false,
+		squad = nil,
+		locks = {},
 	}
 	local teams: { [number]: { Tank } } = {}
 	local teamIds: { number } = {}
@@ -801,12 +1165,18 @@ local function startTurns(matchId: number)
 				smallest = team
 			end
 		end
-		if uneven then
+		local kind = RoundService:PracticeKind(matchId)
+		turns.teamTurns = TEAM_TURNS.Enabled
+			and not (kind and SINGLE_TURN_KINDS[kind])
+			and not RoundService:IsTestRange(matchId)
+		if uneven or turns.teamTurns then
 			local sides = {}
 			for _, team in teamIds do
 				table.insert(sides, { tanks = teams[team], cursor = 0 })
 			end
 			turns.sides = sides
+		end
+		if uneven then
 			turns.heroTeam = smallest
 		end
 	end
@@ -910,7 +1280,9 @@ function TurnService:StartSuddenDeath(matchId: number): boolean
 	end
 	startSuddenDeath(turns, true)
 	local current = turns.current
-	if current then
+	if turns.squad then
+		sendSquadTurn(turns)
+	elseif current then
 		sendTurn(turns, current)
 	end
 	return true
@@ -919,10 +1291,41 @@ end
 -- Ends `tank`'s turn early when it changes hands mid-turn (a Bot Takeover's player left); the next tank goes.
 function TurnService:Pass(tank: Tank)
 	local turns = turnsOf[tank.matchId]
+	-- In a team turn the rest of the side plays on; a tank handed back to its bot plays out the turn itself.
+	local squad = if turns then turns.squad else nil
+	if turns and squad and table.find(squad, tank) then
+		if tank.bot and tank.alive and not lockOf(turns, tank) and Loader.BotService then
+			task.spawn(Loader.BotService.PlayTurn, Loader.BotService, tank, turns.turnNumber)
+		end
+		return
+	end
 	if turns and not turns.resolving and turns.current == tank then
 		turns.current = nil
 		beginTurn(turns)
 	end
+end
+
+-- Whether `tank` may still aim and fire this turn: its own turn, or a team turn it has not locked in yet.
+function TurnService:CanAct(tank: Tank): boolean
+	local turns = turnsOf[tank.matchId]
+	if not turns or turns.resolving or not tank.alive then
+		return false
+	end
+	local squad = turns.squad
+	if squad then
+		return table.find(squad, tank) ~= nil and lockOf(turns, tank) == nil
+	end
+	return turns.current == tank
+end
+
+-- Whether `tank`'s turn is in progress (a team turn counts for every tank on the side, locked in or not).
+function TurnService:InTurn(tank: Tank): boolean
+	local turns = turnsOf[tank.matchId]
+	if not turns then
+		return false
+	end
+	local squad = turns.squad
+	return turns.current == tank or (squad ~= nil and table.find(squad, tank) ~= nil)
 end
 
 function TurnService:IsResolving(matchId: number): boolean
@@ -966,8 +1369,13 @@ end
 -- The one path a shot takes, from a player's FireShot or from the bot. Callers pass finite numbers.
 function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: number): (boolean, string?)
 	local turns = if tank then turnsOf[tank.matchId] else nil
-	if not turns or turns.resolving or tank == nil or tank ~= turns.current or not tank.alive then
+	local squad = if turns then turns.squad else nil
+	local inTurn = turns ~= nil and tank ~= nil and (tank == turns.current or (squad ~= nil and table.find(squad, tank) ~= nil))
+	if not turns or turns.resolving or tank == nil or not inTurn or not tank.alive then
 		return false, "NotYourTurn"
+	end
+	if squad and lockOf(turns, tank) then
+		return false, "LockedIn"
 	end
 	local weapon = if type(weaponId) == "string" then WeaponConfig.Weapons[weaponId] else nil
 	if not weapon or not tank.unlocked[weapon.id] then
@@ -975,6 +1383,10 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 	end
 	if weapon.ammo ~= nil and (tank.ammo[weapon.id] or 0) <= 0 then
 		return false, "OutOfAmmo"
+	end
+	if squad then
+		lockIn(turns, tank, weapon, angle, power)
+		return true, nil
 	end
 
 	tank.angle = math.clamp(angle, TankConfig.AngleMin, TankConfig.AngleMax)
@@ -986,13 +1398,6 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 
 	local input = planInput(tank, weapon, tank.angle, tank.power)
 	local plan = ShotPlan.Build(input)
-	local shot: ShotInfo = {
-		userId = tank.userId,
-		weaponId = weapon.id,
-		damageMul = input.damageMul,
-		blasts = blastCount(plan),
-	}
-
 	turns.resolving = true
 	local player: Player? = tank.player
 	if player then
@@ -1000,28 +1405,7 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 	end
 	turns.timer = TimerKit.Start(0)
 	Loader.ArenaService:SetActive(turns.matchId, nil)
-	local lead = plan.projectiles[1]
-	local leadSamples = if lead then lead.samples else {}
-	local leadEnd = leadSamples[#leadSamples]
-	fire(turns, ShotFiredPacket, {
-		userId = tank.userId,
-		weaponId = weapon.id,
-		weaponLevel = tank.weaponLevels[weapon.id] or 1,
-		weaponStars = tank.weaponStars[weapon.id] or 0,
-		angle = tank.angle,
-		power = tank.power,
-		samples = leadSamples,
-		flightSeconds = if lead then lead.flightSeconds else 0,
-		impact = if leadEnd then { x = leadEnd[1], y = leadEnd[2] } else nil,
-		projectiles = projectilesPayload(plan),
-		duration = plan.duration,
-		blasts = shot.blasts,
-		ammo = tank.ammo,
-	})
-	if player then
-		GameEvents.ShotFired:Fire(player, weapon.id)
-	end
-
+	local shot = announceShot(turns, tank, weapon, plan, input)
 	task.spawn(replay, turns, tank, shot, plan, turns.token)
 	return true, nil
 end

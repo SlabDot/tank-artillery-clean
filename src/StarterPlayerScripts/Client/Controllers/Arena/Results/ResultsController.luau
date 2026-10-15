@@ -999,16 +999,22 @@ local function bindLobby(button: ImageButton)
 	end)
 end
 
--- The rows are sized by width, which automatic canvas sizing ignores, so the canvas follows the layout.
+-- The rows are sized by width, which automatic canvas sizing ignores, so the canvas follows the layout. The scrollbar's
+-- room is always kept: a bar that came and went with the canvas changed the rows' width, so their height, so the canvas
+-- again, in a loop the engine stops with a re-entrancy error.
 local function fitCanvas(list: Instance?)
 	local layout = list and list:FindFirstChildOfClass("UIListLayout")
 	if not list or not list:IsA("ScrollingFrame") or not layout then
 		return
 	end
+	list.VerticalScrollBarInset = Enum.ScrollBarInset.Always
 	local padding = list:FindFirstChildOfClass("UIPadding")
 	local function fit()
 		local edges = if padding then padding.PaddingTop.Offset + padding.PaddingBottom.Offset else 0
-		list.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + edges)
+		local height = math.ceil(layout.AbsoluteContentSize.Y + edges)
+		if list.CanvasSize.Y.Offset ~= height or list.CanvasSize.Y.Scale ~= 0 then
+			list.CanvasSize = UDim2.new(0, 0, 0, height)
+		end
 	end
 	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
 	fit()

@@ -67,6 +67,8 @@ export type TankView = {
 	shownLeft: boolean?,
 	markerShown: boolean?,
 	aimingTag: boolean?,
+	-- Its shot is locked in for this team turn, which its name tag says.
+	lockedTag: boolean?,
 	arrowShown: boolean?,
 	arrowLeft: boolean?,
 	arrowPosition: UDim2?,
@@ -74,8 +76,17 @@ export type TankView = {
 	damageStage: number?,
 }
 
--- `airdrop`: nobody's turn while a round-start airdrop lands.
-export type Turn = { userId: number, timer: TimerKit.Timer, wind: number, pregame: boolean, airdrop: boolean? }
+-- `airdrop`: nobody's turn while a round-start airdrop lands. A team turn (RoundConfig.TeamTurns) lists every tank on
+-- the side in `userIds`, and `team` is theirs; `userId` is then the first of them.
+export type Turn = {
+	userId: number,
+	timer: TimerKit.Timer,
+	wind: number,
+	pregame: boolean,
+	airdrop: boolean?,
+	userIds: { number }?,
+	team: number?,
+}
 -- `grab` is where the press landed and `handle` where the aim's own point was then, both in viewport pixels.
 export type Drag = { input: InputObject, angle: number, power: number, grab: Vector2, handle: Vector2 }
 
@@ -103,23 +114,19 @@ local ArenaContext = {
 	held = { angle = 0, power = 0, move = 0 },
 	-- An aim the held arrows stop on when they reach it (the first match's coaching), so a held arrow cannot run past.
 	aimLock = nil :: { angle: number, power: number }?,
-	-- Set by the first-match lesson before its drive step and while the tank is parked on its spot: drive input is
-	-- ignored.
-	moveLock = false,
-	-- The first-match drive step: only this way drives (0 for either), and the lesson drives this way itself (0 for
-	-- not).
-	moveOnly = 0,
+	-- The first-match drive step drives this way itself (0 for not) while the player holds no drive key.
 	moveAssist = 0,
-	-- While the first-match lesson has not reached FIRE, a fire press calls this rather than firing; during its drive
-	-- step, aim input calls aimHold rather than moving the aim.
-	aimHold = nil :: (() -> ())?,
-	fireHold = nil :: (() -> ())?,
 	-- This match fights with every weapon at level 1 (RoundConfig.WeaponLevelCapBelowLevel).
 	baseWeapons = false,
 	-- Sudden Death (RoundConfig.SuddenDeath) has begun; its banner has played.
 	suddenDeath = false,
 	waitingForShot = false,
 	shotActive = false,
+	-- The tanks that have locked in their shot this team turn, by user id, and the turn it is.
+	locked = {} :: { [number]: boolean },
+	turnNumber = nil :: number?,
+	-- Shots still in the air or landing: a team turn's chain overlaps them.
+	shotsInFlight = 0,
 	-- The turn's one shot has been fired; its shell landing does not hand the turn back before the next one starts.
 	turnSpent = false,
 	viewWidth = BASE_VIEW_WIDTH,
@@ -146,10 +153,25 @@ function ArenaContext.MyTank(): TankView?
 	return ArenaContext.tanks[ArenaContext.MyId()]
 end
 
-function ArenaContext.IsMyTurn(): boolean
+-- Whether `userId`'s tank is one this turn belongs to (every tank on the side in a team turn).
+function ArenaContext.InTurn(userId: number): boolean
 	local turn = ArenaContext.turn
-	return turn ~= nil
-		and turn.userId == ArenaContext.MyId()
+	if not turn then
+		return false
+	end
+	local ids = turn.userIds
+	return turn.userId == userId or (ids ~= nil and table.find(ids, userId) ~= nil)
+end
+
+function ArenaContext.IsTeamTurn(): boolean
+	local turn = ArenaContext.turn
+	return turn ~= nil and turn.userIds ~= nil
+end
+
+function ArenaContext.IsMyTurn(): boolean
+	local me = ArenaContext.MyId()
+	return ArenaContext.InTurn(me)
+		and not ArenaContext.locked[me]
 		and not ArenaContext.shotActive
 		and not ArenaContext.turnSpent
 end
@@ -206,6 +228,9 @@ function ArenaContext.Clear()
 	ArenaContext.turn = nil
 	ArenaContext.inArena = false
 	ArenaContext.shotActive = false
+	ArenaContext.shotsInFlight = 0
+	table.clear(ArenaContext.locked)
+	ArenaContext.turnNumber = nil
 	ArenaContext.waitingForShot = false
 	ArenaContext.turnSpent = false
 	ArenaContext.shotId += 1

@@ -39,6 +39,8 @@ local HUD_ROOT = "HUD_3"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 -- Reported to end the whole tutorial (FirstMatchService).
 local SKIP_STEP = "Skip"
+-- The guide, paused until more matches unlock its next step, points at PLAY under this name (FirstMatchService).
+local PLAY_NUDGE = "PlayNow"
 local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
@@ -412,6 +414,7 @@ local function claimLevelCrate(number: number): boolean
 		if not pressButton("Crate", LEVEL_PLATE, LEVELS_PANEL, number) then
 			return false
 		end
+		report("CrateOpen")
 		local rewards = Loader.LevelRewardsController
 		local button: GuiObject? = nil
 		waitUntil(function()
@@ -471,11 +474,13 @@ local function closeWhenDone(panel: string, guiName: string, closeName: string, 
 	end
 end
 
--- The garage on the crate's skin, with EQUIP spotlighted until it is on their tank.
+-- The garage on the crate's skin, with EQUIP spotlighted until it is on their tank, then its close button: the step
+-- counts once the garage closes, since the next one starts from the lobby.
 local function equipSkin(number: number): boolean
 	if not pressButton("Tanks", TANKS_BUTTON, GARAGE_PANEL, number) then
 		return false
 	end
+	report("TanksOpen")
 	local garage = Loader.WeaponsPanelController
 	garage:Show("Tanks", FirstMatchConfig.CrateSkin)
 	local function equipped(): boolean
@@ -491,17 +496,17 @@ local function equipSkin(number: number): boolean
 		return equipped() or LobbyPanels.Current() ~= GARAGE_PANEL
 	end)
 	show(nil)
-	-- Closing the garage counts too, so a player without the skin is never held here.
-	report("Tanks")
 	if equipped() then
+		report("TanksEquipped")
 		nice()
 	end
 	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
+	report("Tanks")
 	return true
 end
 
--- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP); it counts once the
--- panel closes, upgraded or not, so a missing upgrade never strands the guide.
+-- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP), then its close button; it
+-- counts once the panel closes, upgraded or not, so a missing upgrade never strands the guide.
 local function upgradeWeapon(number: number): boolean
 	-- The weapon comes out of the victory crate: one left unclaimed in the drop is claimed first.
 	if victoryWaiting() then
@@ -513,6 +518,7 @@ local function upgradeWeapon(number: number): boolean
 	if not pressButton("Weapons", WEAPONS_BUTTON, GARAGE_PANEL, number) then
 		return false
 	end
+	report("WeaponsOpen")
 	local garage = Loader.WeaponsPanelController
 	garage:Show("Weapons", FirstMatchConfig.CrateWeapon)
 	local upgraded = false
@@ -532,11 +538,12 @@ local function upgradeWeapon(number: number): boolean
 	end)
 	stepJanitor:Cleanup()
 	show(nil)
-	report("Weapons")
 	if upgraded then
+		report("WeaponsUpgraded")
 		nice()
 	end
 	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
+	report("Weapons")
 	return true
 end
 
@@ -710,7 +717,8 @@ local function daily(): boolean
 	return true
 end
 
-local function play(number: number): boolean
+-- READY? on PLAY: the guide's own last step (counted), or the nudge a paused guide gives instead of going quiet.
+local function play(step: string, number: number?): boolean
 	local target = findButton(PLAY_BUTTON)
 	if not target then
 		return false
@@ -718,7 +726,7 @@ local function play(number: number): boolean
 	show("Play", target, number)
 	waitUntil(panelOpened)
 	show(nil)
-	report("Play")
+	report(step)
 	return true
 end
 
@@ -737,7 +745,9 @@ local function runStep(step: string, number: number): boolean
 	elseif step == "BuyCrate" then
 		return buyCrate(number)
 	elseif step == "Play" then
-		return play(number)
+		return play(step, number)
+	elseif step == PLAY_NUDGE then
+		return play(step, nil)
 	elseif step == "StarterPack" then
 		return starterPack()
 	elseif step == "Invite" then

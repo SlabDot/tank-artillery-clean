@@ -1,8 +1,10 @@
 --!strict
+local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local PacketGuard = require("@game/ServerScriptService/Modules/Core/PacketGuard")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local AirdropConfig = require("@game/ReplicatedStorage/Shared/Config/Match/AirdropConfig")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
@@ -10,6 +12,7 @@ local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics
 local Airdrop = require("@game/ReplicatedStorage/Shared/Util/Match/Airdrop")
 local Field = require("@game/ReplicatedStorage/Shared/Util/Match/Field")
 local FieldConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FieldConfig")
+local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
@@ -17,17 +20,41 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 
 local FieldState = Packet("FieldState")
 local AirdropCollected = Packet("AirdropCollected")
+local Notify = Packet("Notify")
+local CallAirdrop = Packet("CallAirdrop")
 
-local GROUND_SAMPLES = 5
 local AIRDROP = "AirdropCrate"
 -- A crate's centre rests this share of its radius over the ground under it.
 local CRATE_REST = 0.5
 local VOID = ArenaConfig.MinHeight + TankConfig.Fall.OutStuds
 local TUNNEL_DIRECTIONS = { { 0, 1 }, { 1, 0 }, { -1, 0 } }
+local CALL_GAP = 0.5
+-- Set on a destroyed player while they may buy an airdrop call (MatchOffersConfig.SpectatorAirdrop); HudSpectate
+-- reads it.
+local CALL_READY_ATTRIBUTE = "AirdropCallReady"
+local CALLED_TEXT = "%s called in an airdrop!"
+local CALL_NO_ROOM_TEXT = "No open ground for a crate right now. Your Medals are back."
+local CALL_NOT_NOW_TEXT = "You can call an airdrop while you spectate."
+local CALL_NO_DROPS_TEXT = "No airdrops in this match now."
+local CALL_WAIT_TEXT = "Your last airdrop hasn't landed yet."
+local CALL_FULL_TEXT = "Too many crates are down. Try again later."
+local CALL_MEDALS_TEXT = "You need %d Medals to call an airdrop"
+local CALL_LOST_TEXT = "Your airdrop could not land: +%d Medals back"
 
+export type Payment = "Robux" | "Medals"
 type Point = { x: number, y: number, extent: number }
--- One match's field objects; every match in this server has its own.
-type MatchField = { matchId: number, objects: { Field.Object }, round: number }
+type Call = { player: Player, paid: Payment }
+-- One match's field objects; every match in this server has its own. `pending` holds the spectators' paid calls
+-- landing next round, `landsAt` when each caller's last crate lands (math.huge while it is still pending), `flagged`
+-- who has CALL_READY_ATTRIBUTE.
+type MatchField = {
+	matchId: number,
+	objects: { Field.Object },
+	round: number,
+	pending: { Call },
+	landsAt: { [Player]: number },
+	flagged: { [Player]: boolean },
+}
 
 local FieldService = {}
 
@@ -39,7 +66,7 @@ local nextId = 0
 local function fieldOf(matchId: number): MatchField
 	local field = fields[matchId]
 	if not field then
-		field = { matchId = matchId, objects = {}, round = 0 }
+		field = { matchId = matchId, objects = {}, round = 0, pending = {}, landsAt = {}, flagged = {} }
 		fields[matchId] = field
 	end
 	return field
@@ -88,7 +115,41 @@ local function clear(field: MatchField, x: number, y: number, extent: number, ta
 	return true
 end
 
--- A random open-air spot for something `extent` wide, or nil when the field has no room.
+-- The highest ground under the span, every column of it, so a thin ridge between samples is never missed.
+local function skyline(heights: Terrain.Heights, from: number, to: number): number
+	local top = ArenaConfig.MinHeight
+	for column = Terrain.ColumnOf(heights, from), Terrain.ColumnOf(heights, to) do
+		top = math.max(top, heights[column])
+	end
+	return top
+end
+
+-- Where the shots fly: from the leftmost to the rightmost living tank (at least MinLane apart), plus LaneOverhang.
+local function laneOf(field: MatchField, width: number): (number, number)
+	local placement = FieldConfig.Placement
+	local lo, hi = math.huge, -math.huge
+	for _, tank in Loader.ArenaService:Tanks(field.matchId) do
+		if tank.alive then
+			lo, hi = math.min(lo, tank.x), math.max(hi, tank.x)
+		end
+	end
+	if lo > hi then
+		lo, hi = width / 2, width / 2
+	end
+	local reach = placement.LaneOverhang + math.max(0, placement.MinLane - (hi - lo)) / 2
+	return math.max(placement.EdgeMargin, lo - reach), math.min(width - placement.EdgeMargin, hi + reach)
+end
+
+local function sidewaysGap(x: number, taken: { Point }): number
+	local nearest = math.huge
+	for _, point in taken do
+		nearest = math.min(nearest, math.abs(x - point.x))
+	end
+	return nearest
+end
+
+-- An open-air spot in the shot lane for something `extent` wide, the farthest sideways from the other objects of the
+-- few tried, or nil when the field has no room.
 local function findSpot(
 	field: MatchField,
 	extent: number,
@@ -98,23 +159,28 @@ local function findSpot(
 ): (number?, number?)
 	local placement = FieldConfig.Placement
 	local heights = Loader.ArenaService:Heights(field.matchId)
-	local width = Terrain.Width(heights)
+	local left, right = laneOf(field, Terrain.Width(heights))
+	local bestX: number?, bestY: number? = nil, nil
+	local bestGap = -1
+	local found = 0
 	for _ = 1, placement.Attempts do
-		local x = rng:NextNumber(placement.EdgeMargin, width - placement.EdgeMargin)
+		local x = rng:NextNumber(left, right)
 		if awayFromX and minGap and math.abs(x - awayFromX) < minGap then
 			continue
 		end
-		local ground = 0
-		for sample = 0, GROUND_SAMPLES - 1 do
-			local at = x - extent + 2 * extent * sample / (GROUND_SAMPLES - 1)
-			ground = math.max(ground, Terrain.HeightAt(heights, math.clamp(at, 0, width)))
-		end
-		local y = ground + extent + rng:NextNumber(placement.MinAir, placement.MaxAir)
+		local y = skyline(heights, x - extent, x + extent) + extent + rng:NextNumber(placement.MinAir, placement.MaxAir)
 		if y + extent <= ArenaConfig.MaxHeight and clear(field, x, y, extent, taken) then
-			return x, y
+			local gap = sidewaysGap(x, taken)
+			if gap > bestGap then
+				bestX, bestY, bestGap = x, y, gap
+			end
+			found += 1
+			if found >= placement.Candidates then
+				break
+			end
 		end
 	end
-	return nil, nil
+	return bestX, bestY
 end
 
 local function isAirdrop(object: Field.Object): boolean
@@ -135,31 +201,116 @@ local function crateY(heights: Terrain.Heights, x: number, from: number): number
 	return Terrain.GroundBelow(heights, x, from) + AirdropConfig.Radius * CRATE_REST
 end
 
--- A spot on solid ground clear of the map edges, the tanks and the other objects, or nil when there is none.
+local function crateOpen(field: MatchField, heights: Terrain.Heights, taken: { Point }, x: number): boolean
+	local ground = Terrain.HeightAt(heights, x)
+	if ground <= VOID then
+		return false
+	end
+	for _, tank in Loader.ArenaService:Tanks(field.matchId) do
+		if tank.alive and math.abs(tank.x - x) < AirdropConfig.TankClearance then
+			return false
+		end
+	end
+	for _, point in taken do
+		local gap = point.extent + AirdropConfig.Radius + FieldConfig.Placement.Gap
+		if distance(x - point.x, ground - point.y) < gap then
+			return false
+		end
+	end
+	return true
+end
+
+-- A random spot on solid ground clear of the map edges, the tanks and the other objects, or nil when there is none.
 local function crateSpot(field: MatchField): number?
 	local heights = Loader.ArenaService:Heights(field.matchId)
 	local width = Terrain.Width(heights)
 	local taken = points(field)
 	for _ = 1, FieldConfig.Placement.Attempts do
 		local x = rng:NextNumber(AirdropConfig.EdgeMargin, width - AirdropConfig.EdgeMargin)
-		local ground = Terrain.HeightAt(heights, x)
-		local open = ground > VOID
-		for _, tank in Loader.ArenaService:Tanks(field.matchId) do
-			if tank.alive and math.abs(tank.x - x) < AirdropConfig.TankClearance then
-				open = false
-			end
-		end
-		for _, point in taken do
-			local gap = point.extent + AirdropConfig.Radius + FieldConfig.Placement.Gap
-			if distance(x - point.x, ground - point.y) < gap then
-				open = false
-			end
-		end
-		if open then
+		if crateOpen(field, heights, taken, x) then
 			return x
 		end
 	end
 	return nil
+end
+
+local function dropsAllowed(matchId: number): boolean
+	return Loader.RoundService:PracticeKind(matchId) ~= "First" and not Loader.RoundService:IsTestRange(matchId)
+end
+
+-- Why `player` may not call in an airdrop in `field`'s match now, or nil when they may.
+local function callBlocked(field: MatchField, player: Player): string?
+	local matchId = field.matchId
+	local match = Loader.RoundService:MatchOf(player)
+	if not match or match.id ~= matchId or match.phase ~= "Active" or Loader.RoundService:IsDecided(matchId) then
+		return CALL_NOT_NOW_TEXT
+	end
+	if Loader.RoundService:GetStatus(player, matchId) ~= "Dead" then
+		return CALL_NOT_NOW_TEXT
+	end
+	if not dropsAllowed(matchId) or Loader.TurnService:IsSuddenDeath(matchId) then
+		return CALL_NO_DROPS_TEXT
+	end
+	if (field.landsAt[player] or 0) > workspace:GetServerTimeNow() then
+		return CALL_WAIT_TEXT
+	end
+	if countOf(field, true) + #field.pending >= AirdropConfig.MaxActive then
+		return CALL_FULL_TEXT
+	end
+	return nil
+end
+
+local function flagCaller(field: MatchField, player: Player, ready: boolean)
+	if ready then
+		field.flagged[player] = true
+	else
+		field.flagged[player] = nil
+	end
+	if player.Parent then
+		player:SetAttribute(CALL_READY_ATTRIBUTE, if ready then true else nil)
+	end
+end
+
+local function refreshCalls(field: MatchField)
+	local seen: { [Player]: boolean } = {}
+	for _, player in Loader.RoundService:GetPlayers(field.matchId) do
+		seen[player] = true
+		flagCaller(field, player, callBlocked(field, player) == nil)
+	end
+	for player in table.clone(field.flagged) do
+		if not seen[player] then
+			flagCaller(field, player, false)
+		end
+	end
+end
+
+-- A paid call whose crate could not land: its price comes back as Medals, a Robux one at its Robux amount.
+local function refundCall(call: Call)
+	local player = call.player
+	if not player.Parent then
+		log:Warn("%s left before their %s airdrop call could be refunded", player.Name, call.paid)
+		return
+	end
+	local offer = MatchOffersConfig.SpectatorAirdrop
+	local robux = call.paid == "Robux"
+	local medals = if robux then offer.Robux else offer.Medals
+	local source = if robux then "RobuxRefund:SpectatorAirdrop" else "SpectatorAirdropRefund"
+	Loader.CurrencyService:Grant(player, "Medals", medals, source)
+	Notify:FireClient(player, { text = string.format(CALL_LOST_TEXT, medals), kind = "info" })
+end
+
+local function resetField(matchId: number)
+	local field = fields[matchId]
+	if field then
+		for _, call in field.pending do
+			refundCall(call)
+		end
+		table.clear(field.pending)
+		for player in table.clone(field.flagged) do
+			flagCaller(field, player, false)
+		end
+	end
+	fields[matchId] = nil
 end
 
 local function pickContents(): AirdropConfig.Contents
@@ -245,6 +396,29 @@ local function grant(object: Field.Object, tank: any): { [string]: any }
 	return { contents = "Health", amount = tank.health - before }
 end
 
+-- A new crate at a random spot on open ground; nil when there is no room.
+local function dropCrate(field: MatchField, contents: AirdropConfig.Contents?, weaponId: string?): Field.Object?
+	local x = crateSpot(field)
+	if not x then
+		return nil
+	end
+	local heights = Loader.ArenaService:Heights(field.matchId)
+	nextId += 1
+	local object: Field.Object = {
+		id = nextId,
+		kind = AIRDROP,
+		x = x,
+		y = crateY(heights, x, ArenaConfig.MaxHeight),
+		untilRound = field.round + AirdropConfig.Lifetime - 1,
+		contents = contents or pickContents(),
+		weaponId = weaponId,
+		droppedAt = workspace:GetServerTimeNow(),
+	}
+	table.insert(field.objects, object)
+	log:Debug("match %d round %d: airdrop %s at x %.0f", field.matchId, field.round, tostring(object.contents), x)
+	return object
+end
+
 local function damageBubbles(field: MatchField): number
 	local count = 0
 	for _, object in field.objects do
@@ -327,8 +501,7 @@ function FieldService:Objects(matchId: number): { Field.Object }
 	return if field then field.objects else {}
 end
 
-function FieldService:Broadcast(matchId: number)
-	local field = fieldOf(matchId)
+local function fieldPayload(field: MatchField): { [string]: any }
 	local round = field.round
 	local list = {}
 	for _, object in field.objects do
@@ -347,12 +520,68 @@ function FieldService:Broadcast(matchId: number)
 			paused = object.paused,
 		})
 	end
-	Loader.RoundService:Fire(matchId, FieldState, { round = round, objects = list })
+	return { round = round, objects = list }
+end
+
+function FieldService:Broadcast(matchId: number)
+	local field = fieldOf(matchId)
+	Loader.RoundService:Fire(matchId, FieldState, fieldPayload(field))
+	refreshCalls(field)
+end
+
+-- Match `matchId`'s field as it stands, to one player who starts seeing it mid-match (a watcher).
+function FieldService:SendState(player: Player, matchId: number)
+	local field = fields[matchId]
+	if field then
+		FieldState:FireClient(player, fieldPayload(field))
+	end
+end
+
+-- The crates spectators paid for land now; a call with no room or no ground is refunded.
+local function landCalls(field: MatchField, open: boolean): ({ Field.Object }, { [Player]: Field.Object })
+	local crates: { Field.Object } = {}
+	local called: { [Player]: Field.Object } = {}
+	for _, call in field.pending do
+		local room = countOf(field, true) < AirdropConfig.MaxActive
+		local crate = if open and room then dropCrate(field, nil, nil) else nil
+		if crate then
+			table.insert(crates, crate)
+			called[call.player] = crate
+		else
+			field.landsAt[call.player] = nil
+			refundCall(call)
+		end
+	end
+	table.clear(field.pending)
+	return crates, called
+end
+
+-- Starts `crates` falling and returns how long the next turn waits for them to land.
+local function arrive(field: MatchField, crates: { Field.Object }, called: { [Player]: Field.Object }): number
+	local matchId = field.matchId
+	local hold = 0
+	local heights = Loader.ArenaService:Heights(matchId)
+	for _, crate in crates do
+		crate.paused = true
+		hold = math.max(hold, Airdrop.Timeline(heights, crate.y).settledAt + AirdropConfig.PausePad)
+	end
+	local now = workspace:GetServerTimeNow()
+	for player, crate in called do
+		field.landsAt[player] = now + Airdrop.Timeline(heights, crate.y).settledAt
+	end
+	if next(called) then
+		task.delay(hold, function()
+			if fields[matchId] == field then
+				refreshCalls(field)
+			end
+		end)
+	end
+	return hold
 end
 
 -- Called by TurnService before the first turn of every round of match `matchId`, so nothing appears or vanishes
--- mid-shot. With `drops`, an airdrop may come; returns how long that turn should wait: an airdrop dropped now holds it
--- until the crate has landed.
+-- mid-shot. With `drops`, the crates spectators called in land, or else one may come by chance; returns how long that
+-- turn should wait: an airdrop dropped now holds it until the crate has landed.
 function FieldService:BeginRound(matchId: number, number: number, drops: boolean): number
 	local field = fieldOf(matchId)
 	field.round = number
@@ -363,25 +592,26 @@ function FieldService:BeginRound(matchId: number, number: number, drops: boolean
 		end
 	end
 	local roomy = countOf(field, false) < FieldConfig.MaxActive
-	if number >= FieldConfig.FirstRound and roomy and rng:NextNumber() < FieldConfig.SpawnChance then
+	-- The first match teaches aiming alone, so its ground never grows gates and orbs (nor crates: dropsAllowed).
+	local allowed = dropsAllowed(matchId) and number >= FieldConfig.FirstRound
+	if allowed and roomy and rng:NextNumber() < FieldConfig.SpawnChance then
 		local kind = pickKind(field)
 		local object = if kind then spawn(field, kind) else nil
 		if object then
 			log:Debug("match %d round %d: spawned %s", matchId, number, object.kind)
 		end
 	end
-	local hold = 0
-	local practice = Loader.RoundService:PracticeKind(matchId)
-	local allowed = drops and practice ~= "First" and not Loader.RoundService:IsTestRange(matchId)
+	local open = drops and dropsAllowed(matchId)
+	local crates, called = landCalls(field, open)
 	local room = countOf(field, true) < AirdropConfig.MaxActive
-	if allowed and number >= AirdropConfig.FirstRound and room and rng:NextNumber() < AirdropConfig.Chance then
-		local crate = self:DropAirdrop(matchId, nil, nil, true)
+	local roll = number >= AirdropConfig.FirstRound and rng:NextNumber() < AirdropConfig.Chance
+	if open and #crates == 0 and room and roll then
+		local crate = dropCrate(field, nil, nil)
 		if crate then
-			crate.paused = true
-			local timeline = Airdrop.Timeline(Loader.ArenaService:Heights(matchId), crate.y)
-			hold = timeline.settledAt + AirdropConfig.PausePad
+			table.insert(crates, crate)
 		end
 	end
+	local hold = arrive(field, crates, called)
 	self:Settle(matchId, true)
 	self:Broadcast(matchId)
 	return hold
@@ -419,29 +649,11 @@ function FieldService:DropAirdrop(
 	weaponId: string?,
 	quiet: boolean?
 ): Field.Object?
-	local field = fieldOf(matchId)
-	local x = crateSpot(field)
-	if not x then
-		return nil
-	end
-	local heights = Loader.ArenaService:Heights(matchId)
-	nextId += 1
-	local object: Field.Object = {
-		id = nextId,
-		kind = AIRDROP,
-		x = x,
-		y = crateY(heights, x, ArenaConfig.MaxHeight),
-		untilRound = field.round + AirdropConfig.Lifetime - 1,
-		contents = contents or pickContents(),
-		weaponId = weaponId,
-		droppedAt = workspace:GetServerTimeNow(),
-	}
-	table.insert(field.objects, object)
-	log:Debug("match %d round %d: airdrop %s at x %.0f", matchId, field.round, tostring(object.contents), x)
-	if not quiet then
+	local crate = dropCrate(fieldOf(matchId), contents, weaponId)
+	if crate and not quiet then
 		self:Broadcast(matchId)
 	end
-	return object
+	return crate
 end
 
 -- Crates rest on the ground: after blasts they drop onto whatever is left under them, and one over the void is lost.
@@ -484,20 +696,92 @@ function FieldService:DriveOver(matchId: number, tank: any)
 	end
 end
 
+-- Why `player` may not buy a spectator airdrop now (MatchOffersConfig.SpectatorAirdrop), or nil when they may.
+function FieldService:AirdropCallRefusal(player: Player): string?
+	local match = Loader.RoundService:MatchOf(player)
+	local field = if match then fields[match.id] else nil
+	if not field then
+		return CALL_NOT_NOW_TEXT
+	end
+	return callBlocked(field, player)
+end
+
+-- A paid spectator airdrop: a crate appears at once at a random spot, with no jet or parachute. False, with nothing
+-- dropped, when `player` may not call one now or there is no open ground; whoever took the payment refunds it then.
+function FieldService:CallAirdrop(player: Player, paid: Payment): boolean
+	local match = Loader.RoundService:MatchOf(player)
+	local field = if match then fields[match.id] else nil
+	if not match or not field or callBlocked(field, player) then
+		return false
+	end
+	local crate = dropCrate(field, nil, nil)
+	if not crate then
+		return false
+	end
+	crate.droppedAt = nil
+	Loader.RoundService:Fire(match.id, Notify, { text = string.format(CALLED_TEXT, player.DisplayName), kind = "info" })
+	log:Info("match %d round %d: %s called an airdrop with %s", match.id, field.round, player.Name, paid)
+	self:Broadcast(match.id)
+	refreshCalls(field)
+	return true
+end
+
+-- The Medal price of a spectator airdrop: paid first, refunded if the call was refused by then.
+local function onCallAirdrop(player: Player)
+	if not PacketGuard.allow(player, "CallAirdrop", CALL_GAP) then
+		return
+	end
+	local refusal = FieldService:AirdropCallRefusal(player)
+	if refusal then
+		Notify:FireClient(player, { text = refusal, kind = "error" })
+		return
+	end
+	local price = MatchOffersConfig.SpectatorAirdrop.Medals
+	local Currency = Loader.CurrencyService
+	if not Currency:Spend(player, "Medals", price, "SpectatorAirdrop") then
+		Notify:FireClient(player, { text = string.format(CALL_MEDALS_TEXT, price), kind = "warn" })
+		return
+	end
+	if not FieldService:CallAirdrop(player, "Medals") then
+		Currency:Grant(player, "Medals", price, "SpectatorAirdropRefund")
+		Notify:FireClient(player, { text = CALL_NO_ROOM_TEXT, kind = "warn" })
+	end
+end
+
 function FieldService:Init() end
 
 function FieldService:Start()
 	GameEvents.RoundStarted:Connect(function(matchId: number)
-		fields[matchId] = nil
+		resetField(matchId)
 		self:Broadcast(matchId)
 	end)
 	GameEvents.RoundEnded:Connect(function(matchId: number)
-		fields[matchId] = nil
+		resetField(matchId)
 		self:Broadcast(matchId)
-		fields[matchId] = nil
+		resetField(matchId)
 	end)
 	GameEvents.MatchClosed:Connect(function(matchId: number)
-		fields[matchId] = nil
+		resetField(matchId)
+	end)
+	-- Deferred: RoundService marks the victim Dead in its own handler of the same event.
+	GameEvents.TankDestroyed:Connect(function(victim: any)
+		if typeof(victim) ~= "Instance" or not victim:IsA("Player") then
+			return
+		end
+		task.defer(function()
+			local match = Loader.RoundService:MatchOf(victim)
+			local field = if match then fields[match.id] else nil
+			if field then
+				refreshCalls(field)
+			end
+		end)
+	end)
+	CallAirdrop.OnServerEvent:Connect(onCallAirdrop)
+	Players.PlayerRemoving:Connect(function(player)
+		for _, field in fields do
+			field.landsAt[player] = nil
+			field.flagged[player] = nil
+		end
 	end)
 end
 

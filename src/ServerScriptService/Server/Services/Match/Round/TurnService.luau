@@ -14,6 +14,7 @@ local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftCo
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
@@ -302,6 +303,28 @@ local function nextWind(turns: Turns, scale: number): number
 	return math.round(math.clamp(raw, -limit, limit))
 end
 
+local function playerLevel(player: Player): number
+	return (PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0))
+end
+
+-- The share of the usual wind this match blows with (ArenaConfig.WindMinLevel).
+local function windScale(turns: Turns): number
+	local stage = Loader.RoundService:Stage(turns.matchId)
+	if stage and stage.wind then
+		return stage.wind
+	end
+	if table.find(ArenaConfig.WindyMapStyles, Loader.RoundService:MapStyle(turns.matchId) or "") then
+		return 1
+	end
+	for _, tank in tanksOf(turns) do
+		local player = tank.player
+		if player and playerLevel(player) < ArenaConfig.WindMinLevel then
+			return 0
+		end
+	end
+	return 1
+end
+
 local beginTurn: (turns: Turns) -> ()
 
 -- Between rounds an airdrop lands before anyone's turn runs: nobody drives or aims, no clock ticks, then `tank` goes.
@@ -442,15 +465,13 @@ local function beginSquadTurn(turns: Turns, waiting: Tank?)
 		if taken > 0 and taken % DraftConfig.TurnsPerHand == 0 then
 			Loader.DraftService:Deal(tank)
 		end
-		tank.angle = if tank.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
-		tank.power = TankConfig.PowerStart
 		Loader.ArenaService:SendTank(tank)
 	end
 	turns.turnNumber += 1
 	turns.current = squad[1]
 	turns.squad = squad
 	table.clear(turns.locks)
-	turns.wind = nextWind(turns, 1)
+	turns.wind = nextWind(turns, windScale(turns))
 	turns.timer = TimerKit.Start(TEAM_TURNS.Seconds)
 	Loader.ArenaService:SetSquad(turns.matchId, squad)
 	sendSquadTurn(turns)
@@ -502,8 +523,6 @@ function beginTurn(turns: Turns)
 	end
 	turns.roundTanks[tank] = true
 
-	local stage = Loader.RoundService:Stage(turns.matchId)
-
 	local taken = turns.turnsTaken[tank] or 0
 	turns.turnsTaken[tank] = taken + 1
 	local testRange = Loader.RoundService:IsTestRange(turns.matchId)
@@ -523,16 +542,16 @@ function beginTurn(turns: Turns)
 	turns.turnNumber += 1
 	turns.current = tank
 	local practice = Loader.RoundService:PracticeKind(turns.matchId)
-	local windScale = if stage and stage.wind then stage.wind else 1
+	local scale = windScale(turns)
 	local shots = if practice == "First" then firstMatchShots(turns) else nil
-	if shots and shots <= 1 then
+	if scale == 0 or (shots and shots <= 1) then
 		turns.wind = 0
 	elseif shots == 2 then
 		-- The wind lesson: a breeze plain enough to see on the gauge and in the ring, the same until it is taken.
 		local lesson = FirstMatchConfig.LessonWind
 		turns.wind = if turns.wind ~= 0 then turns.wind else lesson * (if math.random() < 0.5 then -1 else 1)
 	else
-		turns.wind = nextWind(turns, if practice == "First" then FirstMatchConfig.WindScale else windScale)
+		turns.wind = nextWind(turns, if practice == "First" then FirstMatchConfig.WindScale else scale)
 	end
 	local seconds = if taken == 0 then RoundConfig.Turn.FirstTurnSeconds else RoundConfig.Turn.Seconds
 	-- A new player reading the first match's hints never runs out of time.
@@ -545,9 +564,6 @@ function beginTurn(turns: Turns)
 		seconds = if tank.player then BotConfig.TestRange.TurnSeconds else 0
 	end
 	turns.timer = TimerKit.Start(seconds)
-	-- Every turn starts from the default aim, still facing the side the cannon already points to.
-	tank.angle = if tank.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
-	tank.power = TankConfig.PowerStart
 	Loader.ArenaService:SendTank(tank)
 	Loader.ArenaService:SetActive(turns.matchId, tank)
 	sendTurn(turns, tank)
@@ -570,7 +586,8 @@ local function simTanks(turns: Turns): { PlanCore.SimTank }
 			health = tank.health,
 			armor = tank.armor,
 			alive = tank.alive,
-			pad = if tank.bot then botPad else nil,
+			pad = (if tank.bot then botPad or 0 else 0) + (tank.hitPad or 0),
+			hitPad = tank.hitPad,
 		})
 	end
 	return list
@@ -845,7 +862,8 @@ local function planInput(tank: Tank, weapon: WeaponConfig.Weapon, angle: number,
 		power = power,
 		originX = tank.x,
 		-- Fire from the turret, where clients draw the barrel, not from the ground under the tracks.
-		originY = tank.y + TankConfig.BodySize.Y,
+		originY = tank.y + TankConfig.BodySize.Y * (tank.scale or 1),
+		scale = tank.scale,
 		blastMul = tank.blastMul * blastMul,
 		damageMul = tank.damageMul * damageMul * sudden,
 		friendly = friendly,
@@ -917,7 +935,7 @@ local function planChain(turns: Turns, locks: { Lock }): { ChainShot }
 		input.heights = heights
 		input.tanks = sims
 		input.originX = sim.x
-		input.originY = sim.y + TankConfig.BodySize.Y
+		input.originY = sim.y + TankConfig.BodySize.Y * (lock.tank.scale or 1)
 		local plan = ShotPlan.Build(input)
 		for _, op in plan.ops do
 			if op.pull then
@@ -980,8 +998,24 @@ local function runChain(turns: Turns, shots: { ChainShot }, shotToken: number)
 end
 
 -- The team turn is over: the side's shots fire (or, with none locked in, the next side goes).
+-- Bots' shots go first in the chain, so a player's own shot is the one everybody ends on, not one lost in the middle.
+local function botsFirst(locks: { Lock }): { Lock }
+	local ordered: { Lock } = {}
+	for _, lock in locks do
+		if lock.tank.bot then
+			table.insert(ordered, lock)
+		end
+	end
+	for _, lock in locks do
+		if not lock.tank.bot then
+			table.insert(ordered, lock)
+		end
+	end
+	return ordered
+end
+
 local function resolveSquad(turns: Turns)
-	local locks = table.clone(turns.locks)
+	local locks = botsFirst(turns.locks)
 	turns.squad = nil
 	table.clear(turns.locks)
 	turns.timer = TimerKit.Start(0)
@@ -1408,6 +1442,58 @@ function TurnService:Fire(tank: Tank?, weaponId: any, angle: number, power: numb
 	local shot = announceShot(turns, tank, weapon, plan, input)
 	task.spawn(replay, turns, tank, shot, plan, turns.token)
 	return true, nil
+end
+
+-- Match `matchId`'s turn as it stands, to one player who starts seeing it mid-match (a watcher).
+function TurnService:SendState(player: Player, matchId: number)
+	local turns = turnsOf[matchId]
+	if not turns then
+		return
+	end
+	local preGame = turns.preGame
+	if preGame then
+		TurnState:FireClient(player, {
+			userId = 0,
+			pregame = true,
+			startedAt = preGame.startedAt,
+			duration = preGame.duration,
+			wind = 0,
+			turnNumber = 0,
+		})
+		return
+	end
+	local payload: { [string]: any } = {
+		userId = 0,
+		startedAt = turns.timer.startedAt,
+		duration = turns.timer.duration,
+		wind = turns.wind,
+		turnNumber = turns.turnNumber,
+		suddenDeath = turns.suddenDeath,
+	}
+	local squad = turns.squad
+	if turns.holding then
+		payload.airdrop = true
+	elseif squad then
+		local ids = {}
+		for _, tank in squad do
+			table.insert(ids, tank.userId)
+		end
+		payload.userId = if squad[1] then squad[1].userId else 0
+		payload.userIds = ids
+		payload.team = if squad[1] then squad[1].team else 0
+	elseif turns.current then
+		payload.userId = turns.current.userId
+	else
+		return
+	end
+	TurnState:FireClient(player, payload)
+	if squad then
+		local locked = {}
+		for _, lock in turns.locks do
+			table.insert(locked, lock.tank.userId)
+		end
+		TeamLocks:FireClient(player, { turnNumber = turns.turnNumber, locked = locked })
+	end
 end
 
 function TurnService:Init() end

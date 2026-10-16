@@ -207,8 +207,8 @@ end
 
 -- A local match formed in a lobby that already runs all the matches it may (MatchmakingConfig.MaxLocalMatches)
 -- goes to a match server of its own instead of waiting. `seats` are the formed seats: players (with their party
--- leader's user id, so a party goes home together) and bots.
-function GlobalQueueService:LaunchLocal(mode: RoundConfig.ModeId, seats: { any }): boolean
+-- leader's user id, so a party goes home together) and bots. `kind` is the practice kind of a party's VS BOTS match.
+function GlobalQueueService:LaunchLocal(mode: RoundConfig.ModeId, seats: { any }, kind: string?): boolean
 	if not self:Enabled() then
 		return false
 	end
@@ -225,7 +225,7 @@ function GlobalQueueService:LaunchLocal(mode: RoundConfig.ModeId, seats: { any }
 	end
 	task.spawn(function()
 		local accessCode, serverId = Teleporter.Reserve()
-		local roster: QueueStore.Roster = { mode = mode, seats = rosterSeats }
+		local roster: QueueStore.Roster = { mode = mode, kind = kind, seats = rosterSeats }
 		if not accessCode or not serverId or not QueueStore.SaveRoster(serverId, roster) then
 			for _, player in players do
 				notify(player, "Couldn't start your match - please queue again")

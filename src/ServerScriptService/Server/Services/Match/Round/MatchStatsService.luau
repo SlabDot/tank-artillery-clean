@@ -162,6 +162,11 @@ end
 
 function MatchStatsService:Init() end
 
+-- Match `matchId`'s board as it stands, to one player who starts seeing it mid-match (a watcher).
+function MatchStatsService:SendState(player: Player, matchId: number)
+	MatchStats:FireClient(player, payload(boards[matchId]))
+end
+
 function MatchStatsService:Start()
 	GameEvents.RoundStarted:Connect(open)
 	GameEvents.TankHit:Connect(onHit)
@@ -170,7 +175,7 @@ function MatchStatsService:Start()
 	end)
 
 	PacketGuard.connect(RequestMatchStats, "RequestMatchStats", 1, function(player)
-		local match = Loader.RoundService:MatchOf(player)
+		local match = Loader.RoundService:ViewedMatch(player)
 		MatchStats:FireClient(player, payload(if match then boards[match.id] else nil))
 	end)
 

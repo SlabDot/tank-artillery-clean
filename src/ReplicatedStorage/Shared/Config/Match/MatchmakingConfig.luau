@@ -4,6 +4,11 @@ local MatchmakingConfig = {}
 
 -- Seconds the longest-waiting player in a queue waits for real opponents before bots fill the empty seats.
 MatchmakingConfig.BotFillSeconds = 30
+-- A player with fewer than NewPlayerMatches matches played (the tutorial included) queues in this lobby and gets bots
+-- after NewPlayerBotFillSeconds instead: their second and third matches start almost at once, with whoever is queued
+-- here, rather than after a long search right after the tutorial.
+MatchmakingConfig.NewPlayerMatches = 3
+MatchmakingConfig.NewPlayerBotFillSeconds = 5
 -- The searching bar fills the empty seats one by one over the last this-many seconds before bots join, so the wait
 -- looks like players arriving.
 MatchmakingConfig.FakeFillSeconds = 18

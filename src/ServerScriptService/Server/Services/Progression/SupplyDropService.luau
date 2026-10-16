@@ -64,6 +64,19 @@ local function newSet(): ({ string }, number)
 	return prizes, SupplyDropConfig.Costs[1] * SupplyDropConfig.HeadStart
 end
 
+-- Turns full bars into earned prizes. Every change to the points runs it: a new set starting on points banked from
+-- the last showed a full bar (20 / 20) that nothing could claim until the next match added more.
+local function settle(state: State)
+	local size = setSize()
+	while state.Earned < size and state.Points >= SupplyDropConfig.Costs[state.Earned + 1] do
+		state.Points -= SupplyDropConfig.Costs[state.Earned + 1]
+		state.Earned += 1
+	end
+	if state.Earned >= size then
+		state.Points = math.min(state.Points, SupplyDropConfig.Costs[1])
+	end
+end
+
 local function read(player: Player): State
 	local saved = Loader.DataManager:GetValue(player, SAVE_KEY)
 	local raw: any = if type(saved) == "table" then saved else {}
@@ -92,6 +105,7 @@ local function read(player: Player): State
 		state.Prizes, state.Points = newSet()
 		state.Earned, state.Opened = 0, 0
 	end
+	settle(state)
 	state.Opened = math.min(state.Opened, state.Earned)
 	if state.LockedUntil <= os.time() then
 		state.LockedUntil = 0
@@ -133,15 +147,8 @@ function SupplyDropService:AddPoints(player: Player, points: number)
 		return
 	end
 	local state = read(player)
-	local size = setSize()
 	state.Points += points
-	while state.Earned < size and state.Points >= SupplyDropConfig.Costs[state.Earned + 1] do
-		state.Points -= SupplyDropConfig.Costs[state.Earned + 1]
-		state.Earned += 1
-	end
-	if state.Earned >= size then
-		state.Points = math.min(state.Points, SupplyDropConfig.Costs[1])
-	end
+	settle(state)
 	write(player, state)
 end
 
@@ -230,6 +237,7 @@ function SupplyDropService:Claim(player: Player): (boolean, string?)
 		state.Points = math.max(state.Points, banked)
 		state.Earned, state.Opened = 0, 0
 		state.LockedUntil = os.time() + SupplyDropConfig.RechargeSeconds
+		settle(state)
 	end
 	write(player, state)
 	if not Loader.InventoryService:AddItem(player, itemId, 1) then

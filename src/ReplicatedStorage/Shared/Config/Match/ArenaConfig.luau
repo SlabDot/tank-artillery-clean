@@ -206,6 +206,10 @@ ArenaConfig.WindAcceleration = 0.6
 -- Each turn the wind moves at most WindShift from the last turn's, unless a gust (this chance) rerolls it outright.
 ArenaConfig.WindShift = 5
 ArenaConfig.WindGustChance = 0.2
+-- New players learn to aim in still air: a match has wind only once every player in it is at least WindMinLevel,
+-- or on one of the harder WindyMapStyles (ArenaConfig.MapStyles ids). A campaign stage's own wind overrides both.
+ArenaConfig.WindMinLevel = 15
+ArenaConfig.WindyMapStyles = { "Mountains", "Spiky" } :: { string }
 
 ArenaConfig.FallSpeed = 40
 

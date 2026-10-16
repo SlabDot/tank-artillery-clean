@@ -18,8 +18,9 @@ local AimUpdate = Packet("AimUpdate")
 local MoveIntent = Packet("MoveIntent")
 local FireShot = Packet("FireShot")
 
-local ANGLE_RATE = 45
-local POWER_RATE = 35
+-- Degrees and power points a second once a key is held: slow enough to stop on a number by eye.
+local ANGLE_RATE = 20
+local POWER_RATE = 20
 -- A press moves the aim exactly one degree or power point; only a press held this long sweeps it at the rates above.
 -- Sweeping from the first frame turned a quick tap into a jump of two or three, so odd numbers could not be hit.
 local AIM_REPEAT_DELAY = 0.3
@@ -34,6 +35,8 @@ local STICK_DEADZONE = 0.2
 local DRIVE_THRESHOLD = 0.45
 local DPAD_AIM = 0.35
 local TRIGGER_DEADZONE = 0.1
+-- A drag shorter than this many pixels is a tap, and sets nothing.
+local DRAG_DEADZONE = 10
 -- A dragged aim this close to ArenaContext.aimLock (degrees, power points) locks onto it.
 local SNAP_ANGLE = 4
 local SNAP_POWER = 5
@@ -51,6 +54,9 @@ local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.DPadDown] = "Stickers",
 }
 
+-- Opens the emote panel; works while spectating too, when the HUD's emote button is hidden.
+local STICKER_KEY = Enum.KeyCode.T
+
 local KEY_HOLDS: { [Enum.KeyCode]: { key: string, value: number } } = {
 	[Enum.KeyCode.A] = { key = "move", value = -1 },
 	[Enum.KeyCode.D] = { key = "move", value = 1 },
@@ -63,6 +69,7 @@ local KEY_HOLDS: { [Enum.KeyCode]: { key: string, value: number } } = {
 local ArenaInput = {}
 
 local lastAimSend = 0
+local lastSentWeapon = ""
 local lastMoveSend = 0
 local lastSentMove = 0
 -- What the pad is doing now, and what it last wrote into ArenaContext.held (so a key held at the same time is
@@ -78,7 +85,8 @@ local function sendAim(force: boolean?)
 		return
 	end
 	lastAimSend = now
-	AimUpdate:Fire({ angle = ArenaContext.angle, power = ArenaContext.power })
+	lastSentWeapon = ArenaContext.weaponId
+	AimUpdate:Fire({ angle = ArenaContext.angle, power = ArenaContext.power, weaponId = ArenaContext.weaponId })
 end
 
 local function setAim(angle: number, power: number, force: boolean?)
@@ -141,8 +149,13 @@ local function aimToward(point: Vector2)
 	if degrees < -90 then
 		degrees += 360
 	end
-	local angle = math.clamp(degrees, TankConfig.AngleMin, TankConfig.AngleMax)
-	local power = math.clamp(offset.Magnitude / radius * TankConfig.PowerMax, TankConfig.PowerMin, TankConfig.PowerMax)
+	-- Whole numbers, so a drag reads as the readout shows it and a wobble never lands on 54.6.
+	local angle = math.clamp(math.round(degrees), TankConfig.AngleMin, TankConfig.AngleMax)
+	local power = math.clamp(
+		math.round(offset.Magnitude / radius * TankConfig.PowerMax),
+		TankConfig.PowerMin,
+		TankConfig.PowerMax
+	)
 	local lock = ArenaContext.aimLock
 	local touch = InputMode.IsTouch()
 	local snapAngle = if touch then TOUCH_SNAP_ANGLE else SNAP_ANGLE
@@ -229,7 +242,14 @@ end
 
 local function onPadButton(input: InputObject, processed: boolean, down: boolean)
 	local key = input.KeyCode
-	if key == Enum.KeyCode.DPadLeft or key == Enum.KeyCode.DPadRight then
+	local sideways = key == Enum.KeyCode.DPadLeft or key == Enum.KeyCode.DPadRight
+	if sideways and ArenaContext.Spectating() then
+		if down and not processed then
+			ArenaContext.CycleFollow(if key == Enum.KeyCode.DPadLeft then -1 else 1)
+		end
+		return
+	end
+	if sideways then
 		local value = if key == Enum.KeyCode.DPadLeft then DPAD_AIM else -DPAD_AIM
 		if down and not processed then
 			pad.nudge = value
@@ -258,22 +278,17 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		return
 	end
 	if isPointer(input) then
-		-- The mouse is the aim's own point: a click aims right there and the aim follows the cursor. A finger only
-		-- grabs the aim and moves it by as much as it drags, so it never snaps to where the finger landed and the
-		-- finger never has to cover the shot.
+		-- The aim is measured from the tank to the pointer: once a drag is under way the aim's own point sits
+		-- under the finger, so the arc passes through it wherever it is dragged. (An aim set from the drag's own
+		-- direction and length jumped to a tiny random one the moment it began; one nudged from where the press
+		-- landed felt detached from the tank.) A press that never moves changes nothing.
 		if ArenaContext.CanAim() and not ArenaContext.drag then
-			local grab = viewport(input.Position)
-			local mouse = input.UserInputType == Enum.UserInputType.MouseButton1
 			ArenaContext.drag = {
 				input = input,
 				angle = ArenaContext.angle,
 				power = ArenaContext.power,
-				grab = grab,
-				handle = if mouse then grab else AimGuide.HandleOnScreen(ArenaContext.angle, ArenaContext.power) or grab,
+				grab = viewport(input.Position),
 			}
-			if mouse then
-				aimToward(grab)
-			end
 		end
 		return
 	end
@@ -283,10 +298,14 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		(ArenaContext.held :: any)[hold.key] = hold.value
 	elseif key == Enum.KeyCode.Space or key == Enum.KeyCode.Return then
 		fire()
+	elseif (key == Enum.KeyCode.Q or key == Enum.KeyCode.E) and ArenaContext.Spectating() then
+		ArenaContext.CycleFollow(if key == Enum.KeyCode.Q then -1 else 1)
 	elseif key == Enum.KeyCode.Q then
 		cycleWeapon(-1)
 	elseif key == Enum.KeyCode.E then
 		cycleWeapon(1)
+	elseif key == STICKER_KEY then
+		Loader.StickerController:Toggle()
 	end
 end
 
@@ -321,8 +340,12 @@ local function onDragMoved(input: InputObject)
 	local dragType = current.input.UserInputType
 	local moved = input == current.input
 		or (dragType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
-	if moved then
-		aimToward(current.handle + viewport(input.Position) - current.grab)
+	if not moved then
+		return
+	end
+	local at = viewport(input.Position)
+	if (at - current.grab).Magnitude >= DRAG_DEADZONE then
+		aimToward(at)
 	end
 end
 
@@ -408,7 +431,14 @@ function ArenaInput.Step(dt: number)
 		end
 	end
 	local mine = ArenaContext.MyTank()
+	if not ArenaContext.IsMyTurn() then
+		lastSentWeapon = ""
+	end
 	if ArenaContext.IsMyTurn() and mine and mine.alive then
+		-- Teammates draw this player's arc for the held weapon, however it was picked.
+		if ArenaContext.weaponId ~= lastSentWeapon then
+			sendAim(true)
+		end
 		if held.angle ~= 0 or held.power ~= 0 then
 			local angle = aimStep("angle", ArenaContext.angle, held.angle, ANGLE_RATE * dt)
 			local power = aimStep("power", ArenaContext.power, held.power, POWER_RATE * dt)

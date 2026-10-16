@@ -42,7 +42,7 @@ end
 -- Power sets the reach and the ground stops the cloud; it leaves the ground as it was.
 return function(ctx: Ctx)
 	local input, tune, weapon = ctx.input, ctx.tune, ctx.weapon
-	local mx, my = Ballistics.Muzzle(input.originX, input.originY, input.angle)
+	local mx, my = Ballistics.Muzzle(input.originX, input.originY, input.angle, input.scale)
 	local power = (input.power - TankConfig.PowerMin) / (TankConfig.PowerMax - TankConfig.PowerMin)
 	local reachMul = tune.minRange + (1 - tune.minRange) * math.clamp(power, 0, 1)
 	local range = weapon.radius * input.blastMul * reachMul

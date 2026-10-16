@@ -18,6 +18,8 @@ export type View = {
 	turnFraction: number,
 	wind: number,
 	participant: boolean,
+	-- Watching a match this player is not in (WatchService).
+	watching: boolean,
 	alive: boolean,
 	canFire: boolean,
 	health: number,

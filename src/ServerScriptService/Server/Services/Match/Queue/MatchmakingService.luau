@@ -18,6 +18,7 @@ local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfi
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
+local ChallengeConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ChallengeConfig")
 
 local QueueState = Packet("QueueState")
 local RequestQueue = Packet("RequestQueue")
@@ -37,6 +38,15 @@ local ZONE_TAG = "TankZone"
 local QUEUE_ZONE_KIND = "Queue"
 -- Queue-fill bots take user ids from here down; BotConfig.UserId (-1) stays the practice duel's.
 local FILL_BOT_FIRST_ID = -100
+-- A party's co-op match against bots: StartPractice { kind = "PartyBots", difficulty }. The bots play one of these
+-- StageConfig.Skills; it pays and counts like the practice duel ("Bot"), so it can't be farmed.
+local PARTY_BOTS = "PartyBots"
+local PARTY_BOT_SKILLS = { "Easy", "Normal", "Hard" }
+local DEFAULT_PARTY_BOT_SKILL = "Normal"
+-- A boss challenge (ChallengeConfig): StartPractice { kind = "Boss", challengeId }, alone or as a party, against one
+-- giant bot. It too plays and pays as the practice duel; Play Again carries the challenge id in `stage`.
+local BOSS = "Boss"
+local SOLO_BOSS_MODE: RoundConfig.ModeId = "Duel"
 
 -- `party` is the seated player's party leader's user id when they queued as a party.
 type RoundSeat = { player: Player?, bot: BotIdentity.Identity?, team: number, party: number? }
@@ -60,7 +70,11 @@ local queuedGroup: { [Player]: { Player } } = {}
 -- A party member standing in the queue zone is told once why it does not queue them, not every tick.
 local zoneWarned: { [Player]: boolean } = {}
 -- Play Again presses waiting for the lobby: the mode to queue for, or the practice kind to restart.
-local again: { [Player]: { mode: RoundConfig.ModeId, practice: string?, scope: string?, stage: string? } } = {}
+local again: {
+	[Player]: { mode: RoundConfig.ModeId, practice: string?, scope: string?, stage: string?, skill: string? },
+} = {}
+-- The bot skill each party leader last picked for VS BOTS, so Play Again keeps it.
+local lastSkill: { [Player]: string } = {}
 -- Every client reads who is queued for what from these (the Play menu's Players Here list).
 local QUEUE_MODE_ATTRIBUTE = "QueueMode"
 local QUEUE_SCOPE_ATTRIBUTE = "QueueScope"
@@ -116,9 +130,25 @@ local function global(): boolean
 	return ServerRole.UsesGlobalQueue()
 end
 
--- Studio and lone servers have only the local queue.
-local function scopeFor(requested: any): string
-	if not global() then
+-- Still in their first matches (MatchmakingConfig.NewPlayerMatches): bots fill their match sooner.
+local function newPlayer(player: Player): boolean
+	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	return played < MatchmakingConfig.NewPlayerMatches
+end
+
+local function anyNew(group: { Player }): boolean
+	for _, member in group do
+		if newPlayer(member) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Studio and lone servers have only the local queue, and so does a party with a new player in it, whose match
+-- starts here with bots rather than after a search across lobbies.
+local function scopeFor(requested: any, group: { Player }?): string
+	if not global() or (group ~= nil and anyNew(group)) then
 		return "Local"
 	end
 	local pick = if requested == "Local" or requested == "Global" then requested else MatchmakingConfig.DefaultScope
@@ -128,8 +158,18 @@ local function scopeFor(requested: any): string
 	return "Global"
 end
 
-local function botFillSeconds(): number
-	return Loader.StudioTestService:CapWait(MatchmakingConfig.BotFillSeconds)
+-- The wait before bots fill `tickets`' match: short while a new player is among them.
+local function botFillSeconds(tickets: { Matchmaker.Ticket }): number
+	local seconds = MatchmakingConfig.BotFillSeconds
+	for _, ticket in tickets do
+		for _, userId in ticket.members do
+			local member = Players:GetPlayerByUserId(userId)
+			if member and newPlayer(member) then
+				seconds = math.min(seconds, MatchmakingConfig.NewPlayerBotFillSeconds)
+			end
+		end
+	end
+	return Loader.StudioTestService:CapWait(seconds)
 end
 
 local function ticketOf(group: { Player }, at: number): Matchmaker.Ticket
@@ -176,6 +216,64 @@ local function levelOf(player: Player): number
 	return (PlayerLevel.FromXp(xp))
 end
 
+-- The team mode a party of `size` fills one side of on its own, for VS BOTS.
+local function partyBotsMode(size: number): RoundConfig.ModeId?
+	for id, config in RoundConfig.Modes do
+		if config.teamSize == size and not config.comingSoon and not config.maxLevel then
+			return id :: RoundConfig.ModeId
+		end
+	end
+	return nil
+end
+
+local function partyBotSkill(requested: any): string
+	return if type(requested) == "string" and table.find(PARTY_BOT_SKILLS, requested)
+		then requested
+		else DEFAULT_PARTY_BOT_SKILL
+end
+
+-- The smallest team mode with room for a party of `size` on one side; a lone player duels the boss.
+local function bossMode(size: number): RoundConfig.ModeId?
+	if size <= 1 then
+		return SOLO_BOSS_MODE
+	end
+	local best: RoundConfig.ModeId? = nil
+	for id, config in RoundConfig.Modes do
+		local fits = config.teamSize >= size and config.maxPlayers > size and not config.comingSoon and not config.maxLevel
+		if fits and (not best or config.teamSize < RoundConfig.Modes[best].teamSize) then
+			best = id :: RoundConfig.ModeId
+		end
+	end
+	return best
+end
+
+-- The challenge a match's boss came from, or nil when it had none.
+local function challengeOf(matchId: number): string?
+	for _, seat in Loader.RoundService:Roster(matchId) do
+		local bot = seat.bot
+		if type(bot) == "table" and type(bot.challenge) == "string" then
+			return bot.challenge
+		end
+	end
+	return nil
+end
+
+-- The party on team 1 and as many bots of `skill` on team 2, dressed like queue bots around the party's level.
+local function partyBotSeats(group: { Player }, skill: string): { RoundSeat }
+	local seats: { RoundSeat } = {}
+	local levels = 0
+	for _, member in group do
+		levels += levelOf(member)
+		table.insert(seats, { player = member, team = 1, party = group[1].UserId })
+	end
+	for _, bot in BotIdentity.Make(#group, levels / #group, FILL_BOT_FIRST_ID) do
+		local seeded: any = bot
+		seeded.skill = skill
+		table.insert(seats, { bot = seeded, team = 2 })
+	end
+	return seats
+end
+
 -- The players and bots of `match` in seat order. Bots get believable names and levels around the players'.
 local function seatsOf(match: Matchmaker.Match): { RoundSeat }
 	local seats: { RoundSeat } = {}
@@ -205,7 +303,7 @@ local function snapshotFor(player: Player): { [string]: any }
 	local mode = queueMode[player] or lastMode[player] or RoundConfig.DefaultMode
 	local config = RoundConfig.Modes[mode]
 	local group = groupOf(player)
-	local scope = queueScope[player] or lastScope[player] or scopeFor(nil)
+	local scope = queueScope[player] or lastScope[player] or scopeFor(nil, group)
 	local sizes, localSizes, globalSizes, allowed, fits = {}, {}, {}, {}, {}
 	local ticket = ticketOf(group, 0)
 	for _, id in RoundConfig.ModeOrder do
@@ -235,9 +333,11 @@ local function snapshotFor(player: Player): { [string]: any }
 		max = config.maxPlayers,
 		open = open,
 		-- Seconds until bots fill the empty seats and the match starts.
-		startsIn = Matchmaker.BotFillIn(ticketsFor(mode, scope), os.clock(), botFillSeconds()),
+		startsIn = Matchmaker.BotFillIn(ticketsFor(mode, scope), os.clock(), botFillSeconds(ticketsFor(mode, scope))),
 		leader = group[1] == player,
 		party = #group,
+		-- The mode VS BOTS would start for this party (nil when it is alone or no mode fits it).
+		partyBots = if #group > 1 then partyBotsMode(#group) else nil,
 		again = again[group[1]] ~= nil,
 	}
 end
@@ -340,8 +440,8 @@ end
 -- "Local" or "Global" (see MatchmakingConfig.DefaultScope); nil takes the default.
 function MatchmakingService:Add(player: Player, mode: RoundConfig.ModeId?, scope: any): boolean
 	local target = mode or RoundConfig.DefaultMode
-	local where = scopeFor(scope)
 	local group = groupOf(player)
+	local where = scopeFor(scope, group)
 	if not open or group[1] ~= player or (queueMode[player] == target and queueScope[player] == where) then
 		return false
 	end
@@ -475,7 +575,8 @@ function MatchmakingService:TakeReadyMatch(): (RoundConfig.ModeId?, { RoundSeat 
 		return nil, nil
 	end
 	for _, mode in RoundConfig.ModeOrder do
-		local match = Matchmaker.Form(mode, ticketsFor(mode, "Local"), os.clock(), botFillSeconds())
+		local tickets = ticketsFor(mode, "Local")
+		local match = Matchmaker.Form(mode, tickets, os.clock(), botFillSeconds(tickets))
 		if match then
 			local seats = seatsOf(match)
 			for _, seat in seats do
@@ -506,7 +607,7 @@ function MatchmakingService:_syncQueueZones()
 			if zoneJoined[player] then
 				self:Remove(player, "LeftZone")
 			end
-		elseif not queueMode[player] and not optedOut[player] then
+		elseif not queueMode[player] and not optedOut[player] and not Loader.RoundService:WatchedMatch(player) then
 			if self:Add(player, RoundConfig.DefaultMode) then
 				zoneJoined[player] = true
 			elseif not zoneWarned[player] then
@@ -559,11 +660,14 @@ function MatchmakingService:QueueAgain(player: Player, counted: boolean?): boole
 			GameEvents.PlayAgainPressed:Fire(member)
 		end
 	end
+	local challenge = if match.practice == "Bot" then challengeOf(match.id) else nil
+	local partyBots = not challenge and #group > 1 and match.practice == "Bot"
 	again[player] = {
 		mode = match.mode,
 		scope = lastScope[player],
-		practice = if #group == 1 then match.practice else nil,
-		stage = if #group == 1 then match.stage else nil,
+		practice = if challenge then BOSS elseif partyBots then PARTY_BOTS elseif #group == 1 then match.practice else nil,
+		stage = if challenge then challenge elseif #group == 1 then match.stage else nil,
+		skill = if partyBots then lastSkill[player] else nil,
 	}
 	-- The whole group leaves the result screen at once, so the next match does not wait for the round to close.
 	RoundService:LeaveEnding(group)
@@ -594,6 +698,10 @@ function MatchmakingService:_playAgain()
 			again[player] = nil
 			if request.practice == "Stage" then
 				self:_againStage(player, request.stage)
+			elseif request.practice == PARTY_BOTS then
+				self:_startPartyBotsOrSay(player, request.skill)
+			elseif request.practice == BOSS then
+				self:_startChallengeOrSay(player, request.stage)
 			else
 				self:StartPractice(player, request.practice)
 			end
@@ -644,6 +752,166 @@ function MatchmakingService:StartStage(player: Player, stage: StageConfig.Stage)
 		return false
 	end
 	return Loader.BotService:StartStage(player, stage)
+end
+
+-- Why the party `player` leads can't start VS BOTS right now, worded for them; nil when it can.
+function MatchmakingService:WhyNotPartyBots(player: Player): string?
+	local group = groupOf(player)
+	if #group < 2 then
+		return "VS BOTS is for parties - invite a friend first"
+	end
+	if group[1] ~= player then
+		return "Only your party leader can start a match"
+	end
+	if not open then
+		return "Matches are started from the lobby"
+	end
+	if not partyBotsMode(#group) then
+		return `There's no team mode for a party of {#group}`
+	end
+	local RoundService = Loader.RoundService
+	for _, member in group do
+		if member:GetAttribute("DataLoaded") ~= true then
+			return `{member.DisplayName} is still loading in`
+		end
+		if RoundService and RoundService:MatchOf(member) then
+			return `{member.DisplayName} is still in a match`
+		end
+	end
+	if not RoundService or (not RoundService:CanStart() and not global()) then
+		return "A match is being played - try again when it ends"
+	end
+	return nil
+end
+
+-- A party's co-op match: the whole party on one side of the team mode its size fills (2v2, 3v3, 4v4), bots of
+-- `skill` on the other. Only the leader starts it, with every member in the lobby and loaded; a queued party leaves
+-- its queue. It plays here, or on a match server of its own when this lobby is full, and pays like practice.
+function MatchmakingService:StartPartyBots(player: Player, skill: any): boolean
+	if self:WhyNotPartyBots(player) then
+		return false
+	end
+	local group = groupOf(player)
+	local mode = partyBotsMode(#group)
+	if not mode then
+		return false
+	end
+	local picked = partyBotSkill(skill)
+	for _, member in group do
+		zoneJoined[member] = nil
+		detach(member, "SwitchedMode")
+	end
+	local seats = partyBotSeats(group, picked)
+	local RoundService = Loader.RoundService
+	local started = false
+	if RoundService:CanStart() then
+		started = (RoundService:StartMatch(mode, seats, "Bot"))
+	elseif global() then
+		started = Loader.GlobalQueueService:LaunchLocal(mode, seats, "Bot")
+	end
+	broadcast()
+	if not started then
+		return false
+	end
+	lastSkill[player] = picked
+	log:Info("party of %d led by %s vs %s bots (%s)", #group, player.Name, picked, mode)
+	for _, member in group do
+		if member ~= player then
+			notify(member, `{player.DisplayName} started a {GameModes.Name(mode)} vs bots`, "info")
+		end
+	end
+	return true
+end
+
+function MatchmakingService:_startPartyBotsOrSay(player: Player, skill: any)
+	if self:StartPartyBots(player, skill) then
+		return
+	end
+	local reason: string? = self:WhyNotPartyBots(player)
+	notify(player, reason or "Couldn't start the match - please try again")
+end
+
+-- Why `player` can't start boss challenge `challengeId` right now, worded for them; nil when they can. Alone, or as
+-- a party's leader with every member in the lobby and loaded.
+function MatchmakingService:WhyNotChallenge(player: Player, challengeId: any): string?
+	if not ChallengeConfig.Get(challengeId) then
+		return "That challenge isn't available"
+	end
+	local group = groupOf(player)
+	if group[1] ~= player then
+		return "Only your party leader can start a challenge"
+	end
+	if not open then
+		return "Matches are started from the lobby"
+	end
+	if not bossMode(#group) then
+		return `There's no challenge for a party of {#group}`
+	end
+	local RoundService = Loader.RoundService
+	for _, member in group do
+		if member:GetAttribute("DataLoaded") ~= true then
+			return if member == player then "Still loading in - try again in a second"
+				else `{member.DisplayName} is still loading in`
+		end
+		if RoundService and RoundService:MatchOf(member) then
+			return if member == player then "You're in a match - finish it first"
+				else `{member.DisplayName} is still in a match`
+		end
+	end
+	if not RoundService or (not RoundService:CanStart() and not global()) then
+		return "A match is being played - try again when it ends"
+	end
+	return nil
+end
+
+-- A boss challenge: the player or their whole party on one side, the challenge's boss alone on the other, its health
+-- grown for each of them. A queued party leaves its queue. It plays here, or on a match server of its own when this
+-- lobby is full, and pays like practice.
+function MatchmakingService:StartChallenge(player: Player, challengeId: any): boolean
+	if self:WhyNotChallenge(player, challengeId) then
+		return false
+	end
+	local challenge = ChallengeConfig.Get(challengeId)
+	local group = groupOf(player)
+	local mode = bossMode(#group)
+	if not challenge or not mode then
+		return false
+	end
+	local teams = #group > 1
+	local seats: { RoundSeat } = {}
+	for _, member in group do
+		zoneJoined[member] = nil
+		detach(member, "SwitchedMode")
+		table.insert(seats, { player = member, team = if teams then 1 else 0, party = if teams then player.UserId else nil })
+	end
+	local boss: any = Loader.BotService:ChallengeBot(challenge, #group)
+	table.insert(seats, { bot = boss, team = if teams then 2 else 0 })
+	local RoundService = Loader.RoundService
+	local started = false
+	if RoundService:CanStart() then
+		started = (RoundService:StartMatch(mode, seats, "Bot"))
+	elseif global() then
+		started = Loader.GlobalQueueService:LaunchLocal(mode, seats, "Bot")
+	end
+	broadcast()
+	if not started then
+		return false
+	end
+	log:Info("%s challenge %s with %d player(s) (%s)", player.Name, challenge.id, #group, mode)
+	for _, member in group do
+		if member ~= player then
+			notify(member, `{player.DisplayName} started {string.upper(challenge.name)} ({challenge.difficulty})`, "info")
+		end
+	end
+	return true
+end
+
+function MatchmakingService:_startChallengeOrSay(player: Player, challengeId: any)
+	if self:StartChallenge(player, challengeId) then
+		return
+	end
+	local reason: string? = self:WhyNotChallenge(player, challengeId)
+	notify(player, reason or "Couldn't start the challenge - please try again")
 end
 
 -- Play Again on a stage replays it, if StageService still lets this player play it.
@@ -709,6 +977,10 @@ local function rejoin(player: Player)
 			MatchmakingService:StartPractice(player, request.practice)
 		elseif request.practice == "Stage" then
 			MatchmakingService:_againStage(player, request.stage)
+		elseif request.practice == PARTY_BOTS then
+			MatchmakingService:_startPartyBotsOrSay(player, request.skill)
+		elseif request.practice == BOSS then
+			MatchmakingService:_startChallengeOrSay(player, request.stage)
 		else
 			local mode = GameModes.Parse(request.mode)
 			if mode then
@@ -750,6 +1022,14 @@ function MatchmakingService:Start()
 
 	StartPractice.OnServerEvent:Connect(function(player: Player, data: any)
 		if not PacketGuard.burst(player, "StartPractice", PRACTICE_BURST, PRACTICE_REFILL) then
+			return
+		end
+		if type(data) == "table" and data.kind == PARTY_BOTS then
+			self:_startPartyBotsOrSay(player, data.difficulty)
+			return
+		end
+		if type(data) == "table" and data.kind == BOSS then
+			self:_startChallengeOrSay(player, data.challengeId)
 			return
 		end
 		-- A training round alone is started by the server (Studio tests, Play Again), never asked for by a client.
@@ -796,6 +1076,7 @@ function MatchmakingService:Start()
 		lastMode[player] = nil
 		lastScope[player] = nil
 		again[player] = nil
+		lastSkill[player] = nil
 		zoneWarned[player] = nil
 	end)
 

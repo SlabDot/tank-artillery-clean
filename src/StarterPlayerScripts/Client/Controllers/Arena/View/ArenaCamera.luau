@@ -132,6 +132,10 @@ local function focusTarget(): Vector2?
 	if blastFocus and os.clock() < blastFocus.untilTime then
 		return blastFocus.at
 	end
+	local followed = ArenaContext.followUserId and ArenaContext.tanks[ArenaContext.followUserId]
+	if followed and followed.alive then
+		return Vector2.new(followed.displayX, followed.displayY + TankConfig.BodySize.Y)
+	end
 	local current = ArenaContext.turn
 	local tank = if current then ArenaContext.tanks[current.userId] else nil
 	-- In a team turn the player's side aims at once, so the camera stays on their own tank.

@@ -85,6 +85,33 @@ BotConfig.Comeback = { Strength = 2, Smoothing = 0.4, Min = 0.85, Max = 2.6 }
 -- In free-for-all, at most this share of the other bots aim at the same player (rounded up, at least one).
 BotConfig.MaxShareOnOne = 0.5
 
+-- How a queue or practice bot picks among the enemies it may shoot, so bots spread their fire: its style's pick
+-- scores Style, whoever last hit it scores Revenge, each other bot already aiming at an enemy takes PerAimer off it, a
+-- player takes Player off while a bot is also on offer, and Wander adds up to that much at random. Highest score wins.
+-- Stage bots and the first match's rookie keep the plain style pick.
+BotConfig.Spread = { Style = 1, Revenge = 0.8, PerAimer = 0.6, Player = 0.4, Wander = 0.5 }
+
+export type EmoteMoment = { Chance: number, Stickers: { string } }
+
+-- Bots send stickers on fitting moments, like players do (never the first match's rookie or the test range dummy).
+-- Each moment has its own chance and stickers; one bot sends at most one per Cooldown seconds, DelayMin to DelayMax
+-- seconds after the moment. HardHit is the damage that counts as a big hit (dealt or taken); a kill always counts.
+-- A shot that hit no enemy by the time the turn moves on (or MissWaitSeconds) is a miss.
+BotConfig.Emotes = {
+	Cooldown = 30,
+	DelayMin = 0.4,
+	DelayMax = 1.3,
+	HardHit = 30,
+	MissWaitSeconds = 20,
+	Moments = {
+		GoodHit = { Chance = 0.12, Stickers = { "Sticker5", "Sticker6", "Sticker1" } },
+		HitHard = { Chance = 0.1, Stickers = { "Sticker2", "Sticker10" } },
+		Missed = { Chance = 0.05, Stickers = { "Sticker4", "Sticker9", "Sticker8" } },
+		Destroyed = { Chance = 0.25, Stickers = { "Sticker7" } },
+		Won = { Chance = 0.35, Stickers = { "Sticker6", "Sticker5", "Sticker3" } },
+	} :: { [string]: EmoteMoment },
+}
+
 -- A drive before the shot lasts between MinSeconds and MaxSeconds, then the bot settles before aiming. A target no aim
 -- can land within BlockedStuds of (a hill in the way) makes it drive toward the target and aim again.
 BotConfig.Drive = { MinSeconds = 1, MaxSeconds = 2.4, SettleSeconds = 0.35, BlockedStuds = 30 }

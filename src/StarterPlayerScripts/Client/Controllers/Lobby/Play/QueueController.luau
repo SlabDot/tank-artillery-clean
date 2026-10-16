@@ -70,6 +70,14 @@ local SHORT_NAMES: { [string]: string } = {
 	Teams5 = "5V5",
 }
 
+-- In a party the Training Camp button starts VS BOTS instead: the party against as many bots, of the picked skill.
+local BOT_SKILLS = { "Easy", "Normal", "Hard" }
+local DEFAULT_BOT_SKILL = "Normal"
+local PARTY_BOTS_TEXT = "VS BOTS %s"
+local BOT_SKILL_TEXT = "BOTS: %s"
+local LEADER_ONLY_TEXT = "Only your party leader can start a match"
+local NO_PARTY_MODE_TEXT = "Your party is too big for VS BOTS"
+
 type Card = {
 	root: ImageLabel,
 	mode: RoundConfig.ModeId,
@@ -110,7 +118,11 @@ local queue = { inQueue = false, mode = RoundConfig.DefaultMode, size = 0, max =
 local allowed: { [string]: boolean } = {}
 -- Whether my whole party fits each mode's seats; only the party leader queues it.
 local fits: { [string]: boolean } = {}
-local party = { size = 1, leader = true }
+local party = { size = 1, leader = true, bots = nil :: RoundConfig.ModeId? }
+local botSkill = DEFAULT_BOT_SKILL
+local trainingText: TextLabel? = nil
+local trainingDefault = ""
+local skillButton: GuiButton? = nil
 local queued: { [string]: number } = {}
 local localQueued: { [string]: number } = {}
 local globalQueued: { [string]: number } = {}
@@ -316,8 +328,11 @@ local function paintSearch()
 	local left = secondsLeft()
 	local found = left ~= nil and queue.max > 0 and seatsShown() >= queue.max
 	if searchTitle then
-		local dots = string.rep(".", math.floor(os.clock() * DOTS_PER_SECOND) % 4)
+		-- The dots that are not lit yet are still drawn, invisible, so the title keeps one width and never jitters.
+		local lit = math.floor(os.clock() * DOTS_PER_SECOND) % 4
+		local dots = string.rep(".", lit) .. `<font transparency="1">{string.rep(".", 3 - lit)}</font>`
 		local waitingHere = scope == "Local" and localBusy
+		searchTitle.RichText = true
 		searchTitle.Text = if found
 			then "MATCH FOUND"
 			elseif waitingHere then `WAITING FOR A FREE ARENA{dots}`
@@ -519,6 +534,50 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 	end
 end
 
+local function paintTraining()
+	local inParty = party.size > 1
+	local label = trainingText
+	if label then
+		label.Text = if inParty
+			then string.format(PARTY_BOTS_TEXT, if party.bots then SHORT_NAMES[party.bots] or "" else "")
+			else trainingDefault
+	end
+	local button = skillButton
+	if button then
+		button.Visible = inParty and party.leader
+		local text = child(button, "button_text")
+		if text and text:IsA("TextLabel") then
+			text.Text = string.format(BOT_SKILL_TEXT, string.upper(botSkill))
+		end
+	end
+end
+
+local function refuse(button: GuiObject, text: string)
+	UiMotion.Shake(button)
+	Sfx.Play("ErrorSound")
+	local notifications = Loader.NotificationController
+	if notifications then
+		notifications:Show(text, "warn")
+	end
+end
+
+local function startPartyBots(button: GuiObject)
+	if not party.leader then
+		refuse(button, LEADER_ONLY_TEXT)
+		return
+	end
+	if not party.bots then
+		refuse(button, NO_PARTY_MODE_TEXT)
+		return
+	end
+	Sfx.Play("UI_Pop")
+	StartPractice:Fire({ kind = "PartyBots", difficulty = botSkill })
+	local open = LobbyPanels.Current()
+	if open then
+		LobbyPanels.Close(open)
+	end
+end
+
 local function bindModes()
 	local gui = ClientReady.WaitForGui(MODES_GUI)
 	local root = child(gui, "Game_Modes")
@@ -547,19 +606,19 @@ local function bindModes()
 			LobbyPanels.Close(PANEL_NAME)
 		end), "Disconnect")
 	end
-	-- Training Camp is a practice match against the bot, not a queue mode, so it starts straight away.
+	-- Training Camp is a practice match against the bot, not a queue mode, so it starts straight away; a party gets
+	-- VS BOTS from the same button.
 	local training = child(background, "training_button")
 	if training and training:IsA("GuiButton") then
 		UiMotion.Button(training)
+		local label = child(training, "button_text")
+		if label and label:IsA("TextLabel") then
+			trainingText = label
+			trainingDefault = label.Text
+		end
 		janitor:Add(training.Activated:Connect(function()
-			local party = Loader.PartyController
-			if party and party:InParty() then
-				UiMotion.Shake(training)
-				Sfx.Play("ErrorSound")
-				local notifications = Loader.NotificationController
-				if notifications then
-					notifications:Show("Training Camp is solo - leave your party to play", "warn")
-				end
+			if party.size > 1 then
+				startPartyBots(training)
 				return
 			end
 			Sfx.Play("UI_Pop")
@@ -567,6 +626,18 @@ local function bindModes()
 			LobbyPanels.Close(PANEL_NAME)
 		end), "Disconnect")
 	end
+	local skill = child(background, "bots_difficulty")
+	if skill and skill:IsA("GuiButton") then
+		skillButton = skill
+		UiMotion.Button(skill)
+		janitor:Add(skill.Activated:Connect(function()
+			local index = table.find(BOT_SKILLS, botSkill) or 0
+			botSkill = BOT_SKILLS[index % #BOT_SKILLS + 1]
+			Sfx.Play("UI_Pop")
+			paintTraining()
+		end), "Disconnect")
+	end
+	paintTraining()
 	local toggle = child(background, "scope_toggle")
 	if toggle and toggle:IsA("GuiObject") then
 		scopeToggle = toggle
@@ -592,9 +663,10 @@ local function bindModes()
 		root = function()
 			return modesRoot
 		end,
-		tabs = function()
-			if canGlobal then
-				pickScope(if scope == "Local" then "Global" else "Local")
+		tabs = function(step: number)
+			local playHere = Loader.PlayHereController
+			if playHere then
+				playHere:StepTab(step)
 			end
 		end,
 	})
@@ -666,6 +738,7 @@ local function applyQueue(data: any)
 	end
 	party.size = if type(data.party) == "number" then data.party else 1
 	party.leader = data.leader ~= false
+	party.bots = GameModes.Parse(data.partyBots)
 	canGlobal = data.canGlobal == true
 	localBusy = data.localBusy == true
 	-- The server's choice (where the player is queued, or last queued) until the player picks a side here.
@@ -679,6 +752,12 @@ local function applyQueue(data: any)
 	end
 	paintCards()
 	paintSearch()
+	paintTraining()
+end
+
+-- VS BOTS for my party at the skill picked on the Play menu; `from` shakes when it can't start.
+function QueueController:StartPartyBots(from: GuiObject)
+	startPartyBots(from)
 end
 
 function QueueController:Init() end

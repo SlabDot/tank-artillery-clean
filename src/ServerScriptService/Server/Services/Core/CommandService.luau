@@ -96,12 +96,18 @@ local function isAdmin(player: Player): boolean
 	return false
 end
 
+-- WatchService asks here, so one check decides who is an admin.
+function CommandService:IsAdmin(player: Player): boolean
+	return isAdmin(player)
+end
+
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
 	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /unlockweapons [name], /lockweapons [name], /unlockskins [name], /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
 	.. "/starter, /firstmatch, /botmatch [ffa|1v1|2v2|3v3|4v4|5v5], /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
 	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
+	.. "/spectate name (watch their match here), /unspectate, "
 	.. "/airdrop [weapon|health|armor] [weaponId], /suddendeath, "
 	.. "/supply [add n|match n|fill|all|lock [seconds]|unlock|reroll|reset]"
 
@@ -398,6 +404,37 @@ end
 
 -- The weapon test range (BotConfig.TestRange): a duel against a dummy that never shoots, with every weapon refilled
 -- each turn and no end until /endtest.
+-- A partial name: whole names first, then the start of a user or display name, then anywhere in either.
+local function findPlayer(token: string): Player?
+	local exact = resolvePlayer(token)
+	if exact then return exact end
+	local low = token:lower()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.DisplayName:lower():sub(1, #low) == low then return p end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Name:lower():find(low, 1, true) or p.DisplayName:lower():find(low, 1, true) then return p end
+	end
+	return nil
+end
+
+handlers["spectate"] = function(player, args)
+	if not isAdmin(player) then return end
+	local token = args[1]
+	if not token then reply(player, "Usage: /spectate <name>", "error") return end
+	local target = findPlayer(token)
+	if not target then reply(player, "No player here matching '" .. token .. "'", "error") return end
+	local why = Loader.WatchService:WatchPlayer(player, target)
+	if why then reply(player, why, "error") return end
+	reply(player, `Watching {target.DisplayName} - /unspectate to stop`, "success")
+end
+
+handlers["unspectate"] = function(player)
+	if not isAdmin(player) then return end
+	if not Loader.WatchService:Stop(player) then reply(player, "You aren't watching a match", "error") return end
+	reply(player, "Stopped watching", "success")
+end
+
 handlers["testrange"] = function(player)
 	if Loader.RoundService:MatchOf(player) then
 		reply(player, "Leave your match first", "error")

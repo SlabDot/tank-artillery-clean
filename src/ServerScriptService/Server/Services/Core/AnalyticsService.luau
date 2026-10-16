@@ -31,13 +31,15 @@ local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
 -- whose numbers mean other steps now. The numberings kept here, newest first, each map their steps onto the one
--- after them: base 6000 had no Starter Pack or Daily step (a player who had finished it stays finished); base 5000
--- had no match milestones (a player past a guide step had played the matches it waits for);
--- base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at GuideTanks); base 3000 still had the
--- tutorial rematch's three steps (a player inside them resumes at TRAINING DONE!). A player saved under anything
--- older is past onboarding if they have played, else starts over.
-local STORED_BASE = 7000
+-- after them: base 7000 had no second shot, no panel open/close steps and no SecondMatchQueued (GuideTanks and
+-- GuideWeapons map to the panel closed, which they had to be to get further); base 6000 had no Starter Pack or Daily
+-- step (a player who had finished it stays finished); base 5000 had no match milestones (a player past a guide step
+-- had played the matches it waits for); base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at
+-- GuideTanks); base 3000 still had the tutorial rematch's three steps (a player inside them resumes at TRAINING
+-- DONE!). A player saved under anything older is past onboarding if they have played, else starts over.
+local STORED_BASE = 8000
 local OLDER_NUMBERINGS: { { base: number, steps: { number } } } = {
+	{ base = 7000, steps = { 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 15, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 29 } },
 	{ base = 6000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 22 } },
 	{ base = 5000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17, 18, 19, 20 } },
 	{ base = 4000, steps = { 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 11, 12, 13, 14, 15, 16, 17, 18 } },
@@ -240,6 +242,7 @@ local SKU_TX: { [string]: string } = {
 	CrateRefund = "Shop",
 	StreakSaveRefund = "Shop",
 	BotTakeoverRefund = "Shop",
+	SpectatorAirdropRefund = "Shop",
 	CrateOpen  = "Shop",
 	DraftReroll = "Shop",
 	DraftAllWeapons = "Shop",

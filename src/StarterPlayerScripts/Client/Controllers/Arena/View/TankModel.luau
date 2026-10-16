@@ -117,6 +117,9 @@ export type Model = {
 
 local TankModel = {}
 
+-- An arena tank's track length, matching TankConfig.BodySize.
+TankModel.TrackStuds = TankConfig.BodySize.X * TRACK_FILL
+
 local function template(skinId: string): Model?
 	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
 	local models = assets and assets:FindFirstChild(MODELS)
@@ -306,7 +309,7 @@ function TankModel.Build(skinId: string, parent: Instance, name: string, trackSt
 		hull = hull,
 		origin = CFrame.identity,
 		skinId = skinId,
-		trackStuds = trackStuds or TankConfig.BodySize.X * TRACK_FILL,
+		trackStuds = trackStuds or TankModel.TrackStuds,
 		recoil = 0,
 		rig = {},
 		parts = {},

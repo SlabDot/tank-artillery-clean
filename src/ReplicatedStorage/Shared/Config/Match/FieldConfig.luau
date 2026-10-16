@@ -186,11 +186,16 @@ FieldConfig.Placement = {
 	EdgeMargin = 24,
 	MinAir = 14,
 	MaxAir = 50,
-	-- Space kept around every tank, and in front of its barrel, and between objects.
+	-- Space kept around every tank, and in front of its barrel, and between objects. Nothing hangs straight over a tank.
 	TankClearance = 18,
 	MuzzleClearance = 16,
 	Gap = 10,
 	Attempts = 40,
+	-- Objects go where shots fly: between the outermost living tanks plus LaneOverhang either side, over a span of at
+	-- least MinLane. Of up to Candidates open spots, the one farthest (sideways) from the other objects is taken.
+	LaneOverhang = 40,
+	MinLane = 160,
+	Candidates = 6,
 }
 
 return FieldConfig

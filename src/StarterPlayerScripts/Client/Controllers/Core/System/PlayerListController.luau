@@ -3,18 +3,26 @@ local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local LobbyPanels = require("../../Lobby/LobbyPanels")
+local UiFocus = require("../Ui/UiFocus")
 
 local IN_MATCH_ATTRIBUTE = "InMatch"
+local LOBBY_GUIDE_ATTRIBUTE = "LobbyGuide"
 -- TopbarPlus turns the player list back on when a right-side icon closes, so it is set again now and then.
-local RECHECK_SECONDS = 1
+local RECHECK_SECONDS = 0.5
 
--- Roblox's player list (the leaderstats board) belongs to the lobby; in a match it would cover the battlefield.
+-- Roblox's player list (the leaderstats board) belongs to the open lobby: in a match it would cover the battlefield,
+-- and over a panel, a reveal or the lobby guide it cannot be closed on some devices and sits on what they show.
 local PlayerListController = {}
 
 local player = Players.LocalPlayer
 
 local function wanted(): boolean
-	return not ServerRole.IsMatchServer() and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true
+	return not ServerRole.IsMatchServer()
+		and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true
+		and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == nil
+		and LobbyPanels.Current() == nil
+		and not UiFocus.IsFocused()
 end
 
 local function apply()
@@ -31,6 +39,8 @@ function PlayerListController:Init() end
 
 function PlayerListController:Start()
 	player:GetAttributeChangedSignal(IN_MATCH_ATTRIBUTE):Connect(apply)
+	player:GetAttributeChangedSignal(LOBBY_GUIDE_ATTRIBUTE):Connect(apply)
+	LobbyPanels.Changed:Connect(apply)
 	while true do
 		apply()
 		task.wait(RECHECK_SECONDS)

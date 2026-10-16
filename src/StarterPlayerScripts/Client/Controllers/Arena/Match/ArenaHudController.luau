@@ -302,7 +302,8 @@ local function fitHeader(root: Instance, inset: Rect)
 	-- the smaller side; it slides toward the wider side just as far as it needs to stay inside the strip.
 	local shown = (if cards then width else width * timerShare) * fit.Scale
 	local centre = homeCentre
-	if inset.Height > 0 then
+	-- A header too wide even for the strip drops under the top bar (fitTop), where it stays centred.
+	if inset.Height > 0 and shown <= room then
 		centre = math.clamp(homeCentre, left + shown / 2, math.max(left + shown / 2, right - shown / 2))
 	end
 	local padding = parent:FindFirstChild(TOP_FIT)

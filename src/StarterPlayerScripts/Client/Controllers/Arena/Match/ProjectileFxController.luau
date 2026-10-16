@@ -250,6 +250,9 @@ local function rememberTank(row: any)
 end
 
 local function isParticipant(tankData: { any }): boolean
+	if ArenaContext.watching then
+		return true
+	end
 	for _, row in tankData do
 		if type(row) == "table" and row.userId == player.UserId then
 			return true

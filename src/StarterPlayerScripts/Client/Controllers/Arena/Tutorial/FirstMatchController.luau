@@ -1,9 +1,9 @@
 --!strict
 -- The first match's hints. It teaches driving and aiming: a gold ring marks an aim that hits the opponent this turn
 -- (the server plans it with the weapon held, wind included), the player drags to it and fires. The first shot flies in
--- still air; on the second the wind arrives (TurnService) and the ring shows it once more, beside MIND THE WIND! and a
--- ring round the wind gauge. After that the ring goes and the player aims on their own; each shot still gets a HIT! or
--- a SO CLOSE!. The battlefield is only dimmed for the HUD buttons, never while aiming. Its hint also carries the match
+-- still air; if the match has wind (TurnService), it arrives on the second and the ring shows it once more, beside MIND
+-- THE WIND! and a ring round the wind gauge. After that the ring goes and the player aims on their own; each shot
+-- gets a HIT! or a SO CLOSE!. The battlefield is only dimmed for the HUD buttons, never while aiming. Its hint also carries the match
 -- tips of later matches (ShowTip).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -51,12 +51,6 @@ local VARIANTS: { [string]: boolean } = { WrongWay = true, AimFree = true }
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
 local REPORTED: { [string]: string } = { Move = "Drive", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
--- On a touch screen aiming is taught on the dials' arrows: tap until the readout matches the ring. Angle goes up on
--- the angle dial's left arrow, power up on the power dial's right one (HudDock).
-local ANGLE_UP, ANGLE_DOWN = "angle_panel/left_button", "angle_panel/right_button"
-local POWER_UP, POWER_DOWN = "power_panel/right_button", "power_panel/left_button"
--- Touch steps that point at a dial arrow rather than drag.
-local ARROW_STEPS: { [string]: boolean } = { Aim = true }
 -- Only the HUD buttons get the dimmed spotlight; aiming needs the whole battlefield in view.
 local DIMMED: { [string]: boolean } = { Move = true, WrongWay = true, Fire = true }
 -- The drive step is done once the tank reaches the flag (FirstMatchConfig.DriveSpot), or its fuel is nearly gone.
@@ -65,7 +59,10 @@ local MOVE_FUEL_SHARE = 0.1
 local FLAG_ASSET = "TutorialFlag"
 -- No taught step can strand a player: after this much of their own turn time on it, the lesson does it for them
 -- (drives to the flag, sets the aim on the ring) and moves on.
-local STEP_GIVE_UP: { [string]: number } = { Move = 30, Aim = 40 }
+local STEP_GIVE_UP: { [string]: number } = { Move = 12, Aim = 40 }
+-- Driving away from the flag this long in all has the lesson drive them there instead: a player who found the
+-- wrong arrow left rather than work out the other one.
+local WRONG_WAY_ASSIST_SECONDS = 3
 -- The AIM step starts the aim this many degrees and power points short of the one that hits, so the lesson is a few
 -- taps on each arrow rather than a dozen.
 local AIM_HEAD_START_ANGLE = 2
@@ -165,8 +162,10 @@ local headerBottom = 0
 local headerCheckedAt = 0
 local onTarget = false
 local checkedAt = 0
--- When the lesson started driving to the flag for the player.
+-- When the lesson started driving to the flag for the player, and how long they have driven away from it.
 local assistStarted: number? = nil
+local wrongWayFor = 0
+local tickDelta = 0
 -- When the player last did anything on their own turn, and what their aim was then.
 local lastBusy = os.clock()
 local nudgedAt = 0
@@ -216,9 +215,10 @@ local function ringPoint(): Vector2?
 	return if aim then onGuide(AimCoach.DragPoint(aim)) else nil
 end
 
--- The demo drag starts on the aim's own point, which is what a drag moves.
+-- The demo drag starts on the tank: a drag from there to the ring is exactly the ring's aim.
+-- Where a drag would pick the aim up: its own point for the aim held now (the hand shows the nudge, not a throw).
 local function dragStart(): Vector2?
-	return onGuide(AimGuide.HandleOnScreen(ArenaContext.angle, ArenaContext.power))
+	return onGuide(AimGuide.HandleOnScreen(ArenaContext.angle, ArenaContext.power) or AimGuide.PivotOnScreen())
 end
 
 local function stepNumber(name: string): (number?, number)
@@ -242,12 +242,6 @@ local function gesture(name: string?, target: GuiObject?)
 	end
 	if InputMode.IsGamepad() or name == nil then
 		GuideHand.Stop(view)
-	elseif ARROW_STEPS[name] and InputMode.IsTouch() then
-		if target then
-			GuideHand.Tap(view, target)
-		else
-			GuideHand.Stop(view)
-		end
 	elseif name == "Aim" then
 		GuideHand.Drag(view, dragStart, ringPoint)
 	elseif target then
@@ -266,23 +260,6 @@ local function setText(label: TextLabel, text: string, visible: boolean)
 		shadow.Text = text
 		shadow.Visible = visible
 	end
-end
-
--- The dial arrow that moves the player's aim toward the one that hits, angle first; nil once it matches.
-local function arrowTarget(): GuiObject?
-	local aim = solution()
-	if not aim then
-		return nil
-	end
-	local angle = aim.angle - math.floor(ArenaContext.angle + 0.5)
-	if angle ~= 0 then
-		return hudButton(if angle > 0 then ANGLE_UP else ANGLE_DOWN)
-	end
-	local power = aim.power - math.floor(ArenaContext.power + 0.5)
-	if power ~= 0 then
-		return hudButton(if power > 0 then POWER_UP else POWER_DOWN)
-	end
-	return nil
 end
 
 local function towardFlag(mine: ArenaContext.TankView): number
@@ -310,9 +287,6 @@ local function targetOf(name: string?): GuiObject?
 		return driveTarget()
 	elseif name == "Fire" then
 		return hudButton(FIRE_BUTTON)
-	elseif name and ARROW_STEPS[name] and InputMode.IsTouch() then
-		-- Once the readout matches, the coaching moves on to FIRE.
-		return arrowTarget()
 	end
 	return nil
 end
@@ -417,6 +391,7 @@ local function goTo(index: number)
 	aimFrom = nil
 	stepActive = 0
 	assistStarted = nil
+	wrongWayFor = 0
 	ArenaContext.moveAssist = 0
 end
 
@@ -562,7 +537,10 @@ local function lessonStep(name: string)
 		local wrongWay = held ~= 0 and held ~= way and not assistStarted
 		show(if wrongWay then "WrongWay" else name)
 		placeFlag()
-		if timedOut and not assistStarted then
+		if wrongWay then
+			wrongWayFor += tickDelta
+		end
+		if (timedOut or wrongWayFor >= WRONG_WAY_ASSIST_SECONDS) and not assistStarted then
 			assistStarted = os.clock()
 		end
 		ArenaContext.moveAssist = if assistStarted then way else 0
@@ -608,9 +586,11 @@ local function lessonStep(name: string)
 	end
 end
 
--- The second shot, the first in wind: the ring shows it once more.
+-- The second shot, the first in wind: the ring shows it once more. A new player's match has no wind
+-- (ArenaConfig.WindMinLevel), so the lesson only runs if that is ever lowered.
 local function windLesson(): boolean
-	return coaching and shots == 1
+	local turn = ArenaContext.turn
+	return coaching and shots == 1 and turn ~= nil and turn.wind ~= 0
 end
 
 -- Whose turn it is is the match header's job; the coaching only speaks on the player's own turns.
@@ -630,8 +610,9 @@ local function update()
 		return
 	end
 	local now = os.clock()
+	tickDelta = now - lastTick
 	if ArenaContext.CanAim() and not coaching and not UiFocus.IsFocused() then
-		stepActive += now - lastTick
+		stepActive += tickDelta
 	end
 	lastTick = now
 	local held = ArenaContext.held

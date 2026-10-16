@@ -22,6 +22,7 @@ DevProducts.Pending = {
 	BotTakeover = 3718283692,
 	SupplySkip = 3718305957,
 	StageRespawn = 3718463816,
+	SpectatorAirdrop = 3718829785,
 	CurrencyBoost2x = 3717822857,
 	CurrencyBoost4x = 3717822860,
 	CurrencyBoost6x = 3717822861,

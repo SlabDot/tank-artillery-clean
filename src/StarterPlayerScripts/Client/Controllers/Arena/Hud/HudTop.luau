@@ -224,6 +224,12 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	if title == COUNTDOWN_TITLE and count and changed("countdown", count) and not splash then
 		Sfx.Play("Countdown_Beep")
 	end
+	-- The countdown giving way to the first turn is the match starting, which gets its own sound.
+	local inCountdown = title == COUNTDOWN_TITLE
+	local wasCountdown = HudState.cache.inCountdown == true
+	if changed("inCountdown", inCountdown) and wasCountdown and not inCountdown then
+		Sfx.Play("Match_Start")
+	end
 	if changed("myTurn", view.myTurn) and view.myTurn and view.alive then
 		bounceTimer()
 		Sfx.Play("Turn_Start")

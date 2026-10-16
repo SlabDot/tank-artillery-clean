@@ -286,7 +286,8 @@ function DoubleMedalsController:Start()
 		if type(data) ~= "table" or type(data.currency) ~= "number" then
 			return
 		end
-		if data.currency >= OFFER.MinMedals then
+		-- The first match's result screen is only WELL PLAYED! and LOBBY: nothing is sold there.
+		if data.currency >= OFFER.MinMedals and data.practice ~= "First" then
 			show(data.currency)
 		else
 			hide()

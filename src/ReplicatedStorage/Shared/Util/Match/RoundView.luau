@@ -24,8 +24,13 @@ function RoundView.StatusOf(data: Payload?, userId: number): string?
 	return nil
 end
 
+-- Also true for a watcher (WatchService): they see the match as its players do, though StatusOf has no row for them.
 function RoundView.InMatch(data: Payload?, userId: number): boolean
-	return RoundView.StatusOf(data, userId) ~= nil
+	return RoundView.IsWatching(data) or RoundView.StatusOf(data, userId) ~= nil
+end
+
+function RoundView.IsWatching(data: Payload?): boolean
+	return type(data) == "table" and data.watching == true and data.phase ~= "Lobby"
 end
 
 function RoundView.AliveUserIds(data: Payload?, except: number?): { number }

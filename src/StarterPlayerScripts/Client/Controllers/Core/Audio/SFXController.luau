@@ -60,8 +60,10 @@ local DEFINED: { [string]: string } = {
 	Notification = "136001454409424",
 	ErrorSound = "87519554692663",
 	Turn_Start = "100627295196919",
-	Timer_Tick = "134410911353980",
-	Countdown_Beep = "139571940014575",
+	Timer_Tick = "77099300996707",
+	Countdown_Beep = "9062373867",
+	-- The round countdown reaching zero: the match is on.
+	Match_Start = "135309651997361",
 	Chaching = "129022784031041",
 	-- Collecting a reward: a bright chime with a coin pickup laid on top (played together).
 	Collect = "91735091370012",

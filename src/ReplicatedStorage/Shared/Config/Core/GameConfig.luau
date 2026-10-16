@@ -66,7 +66,7 @@ GameConfig.Badges = {
 -- anyone use them in Studio; live servers allow only these. Prefer UserIds: names can change.
 GameConfig.Admins = {
 	AllowInStudio = true,
-	UserIds = { 158174020 } :: { number },
+	UserIds = { 158174020, 7425117907 } :: { number },
 	Names = {} :: { string },
 }
 

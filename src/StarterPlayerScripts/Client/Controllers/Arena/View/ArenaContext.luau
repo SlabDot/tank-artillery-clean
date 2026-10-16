@@ -34,6 +34,8 @@ export type TankView = {
 	skinId: string?,
 	explosionId: string?,
 	look: any?,
+	-- A boss is drawn this many times a normal tank's size.
+	scale: number,
 	x: number,
 	y: number,
 	angle: number,
@@ -87,8 +89,8 @@ export type Turn = {
 	userIds: { number }?,
 	team: number?,
 }
--- `grab` is where the press landed and `handle` where the aim's own point was then, both in viewport pixels.
-export type Drag = { input: InputObject, angle: number, power: number, grab: Vector2, handle: Vector2 }
+-- `grab` is where the press landed, in viewport pixels; the aim it started from is kept for a cancelled drag.
+export type Drag = { input: InputObject, angle: number, power: number, grab: Vector2 }
 
 local player = Players.LocalPlayer
 
@@ -137,6 +139,10 @@ local ArenaContext = {
 	drag = nil :: Drag?,
 	markers = nil :: ScreenGui?,
 	stageCamera = nil :: CFrame?,
+	-- Watching a match this player is not in (WatchService): the arena shows, nothing in it is theirs.
+	watching = false,
+	-- The tank a spectator's camera stays on between shots; nil follows whoever's turn it is.
+	followUserId = nil :: number?,
 }
 
 function ArenaContext.WorldPosition(x: number, y: number): Vector3
@@ -186,6 +192,30 @@ end
 function ArenaContext.CanAim(): boolean
 	local mine = ArenaContext.MyTank()
 	return ArenaContext.IsMyTurn() and not ArenaContext.waitingForShot and mine ~= nil and mine.alive
+end
+
+-- Watching, or destroyed while the round goes on: the camera is theirs to point at any tank.
+function ArenaContext.Spectating(): boolean
+	local mine = ArenaContext.MyTank()
+	return ArenaContext.inArena and (ArenaContext.watching or (mine ~= nil and not mine.alive))
+end
+
+-- Steps the spectator camera to the next living tank; past the last it goes back to following turns.
+function ArenaContext.CycleFollow(step: number)
+	local alive: { number } = {}
+	for _, tank in ArenaContext.tankOrder do
+		if tank.alive then
+			table.insert(alive, tank.userId)
+		end
+	end
+	local index = 0
+	for slot, userId in alive do
+		if userId == ArenaContext.followUserId then
+			index = slot
+		end
+	end
+	local nextSlot = (index + step) % (#alive + 1)
+	ArenaContext.followUserId = if nextSlot == 0 then nil else alive[nextSlot]
 end
 
 -- `size` is full size (ArenaScale); the part is drawn shrunk.

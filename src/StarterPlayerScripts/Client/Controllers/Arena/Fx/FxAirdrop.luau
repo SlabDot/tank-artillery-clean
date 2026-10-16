@@ -16,9 +16,13 @@ local PLANE_SOUND = "WarthogRun"
 local FLYBY_LEAD = 0.5
 -- The parachute opens over this long once the crate has dropped free of the jet.
 local CHUTE_OPEN = 0.25
-local CANOPY = Vector3.new(16, 6, 11)
-local CANOPY_LIFT = 10
+-- The canopy is three bulging panels side by side, white-red-white, so it reads as a parachute rather than a blob; it
+-- was a plain white sphere smaller than the crate, lost against the sky.
+local CANOPY = Vector3.new(28, 10, 16)
+local CANOPY_LIFT = 13
 local CANOPY_COLORS = { Color3.fromRGB(245, 245, 238), Color3.fromRGB(230, 70, 60) }
+local PANELS = 3
+local PANEL_OVERLAP = 1.3
 local LINE_WIDTH = 0.25
 local SWAY = math.rad(9)
 local SWAY_SPEED = 2.2
@@ -46,6 +50,7 @@ export type Arrival = {
 	fromY: number,
 	openY: number,
 	canopy: BasePart,
+	panels: { BasePart },
 	lines: { BasePart },
 	released: boolean,
 	opened: boolean,
@@ -108,7 +113,12 @@ function FxAirdrop.Start(x: number, restY: number, droppedAt: number, folder: In
 		FxCamera.Frame(FxArena.World(x, (cruise + restY) / 2, 0), width, remaining + 0.3)
 	end
 	local hidden = { transparency = 1 }
-	local canopy: BasePart = SceneryParts.Blob("Parachute", CANOPY, CANOPY_COLORS[1], CFrame.new(), folder, hidden)
+	local panels: { BasePart } = {}
+	for index = 1, PANELS do
+		local color = CANOPY_COLORS[if index % 2 == 0 then 2 else 1]
+		panels[index] = SceneryParts.Blob("Parachute", CANOPY, color, CFrame.new(), folder, hidden)
+	end
+	local canopy = panels[math.ceil(PANELS / 2)]
 	local lines: { BasePart } = {}
 	for index = 1, 3 do
 		lines[index] = SceneryParts.Part("ParachuteLine", Vector3.one, CANOPY_COLORS[2], CFrame.new(), folder, hidden)
@@ -123,6 +133,7 @@ function FxAirdrop.Start(x: number, restY: number, droppedAt: number, folder: In
 		fromY = base + cruise,
 		openY = base + timeline.openY,
 		canopy = canopy,
+		panels = panels,
 		lines = lines,
 		released = elapsed >= releaseAt,
 		opened = elapsed >= timeline.openAt,
@@ -143,18 +154,22 @@ function FxAirdrop.Finish(arrival: Arrival)
 		return
 	end
 	canopy:SetAttribute("Folding", true)
-	local size = ArenaScale.Unvector(canopy.Size)
-	local frame = ArenaScale.InFrame(canopy.CFrame)
-	local slid = frame
-		* CFrame.new(arrival.tipSide * COLLAPSE_DRIFT, -CANOPY_LIFT, 0)
-		* CFrame.Angles(0, 0, -arrival.tipSide * math.rad(70))
-	local folded = { Size = size * Vector3.new(0.6, 0.2, 0.6), CFrame = slid, Transparency = 1 }
-	FxArena.Tween(canopy, COLLAPSE_SECONDS, folded, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	for _, panel in arrival.panels do
+		local size = ArenaScale.Unvector(panel.Size)
+		local frame = ArenaScale.InFrame(panel.CFrame)
+		local slid = frame
+			* CFrame.new(arrival.tipSide * COLLAPSE_DRIFT, -CANOPY_LIFT, 0)
+			* CFrame.Angles(0, 0, -arrival.tipSide * math.rad(70))
+		local folded = { Size = size * Vector3.new(0.6, 0.2, 0.6), CFrame = slid, Transparency = 1 }
+		FxArena.Tween(panel, COLLAPSE_SECONDS, folded, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	end
 	for _, line in arrival.lines do
 		FxArena.Tween(line, COLLAPSE_SECONDS * 0.5, { Transparency = 1 })
 	end
 	task.delay(FxArena.Real(COLLAPSE_SECONDS), function()
-		canopy:Destroy()
+		for _, panel in arrival.panels do
+			panel:Destroy()
+		end
 		for _, line in arrival.lines do
 			line:Destroy()
 		end
@@ -172,7 +187,9 @@ local function land(arrival: Arrival, rest: Vector3, top: number)
 end
 
 local function hideChute(arrival: Arrival)
-	arrival.canopy.Transparency = 1
+	for _, panel in arrival.panels do
+		panel.Transparency = 1
+	end
 	for _, line in arrival.lines do
 		line.Transparency = 1
 	end
@@ -213,9 +230,14 @@ function FxAirdrop.Pose(arrival: Arrival, rest: Vector3, top: number): (Vector3,
 	local hang = CFrame.new(at) * CFrame.Angles(0, 0, roll)
 	local canopyAt = hang * CFrame.new(0, top + CANOPY_LIFT * open, 0)
 	local spread = 0.3 + 0.7 * open
-	arrival.canopy.Size = ArenaScale.Vector(CANOPY * Vector3.new(spread, 0.4 + 0.6 * open, spread))
-	arrival.canopy.CFrame = ArenaScale.OutFrame(canopyAt)
-	arrival.canopy.Transparency = 0
+	local panelWidth = CANOPY.X / PANELS
+	for index, panel in arrival.panels do
+		local slot = index - (PANELS + 1) / 2
+		local width = panelWidth * PANEL_OVERLAP * spread
+		panel.Size = ArenaScale.Vector(Vector3.new(width, CANOPY.Y * (0.4 + 0.6 * open), CANOPY.Z * spread))
+		panel.CFrame = ArenaScale.OutFrame(canopyAt * CFrame.new(slot * panelWidth * spread, 0, 0))
+		panel.Transparency = 0
+	end
 	for index, line in arrival.lines do
 		local side = index - 2
 		local from = (canopyAt * CFrame.new(side * CANOPY.X * 0.42 * spread, -CANOPY.Y * 0.25, 0)).Position

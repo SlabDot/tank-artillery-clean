@@ -16,7 +16,7 @@ QuipConfig.Bubble = {
 	FadeSeconds = 0.2,
 	-- Used only until the tank's tag has been laid out; after that the bubble sits TagGap pixels above the tag.
 	StudsOffsetY = 10,
-	TagGap = 6,
+	TagGap = 12,
 	TankCooldownSeconds = 4,
 	GlobalCooldownSeconds = 1.2,
 }

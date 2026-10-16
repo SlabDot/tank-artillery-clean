@@ -1523,6 +1523,8 @@ SceneryConfig.Fx = {
 		Thickness = 0.35,
 		Seconds = 18,
 		StartTransparency = 0.35,
+		-- The X where the shot came down, in studs corner to corner.
+		MarkSize = 6,
 	},
 	Camera = {
 		-- The match camera's lens, which every backdrop depth is authored for, and how tall its widest view is (more on a

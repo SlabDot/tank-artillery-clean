@@ -8,9 +8,9 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
-local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
@@ -39,6 +39,8 @@ local LeaveMatch = Packet("LeaveMatch")
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
 local TeamLocks = Packet("TeamLocks")
+local StopWatching = Packet("StopWatching")
+local RequestWatchSync = Packet("RequestWatchSync")
 
 local BLAST_HOLD_SECONDS = 1.2
 -- What the player is told when the server turns a shot down, by TurnService:Fire's reason.
@@ -64,7 +66,8 @@ local ArenaController = {}
 local context = ArenaContext
 local player = context.player
 local arsenalReceived = false
-local aimResetTurn: number? = nil
+local watchedMatchId: any = nil
+local sentFollow: number? = nil
 
 local function bannerText(): (string, number)
 	if context.roundPhase == "Countdown" then
@@ -131,6 +134,7 @@ local function refreshHud()
 		turnFraction = fraction,
 		wind = if context.turn then context.turn.wind else 0,
 		participant = mine ~= nil,
+		watching = context.watching,
 		alive = mine ~= nil and mine.alive,
 		canFire = myTurn and mine ~= nil and mine.alive and not context.waitingForShot,
 		health = if mine then mine.health else 0,
@@ -158,7 +162,14 @@ local function bindHudHandlers()
 		fire = ArenaInput.Fire,
 		weapon = ArenaInput.SelectWeapon,
 		leave = function()
-			LeaveMatch:Fire({})
+			if not context.watching then
+				LeaveMatch:Fire({})
+				return
+			end
+			-- The lobby comes back behind the doors; TransitionController opens them on the Lobby state.
+			Loader.TransitionController:Cover(function()
+				StopWatching:Fire({})
+			end)
 		end,
 	})
 end
@@ -167,7 +178,6 @@ local function clearArena()
 	-- Before Clear: TankViews.Reset walks the tank list that Clear empties, to drop each tank's FX hooks (and its model).
 	TankViews.Reset()
 	context.Clear()
-	aimResetTurn = nil
 	GroundView.Reset()
 	AimGuide.Reset()
 	ArenaCamera.Reset()
@@ -207,7 +217,7 @@ local function buildArena(data: { [string]: any })
 	if type(heightsData) ~= "table" or typeof(originData) ~= "Vector3" or type(tankData) ~= "table" then
 		return
 	end
-	if not includesMe(tankData) then
+	if not includesMe(tankData) and not context.watching then
 		return
 	end
 
@@ -233,10 +243,16 @@ local function buildArena(data: { [string]: any })
 	AimGuide.Build(screen, container)
 
 	local mine = context.tanks[player.UserId]
-	context.angle, context.power = mine.angle, mine.power
+	if mine then
+		context.angle, context.power = mine.angle, mine.power
+	end
 	context.weaponId = WeaponConfig.Default
 	context.inArena = true
 	refreshHud()
+	-- A watcher arrives mid-match: the turn, field and scoreboard so far come once there is an arena to put them in.
+	if context.watching then
+		RequestWatchSync:Fire({})
+	end
 end
 
 local function readFlight(samples: any, seconds: any, delay: any): Flight?
@@ -420,12 +436,6 @@ local function onTurn(data: any)
 	end
 	local mine = context.MyTank()
 	if context.InTurn(context.MyId()) and mine then
-		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
-		if data.pregame ~= true and data.turnNumber ~= aimResetTurn then
-			aimResetTurn = data.turnNumber
-			mine.angle = if mine.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
-			mine.power = TankConfig.PowerStart
-		end
 		context.angle, context.power = mine.angle, mine.power
 	end
 end
@@ -435,6 +445,18 @@ local function onRound(data: any)
 		return
 	end
 	context.roundPhase = data.phase
+	local watching = RoundView.IsWatching(data)
+	local follow = if type(data.follow) == "number" then data.follow else nil
+	-- Every state resend repeats the server's pick; only a new one moves a camera the watcher may have switched.
+	if watching and (not context.watching or data.matchId ~= watchedMatchId or follow ~= sentFollow) then
+		context.followUserId = follow
+	end
+	context.watching = watching
+	watchedMatchId = if watching then data.matchId else nil
+	sentFollow = if watching then follow else nil
+	if data.phase == "Lobby" then
+		context.followUserId = nil
+	end
 	if type(data.startedAt) == "number" and type(data.duration) == "number" then
 		context.roundTimer = { startedAt = data.startedAt, duration = data.duration }
 	end
@@ -479,7 +501,9 @@ function ArenaController:Start()
 		end
 		context.baseWeapons = data.baseWeapons == true
 		-- Entering a match swaps the lobby for the arena behind the transition doors; a resync rebuilds in place.
-		local entering = not context.inArena and type(data.tanks) == "table" and includesMe(data.tanks)
+		local entering = not context.inArena
+			and type(data.tanks) == "table"
+			and (includesMe(data.tanks) or context.watching)
 		if not entering then
 			buildArena(data)
 			return

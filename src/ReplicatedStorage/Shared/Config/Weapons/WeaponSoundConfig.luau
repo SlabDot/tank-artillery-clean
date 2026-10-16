@@ -123,10 +123,12 @@ WeaponSoundConfig.Weapons = {
 		impact = "Blast_Small",
 		layer = "Boing",
 		cues = {
-			Out = { sound = "Angle_Adjust", pitch = 1.5, volume = 0.5 },
-			Back = { sound = "Angle_Adjust", pitch = 1, volume = 0.5 },
+			Land = { sound = "Boing", pitch = 1.2, volume = 0.6 },
+			Out = { sound = "Shell_Whoosh", pitch = 1.4, volume = 0.7 },
+			Back = { sound = "Shell_Whoosh", pitch = 1.15, volume = 0.7 },
+			Whirr = { sound = "Angle_Adjust", pitch = 1.4, volume = 0.5 },
 			Hit = { sound = "Pierce_Ding", pitch = 1.3, volume = 0.8 },
-			Twinkle = { sound = "Reveal_Chime", pitch = 1.6, volume = 0.3 },
+			Twinkle = { sound = "Reveal_Chime", pitch = 1.6, volume = 0.45 },
 		},
 	},
 	PopcornParty = {

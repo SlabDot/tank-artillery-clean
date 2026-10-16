@@ -60,8 +60,9 @@ FirstMatchConfig.PreGameSeconds = 2
 FirstMatchConfig.LessonWind = 5
 FirstMatchConfig.WindScale = 0.5
 
--- Client hint timings. The first hint waits out the map title (about 3.6 s).
-FirstMatchConfig.HintStartDelay = 3.6
+-- Client hint timings. The first hint follows the first turn's start after this beat (the first match shows no map
+-- title, so the lesson is not kept waiting behind it).
+FirstMatchConfig.HintStartDelay = 0.8
 FirstMatchConfig.GoalSeconds = 2.5
 -- How long PERFECT! shows after a step is done, before the next hint.
 FirstMatchConfig.NiceSeconds = 0.6
@@ -105,11 +106,11 @@ FirstMatchConfig.BuyCrate = "FreeSkin"
 FirstMatchConfig.CrateHintSeconds = 1.6
 -- How long TRAINING DONE! is up before the guide moves on to spending; a tap moves on at once.
 FirstMatchConfig.CompleteSeconds = 2.4
--- A step done with its panel still open (the garage after EQUIP or UPGRADE, the shop after a buy): the player may look
--- around, but once they have done nothing this long, or spent CloseNudgeMaxSeconds there in all, the guide rings the
--- panel's close button so the next step can start.
-FirstMatchConfig.CloseNudgeSeconds = 12
-FirstMatchConfig.CloseNudgeMaxSeconds = 30
+-- A step done with its panel still open (the garage after EQUIP or UPGRADE, the shop after a buy): once the player has
+-- done nothing this long, or spent CloseNudgeMaxSeconds there in all, the guide rings the panel's close button, since
+-- many never found it on their own.
+FirstMatchConfig.CloseNudgeSeconds = 2
+FirstMatchConfig.CloseNudgeMaxSeconds = 12
 -- Guide crates that always reveal at this tier (RewardRevealController), whatever their odds say.
 FirstMatchConfig.RevealTiers = { MedalBag = "Legendary" } :: { [string]: string }
 
@@ -166,38 +167,34 @@ FirstMatchConfig.Hints = {
 	Goal = { title = "BEAT YOUR RIVAL!", keys = "Last tank standing wins" },
 	Move = {
 		title = "DRIVE UP THE HILL!",
-		keys = "Hold D to reach the flag",
-		touch = "Hold the arrow to the flag",
+		keys = "Hold the arrow to the flag",
 		pad = "Left stick to the flag",
 	},
 	WrongWay = {
 		title = "OTHER WAY!",
-		keys = "Hold D to drive up the hill",
-		touch = "Hold the arrow toward the flag",
+		keys = "Hold the other arrow, toward the flag",
 		pad = "Push the left stick right",
 	},
 	Aim = {
 		title = "AIM AT THE RING",
-		keys = "Click the ring, or arrow keys",
-		touch = "Tap the arrows: {angle}°, power {power}",
+		keys = "Drag to the ring",
 		pad = "Right stick to the ring",
 	},
 	AimFree = {
 		title = "AIM OVER THE HILL",
-		keys = "Drag to aim, or arrow keys",
-		touch = "Tap the arrows to aim",
+		keys = "Drag to aim",
 		pad = "Right stick to aim",
 	},
 	Fire = { title = "FIRE!", keys = "Click FIRE or Space", touch = "Tap FIRE", pad = "Press A" },
 	Nice = { title = "PERFECT!", keys = "" },
 	Hit = { title = "HIT!", keys = "" },
-	Miss = { title = "SO CLOSE!", keys = "Wind changes every turn" },
-	Wind = { title = "MIND THE WIND!", keys = "It pushes your shell. The ring allows for it" },
+	Miss = { title = "SO CLOSE!", keys = "The X is where it landed" },
+	Wind = { title = "MIND THE WIND!", keys = "The ring allows for it" },
 	YourTurn = {
 		title = "YOUR TURN",
-		keys = "Aim, mind the wind, then Space",
-		touch = "Aim, mind the wind, then FIRE",
-		pad = "Aim, mind the wind, then A",
+		keys = "Adjust, then Space",
+		touch = "Adjust, then FIRE",
+		pad = "Adjust, then A",
 	},
 } :: { [string]: Hint }
 

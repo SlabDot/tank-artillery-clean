@@ -51,6 +51,20 @@ local function onSend(player: Player, data: any)
 	end
 end
 
+-- A bot's sticker, shown to its match exactly as a player's is. BotService decides when and keeps its cooldown.
+function StickerService:SendAsBot(matchId: number, userId: number, id: string): boolean
+	local tank = Loader.ArenaService:TankById(userId)
+	if not known[id] or not tank or not tank.bot or tank.player or tank.matchId ~= matchId then
+		return false
+	end
+	local phase = Loader.RoundService:GetPhase(matchId)
+	if phase ~= "Countdown" and phase ~= "Active" then
+		return false
+	end
+	Loader.RoundService:Fire(matchId, StickerShown, { userId = userId, id = id })
+	return true
+end
+
 function StickerService:Init()
 	for _, sticker in StickerConfig.List do
 		known[sticker.id] = true

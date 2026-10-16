@@ -8,8 +8,8 @@ export type Contents = string
 local AirdropConfig = {
 	-- No drop before this round; then each round has this chance of one, while fewer than MaxActive crates are down.
 	FirstRound = 2,
-	Chance = 0.35,
-	MaxActive = 2,
+	Chance = 0.5,
+	MaxActive = 3,
 	-- Rounds a crate stays: one dropped at the start of round 4 is gone once round 6 has been played. No crate drops
 	-- once Sudden Death has begun (RoundConfig.SuddenDeath), and an Armor crate then gives health.
 	Lifetime = 3,
@@ -48,15 +48,15 @@ local AirdropConfig = {
 	-- The jet comes in from Approach studs before the crate's spot and crosses this high over the highest ground, at
 	-- this speed (studs a second), releasing the crate over its spot; the crate drops free for Freefall seconds, then
 	-- sinks under its parachute at FallSpeed and settles for Settle seconds (Util/Match/Airdrop works the timing out).
-	Approach = 260,
-	PlaneAbove = 70,
-	PlaneSpeed = 140,
-	Freefall = 0.4,
-	FallSpeed = 32,
-	Settle = 0.6,
+	Approach = 180,
+	PlaneAbove = 55,
+	PlaneSpeed = 200,
+	Freefall = 0.6,
+	FallSpeed = 60,
+	Settle = 0.4,
 	-- A crate dropped between rounds holds the next turn until it has landed, plus this long, so it never eats a
 	-- player's turn or crosses a shot.
-	PausePad = 0.5,
+	PausePad = 0.3,
 	-- A crate dropped this recently (seconds) is shown arriving; older ones (a resync) just appear.
 	ShowArrivalSeconds = 6,
 }

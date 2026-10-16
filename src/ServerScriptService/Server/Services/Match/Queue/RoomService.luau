@@ -75,7 +75,7 @@ local lastChallenge: { [Player]: number } = {}
 -- challenges[target][challenger] = when the offer runs out
 local challenges: { [Player]: { [Player]: number } } = {}
 -- How each custom game in play was set up, by match id, so PLAY AGAIN can start it again.
-type Setup = { mode: RoundConfig.ModeId, bots: boolean, mapStyle: string? }
+type Setup = { mode: RoundConfig.ModeId, bots: boolean, mapStyle: string?, friends: boolean? }
 local setups: { [number]: Setup } = {}
 -- roomInvites[target][room id] = when the invite runs out
 local roomInvites: { [Player]: { [number]: number } } = {}
@@ -551,7 +551,7 @@ local function startRoom(room: Room, auto: boolean)
 		end
 		return
 	end
-	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle }
+	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle, friends = room.friends }
 	local host = if player then player.Name else "a bot"
 	log:Info("%s's %s room started with %d player(s)%s", host, room.mode, #members, if auto then " (timer)" else "")
 end
@@ -759,6 +759,12 @@ function RoomService:RematchSeats(matchId: number, players: { Player }): { any }
 		addBots(seats, setup.mode, players)
 	end
 	return if #seats >= 2 then seats else nil
+end
+
+-- Whether custom game `matchId` came from a room only the host's friends could join.
+function RoomService:IsFriendsOnly(matchId: number): boolean
+	local setup = setups[matchId]
+	return setup ~= nil and setup.friends == true
 end
 
 -- Custom game `matchId` is being played again as `nextId`: it keeps the room's setup.

@@ -36,6 +36,7 @@ local MOVE_BROADCAST_GAP = 0.1
 local SLOPE_LOOKAHEAD = 2
 local EDGE_MARGIN = 6
 local MAX_WEAPON_STARS = 3
+local MAX_TANK_SCALE = 3
 
 -- Who sits in a tank: a player or a bot, on `team` (0 outside team modes).
 export type Seat = { player: Player?, bot: BotIdentity.Identity?, team: number }
@@ -54,6 +55,9 @@ export type Tank = {
 	look: BotIdentity.Look?,
 	-- A stage bot's StageConfig skill, which picks how well it aims.
 	skill: string?,
+	-- A boss (ChallengeConfig) is drawn this many times a normal tank's size, and its hitbox grows by hitPad studs.
+	scale: number?,
+	hitPad: number?,
 	x: number,
 	y: number,
 	angle: number,
@@ -111,7 +115,9 @@ local tankById: { [number]: Tank } = {}
 local pinnedMap: string? = nil
 local lastAim: { [Player]: number } = {}
 -- The newest aim that arrived inside the send gap, relayed once the gap ends so a drag's final aim always lands.
-local heldAim: { [Player]: { angle: number, power: number } } = {}
+local heldAim: { [Player]: { angle: number, power: number, weaponId: string? } } = {}
+-- Tanks that moved since their last broadcast; told once more when they stop, so no client keeps a stale spot.
+local unsentMove: { [Tank]: true } = setmetatable({}, { __mode = "k" }) :: any
 local sentLevel: { [Player]: number } = {}
 
 local function view(tank: Tank): { [string]: any }
@@ -124,6 +130,7 @@ local function view(tank: Tank): { [string]: any }
 		skinId = tank.skinId,
 		explosionId = tank.explosionId,
 		look = tank.look,
+		scale = tank.scale,
 		x = tank.x,
 		y = tank.y,
 		angle = tank.angle,
@@ -299,6 +306,8 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 	local health = if player and stage and stage.startHealth
 		then math.max(1, math.floor(maxHealth * stage.startHealth))
 		else maxHealth
+	local botScale = if bot then (bot :: any).scale else nil
+	local scale = if type(botScale) == "number" then math.clamp(botScale, 1, MAX_TANK_SCALE) else 1
 	local maxArmor = if rookie then FirstMatchConfig.Bot.Armor else TankConfig.MaxArmor
 	local level = if player then Arsenal.Level(player) elseif bot then bot.level else 1
 	local skinId = if player then player:GetAttribute("SkinId") elseif bot then bot.skinId else nil
@@ -307,7 +316,11 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		* perk("FuelMul")
 		* Terrain.FuelMul(arena.heights)
 		* (if player and stage and stage.fuel then stage.fuel else 1)
-	local arsenal: { string } = if player then Arsenal.ForPlayer(player) else Arsenal.Unlocked(level)
+	-- A boss fights with its signature weapons only, so every hand it is dealt is a strong one.
+	local signatureOnly = bot ~= nil and (bot :: any).signatureOnly == true
+	local arsenal: { string } = if player then Arsenal.ForPlayer(player)
+		elseif signatureOnly then { WeaponConfig.Default }
+		else Arsenal.Unlocked(level)
 	-- A bot's crate weapons (its identity's or a stage's signature ones) join what its level unlocks.
 	local extra = if bot then (bot :: any).weapons else nil
 	if type(extra) == "table" then
@@ -342,6 +355,8 @@ local function newTank(seat: Seat, x: number, arena: Arena): Tank
 		health = health,
 		maxHealth = maxHealth,
 		skill = if bot then (bot :: any).skill else nil,
+		scale = if scale > 1 then scale else nil,
+		hitPad = if scale > 1 then (scale - 1) * TankConfig.Hitbox.HalfWidth else nil,
 		armor = maxArmor,
 		maxArmor = maxArmor,
 		fuel = maxFuel,
@@ -425,10 +440,10 @@ function ArenaService:TankOf(player: Player): Tank?
 end
 
 -- Relays a tank's aim to its match the way a player's own aim is relayed, so a bot's barrel sweeps smoothly.
-function ArenaService:BroadcastAim(tank: Tank)
+function ArenaService:BroadcastAim(tank: Tank, weaponId: string?)
 	local arena = arenas[tank.matchId]
 	if arena then
-		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
+		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power, weaponId = weaponId })
 	end
 end
 
@@ -713,6 +728,14 @@ function ArenaService:Remove(player: Player)
 	sendView(tank)
 end
 
+-- Match `matchId`'s whole field, to one player who starts seeing it mid-match (a watcher).
+function ArenaService:SendState(player: Player, matchId: number)
+	local arena = arenas[matchId]
+	if arena then
+		ArenaState:FireClient(player, snapshot(arena))
+	end
+end
+
 function ArenaService:Init() end
 
 local function checkMapStyles()
@@ -743,6 +766,11 @@ function ArenaService:Start()
 		-- A player who left a round still in play keeps their wreck there, but no longer sees that arena.
 		if arena and match and match.id == arena.matchId then
 			ArenaState:FireClient(player, snapshot(arena))
+			return
+		end
+		local watched = Loader.RoundService:WatchedMatch(player)
+		if watched then
+			self:SendState(player, watched.id)
 		end
 	end)
 	PacketGuard.connect(RequestArsenal, "RequestArsenal", 1, sendArsenal)
@@ -757,7 +785,7 @@ function ArenaService:Start()
 		end
 	end)
 
-	local function relayAim(player: Player, angle: number, power: number)
+	local function relayAim(player: Player, angle: number, power: number, weaponId: string?)
 		local tank = tankOf[player]
 		local arena = if tank then arenas[tank.matchId] else nil
 		if not tank or not arena or not isActive(arena, tank) then
@@ -766,7 +794,7 @@ function ArenaService:Start()
 		lastAim[player] = os.clock()
 		tank.angle = math.clamp(angle, TankConfig.AngleMin, TankConfig.AngleMax)
 		tank.power = math.clamp(power, TankConfig.PowerMin, TankConfig.PowerMax)
-		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power })
+		fireArena(arena, AimUpdate, { userId = tank.userId, angle = tank.angle, power = tank.power, weaponId = weaponId })
 	end
 
 	AimUpdate.OnServerEvent:Connect(function(player: Player, data: any)
@@ -778,13 +806,17 @@ function ArenaService:Start()
 		if data.angle ~= data.angle or power ~= power then
 			return
 		end
+		-- Only shown to the aimer's teammates as their arc; never trusted for the shot itself.
+		local weaponId = if type(data.weaponId) == "string" and WeaponConfig.Weapons[data.weaponId]
+			then data.weaponId :: string
+			else nil
 		local wait = TankConfig.AimSendGap - (os.clock() - (lastAim[player] or 0))
 		if wait <= 0 then
-			relayAim(player, data.angle, power)
+			relayAim(player, data.angle, power, weaponId)
 			return
 		end
 		local waiting = heldAim[player] ~= nil
-		heldAim[player] = { angle = data.angle, power = power }
+		heldAim[player] = { angle = data.angle, power = power, weaponId = weaponId }
 		if waiting then
 			return
 		end
@@ -792,7 +824,7 @@ function ArenaService:Start()
 			local held = heldAim[player]
 			heldAim[player] = nil
 			if held and player.Parent then
-				relayAim(player, held.angle, held.power)
+				relayAim(player, held.angle, held.power, held.weaponId)
 			end
 		end)
 	end)
@@ -825,9 +857,13 @@ function ArenaService:Start()
 				end
 				if moved and broadcast then
 					sent = true
+					unsentMove[tank] = nil
 					fireArena(arena, TankUpdate, moveView(tank))
-				elseif not moved and tank.moveDir ~= 0 then
+				elseif moved then
+					unsentMove[tank] = true
+				elseif tank.moveDir ~= 0 or unsentMove[tank] then
 					tank.moveDir = 0
+					unsentMove[tank] = nil
 					fireArena(arena, TankUpdate, moveView(tank))
 				end
 			end

@@ -8,9 +8,9 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Ballistics = require("@game/ReplicatedStorage/Shared/Util/Match/Ballistics")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
-local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
+local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
@@ -38,11 +38,15 @@ local RequestRoundState = Packet("RequestRoundState")
 local LeaveMatch = Packet("LeaveMatch")
 local ArsenalSnapshot = Packet("ArsenalSnapshot")
 local RequestArsenal = Packet("RequestArsenal")
+local TeamLocks = Packet("TeamLocks")
+local StopWatching = Packet("StopWatching")
+local RequestWatchSync = Packet("RequestWatchSync")
 
 local BLAST_HOLD_SECONDS = 1.2
 -- What the player is told when the server turns a shot down, by TurnService:Fire's reason.
 local SHOT_REFUSED_TEXT: { [string]: string } = {
 	NotYourTurn = "It's not your turn any more",
+	LockedIn = "Your shot is already locked in",
 	OutOfAmmo = "Out of ammo - pick another weapon",
 	UnknownWeapon = "You can't fire that weapon",
 }
@@ -62,7 +66,8 @@ local ArenaController = {}
 local context = ArenaContext
 local player = context.player
 local arsenalReceived = false
-local aimResetTurn: number? = nil
+local watchedMatchId: any = nil
+local sentFollow: number? = nil
 
 local function bannerText(): (string, number)
 	if context.roundPhase == "Countdown" then
@@ -79,12 +84,27 @@ local function bannerText(): (string, number)
 	if current.airdrop then
 		return "", 0
 	end
-	local shooter = context.tanks[current.userId]
+	local shooter: ArenaContext.TankView? = context.tanks[current.userId]
+	local ids = current.userIds
+	if ids then
+		-- A team turn is the side's while any tank on it lives.
+		shooter = nil
+		for _, userId in ids do
+			local tank = context.tanks[userId]
+			if tank and (tank.alive or not shooter) then
+				shooter = tank
+			end
+		end
+	end
 	-- A tank destroyed on its own turn, or the shot that ended the round, leaves no turn to name.
 	if context.roundPhase == "Ending" or (shooter and not shooter.alive) then
 		return "", 0
 	end
-	local who = if current.userId == context.MyId() then "Your turn" else `{shooter and shooter.name or "..."}'s turn`
+	local who = if ids and context.InTurn(context.MyId())
+		then "Your team's turn"
+		elseif ids then "Enemy team's turn"
+		elseif current.userId == context.MyId() then "Your turn"
+		else `{shooter and shooter.name or "..."}'s turn`
 	-- Once the shot is fired the clock stops showing until the next turn, so the shooter's callout never pops again.
 	if context.shotActive or context.turnSpent then
 		return who, 0
@@ -114,6 +134,7 @@ local function refreshHud()
 		turnFraction = fraction,
 		wind = if context.turn then context.turn.wind else 0,
 		participant = mine ~= nil,
+		watching = context.watching,
 		alive = mine ~= nil and mine.alive,
 		canFire = myTurn and mine ~= nil and mine.alive and not context.waitingForShot,
 		health = if mine then mine.health else 0,
@@ -141,7 +162,14 @@ local function bindHudHandlers()
 		fire = ArenaInput.Fire,
 		weapon = ArenaInput.SelectWeapon,
 		leave = function()
-			LeaveMatch:Fire({})
+			if not context.watching then
+				LeaveMatch:Fire({})
+				return
+			end
+			-- The lobby comes back behind the doors; TransitionController opens them on the Lobby state.
+			Loader.TransitionController:Cover(function()
+				StopWatching:Fire({})
+			end)
 		end,
 	})
 end
@@ -150,7 +178,6 @@ local function clearArena()
 	-- Before Clear: TankViews.Reset walks the tank list that Clear empties, to drop each tank's FX hooks (and its model).
 	TankViews.Reset()
 	context.Clear()
-	aimResetTurn = nil
 	GroundView.Reset()
 	AimGuide.Reset()
 	ArenaCamera.Reset()
@@ -190,7 +217,7 @@ local function buildArena(data: { [string]: any })
 	if type(heightsData) ~= "table" or typeof(originData) ~= "Vector3" or type(tankData) ~= "table" then
 		return
 	end
-	if not includesMe(tankData) then
+	if not includesMe(tankData) and not context.watching then
 		return
 	end
 
@@ -216,10 +243,16 @@ local function buildArena(data: { [string]: any })
 	AimGuide.Build(screen, container)
 
 	local mine = context.tanks[player.UserId]
-	context.angle, context.power = mine.angle, mine.power
+	if mine then
+		context.angle, context.power = mine.angle, mine.power
+	end
 	context.weaponId = WeaponConfig.Default
 	context.inArena = true
 	refreshHud()
+	-- A watcher arrives mid-match: the turn, field and scoreboard so far come once there is an arena to put them in.
+	if context.watching then
+		RequestWatchSync:Fire({})
+	end
 end
 
 local function readFlight(samples: any, seconds: any, delay: any): Flight?
@@ -298,9 +331,11 @@ local function animateShot(data: { [string]: any })
 	end
 
 	context.shotActive = true
+	context.shotsInFlight += 1
 	context.waitingForShot = false
+	-- A team turn's chain overlaps its shells; the camera moves on to each new one as it launches.
 	context.shotId += 1
-	if context.turn and context.turn.userId == data.userId then
+	if context.turn and context.turn.userId == data.userId and not context.IsTeamTurn() then
 		context.turnSpent = true
 	end
 	local shooter = context.tanks[data.userId]
@@ -329,9 +364,12 @@ local function onBlast(data: any)
 		return
 	end
 	if data.final ~= false then
-		context.shotActive = false
-		context.shellFocus = nil
-		context.shotId += 1
+		context.shotsInFlight = math.max(0, context.shotsInFlight - 1)
+		if context.shotsInFlight == 0 then
+			context.shotActive = false
+			context.shellFocus = nil
+			context.shotId += 1
+		end
 	end
 	if type(data.x) == "number" and type(data.y) == "number" then
 		context.blastFocus = { at = Vector2.new(data.x, data.y), untilTime = os.clock() + BLAST_HOLD_SECONDS }
@@ -363,14 +401,31 @@ local function onTurn(data: any)
 		return
 	end
 	context.shotActive = false
+	context.shotsInFlight = 0
 	context.waitingForShot = false
 	context.turnSpent = false
+	local ids: { number }? = nil
+	if type(data.userIds) == "table" then
+		local list: { number } = {}
+		for _, userId in data.userIds do
+			if type(userId) == "number" then
+				table.insert(list, userId)
+			end
+		end
+		ids = list
+	end
+	if data.turnNumber ~= context.turnNumber then
+		table.clear(context.locked)
+	end
+	context.turnNumber = if type(data.turnNumber) == "number" then data.turnNumber else nil
 	context.turn = {
 		userId = data.userId,
 		timer = { startedAt = data.startedAt, duration = data.duration },
 		wind = if type(data.wind) == "number" then data.wind else 0,
 		pregame = data.pregame == true,
 		airdrop = data.airdrop == true,
+		userIds = ids,
+		team = if type(data.team) == "number" then data.team else nil,
 	}
 	if data.suddenDeath == true and not context.suddenDeath then
 		context.suddenDeath = true
@@ -380,13 +435,7 @@ local function onTurn(data: any)
 		end
 	end
 	local mine = context.MyTank()
-	if data.userId == context.MyId() and mine then
-		-- TurnService starts every turn from the default aim; a resend of the same turn keeps the aim set so far.
-		if data.pregame ~= true and data.turnNumber ~= aimResetTurn then
-			aimResetTurn = data.turnNumber
-			mine.angle = if mine.angle > 90 then 180 - TankConfig.AngleStart else TankConfig.AngleStart
-			mine.power = TankConfig.PowerStart
-		end
+	if context.InTurn(context.MyId()) and mine then
 		context.angle, context.power = mine.angle, mine.power
 	end
 end
@@ -396,6 +445,18 @@ local function onRound(data: any)
 		return
 	end
 	context.roundPhase = data.phase
+	local watching = RoundView.IsWatching(data)
+	local follow = if type(data.follow) == "number" then data.follow else nil
+	-- Every state resend repeats the server's pick; only a new one moves a camera the watcher may have switched.
+	if watching and (not context.watching or data.matchId ~= watchedMatchId or follow ~= sentFollow) then
+		context.followUserId = follow
+	end
+	context.watching = watching
+	watchedMatchId = if watching then data.matchId else nil
+	sentFollow = if watching then follow else nil
+	if data.phase == "Lobby" then
+		context.followUserId = nil
+	end
 	if type(data.startedAt) == "number" and type(data.duration) == "number" then
 		context.roundTimer = { startedAt = data.startedAt, duration = data.duration }
 	end
@@ -440,7 +501,9 @@ function ArenaController:Start()
 		end
 		context.baseWeapons = data.baseWeapons == true
 		-- Entering a match swaps the lobby for the arena behind the transition doors; a resync rebuilds in place.
-		local entering = not context.inArena and type(data.tanks) == "table" and includesMe(data.tanks)
+		local entering = not context.inArena
+			and type(data.tanks) == "table"
+			and (includesMe(data.tanks) or context.watching)
 		if not entering then
 			buildArena(data)
 			return
@@ -448,6 +511,18 @@ function ArenaController:Start()
 		local doors = Loader.TransitionController
 		doors:Cover(function()
 			buildArena(data)
+			-- The tanks are asked for first and on their own: queued behind the whole map's scenery, a skin not yet
+			-- in the cache (the opponent's) was often still downloading when the doors opened, and popped in.
+			local tanks = context.folder and context.folder:FindFirstChild("Tanks")
+			local tanksLoaded = tanks == nil
+			if tanks then
+				task.spawn(function()
+					pcall(function()
+						ContentProvider:PreloadAsync({ tanks })
+					end)
+					tanksLoaded = true
+				end)
+			end
 			local sceneryLoaded = false
 			task.spawn(function()
 				local scenery = Workspace:WaitForChild(SCENERY_FOLDER, TransitionConfig.MaxLoadSeconds)
@@ -464,7 +539,7 @@ function ArenaController:Start()
 				sceneryLoaded = true
 			end)
 			local function drawn(): boolean
-				return sceneryLoaded and GroundView.IsDrawn()
+				return tanksLoaded and sceneryLoaded and GroundView.IsDrawn()
 			end
 			doors:UncoverWhenDrawn(drawn)
 			task.spawn(function()
@@ -500,6 +575,20 @@ function ArenaController:Start()
 		end
 	end)
 	BlastResolved.OnClientEvent:Connect(onBlast)
+	TeamLocks.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or type(data.locked) ~= "table" or data.turnNumber ~= context.turnNumber then
+			return
+		end
+		table.clear(context.locked)
+		for _, userId in data.locked do
+			if type(userId) == "number" then
+				context.locked[userId] = true
+			end
+		end
+		if context.locked[context.MyId()] then
+			context.waitingForShot = false
+		end
+	end)
 	ShotResult.OnClientEvent:Connect(function(data: any)
 		if type(data) ~= "table" or data.ok == true then
 			return

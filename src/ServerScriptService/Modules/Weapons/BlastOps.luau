@@ -39,7 +39,9 @@ export type Blast = {
 export type Pull = { x: number, radius: number, distance: number }
 
 -- Structural view of both ArenaService tanks and planner copies.
-export type TankLike = { userId: number, x: number, y: number, health: number, armor: number, alive: boolean }
+-- `hitPad` widens a bigger tank's (a boss's) hitbox by that many studs.
+export type TankLike =
+	{ userId: number, x: number, y: number, health: number, armor: number, alive: boolean, hitPad: number? }
 
 export type Hit = { tank: TankLike, damage: number, killed: boolean }
 
@@ -134,7 +136,8 @@ local function peakFor(blast: Blast, tank: TankLike): number?
 	end
 	local dx = tank.x - blast.x
 	-- Measured to the nearest point of the tank's hitbox, so a blast on the turret counts as a direct one.
-	local distance = Ballistics.HitboxDistance({ id = tank.userId, x = tank.x, y = tank.y }, blast.x, blast.y)
+	local distance =
+		Ballistics.HitboxDistance({ id = tank.userId, x = tank.x, y = tank.y, pad = tank.hitPad }, blast.x, blast.y)
 	if blast.shape == "Ring" then
 		local inner = blast.inner or 0
 		if distance < inner or distance > blast.radius then

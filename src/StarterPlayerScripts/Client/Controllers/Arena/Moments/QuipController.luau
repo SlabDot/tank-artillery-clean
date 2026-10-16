@@ -240,6 +240,14 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui?
 	if scale and scale:IsA("UIScale") then
 		scale.Scale = 0
 	end
+	-- Pop grows the body about its anchor, so it is anchored at the tail: the bubble swells up from the tank and
+	-- a shrunk one (ScreenFit) keeps its tail on the tag instead of drifting off to the top-left.
+	local body = scale and scale.Parent
+	if body and body:IsA("GuiObject") then
+		local bottom = body.Position.Y.Offset + body.Size.Y.Offset + gui.Size.Y.Offset * body.Size.Y.Scale
+		body.AnchorPoint = Vector2.new(0.5, 1)
+		body.Position = UDim2.new(0.5, 0, 0, bottom)
+	end
 	local height = gui.Size.Y.Offset * ScreenFit.Scale()
 	gui.StudsOffset = ArenaScale.Vector(Vector3.new(0, bubbleOffset(hull, height), 0))
 	gui.Adornee = hull

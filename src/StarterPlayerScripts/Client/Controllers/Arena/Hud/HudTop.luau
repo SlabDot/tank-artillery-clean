@@ -189,6 +189,10 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	local lesson = tutorial ~= nil and tutorial:InLesson()
 	-- The tutorial's own hint says YOUR TURN where the callout would pop, a frame after the turn starts.
 	local side = sideOf(HudState.activeUserId)
+	-- A team turn names no one; a teammate who is out still reads their side's turn in green.
+	if side ~= "Mine" and string.find(who, "^Your team's turn") then
+		side = "Ally"
+	end
 	if changed("calloutWho", if isTurn then who else nil) and isTurn and not (lesson and side == "Mine") then
 		local look = CALLOUT[side]
 		popCallout(string.format(look.text, string.upper(string.match(who, "^(.+)'s turn$") or "")), look.style)
@@ -219,6 +223,12 @@ function HudTop.PaintTurn(view: HudTypes.View)
 	local splash = versus ~= nil and versus:IsShowing()
 	if title == COUNTDOWN_TITLE and count and changed("countdown", count) and not splash then
 		Sfx.Play("Countdown_Beep")
+	end
+	-- The countdown giving way to the first turn is the match starting, which gets its own sound.
+	local inCountdown = title == COUNTDOWN_TITLE
+	local wasCountdown = HudState.cache.inCountdown == true
+	if changed("inCountdown", inCountdown) and wasCountdown and not inCountdown then
+		Sfx.Play("Match_Start")
 	end
 	if changed("myTurn", view.myTurn) and view.myTurn and view.alive then
 		bounceTimer()

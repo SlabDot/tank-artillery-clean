@@ -39,8 +39,15 @@ local CRATE_WORDS: { [string]: string } = { Weapon = "WAR", Explosion = "BLAST",
 export type ActionKind = "Equip" | "Robux" | "Medals" | "Level" | "Shop"
 
 -- The second button: a crate that can drop the item, or (with no crates) the item's other price. `price` is the bare
--- number; `icon` says whether the button shows the crate or its currency.
-export type CrateOffer = { name: string, price: string, robux: boolean, icon: ("Crate" | "Currency")?, run: () -> () }
+-- number; `icon` says whether the button shows the crate or its currency, and `image` is that crate's own art.
+export type CrateOffer = {
+	name: string,
+	price: string,
+	robux: boolean,
+	icon: ("Crate" | "Currency")?,
+	image: string?,
+	run: () -> (),
+}
 
 export type Info = {
 	subtitle: string,
@@ -168,10 +175,12 @@ function WeaponsPanelEntries.CrateOffer(kind: string, id: string): CrateOffer?
 	local full = string.upper(crate.name)
 	local short = string.gsub(full, " CRATE$", "")
 	local name = if string.find(short, " ", 1, true) then short else full
+	local image = ImagesConfig.Crate(crate.id)
 	return {
 		name = name,
 		price = Format.Comma(price),
 		robux = pack.robux ~= nil,
+		image = if image ~= "" then image else nil,
 		run = function()
 			local shop = Loader.LobbyShopController
 			if shop and shop.BuyCrate then

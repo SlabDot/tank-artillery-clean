@@ -17,6 +17,7 @@ local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("../View/ArenaContext")
+local HudFx = require("../Hud/HudFx")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local InputMode = require("../../Core/System/InputMode")
 
@@ -35,6 +36,9 @@ local ROW_NAME = "row"
 local STICKER_NAME = "sticker"
 local ICON_NAME = "icon"
 local HUD_PATH = { "HUD_1", "Container_Bottom", "Battle_HUD", "icon_button" }
+-- The battle dock (and its emote button) hides once the player's tank is destroyed; the spectate strip has its own.
+local SPECTATE_PATH = { "HUD_1", "spectate" }
+local SPECTATE_BUTTON = "emote_button"
 local WAIT_SECONDS = 10
 local PANEL_POP_SECONDS = 0.25
 local BUTTON_POP_FROM = 0.5
@@ -57,7 +61,7 @@ local POP = StickerConfig.Pop
 local NUDGE_TEXT = {
 	Touch = "NEW EMOTE! Tap the emote button to send it",
 	Gamepad = "NEW EMOTE! Press D-pad down to send it",
-	Keyboard = "NEW EMOTE! Click the emote button to send it",
+	Keyboard = "NEW EMOTE! Click the emote button or press T to send it",
 }
 local SEEN_KIND = "Sticker"
 -- Set while the player is in the tutorial match, which has enough to teach already.
@@ -408,6 +412,19 @@ local function bindHudButton()
 	end), "Disconnect")
 end
 
+local function bindSpectateButton()
+	local strip = waitPath(ClientReady.WaitForGui("MatchHud"), SPECTATE_PATH)
+	local found = strip and strip:FindFirstChild(SPECTATE_BUTTON)
+	if not found or not found:IsA("GuiButton") then
+		warn(`[StickerController] MatchHud spectate/{SPECTATE_BUTTON} not found; spectators open emotes with T or D-pad down`)
+		return
+	end
+	HudFx.Hover(found)
+	janitor:Add(found.Activated:Connect(function()
+		StickerController:Toggle()
+	end), "Disconnect")
+end
+
 -- Once per match, on the player's own turn, if they have an emote they have never opened the panel for.
 local function maybeNudge()
 	local seen = Loader.SeenController
@@ -653,6 +670,7 @@ function StickerController:Start()
 	end), "Disconnect")
 
 	task.spawn(bindHudButton)
+	task.spawn(bindSpectateButton)
 	janitor:Add(TurnState.OnClientEvent:Connect(function()
 		-- After the arena has applied the new turn, so CanAim reads it.
 		task.defer(maybeNudge)

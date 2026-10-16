@@ -214,7 +214,16 @@ function MonetizationService:_startStarter(player: Player)
 	self:StartStarterOffer(player)
 end
 
--- Starts the offer clock now (the lobby guide's Play step shows the pack); does nothing once it has started.
+-- True while the Starter Pack can still be offered: not bought, not withdrawn, and its clock not run out.
+function MonetizationService:StarterOfferOpen(player: Player): boolean
+	local data = starterData(player)
+	if not data or data.Purchased == true or data.Available == false then
+		return false
+	end
+	return data.Started ~= true or self:StarterOfferEndsAt(player) > 0
+end
+
+-- Starts the offer clock now (the lobby guide's Starter Pack step shows the pack); does nothing once it has started.
 function MonetizationService:StartStarterOffer(player: Player)
 	local data = starterData(player)
 	if not player.Parent or not data or ServerRole.IsMatchServer() or data.Started == true or data.Purchased == true then
@@ -422,6 +431,16 @@ function MonetizationService:_grantEconomy(player: Player, productKey: string): 
 		notify(player, `No bot left to take over: +{takeover.Robux} Medals instead`, "info")
 		return Loader.InventoryService:AddMedals(player, takeover.Robux, "RobuxRefund:BotTakeover")
 	end
+	local airdrop = MatchOffersConfig.SpectatorAirdrop
+	if productKey == airdrop.Product then
+		if Loader.FieldService:CallAirdrop(player, "Robux") then
+			return true
+		end
+		-- The player came back, the match ended or the crates filled up before the receipt; the Robux comes back as
+		-- Medals.
+		notify(player, `You can't call an airdrop now: +{airdrop.Robux} Medals instead`, "info")
+		return Loader.InventoryService:AddMedals(player, airdrop.Robux, "RobuxRefund:SpectatorAirdrop")
+	end
 	local respawn = MatchOffersConfig.StageRespawn
 	if productKey == respawn.Product then
 		if Loader.RoundService:Respawn(player) then
@@ -614,6 +633,8 @@ function MonetizationService:_economyKey(data: any): string?
 		return MatchOffersConfig.DoubleMedals.Product
 	elseif data.kind == "botTakeover" then
 		return MatchOffersConfig.BotTakeover.Product
+	elseif data.kind == "spectatorAirdrop" then
+		return MatchOffersConfig.SpectatorAirdrop.Product
 	elseif data.kind == "stageRespawn" then
 		return MatchOffersConfig.StageRespawn.Product
 	elseif data.kind == "supplySkip" then
@@ -630,6 +651,9 @@ end
 
 -- Refusal text when an economy offer must not be prompted for this player, else nil.
 function MonetizationService:_economyRefusal(player: Player, data: any): string?
+	if data.kind == "spectatorAirdrop" then
+		return Loader.FieldService:AirdropCallRefusal(player)
+	end
 	if data.kind == "crate" then
 		if not Loader.CrateService:CanSell(tostring(data.crateId)) then return "Coming soon!" end
 		if not RandomItemPolicy.IsAllowed(player) then return "Crates are not available for your account." end
@@ -828,6 +852,7 @@ function MonetizationService:_buildReverseMaps()
 	table.insert(economyKeys, StageConfig.DailySkipProduct)
 	table.insert(economyKeys, MatchOffersConfig.DoubleMedals.Product)
 	table.insert(economyKeys, MatchOffersConfig.BotTakeover.Product)
+	table.insert(economyKeys, MatchOffersConfig.SpectatorAirdrop.Product)
 	table.insert(economyKeys, MatchOffersConfig.StageRespawn.Product)
 	table.insert(economyKeys, SupplyDropConfig.SkipProduct)
 	for _, key in economyKeys do

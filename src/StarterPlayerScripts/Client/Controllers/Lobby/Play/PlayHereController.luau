@@ -12,11 +12,14 @@ local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaCo
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local SpectateConfig = require("@game/ReplicatedStorage/Shared/Config/Match/SpectateConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local AvatarPortrait = require("../../Arena/View/AvatarPortrait")
 
 local RequestRooms = Packet("RequestRooms")
 local RoomState = Packet("RoomState")
@@ -28,6 +31,9 @@ local JoinQueue = Packet("JoinQueue")
 local PartyInvite = Packet("PartyInvite")
 local PartyState = Packet("PartyState")
 local QueueState = Packet("QueueState")
+local WatchMatch = Packet("WatchMatch")
+local WatchList = Packet("WatchList")
+local RequestWatchList = Packet("RequestWatchList")
 
 local MODES_GUI = "QueueGameModes"
 local MODES_PANEL = "GameModes"
@@ -46,8 +52,14 @@ local BOTS_ON = Color3.fromRGB(170, 95, 255)
 -- In the create popup every choice reads the same way: the picked one blue, the rest grey, green kept for CREATE.
 local CREATE_PICKED = Color3.fromRGB(60, 150, 255)
 -- The tab bar is a slider: a green `pill` glides under the open tab, the closed ones fade back.
-local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily" }
-local TAB_IDS: { [string]: string } = { tab_here = "Here", tab_online = "Online", tab_campaign = "Campaign", tab_daily = "Daily" }
+local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily", "tab_challenges" }
+local TAB_IDS: { [string]: string } = {
+	tab_here = "Here",
+	tab_online = "Online",
+	tab_campaign = "Campaign",
+	tab_daily = "Daily",
+	tab_challenges = "Challenges",
+}
 local TAB_FADE = 0.5
 local EVEN_SIZE = "EvenSize"
 -- Row text fills this share of its box, on one line, so every row's names and lines match in size.
@@ -79,23 +91,31 @@ type RoomView = {
 	id: number,
 	hostId: number,
 	hostName: string,
+	-- A bot host's outfit (a bot-hosted game, MatchmakingConfig.Rooms.BotRooms); nil for a player.
+	hostLook: any?,
 	mode: string,
 	friends: boolean,
 	bots: boolean,
 	max: number,
-	members: { { userId: number, name: string, team: number? } },
+	members: { { userId: number, name: string, team: number?, look: any? } },
 	-- Seconds until the room starts by itself, as sent; `startsAt` is when that is on this client's clock.
 	startsIn: number?,
 	startsAt: number?,
 }
+
+-- A match in progress on this server that this player may watch (WatchService).
+type LiveGame = { matchId: number, mode: string, players: number, alive: number, userIds: { number } }
 
 -- The Play menu's tabs: PLAY HERE (this lobby's games, made by players, and everyone here, with one-tap 1v1
 -- challenges), ONLINE (QueueController's mode grid) and CAMPAIGN (CampaignController). The server decides every join,
 -- start and challenge.
 local PlayHereController = {}
 
+local log = Log.new("PlayHereController")
 local janitor = Janitor.new()
 local listJanitor = Janitor.new()
+-- The games list's row buttons: cleaned only when the rows are rebuilt, since a repaint may keep them.
+local rowJanitor = Janitor.new()
 local background: Instance? = nil
 local herePage: GuiObject? = nil
 local roomList: Instance? = nil
@@ -105,6 +125,7 @@ local personTemplate: GuiObject? = nil
 local createPanel: GuiObject? = nil
 local offerRoot: GuiObject? = nil
 local rooms: { RoomView } = {}
+local liveGames: { LiveGame } = {}
 local localSizes: { [string]: number } = {}
 local partyIds: { [number]: boolean } = {}
 local partyLeader = true
@@ -116,6 +137,8 @@ local offerRoom: number? = nil
 local thumbs: { [number]: string } = {}
 local watching: { [Player]: { RBXScriptConnection } } = {}
 local tab = "Here"
+-- The pill's authored width as a share of a tab's, so it keeps fitting when the tabs are resized.
+local pillShare: number? = nil
 local TERRAIN_UNPICKED_FADE = 0.35
 -- `terrain` indexes ArenaConfig.MapStyles.
 local pick = { mode = "Teams", friends = false, bots = true, terrain = 1 }
@@ -123,6 +146,8 @@ local offerFrom: number? = nil
 local offerUntil = 0
 -- The games list's rows, for the countdown in each one's player count.
 local timedRows: { { row: Instance, room: RoomView } } = {}
+-- What the games list's rows were last built from (roomsSignature), so an unchanged list is left alone.
+local builtSignature = ""
 local lastRoomId: number? = nil
 local holdUntil = 0
 local shownSecond = -1
@@ -185,6 +210,33 @@ local function headshot(userId: number, image: ImageLabel?)
 			end
 		end
 	end)
+end
+
+-- A bot (with an outfit) shows it in the avatar's authored AvatarView; a player shows their headshot.
+local function portrait(userId: number, look: any?, image: ImageLabel?)
+	if not image then
+		return
+	end
+	if type(look) == "table" or image:FindFirstChild("AvatarView") then
+		AvatarPortrait.Fill(image, userId, look)
+	else
+		headshot(userId, image)
+	end
+end
+
+-- A label's height before any UIScale above it. A UITextSizeConstraint is in those units (UIScale multiplies the text
+-- after), so a cap taken from AbsoluteSize while the panel's open pop was still small kept the text tiny for good.
+local function unscaledHeight(label: GuiObject): number
+	local scale = 1
+	local node: Instance? = label
+	while node and node:IsA("GuiObject") do
+		local own = node:FindFirstChildOfClass("UIScale")
+		if own and own.Scale > 0 then
+			scale *= own.Scale
+		end
+		node = node.Parent
+	end
+	return label.AbsoluteSize.Y / scale
 end
 
 local function partySize(): number
@@ -356,7 +408,7 @@ local function paintRoomView(room: RoomView)
 		show(seat, "host_icon", who ~= nil and who.userId == room.hostId)
 		if who then
 			setText(seat, "name_text", string.upper(who.name))
-			headshot(who.userId, find(seat, "avatar"))
+			portrait(who.userId, who.look, find(seat, "avatar"))
 		end
 		seat.Parent = holder
 		local name = find(seat, "name_text")
@@ -364,7 +416,7 @@ local function paintRoomView(room: RoomView)
 		if limit and not fittedNames[name] then
 			fittedNames[name] = true
 			local function fit()
-				limit.MaxTextSize = math.max(1, math.floor(name.AbsoluteSize.Y * SEAT_NAME_FILL))
+				limit.MaxTextSize = math.max(1, math.floor(unscaledHeight(name) * SEAT_NAME_FILL))
 			end
 			name:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 			fit()
@@ -391,26 +443,121 @@ local function paintRoomView(room: RoomView)
 	paintRoomTimer(room)
 end
 
--- Scaled text shrinks to fit, so a long name came out smaller than a short one (and wrapped onto two tiny lines).
--- Each row label is sized from its box instead, and a name too long for it ends in "...".
-local function fitRowText(row: Instance)
+-- Every row label grows to the same share of its box, on one line, so short names and lines all match; one too long
+-- for its box shrinks just enough to fit rather than ending in "..." (a narrow window cut "EPIC'S FFA" to "EPIC'S...").
+local function fitRowText(row: Instance, template: Instance?)
 	for _, name in ROW_TEXT do
 		local label = row:FindFirstChild(name, true)
 		if not label or not label:IsA("TextLabel") then
 			continue
 		end
+		local cap = label:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
+		cap.Parent = label
+		-- A fresh clone has no size until it is parented, so its cap comes from the template's label first; without
+		-- it the text drew a frame at full size and then snapped down.
+		local source = template and template:FindFirstChild(name, true)
 		local function fit()
-			local height = label.AbsoluteSize.Y
+			local height = unscaledHeight(label)
+			if height <= 0 and source and source:IsA("GuiObject") then
+				height = unscaledHeight(source)
+			end
 			if height > 0 then
-				label.TextSize = math.floor(height * ROW_TEXT_FILL)
+				cap.MaxTextSize = math.max(1, math.floor(height * ROW_TEXT_FILL))
 			end
 		end
-		label.TextScaled = false
-		label.TextWrapped = false
-		label.TextTruncate = Enum.TextTruncate.AtEnd
+		-- TextWrapped is left on: turning it off after TextScaled makes Roblox turn TextScaled off again, and every
+		-- row label then sat at its authored size and ran under the buttons.
+		label.TextScaled = true
+		label.TextTruncate = Enum.TextTruncate.None
 		label:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
 	end
+end
+
+-- The row's WATCH button: `watch_button`, or, in a place without one yet, its JOIN button relabelled.
+local function watchButton(row: Instance): GuiButton?
+	local found = find(row, "watch_button")
+	if found and found:IsA("GuiButton") then
+		return found
+	end
+	log:WarnOnce(`{row.Name}/watch_button`, "%s has no watch_button; its join_button says WATCH instead", row.Name)
+	local join = find(row, "join_button")
+	if join and join:IsA("GuiButton") then
+		setText(join, "button_text", "WATCH")
+		return join
+	end
+	return nil
+end
+
+local function startWatching(matchId: number)
+	if blocked() then
+		return
+	end
+	Sfx.Play("UI_Pop")
+	WatchMatch:Fire({ matchId = matchId })
+	LobbyPanels.Close(MODES_PANEL)
+end
+
+local function bindWatch(row: Instance, matchId: number)
+	local button = watchButton(row)
+	if button then
+		button.Visible = true
+		connect(button, function()
+			startWatching(matchId)
+		end, rowJanitor)
+	end
+end
+
+local function liveGameOf(userId: number): LiveGame?
+	for _, game in liveGames do
+		if table.find(game.userIds, userId) then
+			return game
+		end
+	end
+	return nil
+end
+
+local function paintLiveGames(holder: Instance, template: GuiObject)
+	for index, game in liveGames do
+		local row = template:Clone()
+		row.Name = "room_row"
+		row.Visible = true
+		row.LayoutOrder = #rooms + index
+		fitRowText(row, template)
+		local ring = row:FindFirstChildOfClass("UIStroke")
+		if ring then
+			ring.Enabled = false
+		end
+		setText(row, "title_text", `LIVE · {modeName(game.mode)}`)
+		setText(row, "info_text", `{game.alive} / {game.players} TANKS LEFT`)
+		for _, name in { "title_text", "info_text" } do
+			local label = find(row, name)
+			if label and label:IsA("GuiObject") then
+				label.Size = UDim2.fromScale(ROOM_TEXT_WIDE, label.Size.Y.Scale)
+			end
+		end
+		for _, name in { "friends_icon", "join_button", "start_button", "bots_button", "leave_button" } do
+			show(row, name, false)
+		end
+		portrait(game.userIds[1] or 0, nil, find(row, "avatar"))
+		bindWatch(row, game.matchId)
+		row.Parent = holder
+	end
+end
+
+-- Everything the room and live-game rows show apart from their timers, so a repaint can tell whether to rebuild them.
+local function roomsSignature(mine: RoomView?): string
+	local parts = { if mine then tostring(mine.id) else "", tostring(partyReal), tostring(follower()) }
+	for _, room in rooms do
+		table.insert(
+			parts,
+			`r{room.id}:{room.hostId}:{room.hostName}:{room.mode}:{#room.members}/{room.max}:{room.friends}:{room.bots}`
+		)
+	end
+	for _, game in liveGames do
+		table.insert(parts, `g{game.matchId}:{game.mode}:{game.alive}/{game.players}:{game.userIds[1] or 0}`)
+	end
+	return table.concat(parts, "|")
 end
 
 local function paintRooms()
@@ -427,15 +574,23 @@ local function paintRooms()
 	if mine then
 		paintRoomView(mine)
 	end
+	show(find(herePage, "games"), "empty_text", #rooms == 0 and #liveGames == 0)
+	show(find(herePage, "games"), "create_button", mine == nil)
+	-- Rows are only rebuilt when what they show has changed: a rebuild reloads every avatar and refits every label,
+	-- which flickered on each refresh. Timers tick in place (paintTimers).
+	local signature = roomsSignature(mine)
+	if signature == builtSignature and #timedRows > 0 and timedRows[1].row.Parent == holder then
+		return
+	end
+	builtSignature = signature
+	rowJanitor:Cleanup()
 	clearRows(holder, "room_row", template)
 	table.clear(timedRows)
-	show(find(herePage, "games"), "empty_text", #rooms == 0)
-	show(find(herePage, "games"), "create_button", mine == nil)
 	for index, room in rooms do
 		local row = template:Clone()
 		row.Name = "room_row"
 		row.Visible = true
-		fitRowText(row)
+		fitRowText(row, template)
 		local isMine = mine ~= nil and mine.id == room.id
 		local host = room.hostId == me.UserId
 		row.LayoutOrder = if isMine then 0 else index
@@ -455,7 +610,7 @@ local function paintRooms()
 		setText(row, "info_text", roomInfo(room))
 		table.insert(timedRows, { row = row :: Instance, room = room })
 		show(row, "friends_icon", false)
-		headshot(room.hostId, find(row, "avatar"))
+		portrait(room.hostId, room.hostLook, find(row, "avatar"))
 		show(row, "join_button", not isMine and not follower() and room.max - #room.members >= partyReal)
 		show(row, "start_button", isMine and host)
 		show(row, "bots_button", isMine and host)
@@ -476,19 +631,22 @@ local function paintRooms()
 			end
 			Sfx.Play("UI_Pop")
 			RoomAction:Fire({ action = "join", roomId = roomId })
-		end, listJanitor)
+		end, rowJanitor)
 		connect(find(row, "start_button"), function()
 			Sfx.Play("UI_Pop")
 			RoomAction:Fire({ action = "start" })
-		end, listJanitor)
+		end, rowJanitor)
 		connect(find(row, "bots_button"), function()
 			RoomAction:Fire({ action = "bots", bots = not botsOn })
-		end, listJanitor)
+		end, rowJanitor)
 		connect(find(row, "leave_button"), function()
 			lastRoomId = nil
 			RoomAction:Fire({ action = "leave" })
-		end, listJanitor)
+		end, rowJanitor)
 		row.Parent = holder
+	end
+	if mine == nil then
+		paintLiveGames(holder, template)
 	end
 end
 
@@ -548,11 +706,12 @@ local function paintPeople()
 		row.Visible = true
 		fitRowText(row)
 		local status = statusOf(player)
+		local live = if player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then liveGameOf(player.UserId) else nil
 		setText(row, "name_text", string.upper(player.DisplayName))
 		setText(row, "status_text", status.text, status.style)
 		headshot(player.UserId, find(row, "avatar"))
 		-- With no buttons on the row, the name and status take its whole width.
-		local width = if status.free or status.join then TEXT_WIDTH else TEXT_WIDE
+		local width = if status.free or status.join or live then TEXT_WIDTH else TEXT_WIDE
 		for _, name in { "name_text", "status_text" } do
 			local label = find(row, name)
 			if label and label:IsA("GuiObject") then
@@ -564,6 +723,10 @@ local function paintPeople()
 		show(row, "challenge_button", status.free and not inRoom and not follower())
 		show(row, "invite_button", status.free and not follower() and (inRoom or not partyIds[player.UserId]))
 		show(row, "join_button", status.join ~= nil)
+		show(row, "watch_button", false)
+		if live then
+			bindWatch(row, live.matchId)
+		end
 		local userId, mode = player.UserId, status.join
 		connect(find(row, "challenge_button"), function()
 			if blocked(true) then
@@ -618,9 +781,10 @@ local function paintTabs(instant: boolean?)
 	end
 	show(root, "campaign_page", tab == "Campaign")
 	show(root, "daily_page", tab == "Daily")
+	show(root, "challenges_page", tab == "Challenges")
 	local bar = root:FindFirstChild("tabs")
 	local pill = bar and bar:FindFirstChild("pill")
-	for index, name in ipairs(TAB_ORDER) do
+	for _, name in TAB_ORDER do
 		local button = bar and bar:FindFirstChild(name)
 		if not button then
 			continue
@@ -634,12 +798,17 @@ local function paintTabs(instant: boolean?)
 		if icon and icon:IsA("ImageLabel") then
 			icon.ImageTransparency = fade
 		end
-		if open and pill and pill:IsA("GuiObject") then
-			local goal = UDim2.fromScale((index - 0.5) / #TAB_ORDER, pill.Position.Y.Scale)
+		if open and pill and pill:IsA("GuiObject") and button:IsA("GuiObject") then
+			local width = button.Size.X.Scale * (pillShare or 1)
+			local centre = button.Position.X.Scale + button.Size.X.Scale * (0.5 - button.AnchorPoint.X)
+			local goal = UDim2.fromScale(centre + width * (pill.AnchorPoint.X - 0.5), pill.Position.Y.Scale)
+			local size = UDim2.fromScale(width, pill.Size.Y.Scale)
 			if instant then
 				pill.Position = goal
+				pill.Size = size
 			else
-				TweenService:Create(pill, TweenInfo.new(PILL_SECONDS, Enum.EasingStyle.Quint), { Position = goal }):Play()
+				local motion = TweenInfo.new(PILL_SECONDS, Enum.EasingStyle.Quint)
+				TweenService:Create(pill, motion, { Position = goal, Size = size }):Play()
 			end
 		end
 	end
@@ -687,9 +856,13 @@ local function setTab(next: string, instant: boolean?)
 	if campaign and (next == "Campaign" or next == "Daily") then
 		campaign:Refresh()
 	end
+	local challenges = Loader.ChallengesController
+	if challenges and next == "Challenges" then
+		challenges:Refresh()
+	end
 end
 
--- Opens the Play menu on one of its tabs: "Here", "Online", "Campaign" or "Daily".
+-- Opens the Play menu on one of its tabs: "Here", "Online", "Campaign", "Daily" or "Challenges".
 local opening: string? = nil
 function PlayHereController:ShowTab(name: string)
 	if LobbyPanels.Current() == MODES_PANEL then
@@ -698,6 +871,16 @@ function PlayHereController:ShowTab(name: string)
 	end
 	opening = name
 	LobbyPanels.Open(MODES_PANEL)
+end
+
+-- L1 / R1 on a gamepad: the next or previous tab, wrapping round.
+function PlayHereController:StepTab(step: number)
+	local ids = {}
+	for _, name in TAB_ORDER do
+		table.insert(ids, TAB_IDS[name])
+	end
+	Sfx.Play("UI_Pop")
+	setTab(LobbyPanels.Step(ids, tab, step))
 end
 
 local function paintChoice(button: Instance?, picked: boolean)
@@ -884,6 +1067,10 @@ local function onOffer(data: any)
 	view.Visible = true
 	UiMotion.Open(view)
 	Sfx.Play("Reveal_Chime")
+	-- An invite into a game opens PLAY HERE behind the popup, so the game it means is there to see and join.
+	if offerRoom and Players.LocalPlayer:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
+		PlayHereController:ShowTab("Here")
+	end
 end
 
 local function bindOffer()
@@ -1028,7 +1215,16 @@ local function bind(): boolean
 		Sfx.Play("UI_Pop")
 		setTab("Daily")
 	end)
+	connect(find(root, "tab_challenges"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Challenges")
+	end)
 	local tabs = find(root, "tabs")
+	local pill = tabs and tabs:FindFirstChild("pill")
+	local first = tabs and tabs:FindFirstChild(TAB_ORDER[1])
+	if pill and first and pill:IsA("GuiObject") and first:IsA("GuiObject") and first.Size.X.Scale > 0 then
+		pillShare = pill.Size.X.Scale / first.Size.X.Scale
+	end
 	if tabs and tabs:IsA("GuiObject") then
 		evenTabText(tabs)
 		janitor:Add(tabs:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -1042,6 +1238,7 @@ local function bind(): boolean
 				createPanel.Visible = false
 			end
 			RequestRooms:Fire({})
+			RequestWatchList:Fire({})
 			setTab(opening or "Here", true)
 			opening = nil
 		end
@@ -1086,6 +1283,33 @@ local function onRooms(data: any)
 	repaint()
 end
 
+local function onWatchList(data: any)
+	if type(data) ~= "table" or type(data.games) ~= "table" then
+		return
+	end
+	local list: { LiveGame } = {}
+	for _, game in data.games do
+		if type(game) ~= "table" or type(game.matchId) ~= "number" or type(game.mode) ~= "string" then
+			continue
+		end
+		local ids: { number } = {}
+		for _, userId in (if type(game.userIds) == "table" then game.userIds else {}) :: { any } do
+			if type(userId) == "number" then
+				table.insert(ids, userId)
+			end
+		end
+		table.insert(list, {
+			matchId = game.matchId,
+			mode = game.mode,
+			players = if type(game.players) == "number" then game.players else #ids,
+			alive = if type(game.alive) == "number" then game.alive else 0,
+			userIds = ids,
+		})
+	end
+	liveGames = list
+	repaint()
+end
+
 local function onQueue(data: any)
 	if type(data) == "table" and type(data.localSizes) == "table" then
 		localSizes = data.localSizes
@@ -1119,16 +1343,23 @@ function PlayHereController:Start()
 	end
 	bindOffer()
 	janitor:Add(listJanitor, "Destroy")
+	janitor:Add(rowJanitor, "Destroy")
 	janitor:Add(RoomState.OnClientEvent:Connect(onRooms), "Disconnect")
 	janitor:Add(QueueState.OnClientEvent:Connect(onQueue), "Disconnect")
+	janitor:Add(WatchList.OnClientEvent:Connect(onWatchList), "Disconnect")
 	janitor:Add(PartyState.OnClientEvent:Connect(onParty), "Disconnect")
 	janitor:Add(ChallengeOffer.OnClientEvent:Connect(onOffer), "Disconnect")
 	local nextTimerPaint = 0
+	local nextWatchList = 0
 	janitor:Add(RunService.Heartbeat:Connect(function()
 		local now = os.clock()
 		if now >= nextTimerPaint and menuOpen() then
 			nextTimerPaint = now + TIMER_PAINT_SECONDS
 			paintTimers()
+		end
+		if now >= nextWatchList and menuOpen() and tab == "Here" then
+			nextWatchList = now + SpectateConfig.ListRefreshSeconds
+			RequestWatchList:Fire({})
 		end
 	end), "Disconnect")
 	for _, player in Players:GetPlayers() do
@@ -1144,6 +1375,7 @@ function PlayHereController:Start()
 		task.defer(repaint)
 	end), "Disconnect")
 	RequestRooms:Fire({})
+	RequestWatchList:Fire({})
 end
 
 return PlayHereController

@@ -20,21 +20,24 @@ return function(ctx: Ctx)
 		if not target then
 			return
 		end
-		PlanCore.At(inner, tune.delay, function()
-			for index = 1, tune.count do
-				local dropX = x - tune.spread + 2 * tune.spread * (index - 1) / math.max(1, tune.count - 1)
-				if PlanCore.Inside(inner, dropX) then
-					local options = PlanCore.Drop(inner, dropX, PlanCore.Surface(inner, dropX) + tune.height)
-					local landing = PlanCore.ImpactFn(tune.showerShare, {
-						x = 0,
-						y = 0,
-						radiusMul = tune.crayonRadius,
-						craterMul = tune.crayonCrater,
-						fx = { crayon = "Drop", colour = index },
-					})
-					PlanCore.Fly(inner, options, "Crayon", landing, index)
+		local scatter, lateness = tune.scatter or 0, tune.scatterDelay or 0
+		for index = 1, tune.count do
+			local even = x - tune.spread + 2 * tune.spread * (index - 1) / math.max(1, tune.count - 1)
+			local dropX = even + (math.random() * 2 - 1) * scatter
+			PlanCore.At(inner, tune.delay + math.random() * lateness, function()
+				if not PlanCore.Inside(inner, dropX) then
+					return
 				end
-			end
-		end)
+				local options = PlanCore.Drop(inner, dropX, PlanCore.Surface(inner, dropX) + tune.height)
+				local landing = PlanCore.ImpactFn(tune.showerShare, {
+					x = 0,
+					y = 0,
+					radiusMul = tune.crayonRadius,
+					craterMul = tune.crayonCrater,
+					fx = { crayon = "Drop", colour = index },
+				})
+				PlanCore.Fly(inner, options, "Crayon", landing, index)
+			end)
+		end
 	end)
 end

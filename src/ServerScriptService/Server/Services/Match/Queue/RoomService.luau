@@ -36,6 +36,10 @@ local CHALLENGE_GAP = 3
 local FIRST_BOT_ID = -300
 local AUTO_START_TICK = 0.5
 local ROOMS = MatchmakingConfig.Rooms
+local BOT_ROOMS = ROOMS.BotRooms
+-- A bot-hosted game's bots take ids from here down, a block per room, apart from the bots seated at its start.
+local BOT_ROOM_FIRST_ID = -1000
+local BOT_ROOM_IDS = 16
 
 -- Games players set up in this lobby: a host-run room anyone (or only the host's friends) can join, started by the
 -- host with bots in the empty seats if they want, and one-tap 1v1 challenges. Both play here as "Custom" matches,
@@ -44,13 +48,19 @@ local RoomService = {}
 
 type Room = {
 	id: number,
-	host: Player,
+	-- Nil when a bot hosts it (MatchmakingConfig.Rooms.BotRooms), for good: players who join are guests, and the game
+	-- starts by its timer.
+	host: Player?,
 	mode: RoundConfig.ModeId,
 	friends: boolean,
 	bots: boolean,
 	-- The host's ArenaConfig.MapStyles pick.
 	mapStyle: string?,
 	members: { Player },
+	-- Bots already seated in a bot-hosted game, its host first; they play in its match.
+	fakes: { BotIdentity.Identity },
+	-- Which BotRooms.Sizes entry a bot-hosted game was opened for.
+	slot: number?,
 	-- os.clock() when the room starts by itself (MatchmakingConfig.Rooms).
 	startsAt: number,
 }
@@ -59,12 +69,13 @@ local log = Log.new("RoomService")
 local rooms: { [number]: Room } = {}
 local roomOf: { [Player]: Room } = {}
 local lastRoomId = 0
+local nextBotRoomAt = 0
 local lastAction: { [Player]: number } = {}
 local lastChallenge: { [Player]: number } = {}
 -- challenges[target][challenger] = when the offer runs out
 local challenges: { [Player]: { [Player]: number } } = {}
 -- How each custom game in play was set up, by match id, so PLAY AGAIN can start it again.
-type Setup = { mode: RoundConfig.ModeId, bots: boolean, mapStyle: string? }
+type Setup = { mode: RoundConfig.ModeId, bots: boolean, mapStyle: string?, friends: boolean? }
 local setups: { [number]: Setup } = {}
 -- roomInvites[target][room id] = when the invite runs out
 local roomInvites: { [Player]: { [number]: number } } = {}
@@ -122,13 +133,20 @@ local function seatsOf(mode: RoundConfig.ModeId): number
 	return RoundConfig.Modes[mode].maxPlayers
 end
 
--- Team modes keep each party on one side: parties in join order, each onto the side with fewer players.
-local function teamsOf(room: Room): { [Player]: number }
+-- Team modes split a room across two sides: its seated bots first, then each party on one side, in join order, onto
+-- the side with fewer. Returns each player's side, each seated bot's side (by index) and how many each side holds.
+local function sidesOf(room: Room): ({ [Player]: number }, { number }, { number })
 	local teams: { [Player]: number } = {}
-	if not GameModes.IsTeams(room.mode) then
-		return teams
-	end
+	local fakeTeams: { number } = {}
 	local counts = { 0, 0 }
+	if not GameModes.IsTeams(room.mode) then
+		return teams, fakeTeams, counts
+	end
+	for index in room.fakes do
+		local side = if counts[1] <= counts[2] then 1 else 2
+		fakeTeams[index] = side
+		counts[side] += 1
+	end
 	local placed: { [Player]: boolean } = {}
 	for _, member in room.members do
 		if placed[member] then
@@ -143,7 +161,15 @@ local function teamsOf(room: Room): { [Player]: number }
 			end
 		end
 	end
-	return teams
+	return teams, fakeTeams, counts
+end
+
+local function occupied(room: Room): number
+	return #room.members + #room.fakes
+end
+
+local function between(range: { number }): number
+	return range[1] + math.random() * (range[2] - range[1])
 end
 
 -- A party keeps to one side in team modes, so it fits only if that side has room for all of it.
@@ -155,50 +181,49 @@ end
 -- Why `group` (one party, none of it in `room` yet) can't join `room`, or nil.
 local function whyNoSeats(room: Room, group: { Player }): string?
 	local full = if #group > 1 then "Not enough seats for your party" else "That game is full"
-	if #room.members + #group > seatsOf(room.mode) then
+	if occupied(room) + #group > seatsOf(room.mode) then
 		return full
 	end
 	if not GameModes.IsTeams(room.mode) then
 		return nil
 	end
-	local counts = { 0, 0 }
-	for _, side in teamsOf(room) do
-		counts[side] += 1
-	end
+	local _, _, counts = sidesOf(room)
 	return if math.min(counts[1], counts[2]) + #group > partySeats(room.mode) then full else nil
 end
 
 -- True when one more of `leader`'s party fits on the side their party already holds.
 local function mateFits(room: Room, leader: Player): boolean
-	if #room.members >= seatsOf(room.mode) then
+	if occupied(room) >= seatsOf(room.mode) then
 		return false
 	end
-	local sides = teamsOf(room)
+	local sides, _, counts = sidesOf(room)
 	local side = sides[leader]
 	if not side then
 		return true
 	end
-	local count = 0
-	for _, other in sides do
-		if other == side then
-			count += 1
-		end
-	end
-	return count < partySeats(room.mode)
+	return counts[side] < partySeats(room.mode)
 end
 
 local function snapshot(): { [string]: any }
 	local list = {}
 	for _, room in rooms do
 		local members = {}
-		local teams = teamsOf(room)
+		local teams, fakeTeams = sidesOf(room)
 		for _, member in room.members do
 			table.insert(members, { userId = member.UserId, name = member.DisplayName, team = teams[member] or 0 })
 		end
+		for index, bot in room.fakes do
+			table.insert(
+				members,
+				{ userId = bot.userId, name = bot.displayName, team = fakeTeams[index] or 0, look = bot.look }
+			)
+		end
+		local host, bot = room.host, room.fakes[1]
 		table.insert(list, {
 			id = room.id,
-			hostId = room.host.UserId,
-			hostName = room.host.DisplayName,
+			hostId = if host then host.UserId elseif bot then bot.userId else 0,
+			hostName = if host then host.DisplayName elseif bot then bot.displayName else "",
+			hostLook = if host or not bot then nil else bot.look,
 			mode = room.mode,
 			friends = room.friends,
 			bots = room.bots,
@@ -207,7 +232,12 @@ local function snapshot(): { [string]: any }
 			startsIn = math.max(0, room.startsAt - os.clock()),
 		})
 	end
+	-- Games players made come first; bot-hosted ones fill in below them.
 	table.sort(list, function(a, b)
+		local aBot, bBot = a.hostId < 0, b.hostId < 0
+		if aBot ~= bBot then
+			return bBot
+		end
 		return a.id < b.id
 	end)
 	return { rooms = list }
@@ -251,7 +281,7 @@ function RoomService:Leave(player: Player)
 	if index then
 		table.remove(room.members, index)
 	end
-	if #room.members == 0 then
+	if #room.members == 0 and room.host then
 		close(room)
 	elseif room.host == player then
 		room.host = room.members[1]
@@ -320,6 +350,7 @@ local function create(player: Player, mode: any, friends: any, bots: any, terrai
 		bots = bots ~= false,
 		mapStyle = validStyle(terrain),
 		members = {},
+		fakes = {},
 		startsAt = os.clock() + ROOMS.AutoStartSeconds,
 	}
 	rooms[room.id] = room
@@ -360,8 +391,9 @@ local function join(player: Player, roomId: any, invited: boolean?)
 		notify(player, full)
 		return
 	end
-	if room.friends and not invited and not isFriend(player, room.host) then
-		notify(player, `Only {room.host.DisplayName}'s friends can join that game`)
+	local host = room.host
+	if room.friends and not invited and host and not isFriend(player, host) then
+		notify(player, `Only {host.DisplayName}'s friends can join that game`)
 		return
 	end
 	-- The friend check yields, so the room and the party may have changed meanwhile.
@@ -371,6 +403,10 @@ local function join(player: Player, roomId: any, invited: boolean?)
 	end
 	for _, member in group do
 		enter(member, room)
+	end
+	-- A bot-hosted game keeps its bot host and starts soon after a player joins it.
+	if not room.host then
+		room.startsAt = math.min(room.startsAt, os.clock() + BOT_ROOMS.JoinStartSeconds)
 	end
 	broadcast()
 end
@@ -431,9 +467,9 @@ local function answerInvite(player: Player, roomId: any, accept: any)
 	join(player, roomId, true)
 end
 
--- Bots in whatever seats `members` leave in `mode`, at the members' average level, evening out the teams.
+-- Bots in whatever seats `seats` leave in `mode`, at the members' average level, evening out the teams.
 local function addBots(seats: { any }, mode: RoundConfig.ModeId, members: { Player })
-	local open = seatsOf(mode) - #members
+	local open = seatsOf(mode) - #seats
 	if open <= 0 then
 		return
 	end
@@ -460,10 +496,13 @@ end
 
 -- The seats of a room's match: players split across two teams in team modes, bots in whatever seats are left.
 local function seatsFor(room: Room): { any }
-	local sides = teamsOf(room)
+	local sides, fakeTeams = sidesOf(room)
 	local seats: { any } = {}
 	for _, member in room.members do
 		table.insert(seats, { player = member, team = sides[member] or 0 })
+	end
+	for index, bot in room.fakes do
+		table.insert(seats, { bot = bot, team = fakeTeams[index] or 0 })
 	end
 	if room.bots then
 		addBots(seats, room.mode, room.members)
@@ -473,31 +512,37 @@ end
 
 -- The host's START, or the room's timer running out (`auto`), which waits quietly until the room can start.
 local function startRoom(room: Room, auto: boolean)
+	-- Only the host presses START; a bot-hosted game starts by its timer alone.
 	local player = room.host
+	if #room.members == 0 or (not auto and not player) then
+		return
+	end
+	local function tell(text: string)
+		if not auto and player then
+			notify(player, text)
+		end
+	end
 	for _, member in room.members do
 		if not free(member) then
-			if not auto then
-				notify(player, `{member.DisplayName} isn't ready`)
-			end
+			tell(`{member.DisplayName} isn't ready`)
 			return
 		end
 	end
 	local seats = seatsFor(room)
 	if #seats < 2 then
-		if not auto then
-			notify(player, "Wait for someone to join, or turn bots on")
-		end
+		tell("Wait for someone to join, or turn bots on")
 		return
 	end
 	local RoundService = Loader.RoundService
 	if not RoundService:CanStart() then
-		if not auto then
-			notify(player, "The arena is busy - try again in a moment")
-		end
+		tell("The arena is busy - try again in a moment")
 		return
 	end
 	local members = table.clone(room.members)
 	close(room)
+	if room.slot then
+		nextBotRoomAt = os.clock() + between(BOT_ROOMS.RespawnSeconds)
+	end
 	broadcast()
 	local started, matchId = RoundService:StartMatch(room.mode, seats, "Custom", nil, room.mapStyle)
 	if not started or not matchId then
@@ -506,8 +551,9 @@ local function startRoom(room: Room, auto: boolean)
 		end
 		return
 	end
-	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle }
-	log:Info("%s's %s room started with %d player(s)%s", player.Name, room.mode, #members, if auto then " (timer)" else "")
+	setups[matchId] = { mode = room.mode, bots = room.bots, mapStyle = room.mapStyle, friends = room.friends }
+	local host = if player then player.Name else "a bot"
+	log:Info("%s's %s room started with %d player(s)%s", host, room.mode, #members, if auto then " (timer)" else "")
 end
 
 local function start(player: Player)
@@ -521,18 +567,85 @@ local function fullStartAt(): number
 	return os.clock() + ROOMS.FullStartSeconds
 end
 
--- A full room cuts its wait short, and one whose time is up starts as soon as it can.
+-- The lobby's players' average level, so a bot-hosted game's bots look like the people here.
+local function lobbyLevel(): number
+	local total, count = 0, 0
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("DataLoaded") == true then
+			total += levelOf(player)
+			count += 1
+		end
+	end
+	return if count > 0 then math.floor(total / count) else 1
+end
+
+local function openBotRoom(slot: number, size: { number })
+	local mode: any = BOT_ROOMS.Modes[math.random(#BOT_ROOMS.Modes)]
+	local config = RoundConfig.Modes[mode]
+	if not ROOM_MODES[mode] or not config or config.comingSoon then
+		return
+	end
+	local count = math.clamp(math.random(size[1], size[2]), 1, config.maxPlayers - 1)
+	lastRoomId += 1
+	local room: Room = {
+		id = lastRoomId,
+		host = nil,
+		mode = mode,
+		friends = false,
+		bots = true,
+		mapStyle = nil,
+		members = {},
+		fakes = BotIdentity.Make(count, lobbyLevel(), BOT_ROOM_FIRST_ID - lastRoomId * BOT_ROOM_IDS),
+		slot = slot,
+		startsAt = os.clock() + between(BOT_ROOMS.LifeSeconds),
+	}
+	rooms[room.id] = room
+end
+
+-- Keeps a quiet lobby's list alive: while too few player-made games are open, one bot-hosted game per BotRooms.Sizes
+-- entry, a new one a few seconds after the last went.
+local function refillBotRooms(): boolean
+	local playerRooms = 0
+	local open: { [number]: boolean } = {}
+	for _, room in rooms do
+		if room.host then
+			playerRooms += 1
+		elseif room.slot then
+			open[room.slot] = true
+		end
+	end
+	if playerRooms >= BOT_ROOMS.WhenFewerThan or os.clock() < nextBotRoomAt or #Players:GetPlayers() == 0 then
+		return false
+	end
+	for slot, size in BOT_ROOMS.Sizes do
+		if not open[slot] then
+			openBotRoom(slot, size)
+			nextBotRoomAt = os.clock() + 1
+			return true
+		end
+	end
+	return false
+end
+
+-- A full room cuts its wait short, and one whose time is up starts as soon as it can. A bot-hosted game nobody joined
+-- closes when its time is up, as if it had started.
 local function tickRooms()
 	local changed = false
 	for _, room in table.clone(rooms) do
-		if #room.members >= seatsOf(room.mode) and room.startsAt > fullStartAt() then
+		if not room.host and #room.members == 0 then
+			if os.clock() >= room.startsAt then
+				close(room)
+				nextBotRoomAt = os.clock() + between(BOT_ROOMS.RespawnSeconds)
+				changed = true
+			end
+		elseif occupied(room) >= seatsOf(room.mode) and room.startsAt > fullStartAt() then
 			room.startsAt = fullStartAt()
 			changed = true
 		elseif os.clock() >= room.startsAt then
 			startRoom(room, true)
 		end
 	end
-	if changed then
+	if refillBotRooms() or changed then
 		broadcast()
 	end
 end
@@ -646,6 +759,12 @@ function RoomService:RematchSeats(matchId: number, players: { Player }): { any }
 		addBots(seats, setup.mode, players)
 	end
 	return if #seats >= 2 then seats else nil
+end
+
+-- Whether custom game `matchId` came from a room only the host's friends could join.
+function RoomService:IsFriendsOnly(matchId: number): boolean
+	local setup = setups[matchId]
+	return setup ~= nil and setup.friends == true
 end
 
 -- Custom game `matchId` is being played again as `nextId`: it keeps the room's setup.

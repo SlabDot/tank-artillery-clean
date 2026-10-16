@@ -14,7 +14,7 @@ local DROP_TOLERANCE = 0.5
 local MAX_CONTINUES = 4
 local MAX_EVENTS = 400
 
--- `pad` widens the tank's hitbox by that many studs.
+-- `pad` widens the tank's hitbox by that many studs for shells; `hitPad` (a bigger tank's own) for blasts too.
 export type SimTank = {
 	userId: number,
 	team: number,
@@ -24,6 +24,7 @@ export type SimTank = {
 	armor: number,
 	alive: boolean,
 	pad: number?,
+	hitPad: number?,
 }
 
 -- `variant` tells clients which look a projectile gets among its siblings (scoop flavour, wheel colour, ...).
@@ -63,6 +64,8 @@ export type Input = {
 	variant: number?,
 	-- The shooter's upgrade level of this weapon (1 when unknown).
 	level: number?,
+	-- The shooter's size when it is drawn bigger than a normal tank (a boss), so shots leave its longer barrel.
+	scale: number?,
 }
 
 -- `variant` is the look current when the event was scheduled, restored while it runs, so a shot with several looks in
@@ -292,7 +295,7 @@ end
 function PlanCore.Muzzle(ctx: Ctx, angleOffset: number?, options: { [string]: any }?): Ballistics.FlyOptions
 	local input = ctx.input
 	local angle = input.angle + (angleOffset or 0)
-	local x, y = Ballistics.Muzzle(input.originX, input.originY, angle)
+	local x, y = Ballistics.Muzzle(input.originX, input.originY, angle, input.scale)
 	local vx, vy = Ballistics.Velocity(angle, input.power, ctx.weapon.speedMul)
 	local fly: Ballistics.FlyOptions = {
 		x = x,

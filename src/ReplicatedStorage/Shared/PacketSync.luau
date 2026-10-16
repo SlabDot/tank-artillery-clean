@@ -35,7 +35,7 @@ Packet("LeaveMatch", Packet.Any) -- client -> server {} quit the round early, ba
 Packet("ArenaState", Packet.Any) -- server -> all or one { matchId, mode, seed, heights, origin, wind, tanks (each with team), turn }
 Packet("RequestArenaState", Packet.Any) -- client -> server {}
 Packet("TurnState", Packet.Any) -- server -> all { userId, startedAt, duration, wind, turnNumber }
-Packet("AimUpdate", Packet.Any) -- both ways, client { angle, power, weaponId? }, server { userId, angle, power }
+Packet("AimUpdate", Packet.Any) -- both ways, client { angle, power, weaponId? }, server { userId, angle, power, weaponId? }
 Packet("MoveIntent", Packet.Any) -- client -> server { dir } -1, 0 or 1
 Packet("FireShot", Packet.Any) -- client -> server { angle, power, weaponId }
 Packet("ShotFired", Packet.Any) -- server -> all { userId, weaponId, samples, flightSeconds, impact = { x, y } }
@@ -169,5 +169,14 @@ Packet("LiveEvents", Packet.Any) -- server -> client { events = { { eventId?, ti
 Packet("RequestLiveEvents", Packet.Any) -- client -> server {} asks for LiveEvents
 Packet("RematchSeen", Packet.Any) -- client -> server { matchId } the result screen's PLAY AGAIN / LOBBY just showed
 Packet("ClaimAllQuests", Packet.Any) -- client -> server {} (claim every finished quest on every board)
+Packet("TeamLocks", Packet.Any) -- server -> client { turnNumber, locked = { userId } } who has locked in this team turn
+Packet("CallAirdrop", Packet.Any) -- client -> server {} a destroyed player buys an airdrop call with Medals
+Packet("WatchMatch", Packet.Any) -- client -> server { matchId } or, for an admin, { userId } (watch a match here)
+Packet("StopWatching", Packet.Any) -- client -> server {} back to the lobby from watching
+Packet("RequestWatchSync", Packet.Any) -- client -> server {} the watched arena is drawn: send its turn, field, stats
+Packet("RequestWatchList", Packet.Any) -- client -> server {} asks for WatchList
+Packet("WatchList", Packet.Any) -- server -> client { games = { { matchId, mode, players, alive, names, userIds } } }
+Packet("RequestAdminPlayers", Packet.Any) -- client -> server {} (admins) asks for AdminPlayers
+Packet("AdminPlayers", Packet.Any) -- server -> client { players = { { userId, name, matchId?, mode?, status? } } }
 
 return {}

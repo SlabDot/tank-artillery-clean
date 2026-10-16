@@ -8,8 +8,13 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
+local SpectateConfig = require("@game/ReplicatedStorage/Shared/Config/Match/SpectateConfig")
+local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 
 local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
+local RequestAdminPlayers = Packet("RequestAdminPlayers")
+local AdminPlayers = Packet("AdminPlayers")
+local WatchMatch = Packet("WatchMatch")
 
 local player = Players.LocalPlayer
 
@@ -84,6 +89,117 @@ local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, r)
 	c.Parent = parent
+end
+
+-- One line of the SPECTATE list: where the player is, from the server's AdminPlayers rows.
+local function stateText(row: any): string
+	if type(row.matchId) ~= "number" then
+		return if type(row.watching) == "number" then `watching match {row.watching}` else "lobby"
+	end
+	local mode = GameModes.Name(row.mode)
+	local kind = if type(row.practice) == "string" then ` {row.practice}` else ""
+	local status = if type(row.status) == "string" then string.lower(row.status) else "?"
+	return `{mode}{kind} · {status} · match {row.matchId}`
+end
+
+-- The SPECTATE section: every player here with their state, and a SPECTATE button for each one in a match.
+local function buildPlayerList(scroll: ScrollingFrame, frame: GuiObject)
+	local section = Instance.new("Frame")
+	section.Name = "Spectate"
+	section.Size = UDim2.new(1, -8, 0, 0)
+	section.AutomaticSize = Enum.AutomaticSize.Y
+	section.BackgroundTransparency = 1
+	section.LayoutOrder = -1
+	section.Parent = scroll
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = section
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, 0, 0, 18)
+	header.BackgroundTransparency = 1
+	header.Text = "PLAYERS (SPECTATE)"
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 11
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.TextColor3 = Color3.fromRGB(150, 160, 190)
+	header.LayoutOrder = 0
+	header.Parent = section
+
+	local stop = Instance.new("TextButton")
+	stop.Size = UDim2.new(1, 0, 0, 30)
+	stop.BackgroundColor3 = RED
+	stop.Text = "⏹  Stop Watching"
+	stop.Font = Enum.Font.GothamMedium
+	stop.TextSize = 14
+	stop.TextColor3 = Color3.fromRGB(255, 255, 255)
+	stop.LayoutOrder = 1
+	stop.Parent = section
+	corner(stop, 6)
+	stop.Activated:Connect(function()
+		run("/unspectate")
+	end)
+
+	local rows: { Instance } = {}
+	local function paint(data: any)
+		for _, row in rows do
+			row:Destroy()
+		end
+		table.clear(rows)
+		local list = if type(data) == "table" and type(data.players) == "table" then data.players else {}
+		for index, info in list do
+			if type(info) ~= "table" or type(info.userId) ~= "number" or info.userId == player.UserId then
+				continue
+			end
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, 0, 0, 34)
+			row.BackgroundColor3 = Color3.fromRGB(32, 36, 48)
+			row.LayoutOrder = 1 + index
+			row.Parent = section
+			corner(row, 6)
+			table.insert(rows, row)
+			local inMatch = type(info.matchId) == "number"
+			local label = Instance.new("TextLabel")
+			label.Size = UDim2.new(if inMatch then 0.66 else 1, -8, 1, 0)
+			label.Position = UDim2.fromOffset(6, 0)
+			label.BackgroundTransparency = 1
+			label.Text = `{tostring(info.name)}\n{stateText(info)}`
+			label.Font = Enum.Font.GothamMedium
+			label.TextSize = 11
+			label.TextWrapped = true
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.TextColor3 = Color3.fromRGB(235, 238, 245)
+			label.Parent = row
+			if not inMatch then
+				continue
+			end
+			local watch = Instance.new("TextButton")
+			watch.Size = UDim2.new(0.34, -6, 1, -6)
+			watch.Position = UDim2.new(0.66, 0, 0, 3)
+			watch.BackgroundColor3 = BLUE
+			watch.Text = "SPECTATE"
+			watch.Font = Enum.Font.GothamBold
+			watch.TextSize = 12
+			watch.TextColor3 = Color3.fromRGB(255, 255, 255)
+			watch.Parent = row
+			corner(watch, 6)
+			local userId = info.userId
+			watch.Activated:Connect(function()
+				WatchMatch:Fire({ userId = userId })
+			end)
+		end
+	end
+	AdminPlayers.OnClientEvent:Connect(paint)
+
+	task.spawn(function()
+		while true do
+			if frame.Visible then
+				RequestAdminPlayers:Fire({})
+			end
+			task.wait(SpectateConfig.AdminListGap + 0.5)
+		end
+	end)
 end
 
 local function build(playerGui: Instance)
@@ -206,6 +322,8 @@ local function build(playerGui: Instance)
 			end)
 		end
 	end
+
+	buildPlayerList(scroll, frame)
 
 	local function setOpen(open: boolean)
 		frame.Visible = open

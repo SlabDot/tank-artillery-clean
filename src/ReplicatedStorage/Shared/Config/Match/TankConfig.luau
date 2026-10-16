@@ -28,8 +28,8 @@ TankConfig.MuzzleClearance = 1.5 * TankConfig.Scale
 TankConfig.PivotLift = 1.5 * TankConfig.Scale
 TankConfig.PivotBack = 1 * TankConfig.Scale
 
-TankConfig.Fuel = 90
--- Extra maximum fuel once the account reaches each level; the bonuses add up (90 -> 120 at level 100).
+TankConfig.Fuel = 130
+-- Extra maximum fuel once the account reaches each level; the bonuses add up (130 -> 160 at level 100).
 TankConfig.FuelBonuses = {
 	{ level = 30, fuel = 10 },
 	{ level = 65, fuel = 10 },

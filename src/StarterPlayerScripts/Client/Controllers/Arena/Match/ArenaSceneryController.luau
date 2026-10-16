@@ -130,6 +130,9 @@ local function isParticipant(tankData: any): boolean
 	if type(tankData) ~= "table" then
 		return false
 	end
+	if ArenaContext.watching then
+		return true
+	end
 	for _, row in tankData do
 		if type(row) == "table" and row.userId == player.UserId then
 			return true
@@ -263,6 +266,10 @@ function ArenaSceneryController:Start()
 		local wasActive = active
 		active = data.phase == "Active"
 		matchLabel = if type(data.mode) == "string" then RoundView.ModeLabel(data, Players.LocalPlayer.UserId) else nil
+		-- The first match skips the title: its lesson waited behind it, and a new player has enough to take in.
+		if data.practice == "First" then
+			pendingTitle = nil
+		end
 		if active and not wasActive and pendingTitle then
 			showTitle()
 		end

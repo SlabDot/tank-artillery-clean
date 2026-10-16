@@ -27,8 +27,10 @@ local SPARK_SPEED = 28
 local SPARK_LIFE = 0.24
 local FLASH_SIZE = 3
 local FLASH_SECONDS = 0.25
-local WHIRR_CUES = { [OUT] = "Out", [BACK] = "Back" }
+local LEG_CUES = { [OUT] = "Out", [BACK] = "Back" }
 local HIT_PITCH = { [OUT] = 1, [BACK] = 1.25 }
+local WHIRR_EVERY = 0.3
+local WHIRR_PITCH = { [OUT] = 1, [BACK] = 1.2 }
 local LAND_SQUASH_SECONDS = 0.3
 local LAND_SQUASH = 0.3
 local LOOP_SECONDS = 0.45
@@ -107,7 +109,9 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 	local lastX: number? = nil
 	local turned = 0
 	local skim = info.kind == "Skim"
-	local whirr = if skim then WHIRR_CUES[info.variant or OUT] else nil
+	local leg = info.variant or OUT
+	local legCue = if skim then LEG_CUES[leg] else nil
+	local nextWhirr = 0
 	local loops = skim and info.variant == BACK and info.flight > LOOP_SECONDS
 	local heading = if info.samples[#info.samples][1] >= info.samples[1][1] then 1 else -1
 	local scale: number? = nil
@@ -116,9 +120,16 @@ function Kit.Ride(info: FxKitTypes.ShellInfo): FxKitTypes.Rider?
 		Step = function(elapsed: number, position: Vector3, body: Model?)
 			turned += position.X - (lastX or position.X)
 			lastX = position.X
-			if whirr then
-				FxSound.Cue(info.weaponId, whirr, position)
-				whirr = nil
+			if legCue then
+				if leg == OUT then
+					FxSound.Cue(info.weaponId, "Land", position)
+				end
+				FxSound.Cue(info.weaponId, legCue, position)
+				legCue = nil
+			end
+			if skim and elapsed >= nextWhirr then
+				nextWhirr = elapsed + WHIRR_EVERY
+				FxSound.Cue(info.weaponId, "Whirr", position, WHIRR_PITCH[leg])
 			end
 			local drawn = position
 			local roll = if skim then -turned / radius else elapsed * FLIGHT_SPIN

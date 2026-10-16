@@ -100,6 +100,13 @@ local tookOver: { [Player]: number } = {}
 local testRanges: { [number]: boolean } = {}
 -- Stage matches paused on CONTINUE? after their player was destroyed, by match id (os.clock times).
 local respawnWindows: { [number]: { endsAt: number, declined: boolean } } = {}
+-- Stages whose CONTINUE? was passed up while a bot teammate still fought: they play on with the player spectating.
+local playingOn: { [number]: boolean } = {}
+-- Players watching a match they are not in (WatchService), by match id: the tank their camera opens on, if any.
+type Watcher = { follow: number? }
+local watchersOf: { [number]: { [Player]: Watcher } } = {}
+local watchedOf: { [Player]: Match } = {}
+local NO_WATCHERS: { [Player]: Watcher } = table.freeze({})
 local lastMatchId = 0
 local nextBotId = FIRST_BOT_ID
 
@@ -140,13 +147,52 @@ local function lobbyPayload(matchId: number?): { [string]: any }
 	}
 end
 
--- Sends a match's packet to that match's own players only.
+local function watchersIn(matchId: number): { [Player]: Watcher }
+	return watchersOf[matchId] or NO_WATCHERS
+end
+
+local function watcherPayload(match: Match, watcher: Watcher): { [string]: any }
+	local payload = statePayload(match)
+	payload.watching = true
+	payload.follow = watcher.follow
+	return payload
+end
+
+-- Sends a match's packet to that match's own players, and to anyone watching it.
 local function fireMatch(match: Match, packet: any, data: any)
 	for player in match.players do
 		if player.Parent and matchOfPlayer[player] == match then
 			packet:FireClient(player, data)
 		end
 	end
+	for player in watchersIn(match.id) do
+		if player.Parent then
+			packet:FireClient(player, data)
+		end
+	end
+end
+
+local function stopWatching(player: Player, silent: boolean?): boolean
+	local match = watchedOf[player]
+	if not match then
+		return false
+	end
+	watchedOf[player] = nil
+	local watchers = watchersOf[match.id]
+	if watchers then
+		watchers[player] = nil
+	end
+	if not silent and player.Parent then
+		RoundState:FireClient(player, lobbyPayload(match.id))
+	end
+	return true
+end
+
+local function releaseWatchers(match: Match, silent: boolean?)
+	for player in table.clone(watchersIn(match.id)) do
+		stopWatching(player, silent)
+	end
+	watchersOf[match.id] = nil
 end
 
 -- A stand-in bot keeps its player's user id, which a later match of theirs reuses, so look a bot up in its own match.
@@ -180,7 +226,17 @@ local function takeoverTank(match: Match, player: Player): any?
 end
 
 local function broadcastState(match: Match)
-	fireMatch(match, RoundState, statePayload(match))
+	local payload = statePayload(match)
+	for player in match.players do
+		if player.Parent and matchOfPlayer[player] == match then
+			RoundState:FireClient(player, payload)
+		end
+	end
+	for player, watcher in watchersIn(match.id) do
+		if player.Parent then
+			RoundState:FireClient(player, watcherPayload(match, watcher))
+		end
+	end
 	for player in match.players do
 		if matchOfPlayer[player] == match then
 			player:SetAttribute(CAN_TAKE_OVER_ATTRIBUTE, if takeoverTank(match, player) then true else nil)
@@ -189,6 +245,10 @@ local function broadcastState(match: Match)
 end
 
 local function setPhase(match: Match, next: RoundConfig.Phase, duration: number)
+	-- Watchers never see the result screens: they go back to the lobby as the round ends.
+	if next == "Ending" then
+		releaseWatchers(match)
+	end
 	match.phase = next
 	match.timer = TimerKit.Start(duration)
 	broadcastState(match)
@@ -294,6 +354,7 @@ end
 local function awaitsRespawn(match: Match): boolean
 	return match.practice == "Stage"
 		and match.phase == "Active"
+		and not playingOn[match.id]
 		and countHumans(match, "Alive") == 0
 		and countHumans(match, "Dead") > 0
 end
@@ -309,6 +370,22 @@ end
 local function closeRespawn(match: Match)
 	respawnWindows[match.id] = nil
 	paintRespawn(match, nil)
+end
+
+local function teammateFights(match: Match): boolean
+	if not GameModes.IsTeams(match.mode) then
+		return false
+	end
+	for _, entry in match.players do
+		if entry.team ~= 0 then
+			for _, bot in match.bots do
+				if bot.team == entry.team and bot.status == "Alive" then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 local function firstAliveOf(match: Match, team: number): Player?
@@ -342,6 +419,48 @@ function RoundService:Fire(matchId: number, packet: any, data: any)
 	if match then
 		fireMatch(match, packet, data)
 	end
+end
+
+-- The match `player` watches without playing in it (WatchService), if any.
+function RoundService:WatchedMatch(player: Player): Match?
+	return watchedOf[player]
+end
+
+-- The match `player` sees: the one they are seated in, else the one they watch.
+function RoundService:ViewedMatch(player: Player): Match?
+	return matchOfPlayer[player] or watchedOf[player]
+end
+
+function RoundService:Watchers(matchId: number): { Player }
+	local list = {}
+	for player in watchersIn(matchId) do
+		table.insert(list, player)
+	end
+	return list
+end
+
+-- Adds `player` to match `matchId`'s watchers and tells them its state; WatchService checks who may first.
+-- `follow` is the user id of the tank the camera opens on.
+function RoundService:Watch(player: Player, matchId: number, follow: number?): boolean
+	local match = matches[matchId]
+	if not match or matchOfPlayer[player] or not player.Parent then
+		return false
+	end
+	if watchedOf[player] ~= match then
+		stopWatching(player, true)
+	end
+	local watchers: { [Player]: Watcher } = watchersOf[match.id] or {}
+	watchersOf[match.id] = watchers
+	local watcher = { follow = follow }
+	watchers[player] = watcher
+	watchedOf[player] = match
+	RoundState:FireClient(player, watcherPayload(match, watcher))
+	return true
+end
+
+-- Sends a watcher back to the lobby; `silent` skips telling them. False when they were not watching.
+function RoundService:StopWatching(player: Player, silent: boolean?): boolean
+	return stopWatching(player, silent)
 end
 
 function RoundService:MapStyle(matchId: number?): string?
@@ -740,6 +859,7 @@ function RoundService:StartMatch(
 	-- Registered before the arena is built, so the arena's first state reaches the match's players.
 	matches[match.id] = match
 	for player in match.players do
+		stopWatching(player)
 		matchOfPlayer[player] = match
 		player:SetAttribute(IN_MATCH_ATTRIBUTE, true)
 	end
@@ -821,9 +941,11 @@ end
 
 -- Forgets a match and sends its players back to the lobby. `silent` skips telling anyone (it never started).
 function RoundService:_close(match: Match, silent: boolean?)
+	releaseWatchers(match, silent)
 	matches[match.id] = nil
 	testRanges[match.id] = nil
 	respawnWindows[match.id] = nil
+	playingOn[match.id] = nil
 	for player in match.players do
 		if matchOfPlayer[player] == match then
 			matchOfPlayer[player] = nil
@@ -959,6 +1081,7 @@ function RoundService:EndRound(
 				team = entry.team,
 				winnerUserId = winnerUserId,
 				matchId = match.id,
+				practice = match.practice,
 				currency = payout.currency,
 				xp = payout.xp,
 				damage = payout.damage,
@@ -1016,6 +1139,11 @@ function RoundService:_tickMatch(match: Match)
 				return
 			end
 			closeRespawn(match)
+			if teammateFights(match) then
+				playingOn[match.id] = true
+				Loader.TurnService:Resume(match.id)
+				return
+			end
 			local lost = verdict(match) or botsWin(match)
 			RoundService:EndRound(match.id, lost.outcome, lost.winner, lost.winnerTeam, lost.winnerId)
 			return
@@ -1038,6 +1166,12 @@ function RoundService:Init() end
 function RoundService:Start()
 	PacketGuard.connect(RequestRoundState, "RequestRoundState", 1, function(player)
 		local match = matchOfPlayer[player]
+		local watched = watchedOf[player]
+		local watcher = watched and watchersIn(watched.id)[player]
+		if not match and watched and watcher then
+			RoundState:FireClient(player, watcherPayload(watched, watcher))
+			return
+		end
 		RoundState:FireClient(player, if match then statePayload(match) else lobbyPayload())
 	end)
 
@@ -1094,6 +1228,7 @@ function RoundService:Start()
 	-- opponent disconnects never resolves. Their entry stays (as Left, or Dead) for the verdict until the round ends.
 	Players.PlayerRemoving:Connect(function(player)
 		tookOver[player] = nil
+		stopWatching(player, true)
 		local match = matchOfPlayer[player]
 		if not match then
 			return

@@ -21,6 +21,14 @@ MatchOffersConfig.BotTakeover = {
 	Medals = 39,
 }
 
+-- Call in an airdrop crate while spectating after being destroyed: it lands at a random spot at the start of the next
+-- round. As often as you like, one at a time: the next can be bought once the last one has landed.
+MatchOffersConfig.SpectatorAirdrop = {
+	Product = "SpectatorAirdrop",
+	Robux = 5,
+	Medals = 25,
+}
+
 -- Respawn after your tank is destroyed in a Campaign or Daily Challenge stage: the stage pauses on a CONTINUE?
 -- countdown, and buying brings your tank back at full health. As often as you like, each one paid.
 MatchOffersConfig.StageRespawn = {

@@ -12,6 +12,9 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
+local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
+local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local AirdropConfig = require("@game/ReplicatedStorage/Shared/Config/Match/AirdropConfig")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
@@ -19,6 +22,8 @@ local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local Maps = require("@game/ReplicatedStorage/Shared/Util/Match/Maps")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
+local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
 
 local NotifyPacket = Packet("Notify", Packet.Any)
@@ -28,6 +33,11 @@ local AdminCommandPacket = Packet("AdminCommand", Packet.Any)
 local AdminPreviewPacket = Packet("AdminPreview", Packet.Any)
 
 local ADMINS = GameConfig.Admins or {}
+local TESTERS = GameConfig.Testers
+local TESTER_COMMANDS: { [string]: boolean } = {}
+for _, name in TESTERS.Commands do
+	TESTER_COMMANDS[name] = true
+end
 -- Packet.Any sends a string's length in one byte: a longer string corrupts the whole packet on the client.
 local MAX_NOTICE_BYTES = 250
 local NOTICE_BREAK = ", "
@@ -86,19 +96,30 @@ local function isAdmin(player: Player): boolean
 	return false
 end
 
+-- WatchService asks here, so one check decides who is an admin.
+function CommandService:IsAdmin(player: Player): boolean
+	return isAdmin(player)
+end
+
 local HELP = "Commands: /currency n, /setcurrency n, /reset [name|all] (alias /wipe), /maps, /map name|number|random, "
-	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /unlockweapons, /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
-	.. "/starter, /firstmatch, /keys n, "
+	.. "/damage n, /heal [n], /armor n, /fuel n, /weapons [n], /unlockweapons [name], /lockweapons [name], /unlockskins [name], /win, /ko, /item id|all [n], /crate id [n], /clearitems, "
+	.. "/starter, /firstmatch, /botmatch [ffa|1v1|2v2|3v3|4v4|5v5], /keys n, "
 	.. "/boost [minutes], /xpboost [minutes], /xp n, /level n, /unclaim, /quests complete|claim|reset [daily|beginner], /party show [n]|fake [n]|fill|invite|busy|takelead|clear, /lineup, "
 	.. "/lootbox on|off|auto [name], /streaklost [n] [reset], /perfect, /errors [clear], "
 	.. "/testrange (a target dummy, every weapon, no time limit), /respawn [me], /endtest, "
+	.. "/spectate name (watch their match here), /unspectate, "
 	.. "/airdrop [weapon|health|armor] [weaponId], /suddendeath, "
 	.. "/supply [add n|match n|fill|all|lock [seconds]|unlock|reroll|reset]"
 
 local handlers: { [string]: (player: Player, args: { string }) -> () } = {}
 
 handlers["help"] = function(player)
-	reply(player, HELP)
+	if isAdmin(player) then
+		reply(player, HELP)
+		return
+	end
+	local list = table.concat(TESTERS.Commands, ", /")
+	reply(player, `Commands: /{list} (on your own save; /map changes this server's map)`)
 end
 
 handlers["currency"] = function(player, args)
@@ -117,6 +138,10 @@ handlers["setcurrency"] = function(player, args)
 	DataManager = DataManager or Loader.DataManager
 	if DataManager then DataManager:SetValue(player, "Medals", math.floor(n)) end
 	reply(player, "Medals set to " .. tostring(math.floor(n)), "success")
+end
+
+local function isTester(player: Player): boolean
+	return table.find(TESTERS.UserIds, player.UserId) ~= nil
 end
 
 local function resolvePlayer(token: string): Player?
@@ -148,6 +173,11 @@ local function doReset(player: Player, args: { string })
 	end
 
 	local mode = (args and args[1] or ""):lower()
+	-- A tester resets only their own save (to replay the tutorial); everyone's, or someone else's, is admin-only.
+	if mode ~= "" and not isAdmin(player) then
+		reply(player, "You can only reset your own save - type /reset", "error")
+		return
+	end
 
 	if mode == "all" then
 		-- ProfileService writes the defaults over the real save on release, so a typo is unrecoverable.
@@ -374,6 +404,37 @@ end
 
 -- The weapon test range (BotConfig.TestRange): a duel against a dummy that never shoots, with every weapon refilled
 -- each turn and no end until /endtest.
+-- A partial name: whole names first, then the start of a user or display name, then anywhere in either.
+local function findPlayer(token: string): Player?
+	local exact = resolvePlayer(token)
+	if exact then return exact end
+	local low = token:lower()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.DisplayName:lower():sub(1, #low) == low then return p end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Name:lower():find(low, 1, true) or p.DisplayName:lower():find(low, 1, true) then return p end
+	end
+	return nil
+end
+
+handlers["spectate"] = function(player, args)
+	if not isAdmin(player) then return end
+	local token = args[1]
+	if not token then reply(player, "Usage: /spectate <name>", "error") return end
+	local target = findPlayer(token)
+	if not target then reply(player, "No player here matching '" .. token .. "'", "error") return end
+	local why = Loader.WatchService:WatchPlayer(player, target)
+	if why then reply(player, why, "error") return end
+	reply(player, `Watching {target.DisplayName} - /unspectate to stop`, "success")
+end
+
+handlers["unspectate"] = function(player)
+	if not isAdmin(player) then return end
+	if not Loader.WatchService:Stop(player) then reply(player, "You aren't watching a match", "error") return end
+	reply(player, "Stopped watching", "success")
+end
+
 handlers["testrange"] = function(player)
 	if Loader.RoundService:MatchOf(player) then
 		reply(player, "Leave your match first", "error")
@@ -604,6 +665,44 @@ handlers["firstmatch"] = function(player)
 	end
 end
 
+-- Bot ids for /botmatch, clear of the queue's fill bots (-100 down).
+local BOT_MATCH_FIRST_ID = -500
+local BOT_MATCH_MODES = {
+	ffa = "FFA",
+	duel = "Duel",
+	["1v1"] = "Duel",
+	["2v2"] = "Teams",
+	["3v3"] = "Teams3",
+	["4v4"] = "Teams4",
+	["5v5"] = "Teams5",
+} :: { [string]: RoundConfig.ModeId }
+
+-- A full match of any mode with bots in every other seat, played as a custom game (no rewards), to see a mode's HUD.
+handlers["botmatch"] = function(player, args)
+	local mode: RoundConfig.ModeId? = BOT_MATCH_MODES[string.lower(args[1] or "2v2")]
+	if not mode then
+		reply(player, "Usage: /botmatch ffa|1v1|2v2|3v3|4v4|5v5", "error")
+		return
+	end
+	if Loader.MatchmakingService:IsQueued(player) then
+		reply(player, "Leave the queue first", "error")
+		return
+	end
+	local config = RoundConfig.Modes[mode]
+	local teams = config.teamSize > 0
+	local xp = tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0
+	local seats: { any } = { { player = player, team = if teams then 1 else 0 } }
+	for index, bot in BotIdentity.Make(config.maxPlayers - 1, (PlayerLevel.FromXp(xp)), BOT_MATCH_FIRST_ID) do
+		local team = if not teams then 0 elseif index < config.teamSize then 1 else 2
+		table.insert(seats, { bot = bot, team = team })
+	end
+	if Loader.RoundService:StartMatch(mode, seats, "Custom") then
+		reply(player, `Starting a {config.name} with bots`, "success")
+	else
+		reply(player, "Can't start it right now (wait for the round to end)", "error")
+	end
+end
+
 handlers["keys"] = function(player, args)
 	local n = tonumber(args[1])
 	if not n then reply(player, "Usage: /keys <number>", "error") return end
@@ -775,15 +874,87 @@ handlers["perfect"] = function(player)
 	reply(player, "Perfect shot preview", "success")
 end
 
--- Saved for good: every weapon not yet unlocked by level or owned goes into OwnedWeapons.
-handlers["unlockweapons"] = function(player)
+-- The player a save-changing command acts on: the caller, or a named player for an admin.
+local function saveTarget(player: Player, args: { string }): Player?
+	if not args[1] then
+		return player
+	end
+	if not isAdmin(player) then
+		reply(player, "You can only change your own save", "error")
+		return nil
+	end
+	local target = resolvePlayer(args[1])
+	if not target then
+		reply(player, `No player here called "{args[1]}"`, "error")
+	end
+	return target
+end
+
+-- Saved for good: every weapon not yet unlocked by level or owned goes into OwnedWeapons, on the admin's save or on
+-- a named player's.
+handlers["unlockweapons"] = function(player, args)
+	local target = saveTarget(player, args)
+	if not target then
+		return
+	end
 	local count = 0
 	for id in WeaponConfig.Weapons do
-		if Loader.InventoryService:GrantWeapon(player, id) then
+		if Loader.InventoryService:GrantWeapon(target, id) then
 			count += 1
 		end
 	end
-	reply(player, `Unlocked {count} weapon(s); you now have them all`, "success")
+	if target == player then
+		reply(player, `Unlocked {count} weapon(s); you now have them all`, "success")
+	else
+		reply(player, `Unlocked {count} weapon(s) for {target.Name}; they now have them all`, "success")
+		reply(target, "An admin unlocked every weapon for you!", "success")
+	end
+end
+
+-- Saved for good: every skin, explosion and sticker, on the caller's save or (for an admin) a named player's.
+handlers["unlockskins"] = function(player, args)
+	local target = saveTarget(player, args)
+	if not target then
+		return
+	end
+	local inventory = Loader.InventoryService
+	local count = 0
+	local function grantAll(kind: string, list: { any })
+		for _, entry in list do
+			if inventory:GrantCosmetic(target, kind, entry.id) then
+				count += 1
+			end
+		end
+	end
+	grantAll("Skin", SkinConfig.Skins)
+	grantAll("Explosion", ExplosionConfig.Explosions)
+	grantAll("Sticker", StickerConfig.List)
+	inventory:SendInventory(target)
+	if target == player then
+		reply(player, `Unlocked {count} skin(s), explosion(s) and sticker(s); you now have them all`, "success")
+	else
+		reply(player, `Unlocked {count} cosmetic(s) for {target.Name}; they now have them all`, "success")
+		reply(target, "An admin unlocked every skin, explosion and sticker for you!", "success")
+	end
+end
+
+-- Takes back every weapon owned outside the level road (bought, won or unlocked by command): what is left is what
+-- the level unlocks.
+handlers["lockweapons"] = function(player, args)
+	local target = saveTarget(player, args)
+	if not target then
+		return
+	end
+	local owned = Loader.DataManager:GetValue(target, "OwnedWeapons")
+	local count = 0
+	if type(owned) == "table" then
+		for _ in owned do
+			count += 1
+		end
+	end
+	Loader.DataManager:SetValue(target, "OwnedWeapons", {})
+	local who = if target == player then "you keep" else `{target.Name} keeps`
+	reply(player, `Locked {count} weapon(s); {who} only what the level unlocks`, "success")
 end
 
 handlers["reset"] = doReset
@@ -813,7 +984,8 @@ local lastCommand: { [Player]: { text: string, at: number } } = {}
 
 local function onChat(player: Player, message: string)
 	if type(message) ~= "string" or message:sub(1, 1) ~= "/" then return end
-	if not isAdmin(player) then return end
+	local word = (message:match("^/(%S+)") or ""):lower()
+	if not isAdmin(player) and not (isTester(player) and TESTER_COMMANDS[word]) then return end
 	local last = lastCommand[player]
 	local now = os.clock()
 	if last and last.text == message and now - last.at < DUPLICATE_SECONDS then return end
@@ -841,14 +1013,16 @@ end
 -- An admin joining is logged on the server and told their commands are on, so a live server shows the list works.
 local ADMIN_NOTICE_WAIT = 30
 local function announceAdmin(player: Player)
-	print(`[CommandService] admin {player.Name} ({player.UserId}) joined; commands enabled`)
+	local role = if isAdmin(player) then "admin" else "tester"
+	print(`[CommandService] {role} {player.Name} ({player.UserId}) joined; commands enabled`)
 	task.spawn(function()
 		local giveUp = os.clock() + ADMIN_NOTICE_WAIT
 		while player.Parent and player:GetAttribute("DataLoaded") ~= true and os.clock() < giveUp do
 			task.wait(0.5)
 		end
 		if player.Parent then
-			reply(player, "Admin commands ON - type /help", "success")
+			local notice = if isAdmin(player) then "Admin commands ON - type /help" else "Tester commands ON - type /help"
+			reply(player, notice, "success")
 		end
 	end)
 end
@@ -869,7 +1043,7 @@ function CommandService:Start()
 		player.Chatted:Connect(function(message)
 			onChat(player, message)
 		end)
-		if isAdmin(player) then
+		if isAdmin(player) or isTester(player) then
 			announceAdmin(player)
 		end
 	end

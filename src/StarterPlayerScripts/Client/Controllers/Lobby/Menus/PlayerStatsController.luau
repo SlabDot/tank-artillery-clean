@@ -8,7 +8,9 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -36,6 +38,7 @@ type StatSpec = { title: string, key: string, format: Format }
 type StatCell = { title: TextLabel?, number: TextLabel?, root: GuiObject, spec: StatSpec }
 type WeaponSlot = {
 	root: GuiObject,
+	icon: ImageLabel?,
 	text: TextLabel?,
 	uses: TextLabel?,
 	badge: ImageLabel?,
@@ -211,6 +214,12 @@ local function paintWeapons(data: { [string]: any }, animate: boolean)
 			continue
 		end
 		local uses = number(weapon.uses)
+		local icon = slot.icon
+		if icon then
+			local art = if type(weapon.id) == "string" then ImagesConfig.Weapon(weapon.id) else ""
+			icon.Visible = art ~= ""
+			IconArt.Apply(icon, art)
+		end
 		setText(slot.text, string.upper(weapon.name))
 		setText(slot.uses, string.format(USES_TEXT, Format.Comma(math.floor(uses))))
 		setText(slot.rank, tostring(index))
@@ -316,8 +325,10 @@ local function bindWeapons(background: Instance)
 	for _, slot in childrenLeftToRight(background:FindFirstChild("weapons_row"), "weapon_image") do
 		slot.Visible = false
 		local badge = slot:FindFirstChild("rank_icon")
+		local icon = slot:FindFirstChild("weapon_icon")
 		table.insert(weaponSlots, {
 			root = slot,
+			icon = if icon and icon:IsA("ImageLabel") then icon else nil,
 			text = label(slot, "weapon_text"),
 			uses = label(slot, "uses_text"),
 			badge = if badge and badge:IsA("ImageLabel") then badge else nil,

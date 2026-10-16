@@ -185,6 +185,9 @@ ArenaConfig.SpawnInset = 0.08
 -- Spawns sit on a centred span this long for a duel (the 480-stud map's spacing), growing per extra tank so bigger
 -- matches spread out, up to the whole map inside SpawnInset.
 ArenaConfig.SpawnSpan = { Duel = 403.2, PerExtraTank = 75 }
+-- In team modes each side usually spawns together, team 2 on the left like its header cards; the rest of the time
+-- the sides alternate across the map.
+ArenaConfig.TeamSideBySideChance = 0.8
 -- Crater rims are smoothed over this many studs each side, this many times, so craters read as round bowls.
 ArenaConfig.CraterSoften = 2.5
 ArenaConfig.CraterSoftenPasses = 2
@@ -203,6 +206,10 @@ ArenaConfig.WindAcceleration = 0.6
 -- Each turn the wind moves at most WindShift from the last turn's, unless a gust (this chance) rerolls it outright.
 ArenaConfig.WindShift = 5
 ArenaConfig.WindGustChance = 0.2
+-- New players learn to aim in still air: a match has wind only once every player in it is at least WindMinLevel,
+-- or on one of the harder WindyMapStyles (ArenaConfig.MapStyles ids). A campaign stage's own wind overrides both.
+ArenaConfig.WindMinLevel = 15
+ArenaConfig.WindyMapStyles = { "Mountains", "Spiky" } :: { string }
 
 ArenaConfig.FallSpeed = 40
 

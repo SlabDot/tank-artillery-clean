@@ -250,6 +250,9 @@ local function rememberTank(row: any)
 end
 
 local function isParticipant(tankData: { any }): boolean
+	if ArenaContext.watching then
+		return true
+	end
 	for _, row in tankData do
 		if type(row) == "table" and row.userId == player.UserId then
 			return true
@@ -333,21 +336,43 @@ local function fromBarrel(userId: number, samples: { { number } }): boolean
 	return dx * dx + dy * dy <= MUZZLE_REACH * MUZZLE_REACH
 end
 
-local function scheduleWhoosh(samples: { { number } }, flight: number, root: Folder)
-	if flight < SOUNDS.ShellWhooshMinFlight then
+-- Rides the lead shell: up in pitch as it climbs, down as it falls. The clip fades in from its start, so only its
+-- steady middle plays, wrapped round by hand.
+local function flightWhistle(samples: { { number } }, flight: number, root: Folder)
+	if flight < SOUNDS.ShellWhistleMinFlight or #samples < 2 then
 		return
 	end
-	local start = flight - SOUNDS.ShellWhooshLeadSeconds
-	local index = math.floor(start / (flight / (#samples - 1))) + 1
-	local here, after, last = samples[index], samples[index + 1], samples[#samples]
-	if not here or not after or after[2] >= here[2] or here[2] - last[2] < SOUNDS.ShellWhooshMinDrop then
+	local loopFrom, loopTo = SOUNDS.ShellWhistleLoop[1], SOUNDS.ShellWhistleLoop[2]
+	local low, high = SOUNDS.ShellWhistlePitch[1], SOUNDS.ShellWhistlePitch[2]
+	local sound = FxSound.PlayFrom(SOUNDS.ShellWhistle, loopFrom)
+	if not sound then
 		return
 	end
-	local landing = FxArena.World(last[1], last[2], 0)
-	task.delay(FxArena.Real(start), function()
+	local apexAt = 1
+	for index, point in samples do
+		if point[2] > samples[apexAt][2] then
+			apexAt = index
+		end
+	end
+	local apex, launchY, landY = samples[apexAt][2], samples[1][2], samples[#samples][2]
+	local elapsed = 0
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function(dt: number)
+		elapsed += dt * FxArena.timeScale
 		local folders = FxArena.folders
-		if FxArena.active and folders and folders.root == root then
-			playSound(SOUNDS.ShellWhoosh, landing)
+		if elapsed >= flight or not FxArena.active or not folders or folders.root ~= root then
+			if connection then
+				connection:Disconnect()
+			end
+			sound:Destroy()
+			return
+		end
+		local index = math.clamp(math.floor(elapsed / flight * (#samples - 1)) + 1, 1, #samples)
+		local base = if index < apexAt then launchY else landY
+		local share = math.clamp((samples[index][2] - base) / math.max(apex - base, 1), 0, 1)
+		sound.PlaybackSpeed = low + (high - low) * share
+		if sound.TimePosition >= loopTo then
+			sound.TimePosition = loopFrom
 		end
 	end)
 end
@@ -376,7 +401,7 @@ local function launch(
 		tip = if muzzle then muzzle() else nil
 		FxMuzzle.Fire(data.userId, samples, data.angle, style, tip)
 		if lead then
-			scheduleWhoosh(samples, row.flightSeconds, root)
+			flightWhistle(samples, row.flightSeconds, root)
 		end
 	elseif incoming and not drop.played then
 		drop.played = true
@@ -399,11 +424,6 @@ local function onShot(data: any)
 	local style = FxArena.StyleOf(data.weaponId)
 	lastStyle = style
 	FxArena.lastShooter = data.userId
-	local combo = Loader.ComboController
-	if owner == "arena" and combo then
-		combo:Reset(if type(data.userId) == "number" then data.userId else nil)
-	end
-	FxHits.NewShot()
 	local sound = soundOf(data.weaponId)
 	playSound(
 		sound.fire or SOUNDS.DefaultFire,
@@ -515,6 +535,18 @@ local function onBlast(data: any)
 	local x, y, radius = data.x, data.y, data.radius
 	if type(x) ~= "number" or type(y) ~= "number" or type(radius) ~= "number" then
 		return
+	end
+	-- A team turn's chain overlaps its shells, so each blast names its own shooter; a shot's first blast starts its
+	-- combo count.
+	if type(data.userId) == "number" then
+		FxArena.lastShooter = data.userId
+		if data.index == 1 then
+			local combo = Loader.ComboController
+			if owner == "arena" and combo then
+				combo:Reset(data.userId)
+			end
+			FxHits.NewShot()
+		end
 	end
 
 	local rows, hitIds, direct, perfect = FxHits.Read(data.hits, x, y)

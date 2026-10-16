@@ -62,7 +62,7 @@ local Settings: { Setting } = {
 
 local Volumes: { Volume } = {
 	{ key = "MasterVolume", name = "Master Volume", default = 80 },
-	{ key = "MusicVolume", name = "Music Volume", default = 80 },
+	{ key = "MusicVolume", name = "Music Volume", default = 50 },
 	{ key = "SfxVolume", name = "SFX Volume", default = 80 },
 	{ key = "EmojiVolume", name = "Emoji Volume", default = 80 },
 }

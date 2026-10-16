@@ -138,7 +138,7 @@ end
 -- A lumpy cloud outline scribbled high over the tank; the crayons fall out of it.
 local function scribbleCloud(x: number, y: number, seconds: number)
 	local count = FxArena.Count(CLOUD_STROKES)
-	local wide = TUNE.spread + CLOUD_PAD
+	local wide = TUNE.spread + (TUNE.scatter or 0) + CLOUD_PAD
 	local centre = Vector3.new(x, y + TUNE.height * CLOUD_LIFT, 0)
 	local function at(index: number): Vector3
 		local theta = math.pi * 2 * index / count
@@ -176,7 +176,7 @@ function Kit.Blast(data: FxKitTypes.BlastData)
 	end
 	local center = FxDraw.At(x, y)
 	if fx.crayon == "Scribble" then
-		local landed = TUNE.delay + FxKitArt.FallSeconds(TUNE.height)
+		local landed = TUNE.delay + (TUNE.scatterDelay or 0) + FxKitArt.FallSeconds(TUNE.height)
 		circleTarget(x, y, landed)
 		scribbleCloud(x, y, landed + FRAME_TAIL)
 		FxCamera.Frame(FxDraw.At(x, y + TUNE.height * 0.4), FRAME_WIDTH, landed + FRAME_TAIL)

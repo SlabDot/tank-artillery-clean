@@ -2,6 +2,7 @@
 local RunService = game:GetService("RunService")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local BotConfig = require("@game/ReplicatedStorage/Shared/Config/Match/BotConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
@@ -10,6 +11,7 @@ local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/E
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local ShotPlan = require("@game/ServerScriptService/Modules/Weapons/ShotPlan")
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
+local ChallengeConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ChallengeConfig")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
@@ -19,6 +21,7 @@ local SELF_HIT_PENALTY = 1000
 -- A hinted aim must land a blast this close (studs) to the opponent's middle, so it reads as a hit.
 local COACH_REACH = 5
 local COACH_PASSES = 5
+local MISS_POLL_SECONDS = 0.5
 -- The practice duel's opponent says what it is; queue-fill bots get identities from BotIdentity instead.
 local TRAINING_BOT = {
 	userId = BotConfig.UserId,
@@ -46,6 +49,12 @@ local shotsFired: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
 local styles: { [Tank]: BotConfig.Style } = setmetatable({}, { __mode = "k" }) :: any
 local targetOf: { [Tank]: Tank } = setmetatable({}, { __mode = "k" }) :: any
 local comebackOn: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
+-- Per tank: the enemy tank that last hit it, when a bot may next send a sticker, whether its latest shot hit an enemy,
+-- and whether it has already cheered its win.
+local lastHitBy: { [Tank]: Tank } = setmetatable({}, { __mode = "k" }) :: any
+local emoteReadyAt: { [Tank]: number } = setmetatable({}, { __mode = "k" }) :: any
+local landed: { [Tank]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local celebrated: { [Tank]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 type Tuning = {
 	ThinkSeconds: number,
@@ -70,7 +79,7 @@ local function stillTurn(tank: Tank, turn: number): boolean
 	local TurnService = Loader.TurnService
 	return tank.alive
 		and tank.bot
-		and TurnService:CurrentTank(tank.matchId) == tank
+		and TurnService:CanAct(tank)
 		and TurnService:TurnNumber(tank.matchId) == turn
 end
 
@@ -120,6 +129,29 @@ local function aimedAt(tank: Tank, target: Tank): number
 	return count
 end
 
+-- Weighs the style's pick against revenge, other bots' aim and a preference for bots over players (BotConfig.Spread),
+-- so a match's bots do not all pile onto the same tank.
+local function spreadFire(tank: Tank, open: { Tank }, styled: Tank): Tank
+	local rules = BotConfig.Spread
+	local botOnOffer = false
+	for _, enemy in open do
+		botOnOffer = botOnOffer or enemy.bot == true
+	end
+	local revenge = lastHitBy[tank]
+	local best, bestScore = styled, -math.huge
+	for _, enemy in open do
+		local value = (if enemy == styled then rules.Style else 0)
+			+ (if enemy == revenge then rules.Revenge else 0)
+			- aimedAt(tank, enemy) * rules.PerAimer
+			- (if enemy.player and botOnOffer then rules.Player else 0)
+			+ math.random() * rules.Wander
+		if value > bestScore then
+			best, bestScore = enemy, value
+		end
+	end
+	return best
+end
+
 -- Who to shoot: by the bot's style, among its living enemies, never letting more than MaxShareOnOne of the other bots
 -- pile onto one player.
 local function pickTarget(tank: Tank, style: BotConfig.Style?): Tank?
@@ -161,6 +193,9 @@ local function pickTarget(tank: Tank, style: BotConfig.Style?): Tank?
 				best = enemy
 			end
 		end
+	end
+	if style then
+		best = spreadFire(tank, open, best)
 	end
 	targetOf[tank] = best
 	return best
@@ -413,6 +448,24 @@ function BotService:StageBots(stage: StageConfig.Stage): { { [string]: any } }
 	return list
 end
 
+-- A challenge's boss tank, its health grown for the `humans` players it faces.
+function BotService:ChallengeBot(challenge: ChallengeConfig.Challenge, humans: number): { [string]: any }
+	local boss = challenge.boss
+	local bot = stageBot({
+		name = boss.name,
+		level = boss.level,
+		skill = boss.skill,
+		health = math.floor(TankConfig.MaxHealth * boss.healthPerPlayer * math.max(1, humans)),
+		skinId = boss.skinId,
+		explosionId = boss.explosionId,
+		weapons = boss.weapons,
+	})
+	bot.scale = boss.scale
+	bot.signatureOnly = true
+	bot.challenge = challenge.id
+	return bot
+end
+
 -- The seats of a stage match: the player (with any `allies` bots beside them) on one side, its bots on the other.
 function BotService:StageSeats(stage: StageConfig.Stage, player: any): { any }
 	local teams = stage.mode == "Teams"
@@ -478,8 +531,98 @@ function BotService:StartDuel(player: Player): boolean
 	return started
 end
 
+-- A bot that plays like a player (not the first match's scripted rookie or the test range dummy) and so emotes.
+local function emotes(tank: Tank): boolean
+	local RoundService = Loader.RoundService
+	return tank.bot == true
+		and tank.player == nil
+		and RoundService:PracticeKind(tank.matchId) ~= "First"
+		and not RoundService:IsTestRange(tank.matchId)
+end
+
+local function emote(tank: Tank, moment: string)
+	local rules = BotConfig.Emotes
+	local entry = rules.Moments[moment]
+	if not entry or #entry.Stickers == 0 or not emotes(tank) or math.random() >= entry.Chance then
+		return
+	end
+	local now = os.clock()
+	if now < (emoteReadyAt[tank] or 0) then
+		return
+	end
+	emoteReadyAt[tank] = now + rules.Cooldown
+	local id = entry.Stickers[math.random(#entry.Stickers)]
+	task.delay(rules.DelayMin + math.random() * (rules.DelayMax - rules.DelayMin), function()
+		Loader.StickerService:SendAsBot(tank.matchId, tank.userId, id)
+	end)
+end
+
+-- After a kill: when only one side is left standing, its bots cheer. Not while a destroyed stage player may still
+-- come back (CONTINUE?).
+local function celebrate(matchId: number)
+	if Loader.RoundService:AwaitsRespawn(matchId) then
+		return
+	end
+	local alive: { Tank } = {}
+	for _, tank in Loader.ArenaService:Tanks(matchId) do
+		if tank.alive then
+			table.insert(alive, tank)
+		end
+	end
+	for _, tank in alive do
+		if tank ~= alive[1] and not teammates(alive[1], tank) then
+			return
+		end
+	end
+	for _, tank in alive do
+		if not celebrated[tank] then
+			celebrated[tank] = true
+			emote(tank, "Won")
+		end
+	end
+end
+
+local function onTankHit(victimId: number, attackerId: number?, damage: number, killed: boolean)
+	local ArenaService = Loader.ArenaService
+	local victim = ArenaService:TankById(victimId)
+	local attacker = if attackerId then ArenaService:TankById(attackerId) else nil
+	if not victim then
+		return
+	end
+	local hard = killed or damage >= BotConfig.Emotes.HardHit
+	if attacker and attacker ~= victim then
+		lastHitBy[victim] = attacker
+		landed[attacker] = true
+	end
+	if killed then
+		-- Deferred past the rest of the blast's hits, so a shot that destroys several tanks is judged once.
+		task.defer(celebrate, victim.matchId)
+		emote(victim, "Destroyed")
+	elseif hard then
+		emote(victim, "HitHard")
+	end
+	if attacker and attacker ~= victim and hard then
+		task.defer(function()
+			if not celebrated[attacker] then
+				emote(attacker, "GoodHit")
+			end
+		end)
+	end
+end
+
+-- A fired shot that has hit no enemy by the time its turn moves on was a miss.
+local function watchMiss(tank: Tank, turn: number)
+	local deadline = os.clock() + BotConfig.Emotes.MissWaitSeconds
+	while Loader.TurnService:TurnNumber(tank.matchId) == turn and os.clock() < deadline do
+		task.wait(MISS_POLL_SECONDS)
+	end
+	if tank.alive and not landed[tank] and Loader.RoundService:GetPhase(tank.matchId) == "Active" then
+		emote(tank, "Missed")
+	end
+end
+
 -- Swings the barrel to its aim the way a player drags it, relayed so every client sees it move.
-local function sweep(tank: Tank, turn: number, angle: number, power: number)
+local function sweep(tank: Tank, turn: number, angle: number, power: number, weaponId: string)
 	local fromAngle, fromPower = tank.angle, tank.power
 	local started = os.clock()
 	while stillTurn(tank, turn) do
@@ -487,7 +630,7 @@ local function sweep(tank: Tank, turn: number, angle: number, power: number)
 		local eased = t * t * (3 - 2 * t)
 		tank.angle = fromAngle + (angle - fromAngle) * eased
 		tank.power = fromPower + (power - fromPower) * eased
-		Loader.ArenaService:BroadcastAim(tank)
+		Loader.ArenaService:BroadcastAim(tank, weaponId)
 		if t >= 1 then
 			return
 		end
@@ -544,7 +687,8 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 		tank,
 		turn,
 		math.clamp(angle + jitter(hand.AngleJitter * spread * wobble), TankConfig.AngleMin, TankConfig.AngleMax),
-		math.clamp(power + jitter(hand.PowerJitter * spread * wobble), TankConfig.PowerMin, TankConfig.PowerMax)
+		math.clamp(power + jitter(hand.PowerJitter * spread * wobble), TankConfig.PowerMin, TankConfig.PowerMax),
+		weapon.id
 	)
 	if not stillTurn(tank, turn) then
 		return
@@ -555,10 +699,13 @@ function BotService:PlayTurn(tank: Tank, turn: number)
 	if not stillTurn(tank, turn) then
 		return
 	end
+	landed[tank] = nil
 	local ok, reason = Loader.TurnService:Fire(tank, weapon.id, tank.angle, tank.power)
 	if not ok then
 		log:Warn("bot shot refused: %s", tostring(reason))
+		return
 	end
+	watchMiss(tank, turn)
 end
 
 function BotService:Init() end
@@ -567,6 +714,7 @@ function BotService:Start()
 	RunService.Heartbeat:Connect(function()
 		frameNumber += 1
 	end)
+	GameEvents.TankHit:Connect(onTankHit)
 end
 
 return BotService

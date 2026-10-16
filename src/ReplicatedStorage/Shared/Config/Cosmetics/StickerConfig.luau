@@ -95,6 +95,7 @@ StickerConfig.List = {
 	{
 		id = "Sticker7",
 		tier = "Common",
+		free = true,
 		name = "Big Sob",
 		blurb = "Lost your tank? Let it all out.",
 		image = "rbxassetid://110889130932411#776,264",

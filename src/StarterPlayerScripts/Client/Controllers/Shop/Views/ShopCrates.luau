@@ -33,6 +33,9 @@ local ShopCrates = {}
 ShopCrates.ROW_NAME = CRATE_ROW
 
 local dropSlots: { [Instance]: DropSlots } = {}
+-- An item's name grows to this share of its card's height at most, so short and long names read about the same size.
+local NAME_FILL = 0.27
+local fittedNames: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 local function dropTitle(drop: CrateConfig.Drop): string
 	if drop.kind == "WeaponXp" and drop.amount then
@@ -94,6 +97,20 @@ local function enough(state: State, parent: Instance?, name: string, count: numb
 	return items
 end
 
+local function fitName(card: Instance)
+	local name = child(card, "drop_name")
+	local limit = name and name:FindFirstChildOfClass("UITextSizeConstraint")
+	if not limit or not card:IsA("GuiObject") or fittedNames[name] then
+		return
+	end
+	fittedNames[name] = true
+	local function fit()
+		limit.MaxTextSize = math.max(1, math.floor(card.AbsoluteSize.Y * NAME_FILL))
+	end
+	card:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+end
+
 local function paintDropCard(state: State, card: GuiObject, drop: CrateConfig.Drop, percent: number)
 	local owned = ownsDrop(state, drop)
 	if card:IsA("ImageLabel") then
@@ -130,6 +147,7 @@ local function paintDropCard(state: State, card: GuiObject, drop: CrateConfig.Dr
 		glyph.TextTransparency = fade
 	end
 	setText(child(card, "drop_name"), dropTitle(drop))
+	fitName(card)
 	local chance = child(card, "drop_odds")
 	setText(chance, ShopKit.OddsText(percent))
 	if chance and chance:IsA("TextLabel") then

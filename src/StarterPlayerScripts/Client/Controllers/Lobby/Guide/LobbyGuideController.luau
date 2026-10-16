@@ -39,6 +39,8 @@ local HUD_ROOT = "HUD_3"
 local GUIDE_ATTRIBUTE = "LobbyGuide"
 -- Reported to end the whole tutorial (FirstMatchService).
 local SKIP_STEP = "Skip"
+-- The guide, paused until more matches unlock its next step, points at PLAY under this name (FirstMatchService).
+local PLAY_NUDGE = "PlayNow"
 local PAID_RANDOM_ATTRIBUTE = "PaidRandomAllowed"
 local POLL_SECONDS = 0.2
 local GARAGE_PANEL = "Weapons"
@@ -80,6 +82,12 @@ local WEAPONS_BUTTON = "weapons_button"
 local CRATES_BUTTON = "crates_button"
 local LEVEL_PLATE = "level_plate"
 local PLAY_BUTTON = "play_button"
+local STARTER_PANEL = "StarterPack"
+local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
+local MODES_PANEL = "GameModes"
+local MODES_GUI = "QueueGameModes"
+local DAILY_TAB = "tab_daily"
+local DAILY_PAGE = "daily_page"
 -- How long the shop gets to paint its crate cards before the guide points at one.
 local CARDS_WAIT = 3
 -- Over a panel the hint leaves the top of the screen (where panel headers are) and sits by what it rings, or near
@@ -406,6 +414,7 @@ local function claimLevelCrate(number: number): boolean
 		if not pressButton("Crate", LEVEL_PLATE, LEVELS_PANEL, number) then
 			return false
 		end
+		report("CrateOpen")
 		local rewards = Loader.LevelRewardsController
 		local button: GuiObject? = nil
 		waitUntil(function()
@@ -465,11 +474,13 @@ local function closeWhenDone(panel: string, guiName: string, closeName: string, 
 	end
 end
 
--- The garage on the crate's skin, with EQUIP spotlighted until it is on their tank.
+-- The garage on the crate's skin, with EQUIP spotlighted until it is on their tank, then its close button: the step
+-- counts once the garage closes, since the next one starts from the lobby.
 local function equipSkin(number: number): boolean
 	if not pressButton("Tanks", TANKS_BUTTON, GARAGE_PANEL, number) then
 		return false
 	end
+	report("TanksOpen")
 	local garage = Loader.WeaponsPanelController
 	garage:Show("Tanks", FirstMatchConfig.CrateSkin)
 	local function equipped(): boolean
@@ -485,17 +496,17 @@ local function equipSkin(number: number): boolean
 		return equipped() or LobbyPanels.Current() ~= GARAGE_PANEL
 	end)
 	show(nil)
-	-- Closing the garage counts too, so a player without the skin is never held here.
-	report("Tanks")
 	if equipped() then
+		report("TanksEquipped")
 		nice()
 	end
 	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
+	report("Tanks")
 	return true
 end
 
--- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP); it counts once the
--- panel closes, upgraded or not, so a missing upgrade never strands the guide.
+-- The new weapon in the weapons panel, with UPGRADE spotlighted (the server filled its XP), then its close button; it
+-- counts once the panel closes, upgraded or not, so a missing upgrade never strands the guide.
 local function upgradeWeapon(number: number): boolean
 	-- The weapon comes out of the victory crate: one left unclaimed in the drop is claimed first.
 	if victoryWaiting() then
@@ -507,6 +518,7 @@ local function upgradeWeapon(number: number): boolean
 	if not pressButton("Weapons", WEAPONS_BUTTON, GARAGE_PANEL, number) then
 		return false
 	end
+	report("WeaponsOpen")
 	local garage = Loader.WeaponsPanelController
 	garage:Show("Weapons", FirstMatchConfig.CrateWeapon)
 	local upgraded = false
@@ -526,11 +538,12 @@ local function upgradeWeapon(number: number): boolean
 	end)
 	stepJanitor:Cleanup()
 	show(nil)
-	report("Weapons")
 	if upgraded then
+		report("WeaponsUpgraded")
 		nice()
 	end
 	closeWhenDone(GARAGE_PANEL, GARAGE_GUI, CLOSE_BUTTON, number)
+	report("Weapons")
 	return true
 end
 
@@ -654,7 +667,58 @@ local function invite(): boolean
 	return true
 end
 
-local function play(number: number): boolean
+-- The Starter Pack opens as a popup (the server started its clock with this step); it counts once it closes, bought
+-- or not, and is skipped when it can't open.
+local function starterPack(): boolean
+	local packs = Loader.StarterPackPanelController
+	local function onOffer(): boolean
+		local endsAt = player:GetAttribute(STARTER_ATTRIBUTE)
+		return type(endsAt) == "number" and endsAt > os.time()
+	end
+	if packs and waitUntil(onOffer, CARDS_WAIT) and packs:OfferOnce() then
+		waitUntil(function()
+			return LobbyPanels.Current() ~= STARTER_PANEL
+		end)
+	end
+	report("StarterPack")
+	return true
+end
+
+-- The last step: PLAY, then the Play menu's DAILY tab, then what it holds, until the player taps or moves on.
+local function daily(): boolean
+	local target = findButton(PLAY_BUTTON)
+	if not target then
+		report("Daily")
+		return true
+	end
+	show("Daily", target)
+	waitUntil(panelOpened)
+	show(nil)
+	if LobbyPanels.Current() ~= MODES_PANEL then
+		return false
+	end
+	local page = findIn(MODES_GUI, DAILY_PAGE)
+	local function onDaily(): boolean
+		return page ~= nil and page.Visible and LobbyPanels.Current() == MODES_PANEL
+	end
+	if not onDaily() then
+		show("DailyTab", findIn(MODES_GUI, DAILY_TAB))
+		waitUntil(function()
+			return onDaily() or LobbyPanels.Current() ~= MODES_PANEL
+		end)
+		show(nil)
+	end
+	if onDaily() then
+		show("DailyDone")
+		holdOrTap(FirstMatchConfig.CompleteSeconds * 2, onDaily)
+		show(nil)
+	end
+	report("Daily")
+	return true
+end
+
+-- READY? on PLAY: the guide's own last step (counted), or the nudge a paused guide gives instead of going quiet.
+local function play(step: string, number: number?): boolean
 	local target = findButton(PLAY_BUTTON)
 	if not target then
 		return false
@@ -662,7 +726,7 @@ local function play(number: number): boolean
 	show("Play", target, number)
 	waitUntil(panelOpened)
 	show(nil)
-	report("Play")
+	report(step)
 	return true
 end
 
@@ -681,9 +745,15 @@ local function runStep(step: string, number: number): boolean
 	elseif step == "BuyCrate" then
 		return buyCrate(number)
 	elseif step == "Play" then
-		return play(number)
+		return play(step, number)
+	elseif step == PLAY_NUDGE then
+		return play(step, nil)
+	elseif step == "StarterPack" then
+		return starterPack()
 	elseif step == "Invite" then
 		return invite()
+	elseif step == "Daily" then
+		return daily()
 	end
 	return false
 end

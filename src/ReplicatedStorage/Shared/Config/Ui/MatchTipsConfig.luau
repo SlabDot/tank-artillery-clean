@@ -3,7 +3,8 @@
 -- A new player meets one new idea per match after the first (MatchTipsController): a short tip in the first match's
 -- hint on their first turn, ringing the HUD part it is about without dimming the battlefield. `keys` is for a mouse and
 -- keyboard, `touch` for a touch screen and `pad` for a gamepad; a missing one falls back to `keys`. `target` is a path
--- under the MatchHud ScreenGui.
+-- under the MatchHud ScreenGui; a tip about something that is only read, not pressed (the last shot's mark), has
+-- none, since a ring made players tap it.
 export type Tip = { title: string, keys: string?, touch: string?, pad: string?, target: string? }
 
 local MatchTipsConfig = {}
@@ -11,9 +12,8 @@ local MatchTipsConfig = {}
 -- Keyed by matches already played (the tutorial match counts), so [1] shows in the second match.
 MatchTipsConfig.Tips = {
 	[1] = {
-		title = "WIND!",
-		keys = "It pushes your shell. Aim into it",
-		target = "HUD_1/Wind_Container/wind_gauge",
+		title = "AIM FROM YOUR LAST SHOT!",
+		keys = "The X marks where it landed. Short? Add power. Long? Take some off",
 	},
 	[2] = {
 		title = "SWITCH WEAPONS!",

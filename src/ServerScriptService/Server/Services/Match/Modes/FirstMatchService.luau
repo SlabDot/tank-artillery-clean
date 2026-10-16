@@ -35,17 +35,31 @@ local HINT_STEPS: { [string]: number } = {
 	Drive = Funnel.HintDrive,
 	Aim = Funnel.HintAim,
 }
--- The funnel step that finishes each guide step. Play finishes by joining a queue.
+-- The funnel step that finishes each guide step. Play finishes by joining a queue; the garage steps once it closes.
 local GUIDE_STEPS: { [string]: number } = {
 	Crate = Funnel.GuideCrate,
-	Tanks = Funnel.GuideTanks,
+	Tanks = Funnel.GuideTanksClosed,
 	WeaponCrate = Funnel.GuideWeaponCrate,
-	Weapons = Funnel.GuideWeapons,
+	Weapons = Funnel.GuideWeaponsClosed,
 	Complete = Funnel.TrainingComplete,
 	BuyCrate = Funnel.GuideBuyCrate,
+	StarterPack = Funnel.GuideStarterPack,
 	Play = Funnel.QueueEntered,
 	Invite = Funnel.InviteShown,
+	Daily = Funnel.GuideDaily,
 }
+-- Progress inside a guide step the client reports (a panel opened, the skin equipped), each logged only from the step
+-- right before it: they only say where a visit loses players, so a stray report changes nothing.
+local GUIDE_MARKS: { [string]: number } = {
+	CrateOpen = Funnel.GuideCrateOpen,
+	TanksOpen = Funnel.GuideTanksOpen,
+	TanksEquipped = Funnel.GuideTanks,
+	WeaponsOpen = Funnel.GuideWeaponsOpen,
+	WeaponsUpgraded = Funnel.GuideWeapons,
+}
+-- The guide paused on a step whose feature waits for more matches points at PLAY instead (one nudge per visit),
+-- reported done once the Play menu opens; it moves nothing along.
+local PLAY_NUDGE = "PlayNow"
 local GUIDE_CRATES: { [string]: string } = {
 	Crate = FirstMatchConfig.LevelCrate,
 }
@@ -64,6 +78,8 @@ local guideAt: { [Player]: number } = {}
 local finishing: { [Player]: boolean } = {}
 -- Players who left the guide on READY? and came back: they go on to play on their own.
 local pastPlay: { [Player]: boolean } = {}
+-- The match count a player was last nudged to PLAY at, so each pause of the guide nudges once.
+local playNudgedAt: { [Player]: number } = {}
 -- The level whose road reward is the guide's level-up crate (RewardsConfig.LevelRewards[2]).
 local GUIDE_LEVEL = 2
 -- The step a client reports to skip the rest of the tutorial.
@@ -88,6 +104,10 @@ local function inFirstMatch(player: Player): boolean
 	return match ~= nil and match.practice == "First"
 end
 
+local function matchesPlayed(player: Player): number
+	return tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+end
+
 -- Only players who began the funnel as new players are logged: a veteran's first shot would otherwise fill in
 -- every step before it.
 local function funnel(player: Player, step: number)
@@ -97,17 +117,33 @@ local function funnel(player: Player, step: number)
 	end
 end
 
+-- The match milestones between the guide's visits, once the guide steps before them are done: a player who played
+-- before finishing a visit's steps is counted as they finish them.
+local function catchUpMatches(player: Player)
+	local played = matchesPlayed(player)
+	for _, milestone in Funnel.MatchMilestones do
+		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		if reached >= milestone.after and reached < milestone.step and played >= milestone.matches then
+			funnel(player, milestone.step)
+		end
+	end
+end
+
 -- A player whose region bars paid random items is never sent to buy a crate (the shop hides them anyway), and the
--- invite waits for their first real match.
+-- invite waits for the match they queued for from READY?: it follows that match, and it must not take over the guide
+-- while they queue (QueueEntered counts only from READY? or a finished guide).
 local function applies(player: Player, step: string): boolean
 	if step == "BuyCrate" then
 		-- One short of the crate (the quest Medals already spent) is never sent to a shop that turns them away.
 		local crate = CrateConfig.Crates[FirstMatchConfig.BuyCrate]
 		local price = if crate and crate.packs[1] then crate.packs[1].medals or 0 else 0
 		return RandomItemPolicy.IsAllowed(player) and Loader.CurrencyService:Get(player, "Medals") >= price
-	elseif step == "Invite" then
-		local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	elseif step == "StarterPack" then
+		return Loader.MonetizationService:StarterOfferOpen(player)
+	elseif step == "Invite" or step == "Daily" then
+		local played = matchesPlayed(player)
 		return played >= FirstMatchConfig.InviteAfterMatches
+			and Loader.AnalyticsService:GetOnboardingStep(player) >= Funnel.RealMatchFinished
 	end
 	return true
 end
@@ -140,7 +176,7 @@ local function guideDue(player: Player): boolean
 	if forced() then
 		return true
 	end
-	local played = tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0
+	local played = matchesPlayed(player)
 	local reached = Loader.AnalyticsService:GetOnboardingStep(player)
 	return played <= FirstMatchConfig.LobbyGuideMaxMatches and reached >= Funnel.MatchFinished
 end
@@ -153,18 +189,23 @@ local function waitsForMatches(player: Player, step: string?): boolean
 	if not needed or forced() then
 		return false
 	end
-	return (tonumber(Loader.DataManager:GetValue(player, "Stats.MatchesPlayed")) or 0) < needed
+	return matchesPlayed(player) < needed
 end
 
 local function setGuideIndex(player: Player, index: number)
 	guideAt[player] = index
 	local step = FirstMatchConfig.LobbyFlow[index]
 	if waitsForMatches(player, step) then
-		player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
+		local played = matchesPlayed(player)
+		local nudge = step ~= nil and playNudgedAt[player] ~= played
+		if nudge then
+			playNudgedAt[player] = played
+		end
+		player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, if nudge then PLAY_NUDGE else nil)
 		return
 	end
-	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at Play.
-	if step == "Play" then
+	-- The pack's clock otherwise waits for a lobby free of the guide, so it would never be on offer at its step.
+	if step == "StarterPack" or step == "Play" then
 		Loader.MonetizationService:StartStarterOffer(player)
 	end
 	player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, step)
@@ -279,6 +320,7 @@ local function finishGuideStep(player: Player, step: string)
 	if step ~= "Play" and step ~= "WeaponCrate" then
 		funnel(player, GUIDE_STEPS[step])
 	end
+	catchUpMatches(player)
 	advanceGuide(player)
 end
 
@@ -360,6 +402,8 @@ local function onProfileLoaded(player: Player)
 		if Analytics:GetOnboardingStep(player) >= Funnel.MatchFinished then
 			funnel(player, Funnel.LobbyShown)
 		end
+		-- A match played on a match server ends after they have gone home, so its milestone is counted on arrival.
+		catchUpMatches(player)
 		-- Warmed here so the guide's later policy checks answer without yielding.
 		task.spawn(RandomItemPolicy.IsAllowed, player)
 		-- Checking the random-item policy can yield, and profile-loaded hooks run one after another.
@@ -389,6 +433,9 @@ local function onRealRoundEnded(matchId: number, outcome: GameEvents.RoundOutcom
 		end
 		if reached >= Funnel.LobbyShown and reached < Funnel.Final then
 			whenClosed(matchId, function()
+				if player.Parent then
+					catchUpMatches(player)
+				end
 				-- Someone who left the results early may already be in their next match: that one's end refreshes it.
 				if player.Parent and not Loader.RoundService:MatchOf(player) then
 					refreshGuide(player)
@@ -442,6 +489,19 @@ local function checkConfig()
 	if not WeaponConfig.Weapons[FirstMatchConfig.CrateWeapon] then
 		log:Error("FirstMatchConfig.CrateWeapon %s is not a weapon", FirstMatchConfig.CrateWeapon)
 	end
+	for _, milestone in Funnel.MatchMilestones do
+		local feature = LobbyPaceConfig.GuideSteps[milestone.guideStep]
+		local needed = if feature then LobbyPaceConfig.Unlocks[feature] else nil
+		if needed ~= milestone.matches then
+			log:Warn(
+				"funnel step %s counts %d matches, but the guide's %s waits for %s",
+				Funnel.NameFor(milestone.step),
+				milestone.matches,
+				milestone.guideStep,
+				tostring(needed)
+			)
+		end
+	end
 end
 
 function FirstMatchService:Start()
@@ -471,11 +531,20 @@ function FirstMatchService:Start()
 			return
 		end
 		local hint = HINT_STEPS[name]
+		local mark = GUIDE_MARKS[name]
 		if hint and inFirstMatch(player) then
 			funnel(player, hint)
 			-- How often the lesson had to do a step for the player (drive them, set the aim): where it loses them.
 			if data.assisted == true then
 				Loader.AnalyticsService:LogCustom(player, "TutorialAssisted", hint)
+			end
+		elseif mark then
+			if not inFirstMatch(player) and Loader.AnalyticsService:GetOnboardingStep(player) == mark - 1 then
+				funnel(player, mark)
+			end
+		elseif name == PLAY_NUDGE then
+			if player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == PLAY_NUDGE then
+				player:SetAttribute(LOBBY_GUIDE_ATTRIBUTE, nil)
 			end
 		elseif
 			GUIDE_STEPS[name]
@@ -511,14 +580,21 @@ function FirstMatchService:Start()
 		end
 	end)
 	GameEvents.ShotFired:Connect(function(player: Player)
-		if inFirstMatch(player) then
-			funnel(player, Funnel.FirstShot)
+		if not inFirstMatch(player) then
+			return
 		end
+		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		funnel(player, if reached >= Funnel.FirstShot then Funnel.SecondShot else Funnel.FirstShot)
 	end)
 	GameEvents.RoundEnded:Connect(onRoundEnded)
 	GameEvents.CrateOpened:Connect(function(player: Player, itemId: string)
-		if itemId == FirstMatchConfig.VictoryCrate and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) ~= nil then
+		local guide = player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE)
+		if itemId == FirstMatchConfig.VictoryCrate and guide ~= nil then
 			funnel(player, Funnel.GuideWeaponCrate)
+		end
+		-- GuideBuyCrate is passed by closing the shop too, so the purchase itself is its own event.
+		if itemId == FirstMatchConfig.BuyCrate and guide == "BuyCrate" then
+			Loader.AnalyticsService:LogCustom(player, "GuideCrateBought", 1)
 		end
 	end)
 	GameEvents.MatchClosed:Connect(function(matchId: number)
@@ -532,6 +608,9 @@ function FirstMatchService:Start()
 	GameEvents.QueueJoined:Connect(function(player: Player)
 		local guide = player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE)
 		local reached = Loader.AnalyticsService:GetOnboardingStep(player)
+		if reached >= Funnel.GuideTanks and reached < Funnel.SecondMatchFinished then
+			funnel(player, Funnel.SecondMatchQueued)
+		end
 		if not isNew(player) and reached >= Funnel.TrainingComplete and (guide == nil or guide == "Play") then
 			funnel(player, Funnel.QueueEntered)
 		end
@@ -543,6 +622,7 @@ function FirstMatchService:Start()
 		guideAt[player] = nil
 		finishing[player] = nil
 		pastPlay[player] = nil
+		playNudgedAt[player] = nil
 	end)
 end
 

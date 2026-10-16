@@ -49,6 +49,18 @@ function FxSound.Play(name: string, world: Vector3?, props: Props?)
 	end)
 end
 
+-- A flat copy the caller owns, started `startAt` seconds into the clip; Destroy it to cut it short.
+function FxSound.PlayFrom(name: string, startAt: number): Sound?
+	local sfx = Loader.SFXController
+	if not sfx then
+		return nil
+	end
+	local ok, sound = pcall(function()
+		return sfx:PlayFrom(name, startAt)
+	end)
+	return if ok then sound else nil
+end
+
 -- Plays the weapon's named cue from WeaponSoundConfig (a bounce, a split, a pop). `pitch` multiplies the cue's own, so
 -- a kit can rise in pitch per bounce or per pierce. Missing cues are silent.
 function FxSound.Cue(weaponId: any, cue: string, world: Vector3?, pitch: number?)

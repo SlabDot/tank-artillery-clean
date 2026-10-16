@@ -603,6 +603,7 @@ local function chooseAgain(session: Session, entry: Entry)
 			if member.choice == nil and active(member) then
 				member.choice = "Again"
 				member.via = entry.player.UserId
+				GameEvents.PlayAgainPressed:Fire(member.player)
 			end
 		end
 	end

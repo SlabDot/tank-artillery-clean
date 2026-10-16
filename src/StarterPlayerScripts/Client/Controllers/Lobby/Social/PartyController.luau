@@ -92,6 +92,7 @@ type Panel = {
 	empty: TextLabel?,
 	count: TextLabel?,
 	leave: GuiObject?,
+	bots: GuiObject?,
 	tabs: { [string]: GuiButton },
 	activeImage: string?,
 	idleImage: string?,
@@ -481,6 +482,9 @@ function paintPanel()
 	end
 	if current.leave then
 		current.leave.Visible = inParty()
+	end
+	if current.bots then
+		current.bots.Visible = inParty() and state.isLeader
 	end
 end
 
@@ -909,6 +913,7 @@ local function bindPanel(gui: Instance)
 	local empty = find(list, "empty_text")
 	local count = find(root, "count_text")
 	local leave = find(root, "leave_button")
+	local bots = find(root, "bots_button")
 	panel = {
 		root = root,
 		slots = slots,
@@ -918,6 +923,7 @@ local function bindPanel(gui: Instance)
 		empty = if empty and empty:IsA("TextLabel") then empty else nil,
 		count = if count and count:IsA("TextLabel") then count else nil,
 		leave = if leave and leave:IsA("GuiObject") then leave else nil,
+		bots = if bots and bots:IsA("GuiObject") then bots else nil,
 		tabs = tabs,
 		activeImage = if type(activeImage) == "string" then activeImage else nil,
 		idleImage = if type(idleImage) == "string" then idleImage else nil,
@@ -932,6 +938,14 @@ local function bindPanel(gui: Instance)
 	bindButton(root, "leave_button", openConfirm)
 	bindButton(root, "invite_friends_button", function()
 		inviteFriends(nil)
+	end)
+	-- VS BOTS: the party against as many bots, at the skill picked on the Play menu.
+	bindButton(root, "bots_button", function()
+		local queue = Loader.QueueController
+		if queue and bots and bots:IsA("GuiObject") then
+			returnTo = nil
+			queue:StartPartyBots(bots)
+		end
 	end)
 	LobbyPanels.Register(PANEL_NAME, {
 		open = function()

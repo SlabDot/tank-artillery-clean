@@ -100,6 +100,8 @@ local function connectMatch()
 	end)
 	GameEvents.RoundStarted:Connect(function(_matchId: number, players: { Player })
 		for _, player in players do
+			-- A match server logged Arrived as they joined; a match played right here in the lobby arrives as it starts.
+			FunnelService:Step(player, MATCH, "Arrived")
 			FunnelService:Step(player, MATCH, "RoundStarted")
 		end
 	end)

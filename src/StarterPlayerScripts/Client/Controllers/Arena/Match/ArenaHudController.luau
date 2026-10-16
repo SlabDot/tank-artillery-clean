@@ -57,6 +57,8 @@ local TIMER_PATH = "time_label"
 local TOPBAR_MARGIN = 6
 local HEADER_PATH = "Container_Up/match_header"
 local HEADER_SCALE = "TouchFit"
+-- The game's own button at the top right: the header's free strip ends where it starts.
+local SETTINGS_PATH = "Button_Container/settings_button"
 
 export type TankRow = HudTypes.TankRow
 export type View = HudTypes.View
@@ -136,6 +138,10 @@ function ArenaHudController:Update(view: View)
 	HudTop.PaintTurn(view)
 	HudWind.Paint(view)
 	HudPlayers.Sync(view.rows, view.meUserId)
+	-- The header's width changes with its cards, so a new set of cards is fitted to the top bar again.
+	if HudState.Changed("cardCount", #HudPlayers.Cards()) and refitTop then
+		refitTop()
+	end
 	HudPlayers.Paint(view.rows, view.meUserId)
 	paintPresence(view)
 	HudSpectate.Paint(view)
@@ -220,6 +226,51 @@ local function clearOfTopbar(frame: GuiObject, inset: Rect): boolean
 	return true
 end
 
+-- An item's unscaled width in a frame `frameSize` big, its aspect constraint included.
+local function itemWidth(item: GuiObject, frameSize: Vector2): number
+	local width = item.Size.X.Scale * frameSize.X + item.Size.X.Offset
+	local aspect = item:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if aspect then
+		width = math.min(width, (item.Size.Y.Scale * frameSize.Y + item.Size.Y.Offset) * aspect.AspectRatio)
+	end
+	return width
+end
+
+-- The header row's unscaled width (the timer and every card in use, hidden or not) and the timer's part of it. The
+-- row spills past the header frame, so the frame's own width undercounted it, and a header that just failed to fit
+-- dropped under the top bar.
+local function rowWidth(header: GuiObject, parent: GuiObject): (number, number)
+	local width = itemWidth(header, parent.AbsoluteSize)
+	local height = header.Size.Y.Scale * parent.AbsoluteSize.Y + header.Size.Y.Offset
+	local aspect = header:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if aspect then
+		height = math.min(height, width / aspect.AspectRatio)
+	end
+	local frameSize = Vector2.new(width, height)
+	local timer = header:FindFirstChild(TIMER_PATH)
+	local timerWidth = if timer and timer:IsA("GuiObject") then itemWidth(timer, frameSize) else 0
+	local items = HudPlayers.Cards()
+	local total = timerWidth
+	for _, card in items do
+		total += itemWidth(card, frameSize)
+	end
+	local layout = header:FindFirstChildOfClass("UIListLayout")
+	local gaps = #items + (if timerWidth > 0 then 1 else 0) - 1
+	if layout and gaps > 0 then
+		total += (layout.Padding.Scale * width + layout.Padding.Offset) * gaps
+	end
+	return total, timerWidth
+end
+
+-- Where the header's free strip ends on the right: Roblox's buttons, or the game's settings button if sooner.
+local function stripRight(root: Instance, inset: Rect): number
+	local settings = HudWidgets.Find(root, SETTINGS_PATH) :: GuiObject?
+	if settings and settings.Visible and settings.AbsoluteSize.X > 0 then
+		return math.min(inset.Max.X, settings.AbsolutePosition.X)
+	end
+	return inset.Max.X
+end
+
 local function fitHeader(root: Instance, inset: Rect)
 	local header = HudWidgets.Find(root, HEADER_PATH) :: GuiObject?
 	if not header then
@@ -233,24 +284,33 @@ local function fitHeader(root: Instance, inset: Rect)
 	-- The unscaled width comes from the layout, not AbsoluteSize, which lags a frame behind a new scale; reading it
 	-- back made repeated fits shrink the header further each time.
 	local parent = header.Parent :: GuiObject
-	local aspect = header:FindFirstChildOfClass("UIAspectRatioConstraint")
-	local width = header.Size.X.Scale * parent.AbsoluteSize.X + header.Size.X.Offset
-	if aspect then
-		width = math.min(width, (header.Size.Y.Scale * parent.AbsoluteSize.Y + header.Size.Y.Offset) * aspect.AspectRatio)
-	end
-	local centre = parent.AbsolutePosition.X + parent.AbsoluteSize.X * header.Position.X.Scale + header.Position.X.Offset
-	local room = math.min(centre - inset.Min.X, inset.Max.X - centre) - TOPBAR_MARGIN
-	local wanted = if inset.Height > 0 and width > 0 then room * 2 / width else 1
-	local timer = header:FindFirstChild(TIMER_PATH)
-	local timerShare = if timer and timer:IsA("GuiObject") and header.AbsoluteSize.X > 0
-		then timer.AbsoluteSize.X / header.AbsoluteSize.X
-		else 0
+	local width, timerWidth = rowWidth(header, parent)
+	-- The container's list layout centres the header, so the padding below is the only way to move it.
+	local homeCentre = parent.AbsolutePosition.X + parent.AbsoluteSize.X / 2
+	local left, right = inset.Min.X + TOPBAR_MARGIN, stripRight(root, inset) - TOPBAR_MARGIN
+	local room = right - left
+	local wanted = if inset.Height > 0 and width > 0 then room / width else 1
+	local timerShare = if width > 0 then timerWidth / width else 0
 	local cards = wanted >= CARDS_MIN_SCALE or timerShare <= 0
 	HudPlayers.SetCardsHidden(not cards)
 	if cards then
 		fit.Scale = math.min(wanted, 1)
 	else
-		fit.Scale = math.clamp(room * 2 / (width * timerShare), TIMER_MIN_SCALE, 1)
+		fit.Scale = math.clamp(room / (width * timerShare), TIMER_MIN_SCALE, 1)
+	end
+	-- Roblox's buttons take more of the left than the right, so a header kept on the screen's centre had only twice
+	-- the smaller side; it slides toward the wider side just as far as it needs to stay inside the strip.
+	local shown = (if cards then width else width * timerShare) * fit.Scale
+	local centre = homeCentre
+	-- A header too wide even for the strip drops under the top bar (fitTop), where it stays centred.
+	if inset.Height > 0 and shown <= room then
+		centre = math.clamp(homeCentre, left + shown / 2, math.max(left + shown / 2, right - shown / 2))
+	end
+	local padding = parent:FindFirstChild(TOP_FIT)
+	if padding and padding:IsA("UIPadding") then
+		local shift = centre - homeCentre
+		padding.PaddingLeft = UDim.new(0, math.max(0, shift * 2))
+		padding.PaddingRight = UDim.new(0, math.max(0, -shift * 2))
 	end
 end
 
@@ -259,11 +319,12 @@ local function fitTop(root: Instance)
 	fitHeader(root, inset)
 	-- A new header scale only shows in AbsoluteSize after the next frame's layout.
 	RunService.RenderStepped:Wait()
+	local strip = Rect.new(inset.Min.X, inset.Min.Y, stripRight(root, inset), inset.Max.Y)
 	for _, name in TOP_FRAMES do
 		local frame = root:FindFirstChild(name)
 		local padding = frame and frame:FindFirstChild(TOP_FIT)
 		if frame and frame:IsA("GuiObject") and padding and padding:IsA("UIPadding") then
-			local clear = inset.Height <= 0 or clearOfTopbar(frame, inset)
+			local clear = inset.Height <= 0 or clearOfTopbar(frame, if name == "Container_Up" then strip else inset)
 			padding.PaddingTop = UDim.new(0, if clear then TOP_GAP else inset.Max.Y + TOP_GAP)
 		end
 	end

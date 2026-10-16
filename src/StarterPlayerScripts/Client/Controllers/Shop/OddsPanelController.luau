@@ -254,6 +254,37 @@ local function applyOwned(data: any)
 	end
 end
 
+-- The grid's rows are spaced by a share of the scroll window's height, and the canvas is sized to them here. Left to
+-- AutomaticCanvasSize, the canvas never grew past the window (the scale-sized grid measures against the canvas
+-- itself), so a fourth row was cut off and could not be scrolled to.
+local function fitCanvas(scroll: ScrollingFrame, grid: UIGridLayout, rowGap: number)
+	local window = scroll.AbsoluteWindowSize.Y
+	local gap = grid.CellPadding
+	grid.CellPadding = UDim2.new(gap.X.Scale, gap.X.Offset, 0, rowGap * window)
+	local padding = scroll:FindFirstChildOfClass("UIPadding")
+	local edges = 0
+	if padding then
+		local top, bottom = padding.PaddingTop, padding.PaddingBottom
+		edges = (top.Scale + bottom.Scale) * window + top.Offset + bottom.Offset
+	end
+	scroll.CanvasSize = UDim2.fromOffset(0, grid.AbsoluteContentSize.Y + edges)
+end
+
+local function bindCanvas(scroll: Instance?)
+	local grid = scroll and scroll:FindFirstChildOfClass("UIGridLayout")
+	if not scroll or not scroll:IsA("ScrollingFrame") or not grid then
+		return
+	end
+	local rowGap = grid.CellPadding.Y.Scale
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+	local function refit()
+		fitCanvas(scroll, grid, rowGap)
+	end
+	janitor:Add(grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refit), "Disconnect")
+	janitor:Add(scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(refit), "Disconnect")
+	refit()
+end
+
 local function bind(gui: Instance)
 	janitor:Cleanup()
 	cardJanitor:Cleanup()
@@ -266,6 +297,7 @@ local function bind(gui: Instance)
 	frame.Visible = false
 	shade = PopupShade.Bind(gui, close, janitor)
 	holder = find(frame, "cards")
+	bindCanvas(holder)
 	-- The authored sample cards stay in Studio; one is kept as the template for the real grid.
 	local sample: GuiObject? = nil
 	local children: { Instance } = if holder then holder:GetChildren() else {}

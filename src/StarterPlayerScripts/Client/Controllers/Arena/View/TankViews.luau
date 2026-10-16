@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local TankViewConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankViewConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
@@ -11,6 +12,7 @@ local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local ArenaContext = require("./ArenaContext")
 local TankModel = require("./TankModel")
+local TankMotion = require("./TankMotion")
 local TankPaint = require("./TankPaint")
 local ArenaScale = require("../Fx/ArenaScale")
 local FxArena = require("../Fx/FxArena")
@@ -29,17 +31,22 @@ local DAMAGE_SMOKE = "Smoke"
 local TAG_CLEARANCE = 4.2 * TankConfig.Scale
 -- A tank leans to the rock under its track ends, looked for this far above its tracks so a slope up still counts.
 local TILT_REACH = 4
+local MAX_SCALE = 3
 -- Written on the hull so the quip bubble can stack above the tag without knowing how the tag is laid out.
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
 local STUDS_PER_PIXEL_ATTRIBUTE = "StudsPerPixel"
--- The tag's size against its authored one, before zoom and screen size bend it.
-local TAG_SIZE = 1.3
-local TAG_MIN_SCALE = 0.45
-local TAG_MAX_SCALE = 1.45
+-- The tag's size against its authored one, before zoom and screen size bend it. Kept small so bars never crowd the
+-- field; the floor keeps a name readable when zoomed right out.
+local TAG_SIZE = 1
+local TAG_MIN_SCALE = 0.55
+local TAG_MAX_SCALE = 1.1
 local TAG_COMPACT_ZOOM = 1.7
 local TANK_GLIDE = 12
+local MOTION = TankViewConfig.Motion
 local MARKER_BOB = 1
 local YOUR_TURN_TAG = "YOU - YOUR TURN"
+local YOU_LOCKED_TAG = "YOU - LOCKED IN"
+local LOCKED_SUFFIX = " - LOCKED IN"
 -- An off-screen tank's name sits on the screen edge it is past (`Assets/EdgeArrow`), this share of the screen in.
 local EDGE_ARROW_TEMPLATE = "EdgeArrow"
 local EDGE_ARROW_INSET = 0.012
@@ -181,7 +188,7 @@ end
 
 -- TankModel.Pose animates idle bob, wheel spin and lean every call, so tanks are posed every frame; only the
 -- tag writes are skipped when nothing changed. A tank whose player left is faded out once and no longer posed.
-local function placeTank(tank: TankView)
+local function placeTank(tank: TankView, dt: number?)
 	local model = tank.model
 	if not model or tank.shownLeft then
 		return
@@ -193,16 +200,28 @@ local function placeTank(tank: TankView)
 	local heights = ArenaContext.heights
 	local x, halfWidth = tank.displayX, TankConfig.BodySize.X / 2
 	model.recoil = recoilOf(tank)
+	local groundLeft, groundRight = TankMotion.Tilt(
+		tank.userId,
+		Terrain.GroundBelow(heights, x - halfWidth, tank.displayY + TILT_REACH),
+		Terrain.GroundBelow(heights, x + halfWidth, tank.displayY + TILT_REACH),
+		dt
+	)
+	local angle = if isMe(tank) then tank.angle else TankMotion.Aim(tank.userId) or tank.angle
 	TankModel.Pose(
 		model,
 		ArenaContext.WorldPosition(x, tank.displayY),
-		Terrain.GroundBelow(heights, x - halfWidth, tank.displayY + TILT_REACH),
-		Terrain.GroundBelow(heights, x + halfWidth, tank.displayY + TILT_REACH),
-		tank.angle,
+		groundLeft,
+		groundRight,
+		angle,
 		not tank.alive
 	)
 	-- While the player aims, their own bars step aside so they never hide the shot, but the tag and turn marker stay
 	-- so it is always clear which tank is theirs.
+	local locked = ArenaContext.IsTeamTurn() and not ArenaContext.shotActive and ArenaContext.locked[tank.userId] == true
+	if tank.lockedTag ~= locked then
+		tank.lockedTag = locked
+		tagLayout.width = 0
+	end
 	local aiming = isMe(tank) and ArenaContext.CanAim()
 	if tank.aimingTag ~= aiming then
 		tank.aimingTag = aiming
@@ -231,9 +250,9 @@ local function layoutTag(tank: TankView, scale: number, compact: boolean, studsP
 		return
 	end
 	local mine = isMe(tank)
-	label.Visible = not compact or mine
-	label.Text = if not mine then tank.name
+	label.Text = if not mine then (if tank.lockedTag then tank.name .. LOCKED_SUFFIX else tank.name)
 		elseif tank.aimingTag then YOUR_TURN_TAG
+		elseif tank.lockedTag then YOU_LOCKED_TAG
 		elseif compact then "You"
 		else `{tank.name} (You)`
 	local width, height = root.Size.X.Offset, root.Size.Y.Offset
@@ -366,6 +385,7 @@ local function readRow(row: any, index: number): TankView?
 		skinId = if type(row.skinId) == "string" then row.skinId else nil,
 		explosionId = if type(row.explosionId) == "string" then row.explosionId else nil,
 		look = if type(row.look) == "table" then row.look else nil,
+		scale = if type(row.scale) == "number" then math.clamp(row.scale, 1, MAX_SCALE) else 1,
 		x = row.x,
 		y = row.y,
 		angle = row.angle,
@@ -527,7 +547,7 @@ function TankViews.Spawn(rows: { any }, container: Instance, screen: ScreenGui)
 		table.insert(ArenaContext.tankOrder, tank)
 		local skinId = TankPaint.SkinIdOf(tank.userId)
 		skins.shown[tank.userId] = skinId
-		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`)
+		local model = TankModel.Build(skinId, folder, `Tank_{tank.userId}`, TankModel.TrackStuds * tank.scale)
 		TankModel.InArena(model)
 		tank.model = model
 		FxArena.muzzles[tank.userId] = function(): Vector3?
@@ -570,6 +590,9 @@ function TankViews.Merge(data: any)
 			(tank :: any)[key] = data[key]
 		end
 	end
+	if type(data.x) == "number" or type(data.y) == "number" then
+		TankMotion.Moved(tank.userId, tank.x, tank.y)
+	end
 	if type(data.alive) == "boolean" then
 		tank.alive = data.alive
 	end
@@ -593,6 +616,10 @@ function TankViews.Merge(data: any)
 	if type(data.power) == "number" and fromOther then
 		tank.power = data.power
 	end
+	if fromOther and (type(data.angle) == "number" or type(data.power) == "number") then
+		local weaponId = if type(data.weaponId) == "string" then data.weaponId else nil
+		TankMotion.Aimed(tank.userId, tank.angle, tank.power, weaponId)
+	end
 end
 
 function TankViews.Animate(dt: number)
@@ -602,19 +629,33 @@ function TankViews.Animate(dt: number)
 	local activeId = if current and not ArenaContext.shotActive then current.userId else nil
 	local driving = false
 	for _, tank in ArenaContext.tankOrder do
-		driving = driving or (tank.alive and math.abs(tank.x - tank.displayX) > DRIVE_SOUND_STUDS)
-		tank.displayX += (tank.x - tank.displayX) * glide
+		local slidX, slidY = TankMotion.Position(tank.userId, if isMe(tank) then MOTION.OwnDelay else MOTION.Delay)
+		if not slidX or not slidY then
+			TankMotion.Moved(tank.userId, tank.x, tank.y)
+		end
+		local x, y = slidX or tank.x, slidY or tank.y
+		-- Only a tank on its turn (or in the pre-game) is driving; a slide during a shot is a blast's push or a fall,
+		-- which the engine loop has no business playing over.
+		local mayDrive = not ArenaContext.shotActive
+			and (ArenaContext.InTurn(tank.userId) or (current ~= nil and current.pregame))
+		driving = driving or (tank.alive and mayDrive and math.abs(tank.x - x) > DRIVE_SOUND_STUDS)
+		tank.displayX = x
 		-- The server only settles living tanks; a wreck drops onto whatever ground is left under it.
-		local restY = if tank.alive
-			then tank.y
-			else Terrain.GroundBelow(ArenaContext.heights, tank.x, tank.y + TILT_REACH)
-		tank.displayY += (math.min(restY, tank.y) - tank.displayY) * glide
-		placeTank(tank)
+		if tank.alive then
+			tank.displayY = y
+		else
+			local restY = Terrain.GroundBelow(ArenaContext.heights, x, y + TILT_REACH)
+			tank.displayY += (math.min(restY, y) - tank.displayY) * glide
+		end
+		placeTank(tank, dt)
 		local marker = tank.marker
 		if not marker then
 			continue
 		end
-		local active = tank.userId == activeId
+		-- A team turn marks every tank on the side still to lock in its shot.
+		local active = if current and current.userIds
+			then not ArenaContext.shotActive and ArenaContext.InTurn(tank.userId) and not ArenaContext.locked[tank.userId]
+			else tank.userId == activeId
 		if tank.markerShown ~= active then
 			tank.markerShown = active
 			marker.Visible = active
@@ -639,6 +680,7 @@ function TankViews.Reset()
 	end
 	engine.lastDriving = 0
 	setEngine(false)
+	TankMotion.Reset()
 	tagLayout.width = 0
 	table.clear(skins.shown)
 end

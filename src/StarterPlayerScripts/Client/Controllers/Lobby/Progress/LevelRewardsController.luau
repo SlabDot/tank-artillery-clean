@@ -1,6 +1,5 @@
 --!strict
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -47,9 +46,9 @@ local ENTRANCE_FILL_SECONDS = 0.9
 local BADGE_POP = 1.25
 local CLAIM_SPACING = 0.3
 local CLAIM_SOUND_GAP = 0.25
-local PLATE_HOVER = 1.04
-local PLATE_PRESS = 0.95
-local PLATE_SECONDS = 0.15
+local PLATE_PRESS = 0.9
+-- UiMotion's mark on a button it has bound; set with no Press scale, it opts the button out.
+local MOTION_ATTRIBUTE = "UiMotion"
 local LEVEL_UP_POP = 1.45
 local LEVEL_UP_BAR_POP = 1.1
 local TITLE_POP = 1.2
@@ -415,40 +414,31 @@ local function paintHud(animate: boolean?)
 	end
 end
 
--- The plate's button is an invisible cover, so its own hover and press feedback showed nothing: the whole plate grows
--- under the pointer and squashes on a press, and the level star and the next reward pop as it is reached.
-local function plateFeedback(plate: GuiObject, button: GuiButton, pops: { GuiObject })
-	local scale = Instance.new("UIScale")
-	scale.Name = "PlateFeedback"
-	scale.Parent = plate
-	local hovered, pressed = false, false
-	local function settle()
-		local target = if pressed then PLATE_PRESS elseif hovered then PLATE_HOVER else 1
-		local style = if pressed then Enum.EasingStyle.Quad else Enum.EasingStyle.Back
-		TweenService:Create(scale, TweenInfo.new(PLATE_SECONDS, style, Enum.EasingDirection.Out), { Scale = target }):Play()
+-- The plate's button is an invisible cover over the whole plate, so its feedback moves only the level star and the
+-- next reward: they pop under the pointer and squash on a press. The cover itself must never scale: shrinking it on a
+-- press (the plate's own scale, or UiMotion.Button's) pulled the click area out from under a pointer on the reward, so
+-- the release missed and the click never counted.
+local function plateFeedback(button: GuiButton, pops: { GuiObject })
+	local press = button:FindFirstChild("Press")
+	if press and press:IsA("UIScale") then
+		press:Destroy()
 	end
-	local function enter()
-		hovered = true
+	button:SetAttribute(MOTION_ATTRIBUTE, true)
+	button.AutoButtonColor = false
+	local function poke(amount: number?)
 		for _, target in pops do
-			UiMotion.Pop(target)
+			UiMotion.Pop(target, amount)
 		end
-		settle()
 	end
-	local function leave()
-		hovered, pressed = false, false
-		settle()
-	end
-	janitor:Add(button.MouseEnter:Connect(enter), "Disconnect")
-	janitor:Add(button.SelectionGained:Connect(enter), "Disconnect")
-	janitor:Add(button.MouseLeave:Connect(leave), "Disconnect")
-	janitor:Add(button.SelectionLost:Connect(leave), "Disconnect")
-	janitor:Add(button.MouseButton1Down:Connect(function()
-		pressed = true
-		settle()
+	janitor:Add(button.MouseEnter:Connect(function()
+		Sfx.Play("UI_Hover")
+		poke()
 	end), "Disconnect")
-	janitor:Add(button.MouseButton1Up:Connect(function()
-		pressed = false
-		settle()
+	janitor:Add(button.SelectionGained:Connect(function()
+		poke()
+	end), "Disconnect")
+	janitor:Add(button.MouseButton1Down:Connect(function()
+		poke(PLATE_PRESS)
 	end), "Disconnect")
 end
 
@@ -493,11 +483,8 @@ local function bindHud()
 			name.Text = string.upper(Players.LocalPlayer.DisplayName)
 		end
 		local cover = plate:FindFirstChildWhichIsA("GuiButton")
-		connectButton(cover, function()
-			LobbyPanels.Open(PANEL_NAME)
-		end)
 		local next = road[1]
-		if cover and plate:IsA("GuiObject") then
+		if cover then
 			local pops: { GuiObject } = {}
 			if hud.badge then
 				table.insert(pops, hud.badge)
@@ -505,8 +492,11 @@ local function bindHud()
 			if next then
 				table.insert(pops, next.root)
 			end
-			plateFeedback(plate, cover, pops)
+			plateFeedback(cover, pops)
 		end
+		connectButton(cover, function()
+			LobbyPanels.Open(PANEL_NAME)
+		end)
 		hud.waitingIcon = next and next.icon
 		paintHud()
 		paintClaims()

@@ -60,8 +60,10 @@ local DEFINED: { [string]: string } = {
 	Notification = "136001454409424",
 	ErrorSound = "87519554692663",
 	Turn_Start = "100627295196919",
-	Timer_Tick = "134410911353980",
-	Countdown_Beep = "139571940014575",
+	Timer_Tick = "77099300996707",
+	Countdown_Beep = "9062373867",
+	-- The round countdown reaching zero: the match is on.
+	Match_Start = "135309651997361",
 	Chaching = "129022784031041",
 	-- Collecting a reward: a bright chime with a coin pickup laid on top (played together).
 	Collect = "91735091370012",
@@ -109,6 +111,8 @@ local DEFINED: { [string]: string } = {
 	Blast_Doom = "94978851787238",
 	Tank_Hit = "9119072660",
 	Shell_Whoosh = "9126229715",
+	-- A free Creator Store falling whistle (Grummgus), 6 s: it fades in, then holds steady from about 3.4 s to 4.9 s.
+	Shell_Whistle = "116150406781332",
 	-- A reward card claimed (RewardFly): the same chime as collecting a reveal, so every claim sounds alike.
 	Claim = "91735091370012",
 	Reveal_Chime = "9048764475",
@@ -429,6 +433,16 @@ function SFXController:PlayLoop(soundName: string): Sound?
 	routeToGroup(clone)
 	clone.Parent = soundEffects
 	clone:Play()
+	return clone
+end
+
+-- A one-shot the caller owns, started `startAt` seconds in; Destroy it to cut it short.
+function SFXController:PlayFrom(soundName: string, startAt: number): Sound?
+	local clone = self:PlayLoop(soundName)
+	if clone then
+		clone.Looped = false
+		clone.TimePosition = startAt
+	end
 	return clone
 end
 

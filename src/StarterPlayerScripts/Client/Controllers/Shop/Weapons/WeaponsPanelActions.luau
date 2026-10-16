@@ -118,7 +118,8 @@ local function paintCrate(entry: Entry?)
 	Kit.Show(Kit.GuiOf(ui.button, "price_icon"), not currencyArt)
 	local art = Kit.Child(ui.button, "crate_icon")
 	if art and art:IsA("ImageLabel") then
-		local shown = if currencyArt and type(image) == "string" then image else crateArt
+		-- The authored picture is one crate's; every other crate shows its own, as the shop does.
+		local shown = if currencyArt and type(image) == "string" then image else offer.image or crateArt
 		if shown then
 			art.Image = shown
 		end

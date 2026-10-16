@@ -10,12 +10,10 @@ local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWeapons = require("./HudWeapons")
 local HudWidgets = require("./HudWidgets")
-local InputMode = require("../../Core/System/InputMode")
 
 local FUEL_BAR = "fuel_bar"
 -- Without touch the drive arrows are hidden, so the fuel bar moves down into their slot in the dock (authored on the
 -- bar as this attribute); with touch it sits above the dock where it was authored.
-local FUEL_DESK_ATTRIBUTE = "DeskPosition"
 -- Width of the soft step at the fill's edge, as a share of the bar.
 local FUEL_EDGE = 0.002
 local DIAL_PANELS = { "power_panel", "angle_panel" }
@@ -55,7 +53,6 @@ local ui: {
 	fuelGauge: GuiObject?,
 	fuelPulse: NumberValue?,
 	fuelTween: Tween?,
-	fuelHome: UDim2?,
 	powerText: TextLabel?,
 	angleText: TextLabel?,
 	driveButtons: { GuiObject },
@@ -108,7 +105,6 @@ local function bindFuel(battle: Instance)
 		end)
 	end
 	ui.fuelGauge = bar
-	ui.fuelHome = bar.Position
 	ui.fuelPulse = HudFx.Factor(bar, "LowFuel")
 	local fill = HudWidgets.Find(bar, "fill/level")
 	ui.fuelCut = if fill and fill:IsA("UIGradient") then fill else nil
@@ -191,8 +187,10 @@ local function bindFire(battle: Instance)
 			end
 			return
 		end
-		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent.
+		-- Further clicks are ignored until the next paint, which locks the button once the shot is sent. A click that
+		-- sends nothing (the tutorial holding fire) keeps the label at FIRE, so the paint must not skip it as unchanged.
 		fireReady = false
+		HudState.cache.fire = nil
 		settleFire(false, false)
 		HudFx.Punch(button, Motion.FirePunch)
 		current.fire()
@@ -228,28 +226,15 @@ local function bindMeter(battle: Instance, name: string): HudTypes.Meter?
 	return meter
 end
 
--- The drive arrows and the POWER and ANGLE panels are touch controls; a mouse and keyboard or a gamepad has its own,
--- and the aim guide's readout shows the power and angle. Following the preferred input keeps a touch laptop right
--- whichever way it is being used.
-local function showDriveButtons(touch: boolean)
+-- The drive arrows show on every input (a mouse player drives on them or A/D alike). The POWER and ANGLE dials
+-- stay hidden: the drag is the one way to aim, and the guide's readout under the tank shows the numbers.
+local function bindDriveButtons()
 	for _, button in ui.driveButtons do
-		button.Visible = touch
+		button.Visible = true
 	end
 	for _, panel in ui.dialPanels do
-		panel.Visible = touch
+		panel.Visible = false
 	end
-	local fuel, home = ui.fuelGauge, ui.fuelHome
-	local desk = if fuel then fuel:GetAttribute(FUEL_DESK_ATTRIBUTE) else nil
-	if fuel and home then
-		fuel.Position = if not touch and typeof(desk) == "UDim2" then desk else home
-	end
-end
-
-local function bindDriveButtons()
-	showDriveButtons(InputMode.IsTouch())
-	InputMode.Changed:Connect(function(mode: InputMode.Mode)
-		showDriveButtons(mode == "Touch")
-	end)
 end
 
 function HudDock.Bind(battle: Instance)

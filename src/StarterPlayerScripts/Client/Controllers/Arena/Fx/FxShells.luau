@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local WeaponLevel = require("@game/ReplicatedStorage/Shared/Util/Data/WeaponLevel")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaScale = require("./ArenaScale")
@@ -192,7 +193,8 @@ local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
 	end
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "Whistle"
-	billboard.Size = UDim2.fromOffset(180, 40)
+	local fit = ScreenFit.Scale()
+	billboard.Size = UDim2.fromOffset(180 * fit, 40 * fit)
 	billboard.StudsOffset = ArenaScale.Vector(Vector3.new(0, style.size + 2.5, 0))
 	billboard.AlwaysOnTop = true
 	billboard.LightInfluence = 0
@@ -204,7 +206,7 @@ local function addWhistle(tracer: Part, style: FxArena.Style): TextLabel?
 	label.TextColor3 = WHITE
 	label.TextStrokeTransparency = 0.2
 	label.TextStrokeColor3 = FX.Comic.Stroke
-	label.TextSize = WHISTLE.TextMin
+	label.TextSize = math.floor(WHISTLE.TextMin * fit)
 	label.Text = FxArena.Pick(WHISTLE.Words)
 	label.Parent = billboard
 	billboard.Parent = tracer
@@ -265,7 +267,8 @@ local function updateWhistle(shell: Shell, elapsed: number, falling: boolean)
 	end
 	if show then
 		local closeness = 1 - remaining / WHISTLE.Seconds
-		whistle.TextSize = math.floor(WHISTLE.TextMin + (WHISTLE.TextMax - WHISTLE.TextMin) * closeness)
+		local size = WHISTLE.TextMin + (WHISTLE.TextMax - WHISTLE.TextMin) * closeness
+		whistle.TextSize = math.floor(size * ScreenFit.Scale())
 	end
 end
 

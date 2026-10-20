@@ -47,7 +47,7 @@ local SKIP_STEP = "Skip"
 local COUNTED: { [string]: boolean } = { Move = true, Aim = true, Fire = true }
 -- Hints that stand in for the current step's own (driving away from the flag, no aim that hits) and keep its STEP line.
 -- The lesson only ever suggests: driving, aiming and firing all work at any step, and a shot ends the lesson.
-local VARIANTS: { [string]: boolean } = { WrongWay = true, AimFree = true }
+local VARIANTS: { [string]: boolean } = { WrongWay = true, KeepGoing = true, AimFree = true }
 -- What the onboarding funnel calls each finished hint (the shot itself is counted on the server).
 local REPORTED: { [string]: string } = { Move = "Drive", Aim = "Aim" }
 local FIRE_BUTTON = "fire_plate/fire_button"
@@ -63,6 +63,8 @@ local STEP_GIVE_UP: { [string]: number } = { Move = 12, Aim = 40 }
 -- Driving away from the flag this long in all has the lesson drive them there instead: a player who found the
 -- wrong arrow left rather than work out the other one.
 local WRONG_WAY_ASSIST_SECONDS = 3
+-- Letting go of the right arrow this briefly still reads as driving, so the hint does not flick back to the tap.
+local DRIVE_GRACE_SECONDS = 1.5
 -- The AIM step starts the aim this many degrees and power points short of the one that hits, so the lesson is a few
 -- taps on each arrow rather than a dozen.
 local AIM_HEAD_START_ANGLE = 2
@@ -92,11 +94,13 @@ local SETTLE_SECONDS = 0.6
 -- The hint sits beside the button it rings and otherwise just under the match header, never beside the aim ring:
 -- there it covered the very spot the player aims at, and chased the ring round the screen. The gap is in hint heights.
 local HEADER_PATH = { "HUD_1", "Container_Up", "match_header" }
+-- The wind gauge hangs under the header's timer when there is wind; a hint waits under it too.
+local WIND_PATH = { "HUD_1", "Wind_Container", "wind_gauge" }
 local HINT_GAP = 0.15
--- On a phone the hint beside a dial covered the opponent and the dial's own label, and at its authored size it read
--- small (a title alone most of all), so on touch it is drawn bigger and always waits under the header, with the hand
--- alone pointing at the button.
-local HINT_TOUCH_SCALE = 1.25
+-- On a phone the hint beside a dial covered the opponent and the dial's own label, so on touch it always waits under
+-- the header, with the hand alone pointing at the button. It is sized in shares of the screen, so on a phone it already
+-- takes as much of it as on a desktop: drawn bigger there (1.25) it covered the battlefield, so it is drawn smaller.
+local HINT_TOUCH_SCALE = 0.8
 local HEADER_CHECK_SECONDS = 0.5
 -- A hint stays up at least this long before another replaces it (hiding is never held), so a burst of key taps
 -- doesn't flick the text between WRONG WAY, DRIVE and DRIVE FIRST.
@@ -157,6 +161,7 @@ local flagHeight = 0
 local stepActive = 0
 local lastTick = os.clock()
 local header: GuiObject? = nil
+local windGauge: GuiObject? = nil
 -- The battle HUD keeps to the device's safe area, so its root marks where the hint may go on a notched phone.
 local safeArea: GuiObject? = nil
 local headerBottom = 0
@@ -166,6 +171,7 @@ local checkedAt = 0
 -- When the lesson started driving to the flag for the player, and how long they have driven away from it.
 local assistStarted: number? = nil
 local wrongWayFor = 0
+local droveAt = 0
 local tickDelta = 0
 -- When the player last did anything on their own turn, and what their aim was then.
 local lastBusy = os.clock()
@@ -392,7 +398,7 @@ local function goTo(index: number)
 	aimFrom = nil
 	stepActive = 0
 	assistStarted = nil
-	wrongWayFor = 0
+	wrongWayFor, droveAt = 0, 0
 	ArenaContext.moveAssist = 0
 end
 
@@ -534,7 +540,11 @@ local function lessonStep(name: string)
 		local way = towardFlag(mine)
 		local held = ArenaContext.held.move
 		local wrongWay = held ~= 0 and held ~= way and not assistStarted
-		show(if wrongWay then "WrongWay" else name)
+		if held == way or assistStarted then
+			droveAt = os.clock()
+		end
+		local driving = os.clock() - droveAt < DRIVE_GRACE_SECONDS
+		show(if wrongWay then "WrongWay" elseif driving then "KeepGoing" else name)
 		placeFlag()
 		if wrongWay then
 			wrongWayFor += tickDelta
@@ -691,6 +701,10 @@ local function underHeader(screen: ScreenGui): number
 			bottom = math.max(bottom, GuidePointer.ToScreen(item, screen).Y + item.AbsoluteSize.Y)
 		end
 	end
+	local wind = windGauge
+	if wind and wind.Visible then
+		bottom = math.max(bottom, GuidePointer.ToScreen(wind, screen).Y + wind.AbsoluteSize.Y)
+	end
 	headerBottom = bottom
 	return bottom
 end
@@ -834,6 +848,11 @@ local function bind()
 			top = top and top:WaitForChild(part, 10)
 		end
 		header = if top and top:IsA("GuiObject") then top else nil
+		local wind: Instance? = hud
+		for _, part in WIND_PATH do
+			wind = wind and wind:WaitForChild(part, 10)
+		end
+		windGauge = if wind and wind:IsA("GuiObject") then wind else nil
 	end)
 	RunService.RenderStepped:Connect(place)
 end

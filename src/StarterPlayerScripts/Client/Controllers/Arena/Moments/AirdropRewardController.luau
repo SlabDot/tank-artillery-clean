@@ -23,7 +23,7 @@ local RoundState = Packet("RoundState")
 local GUI_NAME = "MatchAirdropReward"
 local ROOT_NAME = "Reward"
 local HUD_NAME = "MatchHud"
-local INVENTORY_BUTTON = "inventory_button"
+local WEAPON_BUTTON = "weapon_button"
 local BADGE_TEXT = "NEW"
 local POP_SECONDS = 0.45
 -- Short and see-through, since a crate driven into on your own turn plays this while your clock runs.
@@ -55,7 +55,7 @@ type Card = {
 }
 
 -- A weapon from an airdrop crate shows what it is: its card pops up in the middle of the screen, holds, then flies
--- into the INVENTORY button, which pops and wears a NEW badge until it is opened, so players see where it went.
+-- into the weapon button, which pops and wears a NEW badge until it is opened, so players see where it went.
 local AirdropRewardController = {}
 
 local log = Log.new("AirdropRewardController")
@@ -316,11 +316,11 @@ local function bind()
 		end
 	end
 	local hud = ClientReady.WaitForGui(HUD_NAME)
-	local button = hud:FindFirstChild(INVENTORY_BUTTON, true)
+	local button = hud:FindFirstChild(WEAPON_BUTTON, true)
 	if button and button:IsA("GuiObject") then
 		ui.button = button
 		ui.badge = guiAt(button, "badge")
-		-- Opening the inventory clears the NEW badge.
+		-- Opening the weapon grid clears the NEW badge.
 		if button:IsA("GuiButton") then
 			button.Activated:Connect(function()
 				Badge.Set(ui.badge, 0)

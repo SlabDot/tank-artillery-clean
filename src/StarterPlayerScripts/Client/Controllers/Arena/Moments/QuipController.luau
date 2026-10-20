@@ -1,5 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
@@ -44,7 +45,8 @@ local FEED_TITLES: { [string]: { text: string, style: string } } = {
 	TeamKill = { text = "FRIENDLY FIRE!", style = "Red" },
 }
 -- The splash waits for the wreck's boom so the two land together, then slams in from this many times its size,
--- spinning onto its tilt; on impact the screen flashes, a ring and sparks burst out and the splash shakes.
+-- spinning onto its tilt; on impact the screen flashes, a ring and sparks burst out and the splash shakes, squashes
+-- below its size and bounces back. It breathes and rocks while it holds, then swells and snaps away.
 local SPLASH_DELAY = SceneryConfig.Fx.Kill.BoomDelay
 local SPLASH_PUNCH = 2.6
 local SPLASH_SPIN = 22
@@ -58,7 +60,14 @@ local SPLASH_SHAKE_STEP = 0.035
 local SPLASH_LINE_DELAY = 0.18
 local SPLASH_LINE_SECONDS = 0.25
 local SPLASH_LINE_RISE = 24
-local SPLASH_OUT_RISE = -30
+local SPLASH_SETTLE = 0.86
+local SPLASH_SETTLE_SECONDS = 0.18
+local SPLASH_BREATH = 1.04
+local SPLASH_BREATH_SECONDS = 0.45
+local SPLASH_WOBBLE = 2
+local SPLASH_TYPE_SECONDS = 0.35
+local SPLASH_OUT_SWELL = 1.12
+local SPLASH_OUT_SWELL_SECONDS = 0.08
 local KILLER_COLOR = "#FFD34A"
 local VICTIM_COLOR = "#FF6A5C"
 local TAG_TOP_ATTRIBUTE = "TagTopStuds"
@@ -113,6 +122,7 @@ type Splash = {
 }
 local splash: Splash? = nil
 local splashToken = 0
+local splashLoops: { Tween } = {}
 -- When the K.O. now playing has had its moment (it is fading by then), so the match's end can wait for it.
 local splashDoneAt = 0
 
@@ -347,17 +357,33 @@ local function fadeSplash(current: Splash, shown: boolean, seconds: number)
 	end
 end
 
--- The splash is laid out in pixels (scaled text stops growing at 100 px), then sized to its share of the screen height.
+-- The splash is laid out in pixels (scaled text stops growing at 100 px), then sized to its share of the screen height
+-- (less of a phone's, where that share would cover the fight).
 local function splashScale(current: Splash): number
 	local camera = Workspace.CurrentCamera
 	local height = current.root.Size.Y.Offset
 	if not camera or height <= 0 then
 		return 1
 	end
-	return camera.ViewportSize.Y * current.share / height
+	return camera.ViewportSize.Y * current.share * ScreenFit.TouchScale() / height
+end
+
+local function stopLoops()
+	for _, tween in splashLoops do
+		tween:Cancel()
+	end
+	table.clear(splashLoops)
+end
+
+local function loop(instance: Instance, seconds: number, props: { [string]: any })
+	local info = TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	local tween = TweenService:Create(instance, info, props)
+	tween:Play()
+	table.insert(splashLoops, tween)
 end
 
 local function hideSplash()
+	stopLoops()
 	splashToken += 1
 	splashDoneAt = 0
 	local current = splash
@@ -411,6 +437,7 @@ local function showLine(current: Splash, shown: boolean, seconds: number)
 	if seconds <= 0 then
 		line.TextTransparency = goal
 		line.Position = lineHome + UDim2.fromOffset(0, SPLASH_LINE_RISE)
+		line.MaxVisibleGraphemes = -1
 		if stroke then
 			stroke.Transparency = goal
 		end
@@ -422,7 +449,53 @@ local function showLine(current: Splash, shown: boolean, seconds: number)
 	end
 end
 
+local function typeLine(line: TextLabel, token: number)
+	local count = utf8.len(line.ContentText) or 0
+	if count == 0 then
+		return
+	end
+	line.MaxVisibleGraphemes = 0
+	task.spawn(function()
+		local started = os.clock()
+		while token == splashToken do
+			local shown = math.ceil(count * (os.clock() - started) / SPLASH_TYPE_SECONDS)
+			if shown >= count then
+				line.MaxVisibleGraphemes = -1
+				return
+			end
+			line.MaxVisibleGraphemes = shown
+			task.wait()
+		end
+	end)
+end
+
+local function breathe(current: Splash, rest: number, labels: { TextLabel })
+	loop(current.pop, SPLASH_BREATH_SECONDS, { Scale = rest * SPLASH_BREATH })
+	for _, label in labels do
+		loop(label, SPLASH_BREATH_SECONDS * 2, { Rotation = current.tilt + SPLASH_WOBBLE })
+	end
+end
+
+local function snapAway(current: Splash, rest: number, token: number)
+	stopLoops()
+	UiTheme.Tween(current.pop, SPLASH_OUT_SWELL_SECONDS, { Scale = rest * SPLASH_OUT_SWELL })
+	task.delay(SPLASH_OUT_SWELL_SECONDS, function()
+		if token ~= splashToken then
+			return
+		end
+		fadeSplash(current, false, FEED.FadeSeconds)
+		local info = TweenInfo.new(FEED.FadeSeconds, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		TweenService:Create(current.pop, info, { Scale = 0 }):Play()
+		task.delay(FEED.FadeSeconds, function()
+			if token == splashToken then
+				current.root.Visible = false
+			end
+		end)
+	end)
+end
+
 local function slam(current: Splash, look: { text: string, style: string }, text: string, token: number)
+	stopLoops()
 	current.title.Text = look.text
 	TextStyle.Apply(current.title, look.style)
 	local labels = { current.title }
@@ -444,7 +517,18 @@ local function slam(current: Splash, look: { text: string, style: string }, text
 	fadeSplash(current, true, 0)
 	showLine(current, false, 0)
 	current.root.Visible = true
-	UiTheme.Tween(current.pop, SPLASH_IN_SECONDS, { Scale = rest }, Enum.EasingStyle.Quart)
+	UiTheme.Tween(current.pop, SPLASH_IN_SECONDS, { Scale = rest * SPLASH_SETTLE }, Enum.EasingStyle.Quart)
+	task.delay(SPLASH_IN_SECONDS, function()
+		if token ~= splashToken then
+			return
+		end
+		local settle = UiTheme.Tween(current.pop, SPLASH_SETTLE_SECONDS, { Scale = rest }, Enum.EasingStyle.Back)
+		settle.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed and token == splashToken then
+				breathe(current, rest, labels)
+			end
+		end)
+	end)
 	task.delay(SPLASH_IN_SECONDS * 0.8, function()
 		if token == splashToken then
 			Sfx.Play("Transition_Slam")
@@ -454,19 +538,15 @@ local function slam(current: Splash, look: { text: string, style: string }, text
 	task.delay(SPLASH_IN_SECONDS + SPLASH_LINE_DELAY, function()
 		if token == splashToken then
 			showLine(current, true, SPLASH_LINE_SECONDS)
+			if current.line then
+				typeLine(current.line, token)
+			end
 		end
 	end)
 	task.delay(SPLASH_IN_SECONDS + FEED.HoldSeconds, function()
-		if token ~= splashToken then
-			return
+		if token == splashToken then
+			snapAway(current, rest, token)
 		end
-		fadeSplash(current, false, FEED.FadeSeconds)
-		UiTheme.Tween(current.root, FEED.FadeSeconds, { Position = current.home + UDim2.fromOffset(0, SPLASH_OUT_RISE) })
-		task.delay(FEED.FadeSeconds, function()
-			if token == splashToken then
-				current.root.Visible = false
-			end
-		end)
 	end)
 end
 

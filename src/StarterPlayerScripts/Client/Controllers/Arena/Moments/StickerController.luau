@@ -15,6 +15,7 @@ local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/S
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("../View/ArenaContext")
@@ -36,7 +37,7 @@ local GRID_NAME = "grid"
 local ROW_NAME = "row"
 local STICKER_NAME = "sticker"
 local ICON_NAME = "icon"
-local HUD_PATH = { "HUD_1", "Container_Bottom", "Battle_HUD", "icon_button" }
+local HUD_PATH = { "HUD_1", "Button_Container", "icon_button" }
 -- The battle dock (and its emote button) hides once the player's tank is destroyed; the spectate strip has its own.
 local SPECTATE_PATH = { "HUD_1", "spectate" }
 local SPECTATE_BUTTON = "emote_button"
@@ -53,7 +54,7 @@ local ICON_HOVER_TILT = -8
 local ICON_SEND_SCALE = 1.4
 local VFX_ASSETS = "Assets"
 local VFX_FOLDER = "Emojis"
--- The authored emoji particle is this many studs wide; the effect is scaled from it to POP.Size pixels.
+-- The authored emoji particle is this many studs wide; the effect is scaled from it to POP.Size pixels (ScreenFit).
 local VFX_EMOJI_STUDS = 3
 local VFX_EMOJI_EMITTER = "em"
 local POP = StickerConfig.Pop
@@ -530,7 +531,7 @@ local function studsForPopSize(hull: BasePart): number
 	local camera = workspace.CurrentCamera
 	local distance = (camera.CFrame.Position - hull.Position).Magnitude
 	local visibleStuds = 2 * distance * math.tan(math.rad(camera.FieldOfView) / 2)
-	return POP.Size / camera.ViewportSize.Y * visibleStuds
+	return POP.Size * ScreenFit.Scale() / camera.ViewportSize.Y * visibleStuds
 end
 
 local function playEffect(userId: number, id: string, hull: BasePart, scale: number): boolean
@@ -598,9 +599,10 @@ local function popOn(key: number, id: string, hull: BasePart, size: number)
 		return
 	end
 
+	local fit = ScreenFit.Scale()
 	local gui = UiTheme.New("BillboardGui", {
 		Name = "StickerPop",
-		Size = UDim2.fromOffset(POP.Size * size, POP.Size * size),
+		Size = UDim2.fromOffset(POP.Size * fit * size, POP.Size * fit * size),
 		StudsOffset = ArenaScale.Vector(Vector3.new(0, POP.StudsOffsetY * size, 0)),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -658,9 +660,18 @@ end
 -- A particle emitted before its texture has loaded shows nothing, and panel icons first appear blurry,
 -- so the emoji textures and sticker images load up front.
 local function preloadStickers()
+	-- Through image instances, never bare ids: PreloadAsync does not reliably fetch an id string (RewardArtController),
+	-- so the stickers kept showing blurry on first sight. The stickers share sheets, so each sheet is fetched once.
 	local content: { any } = {}
+	local sheets: { [string]: boolean } = {}
 	for _, sticker in StickerConfig.List do
-		table.insert(content, IconArt.Image(sticker.image))
+		local image = IconArt.Image(sticker.image)
+		if not sheets[image] then
+			sheets[image] = true
+			local holder = Instance.new("ImageLabel")
+			holder.Image = image
+			table.insert(content, holder)
+		end
 	end
 	local assets = ReplicatedStorage:WaitForChild(VFX_ASSETS, WAIT_SECONDS)
 	local folder = assets and assets:WaitForChild(VFX_FOLDER, WAIT_SECONDS)

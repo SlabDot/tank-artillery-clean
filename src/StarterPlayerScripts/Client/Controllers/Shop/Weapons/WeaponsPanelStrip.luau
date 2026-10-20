@@ -19,7 +19,7 @@ local CARD_POP = 1.08
 local CARD_HOVER_LIGHTEN = 0.2
 local CARD_HOVER_STROKE = 0.55
 local CARD_PRESS = 0.95
-local CARD_DISTANCE = 2.3
+local CARD_DISTANCE = 1.9
 local CARD_YAW = math.rad(-20)
 
 type Entry = WeaponsPanelEntries.Entry

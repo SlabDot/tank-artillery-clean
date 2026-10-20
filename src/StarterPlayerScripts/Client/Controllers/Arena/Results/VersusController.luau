@@ -195,6 +195,8 @@ local countdownMatch: number? = nil
 local playToken = 0
 local shown: { Shown } = {}
 local stagedMatch: number? = nil
+-- Whether the staged splash was laid out from the arena's own tanks rather than the round's roster.
+local stagedFromArena = false
 -- The match whose splash is due but not playing yet (behind the doors or the loading screen). Whatever waits for
 -- the splash waits through this gap too, or it would open first and be cut off by the splash.
 local pendingMatch: number? = nil
@@ -254,13 +256,14 @@ local function entries(data: { [string]: any }): { Entry }
 	if #list > 0 or type(data.players) ~= "table" then
 		return list
 	end
+	-- Before the arena's tanks arrive only the round's roster is known. A bot in it has no Player, but it still gets its
+	-- seat, tank and card (named once the arena arrives and the splash is staged again), or its side would stand empty.
 	for _, row in data.players do
-		local player = if type(row) == "table" and type(row.userId) == "number"
-			then Players:GetPlayerByUserId(row.userId)
-			else nil
-		if player then
-			table.insert(list, { userId = player.UserId, name = player.DisplayName, team = row.team or 0 })
+		if type(row) ~= "table" or type(row.userId) ~= "number" then
+			continue
 		end
+		local player = Players:GetPlayerByUserId(row.userId)
+		table.insert(list, { userId = row.userId, name = if player then player.DisplayName else "", team = row.team or 0 })
 	end
 	return list
 end
@@ -604,7 +607,9 @@ local function stage(data: { [string]: any })
 	showJanitor:Cleanup()
 	playToken += 1
 	stagedMatch = data.matchId
-	local allies, enemies = split(entries(data))
+	local list = entries(data)
+	stagedFromArena = #ArenaContext.tankOrder > 0
+	local allies, enemies = split(list)
 	shown = { fillSide(view.sides[1], allies, true, view.bars), fillSide(view.sides[2], enemies, false, view.bars) }
 	local modeName = if RoundConfig.Modes[data.mode]
 		then string.upper(RoundView.ModeLabel(data, Players.LocalPlayer.UserId))
@@ -782,6 +787,11 @@ local function onRoundState(data: any)
 		if banner then
 			playDeathmatch(banner)
 		elseif stagedMatch == matchId then
+			-- Laid out before the arena arrived: staged again now that it has, so every tank shows its own skin and
+			-- every card its name.
+			if not stagedFromArena and #ArenaContext.tankOrder > 0 then
+				stage(data)
+			end
 			start(false)
 		else
 			stage(data)

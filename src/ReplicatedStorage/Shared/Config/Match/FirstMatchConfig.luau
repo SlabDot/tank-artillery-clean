@@ -146,6 +146,8 @@ FirstMatchConfig.LobbyHints = {
 	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
 	Buy = { title = "GET A SKIN!", keys = "Click 150", touch = "Tap 150", pad = "Press A on 150" },
 	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
+	-- Inside the Play menu, where the right mode is already picked: the second and last tap.
+	PlayGo = { title = "LET'S GO!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
 	Invite = {
 		title = "PLAY WITH FRIENDS!",
 		keys = "Click your party",
@@ -177,6 +179,7 @@ FirstMatchConfig.Hints = {
 		keys = "Hold the arrow to the flag",
 		pad = "Left stick to the flag",
 	},
+	KeepGoing = { title = "KEEP GOING!", keys = "All the way to the flag" },
 	WrongWay = {
 		title = "OTHER WAY!",
 		keys = "Hold the other arrow, toward the flag",
@@ -199,9 +202,9 @@ FirstMatchConfig.Hints = {
 	Wind = { title = "MIND THE WIND!", keys = "The ring allows for it" },
 	YourTurn = {
 		title = "YOUR TURN",
-		keys = "Adjust, then Space",
-		touch = "Adjust, then FIRE",
-		pad = "Adjust, then A",
+		keys = "Press Space to fire",
+		touch = "Tap FIRE",
+		pad = "Press A to fire",
 	},
 } :: { [string]: Hint }
 

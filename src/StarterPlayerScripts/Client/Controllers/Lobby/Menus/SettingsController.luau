@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
@@ -36,6 +37,10 @@ local STATS_ROW_NAME = "stats_row"
 local CONTROLS_ROW_NAME = "controls_row"
 -- A row with this attribute only shows while the player is on a gamepad.
 local GAMEPAD_ONLY_ATTRIBUTE = "GamepadOnly"
+-- Leaving a match lives here rather than on the match HUD, which is kept to aim, move and fire.
+local LEAVE_HOLDER_NAME = "leave_background"
+local LEAVE_BUTTON_NAME = "leave_button"
+local IN_MATCH_ATTRIBUTE = "InMatch"
 -- Set on buttons_frame in Studio: the open tab swaps to this image instead of the others darkening.
 local ACTIVE_TAB_ATTRIBUTE = "ActiveImage"
 -- An authored UIStroke on each tab, switched on only for the open one.
@@ -145,6 +150,7 @@ local log = Log.new("SettingsController")
 local postEffectDefaults: { [Instance]: boolean } = {}
 local uiJanitor = Janitor.new()
 local panelRoot: GuiObject? = nil
+local leaveHolder: GuiObject? = nil
 local currentTab: TabId = "Audio"
 local showTab: ((TabId) -> ())? = nil
 
@@ -631,7 +637,8 @@ local function bindTabs(
 		if resetHolder then
 			local hasReset = #resets[tab] > 0
 			resetHolder.Visible = hasReset
-			scroll.Size = if hasReset then listSize else fullListSize
+			local leaving = leaveHolder ~= nil and leaveHolder.Visible
+			scroll.Size = if hasReset or leaving then listSize else fullListSize
 		end
 		scroll.CanvasPosition = Vector2.zero
 		UiMotion.Stagger(tabRows[tab])
@@ -791,6 +798,14 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	onClick(uiJanitor, background:FindFirstChild("close"), function()
 		LobbyPanels.Close(PANEL_NAME)
 	end)
+	leaveHolder = guiChild(background, LEAVE_HOLDER_NAME)
+	onClick(uiJanitor, leaveHolder and leaveHolder:FindFirstChild(LEAVE_BUTTON_NAME), function()
+		LobbyPanels.Close(PANEL_NAME)
+		local hud = Loader.ArenaHudController
+		if hud then
+			hud:ConfirmLeave()
+		end
+	end)
 
 	panel.Visible = LobbyPanels.Current() == PANEL_NAME
 	panelRoot = panel
@@ -808,6 +823,9 @@ local function setOpen(open: boolean)
 	panel.Visible = open
 	if open then
 		RequestPlayerStats:Fire({})
+	end
+	if open and leaveHolder then
+		leaveHolder.Visible = player:GetAttribute(IN_MATCH_ATTRIBUTE) == true
 	end
 	if open and showTab then
 		showTab(currentTab)

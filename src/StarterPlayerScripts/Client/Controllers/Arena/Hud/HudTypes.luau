@@ -21,6 +21,8 @@ export type View = {
 	-- Watching a match this player is not in (WatchService).
 	watching: boolean,
 	alive: boolean,
+	-- Their tank may drive: their turn, or the pre-game when everyone positions.
+	canMove: boolean,
 	canFire: boolean,
 	health: number,
 	maxHealth: number,

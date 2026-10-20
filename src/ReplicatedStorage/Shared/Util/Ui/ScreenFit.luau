@@ -11,14 +11,17 @@ local TOUCH_SCALE = 0.8
 
 local ScreenFit = {}
 
+function ScreenFit.TouchScale(): number
+	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	return if touchOnly then TOUCH_SCALE else 1
+end
+
 function ScreenFit.Scale(): number
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return 1
 	end
-	local fit = math.clamp(camera.ViewportSize.Y / REFERENCE_HEIGHT, MIN_SCALE, 1)
-	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	return if touchOnly then fit * TOUCH_SCALE else fit
+	return math.clamp(camera.ViewportSize.Y / REFERENCE_HEIGHT, MIN_SCALE, 1) * ScreenFit.TouchScale()
 end
 
 return ScreenFit

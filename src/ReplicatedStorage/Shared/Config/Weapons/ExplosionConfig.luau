@@ -41,7 +41,7 @@ ExplosionConfig.DeathBoom = "Blast_Big"
 ExplosionConfig.CameraTilt = 55
 ExplosionConfig.GlyphCount = 6
 ExplosionConfig.GlyphSeconds = 0.9
-ExplosionConfig.GlyphTextSize = 30
+ExplosionConfig.GlyphTextSize = 24
 ExplosionConfig.GlyphReach = 1.4
 
 local rgb = Color3.fromRGB

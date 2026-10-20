@@ -1139,6 +1139,37 @@ local function tickMatch(turns: Turns)
 	beginTurn(turns)
 end
 
+-- With bots in the match a real player opens it, so nobody sits watching bots shoot before they get a go.
+local function playerGoesFirst(turns: Turns)
+	local hasBot = false
+	for _, tank in turns.order do
+		if tank.player == nil then
+			hasBot = true
+		end
+	end
+	if not hasBot then
+		return
+	end
+	if turns.sides then
+		for sideIndex, side in turns.sides do
+			for tankIndex, tank in side.tanks do
+				if tank.player then
+					turns.lastSide = sideIndex - 1
+					side.cursor = tankIndex - 1
+					return
+				end
+			end
+		end
+		return
+	end
+	for index, tank in turns.order do
+		if tank.player then
+			turns.lastIndex = index - 1
+			return
+		end
+	end
+end
+
 local function startTurns(matchId: number)
 	local RoundService = Loader.RoundService
 	-- Taken from the arena rather than the event's player list, so the bots' tanks get turns too.
@@ -1214,6 +1245,7 @@ local function startTurns(matchId: number)
 			turns.heroTeam = smallest
 		end
 	end
+	playerGoesFirst(turns)
 	turnsOf[matchId] = turns
 	for _, tank in order do
 		if tank.player then

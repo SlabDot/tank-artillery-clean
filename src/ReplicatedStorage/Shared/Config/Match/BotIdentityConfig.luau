@@ -45,9 +45,12 @@ BotIdentityConfig.SkinTones = {
 	Color3.fromRGB(175, 148, 131),
 	Color3.fromRGB(124, 92, 70),
 	Color3.fromRGB(86, 66, 54),
-	Color3.fromRGB(253, 234, 141),
-	Color3.fromRGB(242, 243, 243),
 }
+-- Roblox now gives a new avatar a dynamic head, which ignores classic faces and leaves every bot the same blank
+-- stare. Bots wear the Roblox Classic Head instead, with one of these free Roblox faces (Smile, the commonest, weighted
+-- up): Smile, Check It, Silly Fun, Smiling Girl, Man Face, YAAAWWN.
+BotIdentityConfig.Head = 2432102561
+BotIdentityConfig.Faces = { 144075659, 144075659, 144075659, 7074786, 7699174, 209994875, 86487700, 162068415 }
 BotIdentityConfig.Hair = {
 	63690008, 451221329, 376526888, 376524487, 376548738, 376527350, 451220849, 3814474927, 3814476174, 62234425,
 	7193442167, 6993754725, 7193448258, 9244111257, 9174355709, 9243987340, 9244095135, 7193444640, 9243992729,

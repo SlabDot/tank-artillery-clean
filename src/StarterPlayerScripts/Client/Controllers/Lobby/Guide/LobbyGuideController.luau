@@ -760,7 +760,7 @@ local function play(step: string, number: number?): boolean
 		local home = findIn(MODES_GUI, MODES_HOME)
 		local menuPlay = findIn(MODES_GUI, HOME_PLAY)
 		if home and home.Visible and menuPlay then
-			show("Play", menuPlay, number)
+			show("PlayGo", menuPlay, number)
 			waitUntil(function()
 				return LobbyPanels.Current() ~= MODES_PANEL or not wanted()
 			end)

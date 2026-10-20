@@ -1,6 +1,6 @@
 --!strict
 -- One new idea per match after the first (MatchTipsConfig): on the player's first turn of their second, third and
--- fourth matches a short tip shows in the first match's hint (FirstMatchController:ShowTip), ringing what it is about;
+-- fourth matches (the second turn for a tip about the last shot) a short tip shows in the first match's hint (FirstMatchController:ShowTip), ringing what it is about;
 -- a newer player also gets a one-off tip the first time they run low on fuel or hold a weapon with limited shots.
 -- At most one tip a match, never in the first match, never over a menu, and gone after a few seconds or a tap.
 local Players = game:GetService("Players")
@@ -69,6 +69,8 @@ local function watch()
 	local tipped = false
 	local firstTurnChecked = false
 	local turnStarted: number? = nil
+	-- The player's turns so far this match, counted as each one starts.
+	local turns = 0
 	local hideAt = 0
 	match:Add(UserInputService.InputBegan:Connect(function(input: InputObject)
 		if showing and (TAP_INPUTS[input.UserInputType] or input.KeyCode == Enum.KeyCode.ButtonA) then
@@ -78,6 +80,9 @@ local function watch()
 	match:Add(RunService.Heartbeat:Connect(function()
 		local now = os.clock()
 		local myTurn = ArenaContext.inArena and ArenaContext.CanAim()
+		if myTurn and not turnStarted then
+			turns += 1
+		end
 		turnStarted = if myTurn then turnStarted or now else nil
 		if showing then
 			if not myTurn or now >= hideAt or UiFocus.IsFocused() then
@@ -91,9 +96,12 @@ local function watch()
 		end
 		local played = LobbyPace.MatchesPlayed()
 		local tip: MatchTipsConfig.Tip? = nil
-		if not firstTurnChecked then
+		local matchTip = MatchTipsConfig.Tips[played]
+		if not firstTurnChecked and matchTip and matchTip.afterShot and turns < 2 then
+			return
+		elseif not firstTurnChecked then
 			firstTurnChecked = true
-			tip = MatchTipsConfig.Tips[played]
+			tip = matchTip
 		elseif played < MatchTipsConfig.FirstTimeUntilMatches then
 			local key = firstTime()
 			if key then

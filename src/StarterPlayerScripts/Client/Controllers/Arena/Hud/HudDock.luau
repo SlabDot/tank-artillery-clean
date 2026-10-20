@@ -3,22 +3,23 @@
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
-local HudConfirm = require("./HudConfirm")
 local HudFx = require("./HudFx")
 local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWeapons = require("./HudWeapons")
 local HudWidgets = require("./HudWidgets")
+local InputMode = require("../../Core/System/InputMode")
 
 local FUEL_BAR = "fuel_bar"
--- Without touch the drive arrows are hidden, so the fuel bar moves down into their slot in the dock (authored on the
--- bar as this attribute); with touch it sits above the dock where it was authored.
 -- Width of the soft step at the fill's edge, as a share of the bar.
 local FUEL_EDGE = 0.002
 local DIAL_PANELS = { "power_panel", "angle_panel" }
 -- Touch has no A/D keys: these drive the tank while held, and show with the touch dials.
 local DRIVE_BUTTONS: { [string]: number } = { drive_left = -1, drive_right = 1 }
+-- The A / D label in each drive arrow's corner, shown on mouse and keyboard only (a pad gets the left-stick glyph on
+-- the fuel bar, touch gets neither).
+local KEY_HINT = "key_hint"
 local DIAL_LIMITS = {
 	power = { min = TankConfig.PowerMin, max = TankConfig.PowerMax },
 	angle = { min = TankConfig.AngleMin, max = TankConfig.AngleMax },
@@ -28,7 +29,6 @@ local Palette = HudStyle.Palette
 local Motion = HudStyle.Motion
 local Timing = HudStyle.Timing
 local Fuel = HudStyle.Fuel
-local Vitals = HudStyle.Vitals
 local Dials = HudStyle.Dials
 local changed = HudState.Changed
 
@@ -44,8 +44,6 @@ local REFUSED_GAP_SECONDS = 1.5
 local HudDock = {}
 
 local ui: {
-	health: HudTypes.Meter?,
-	armor: HudTypes.Meter?,
 	fuelCut: UIGradient?,
 	fuelLevel: NumberValue?,
 	fuelText: TextLabel?,
@@ -69,8 +67,6 @@ local ui: {
 local fireReady = false
 local fireState = ""
 local refusedAt = -math.huge
-local chipTokens: { [UIGradient]: number } = {}
-local lowTweens: { [string]: Tween } = {}
 local lockedIn = false
 
 -- The fill's `level` gradient is fully see-through past the fuel level, so the bar drains from the right without
@@ -197,35 +193,6 @@ local function bindFire(battle: Instance)
 	end)
 end
 
-local function bindLeave(battle: Instance)
-	local button = HudWidgets.Find(battle, "close")
-	if not button then
-		return
-	end
-	HudWidgets.PressFeedback(button)
-	button.Activated:Connect(function()
-		HudConfirm.Open(function()
-			local current = HudState.handlers
-			if current then
-				current.leave()
-			end
-		end)
-	end)
-end
-
-local function bindMeter(battle: Instance, name: string): HudTypes.Meter?
-	local meter = HudWidgets.Meter(
-		HudWidgets.Find(battle, `{name}_fill`),
-		HudWidgets.Find(battle, `{name}_number`),
-		HudWidgets.Find(battle, `{name}_chip`)
-	)
-	-- HudFx.Flash returns to this colour; recording it now keeps a low-health red from becoming the rest colour.
-	if meter then
-		meter.value:SetAttribute("FxColor", meter.value.TextColor3)
-	end
-	return meter
-end
-
 -- The drive arrows show on every input (a mouse player drives on them or A/D alike). The POWER and ANGLE dials
 -- stay hidden: the drag is the one way to aim, and the guide's readout under the tank shows the numbers.
 local function bindDriveButtons()
@@ -239,8 +206,6 @@ end
 
 function HudDock.Bind(battle: Instance)
 	HudState.dockRoot = battle :: GuiObject
-	ui.health = bindMeter(battle, "health")
-	ui.armor = bindMeter(battle, "armor")
 	bindFuel(battle)
 	ui.powerText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[1]), "power", -1)
 	ui.angleText = bindDial(HudWidgets.Find(battle, DIAL_PANELS[2]), "angle", 1)
@@ -258,14 +223,27 @@ function HudDock.Bind(battle: Instance)
 		end
 	end
 	bindDriveButtons()
+	local hints: { GuiObject } = {}
+	for _, button in ui.driveButtons do
+		local hint = button:FindFirstChild(KEY_HINT)
+		if hint and hint:IsA("GuiObject") then
+			table.insert(hints, hint)
+		end
+	end
+	local function paintKeyHints()
+		for _, hint in hints do
+			hint.Visible = InputMode.Get() == "Keyboard"
+		end
+	end
+	InputMode.Changed:Connect(paintKeyHints)
+	paintKeyHints()
 	bindFire(battle)
-	bindLeave(battle)
 	-- Stickers are opened by StickerController, so the sticker button only gets hover here.
-	local stickers = battle:FindFirstChild("icon_button")
+	local hud = battle:FindFirstAncestor("HUD_1")
+	local stickers = hud and hud:FindFirstChild("icon_button", true)
 	if stickers and stickers:IsA("GuiButton") then
 		HudFx.Hover(stickers)
 	end
-	local hud = battle:FindFirstAncestor("HUD_1")
 	local settings = hud and hud:FindFirstChild("settings_button", true)
 	if settings and settings:IsA("GuiButton") then
 		HudFx.Hover(settings)
@@ -276,82 +254,7 @@ function HudDock.Bind(battle: Instance)
 			end
 		end)
 	end
-	HudWeapons.BindButtons(HudWidgets.Find(battle, "weapon_button"), HudWidgets.Find(battle, "inventory_button"))
-end
-
--- The chip is a red copy of the bar under the fill: after a hit it holds the old value for a beat, so the
--- chunk that was lost shows, then drains down to the fill. Any other change keeps it level with the fill.
-local function paintChip(chip: UIGradient?, fraction: number, hurt: boolean)
-	if not chip then
-		return
-	end
-	local token = (chipTokens[chip] or 0) + 1
-	chipTokens[chip] = token
-	if not hurt then
-		HudWidgets.SetFill(chip, fraction)
-		return
-	end
-	task.delay(Vitals.ChipDelay, function()
-		if chipTokens[chip] == token then
-			UiTheme.Tween(chip, Vitals.ChipSeconds, { Offset = Vector2.new(fraction - HudStyle.MaskEdge, 0) })
-		end
-	end)
-end
-
--- Health below Vitals.Low keeps its number red and throbbing until it is healed.
-local function setLowPulse(meter: HudTypes.Meter, key: string, on: boolean)
-	local running: Tween? = lowTweens[key]
-	if (running ~= nil) == on then
-		return
-	end
-	local pulse = HudFx.Factor(meter.value, "LowHealth")
-	if running then
-		running:Cancel()
-		lowTweens[key] = nil
-		UiTheme.Tween(pulse, Vitals.PulseSeconds, { Value = 1 })
-		return
-	end
-	pulse.Value = 1
-	lowTweens[key] = HudWidgets.Pulse(pulse, Vitals.PulseSeconds, { Value = Vitals.PulseScale })
-end
-
-local function paintMeter(meter: HudTypes.Meter?, key: string, value: number, maxValue: number)
-	if not meter then
-		return
-	end
-	local shown = math.max(0, math.ceil(value))
-	local previous = HudState.cache[key]
-	local valueChanged = changed(key, shown)
-	local maxChanged = changed(`{key}Max`, maxValue)
-	if not valueChanged and not maxChanged then
-		return
-	end
-	local fraction = if maxValue > 0 then math.clamp(value / maxValue, 0, 1) else 0
-	local hurt = type(previous) == "number" and shown < previous
-	local healed = type(previous) == "number" and shown > previous
-	HudWidgets.SetFill(meter.mask, fraction)
-	paintChip(meter.chip, fraction, hurt)
-	local cap = math.ceil(maxValue)
-	HudFx.CountTo(meter.value, shown, function(current: number): string
-		return `{current}/{cap}`
-	end)
-	local low = key == "health" and fraction <= Vitals.Low and shown > 0
-	local rest = if low then Palette.HealthLow else nil
-	setLowPulse(meter, key, low)
-	if healed then
-		HudFx.Flash(meter.value, Vitals.HealColor, rest)
-	elseif not hurt then
-		local authored = meter.value:GetAttribute("FxColor")
-		meter.value.TextColor3 = rest or (if typeof(authored) == "Color3" then authored else meter.value.TextColor3)
-	end
-	if hurt then
-		HudFx.Flash(meter.value, Palette.HealthLow, rest)
-		-- The bar sits in a UIListLayout, which owns its Position, so the layout's frame is what shakes.
-		local container = HudState.dockRoot and HudState.dockRoot.Parent
-		if container and container:IsA("GuiObject") then
-			HudFx.Shake(container, Motion.HitShake)
-		end
-	end
+	HudWeapons.BindButtons(HudWidgets.Find(battle, "weapon_button"))
 end
 
 local function setLowFuelPulse(on: boolean)
@@ -382,9 +285,17 @@ local function paintFuelWarning(fraction: number)
 	setLowFuelPulse(low and fraction > 0)
 end
 
+-- Health shows on the top card and the tank's tag; the dock only shakes when the player's tank is hit.
 function HudDock.PaintVitals(view: HudTypes.View)
-	paintMeter(ui.health, "health", view.health, view.maxHealth)
-	paintMeter(ui.armor, "armor", view.armor or 0, view.maxArmor or 0)
+	local health = math.max(0, math.ceil(view.health))
+	local previous = HudState.cache.health
+	if changed("health", health) and type(previous) == "number" and health < previous then
+		-- The dock sits in a UIListLayout, which owns its Position, so the layout's frame is what shakes.
+		local container = HudState.dockRoot and HudState.dockRoot.Parent
+		if container and container:IsA("GuiObject") then
+			HudFx.Shake(container, Motion.HitShake)
+		end
+	end
 	local fuel = math.ceil(view.fuel)
 	if changed("fuel", fuel) then
 		if ui.fuelText then
@@ -493,11 +404,6 @@ function HudDock.Reset()
 	lockedIn = false
 	setFirePulse(false)
 	setLowFuelPulse(false)
-	for key, tween in lowTweens do
-		tween:Cancel()
-		lowTweens[key] = nil
-	end
-	table.clear(chipTokens)
 end
 
 return HudDock

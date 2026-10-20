@@ -136,6 +136,7 @@ local function refreshHud()
 		participant = mine ~= nil,
 		watching = context.watching,
 		alive = mine ~= nil and mine.alive,
+		canMove = context.CanMove(),
 		canFire = myTurn and mine ~= nil and mine.alive and not context.waitingForShot,
 		health = if mine then mine.health else 0,
 		maxHealth = if mine then mine.maxHealth else 1,

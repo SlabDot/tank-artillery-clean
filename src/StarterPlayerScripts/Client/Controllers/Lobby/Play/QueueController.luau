@@ -295,13 +295,17 @@ local function paintSlots()
 	local filled = frame:GetAttribute("FilledColor")
 	local empty = frame:GetAttribute("EmptyColor")
 	local seats = seatsShown()
+	-- Each seat is a round chip: the seat colour, and a tank in it once someone has taken it.
 	for _, dot in frame:GetChildren() do
-		if dot.Name == "slot" and dot ~= template and dot:IsA("ImageLabel") then
+		if dot.Name == "slot" and dot ~= template and dot:IsA("GuiObject") then
 			local taken = dot.LayoutOrder <= seats
 			local color = if taken then filled else empty
-			if typeof(color) == "Color3" and dot.ImageColor3 ~= color then
-				dot.ImageColor3 = color
-				dot.ImageTransparency = if taken then 0 else 0.35
+			if typeof(color) == "Color3" and dot.BackgroundColor3 ~= color then
+				dot.BackgroundColor3 = color
+				local tank = dot:FindFirstChild("icon")
+				if tank and tank:IsA("GuiObject") then
+					tank.Visible = taken
+				end
 				if taken then
 					UiMotion.Pop(dot, 1.4)
 				end
@@ -336,7 +340,7 @@ local function paintSearch()
 		return
 	end
 	if searchMode then
-		searchMode.Text = SHORT_NAMES[queue.mode] or string.upper(GameModes.Name(queue.mode))
+		searchMode.Text = string.upper(GameModes.Name(queue.mode))
 		if queue.size > shownSize then
 			UiMotion.Pop(searchMode)
 		end
@@ -354,9 +358,9 @@ local function paintSearch()
 		searchTitle.RichText = true
 		searchTitle.Text = if found
 			then "MATCH FOUND"
-			elseif waitingHere then `WAITING FOR A FREE ARENA{dots}`
+			elseif waitingHere then `WAITING FOR AN ARENA{dots}`
 			elseif seatsShown() > queue.size then `PLAYERS JOINING{dots}`
-			else `SEARCHING FOR PLAYERS{dots}`
+			else `FINDING PLAYERS{dots}`
 		if found and not shownFound then
 			UiMotion.Pop(searchTitle, 1.35)
 			Sfx.Play("UI_Pop")

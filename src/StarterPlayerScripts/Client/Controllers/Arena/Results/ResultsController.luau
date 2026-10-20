@@ -27,6 +27,7 @@ local VictoryBanner = require("../View/VictoryBanner")
 local VictoryStage = require("../View/VictoryStage")
 local AvatarPortrait = require("../View/AvatarPortrait")
 local XpPop = require("../../Core/Ui/XpPop")
+local UiMotion = require("../../Core/Ui/UiMotion")
 local MapVote = require("./MapVote")
 local PlayerChips = require("./PlayerChips")
 
@@ -297,6 +298,14 @@ local function paintPlayAgain()
 	current.play.Visible = not tutorialRound
 	if current.lobby then
 		current.lobby.Size = if tutorialRound then current.playSize else current.lobbySize
+	end
+	-- The first match has no rematch to fill this card; it shows the level-up reward waiting in the lobby instead.
+	local waiting = current.root:FindFirstChild("tutorial_next", true)
+	if waiting and waiting:IsA("GuiObject") and waiting.Visible ~= tutorialRound then
+		waiting.Visible = tutorialRound
+		if tutorialRound then
+			UiMotion.Pop(waiting, 1.15)
+		end
 	end
 	local labels = ResultsConfig.PlayAgain
 	setTexts(current.choiceTitle, if tutorialRound then labels.DoneTitle else labels.Title)

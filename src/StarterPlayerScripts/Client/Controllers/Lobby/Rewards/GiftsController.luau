@@ -56,7 +56,7 @@ local MEDAL_KEY = "Medal"
 local MEDALS_KEY = "Medals"
 local BOOST_KIND = "CoinBoost"
 
--- "Queued" is reached but waiting for the gifts before it; a press on any waiting gift opens the oldest one.
+-- "Queued" is reached but behind earlier unclaimed gifts; pressing it opens it along with the ones before it.
 type GiftState = "Claimed" | "Ready" | "Queued" | "Counting" | "Locked"
 
 type Gift = {
@@ -369,15 +369,20 @@ local function fitCanvas(list: ScrollingFrame?)
 	fit()
 end
 
--- Opens the next gift in line (the server only ever grants that one), its card flying its prize off.
-local function claimNext()
-	local gift = gifts[currentIndex()]
-	if not gift or not reached(currentIndex()) or os.clock() < claimLockedUntil then
+-- Opens gift `upTo` and every earned gift before it (gifts are saved in order), each card flying its prize off.
+local function claimUpTo(upTo: number)
+	local first = currentIndex()
+	if upTo < first or not reached(upTo) or os.clock() < claimLockedUntil then
 		return
 	end
 	claimLockedUntil = os.clock() + CLAIM_LOCK_SECONDS
-	RewardFly.Claimed(gift.root)
-	ClaimPlaytimeReward:Fire({})
+	for index = first, upTo do
+		local gift = gifts[index]
+		if gift then
+			RewardFly.Claimed(gift.root)
+		end
+	end
+	ClaimPlaytimeReward:Fire({ upTo = upTo })
 end
 
 local function bindGift(background: Instance, index: number): Gift?
@@ -408,9 +413,7 @@ local function bindGift(background: Instance, index: number): Gift?
 		breaths = {},
 	}
 	local function claim()
-		if index >= currentIndex() and reached(index) then
-			claimNext()
-		end
+		claimUpTo(index)
 	end
 	for _, target in { button, hit } do
 		if target then

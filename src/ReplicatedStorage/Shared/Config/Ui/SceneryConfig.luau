@@ -1505,8 +1505,8 @@ SceneryConfig.Fx = {
 		Seconds = 1.1,
 		Chance = 0.6,
 		Words = { "wheee~", "fwoooo", "incoming!", "eeeeEEE", "look out!", "brrrr" },
-		TextMin = 14,
-		TextMax = 26,
+		TextMin = 9,
+		TextMax = 15,
 	},
 	Muzzle = {
 		FlashSize = 4.5,
@@ -1523,8 +1523,16 @@ SceneryConfig.Fx = {
 		Thickness = 0.35,
 		Seconds = 18,
 		StartTransparency = 0.35,
-		-- The X where the shot came down, in studs corner to corner.
-		MarkSize = 6,
+		-- The X where the shot came down, in studs corner to corner. It stands in front of the ground (the trail runs
+		-- through its middle, where the ground hid half of a thin X), lifted so it sits on the spot, bold and nearly
+		-- solid: players never noticed the thin one.
+		MarkSize = 8,
+		MarkThickness = 1.3,
+		MarkLift = 2.5,
+		MarkTransparency = 0,
+		-- A dark X this much fatter sits just behind it, so it reads on any ground or sky.
+		MarkOutline = 0.6,
+		MarkOutlineColor = Color3.fromRGB(21, 23, 28),
 	},
 	Camera = {
 		-- The match camera's lens, which every backdrop depth is authored for, and how tall its widest view is (more on a
@@ -1644,8 +1652,8 @@ SceneryConfig.Fx = {
 		Seconds = 1.4,
 		Small = 15,
 		Big = 40,
-		MinTextSize = 18,
-		MaxTextSize = 30,
+		MinTextSize = 14,
+		MaxTextSize = 24,
 		PopScale = 1.3,
 		Tilt = 12,
 		Colors = {
@@ -1712,8 +1720,8 @@ SceneryConfig.Fx = {
 			Self = Color3.fromRGB(255, 180, 220),
 			Miss = Color3.fromRGB(220, 220, 230),
 		} :: { [string]: Color3 },
-		TextSize = 22,
-		BigTextSize = 30,
+		TextSize = 18,
+		BigTextSize = 24,
 		Seconds = 1.3,
 		Tilt = 14,
 	},

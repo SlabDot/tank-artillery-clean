@@ -1,6 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
 
+local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local ArenaScale = require("./ArenaScale")
 local FxArena = require("./FxArena")
@@ -10,6 +11,9 @@ local GHOST = SceneryConfig.Fx.Ghost
 local STEP_SECONDS = 0.1
 local TRANSPARENCY_STEP = 0.02
 local DASH_LOOK: SceneryParts.Look = { material = Enum.Material.SmoothPlastic }
+-- The camera looks at the ground's front face (+Z); the X stands just in front of it, its outline just behind that.
+local MARK_FRONT = ArenaConfig.Depth / 2 + 0.5
+local OUTLINE_BACK = 0.3
 
 type Ghost = { folder: Folder, dashes: { Part }, mark: { Part }, born: number, transparency: number }
 
@@ -35,8 +39,17 @@ local function ghostFor(userId: number, container: Folder): Ghost
 	return ghost
 end
 
-local function dashAt(list: { Part }, folder: Folder, index: number, a: Vector3, b: Vector3, color: Color3)
-	local size = Vector3.new(GHOST.Thickness, GHOST.Thickness, (b - a).Magnitude)
+local function dashAt(
+	list: { Part },
+	folder: Folder,
+	index: number,
+	a: Vector3,
+	b: Vector3,
+	color: Color3,
+	thickness: number,
+	transparency: number
+)
+	local size = Vector3.new(thickness, thickness, (b - a).Magnitude)
 	local cframe = CFrame.lookAt((a + b) / 2, b)
 	local dash = list[index]
 	if not dash then
@@ -46,7 +59,7 @@ local function dashAt(list: { Part }, folder: Folder, index: number, a: Vector3,
 	dash.Size = ArenaScale.Vector(size)
 	dash.Color = color
 	dash.CFrame = ArenaScale.OutFrame(cframe)
-	dash.Transparency = GHOST.StartTransparency
+	dash.Transparency = transparency
 end
 
 -- The player's own last shot is what they aim the next one from, so it stays until they fire again.
@@ -74,17 +87,33 @@ function FxGhosts.Draw(userId: number, samples: { { number } }, style: FxArena.S
 		used += 1
 		local a = FxArena.SamplePosition(samples, index)
 		local b = FxArena.SamplePosition(samples, index + stride)
-		dashAt(ghost.dashes, ghost.folder, used, a, b, style.color)
+		dashAt(ghost.dashes, ghost.folder, used, a, b, style.color, GHOST.Thickness, GHOST.StartTransparency)
 	end
 	for index = #ghost.dashes, used + 1, -1 do
 		ghost.dashes[index]:Destroy()
 		ghost.dashes[index] = nil
 	end
-	local landing = FxArena.SamplePosition(samples, #samples)
+	local landing = FxArena.SamplePosition(samples, #samples) + Vector3.new(0, GHOST.MarkLift, MARK_FRONT)
 	local reach = GHOST.MarkSize / 2
 	local rising, falling = Vector3.new(reach, reach, 0), Vector3.new(reach, -reach, 0)
-	dashAt(ghost.mark, ghost.folder, 1, landing - rising, landing + rising, style.color)
-	dashAt(ghost.mark, ghost.folder, 2, landing - falling, landing + falling, style.color)
+	local back = Vector3.new(0, 0, -OUTLINE_BACK)
+	local outline = GHOST.MarkThickness + GHOST.MarkOutline
+	for index, arm in { rising, falling } do
+		local a, b = landing - arm, landing + arm
+		dashAt(ghost.mark, ghost.folder, index, a, b, style.color, GHOST.MarkThickness, GHOST.MarkTransparency)
+		-- The outline's arms run a little past the colour's ends, so it frames them too.
+		local over = arm.Unit * GHOST.MarkOutline / 2
+		dashAt(
+			ghost.mark,
+			ghost.folder,
+			index + 2,
+			a - over + back,
+			b + over + back,
+			GHOST.MarkOutlineColor,
+			outline,
+			GHOST.MarkTransparency
+		)
+	end
 	ghost.born = os.clock()
 	ghost.transparency = GHOST.StartTransparency
 end
@@ -114,7 +143,7 @@ function FxGhosts.Step(dt: number)
 				dash.Transparency = transparency
 			end
 			for _, dash in ghost.mark do
-				dash.Transparency = transparency
+				dash.Transparency = math.max(transparency, GHOST.MarkTransparency)
 			end
 		end
 	end

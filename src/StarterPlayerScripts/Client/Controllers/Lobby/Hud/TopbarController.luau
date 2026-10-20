@@ -10,10 +10,8 @@ local SETTINGS_IMAGE = "rbxassetid://109868242251283"
 local DAILY_IMAGE = "rbxassetid://87230805366854"
 local DAILY_CHECK_SECONDS = 1
 local IN_MATCH_ATTRIBUTE = "InMatch"
--- Kept small beside Roblox's own buttons: Settings is a bare gear (named by its hover caption), Daily a gift with a
--- short label.
+-- Kept small beside Roblox's own buttons: a bare gear and a bare gift, each named by its hover caption.
 local IMAGE_SCALE = 0.7
-local TEXT_SIZE = 15
 -- The daily gift's notice wears the lobby badges' green (Core/Badge) instead of TopbarPlus's white dot.
 local NOTICE_TOP = Color3.fromRGB(120, 235, 90)
 local NOTICE_BOTTOM = Color3.fromRGB(30, 165, 60)
@@ -25,16 +23,11 @@ local NOTICE_FONT = Font.new("rbxasset://fonts/families/LuckiestGuy.json")
 -- own settings button, and two gears read as a bug. Both step aside while a full-screen panel takes the band.
 local TopbarController = {}
 
-local function button(label: string, image: string, order: number, iconOnly: boolean, onClick: () -> ()): any
+local function button(label: string, image: string, order: number, onClick: () -> ()): any
 	local icon = Icon.new()
 	icon:setImage(image)
 	icon:setImageScale(IMAGE_SCALE)
-	if iconOnly then
-		icon:setCaption(label)
-	else
-		icon:setLabel(label)
-		icon:setTextSize(TEXT_SIZE)
-	end
+	icon:setCaption(label)
 	icon:setOrder(order)
 	icon:align("Right")
 	icon:oneClick(true)
@@ -42,10 +35,21 @@ local function button(label: string, image: string, order: number, iconOnly: boo
 	return icon
 end
 
-local function paintNotice(notice: Instance)
-	if not notice:IsA("GuiObject") then
+-- TopbarPlus draws the notice outside the widget and leaves a see-through stand-in named Notice inside it. Painting
+-- (or theming) that stand-in turns it into a green square clipped by the widget, so only the real one is painted.
+local function realNotice(item: Instance): GuiObject?
+	local original = item:FindFirstChild("OriginalInstance")
+	local notice = if original and original:IsA("ObjectValue") then original.Value else item
+	return if notice and notice:IsA("GuiObject") then notice else nil
+end
+
+local function paintNotice(item: Instance)
+	local notice = realNotice(item)
+	if not notice then
 		return
 	end
+	notice.BackgroundColor3 = Color3.new(1, 1, 1)
+	notice.BackgroundTransparency = 0
 	if not notice:FindFirstChild("NoticeGradient") then
 		local gradient = Instance.new("UIGradient")
 		gradient.Name = "NoticeGradient"
@@ -71,8 +75,6 @@ end
 -- TopbarPlus builds the notice only when it first shows, so it is painted as it appears.
 local function styleNotice(icon: any)
 	local theme: { { any } } = {
-		{ "Notice", "BackgroundColor3", Color3.new(1, 1, 1) },
-		{ "Notice", "BackgroundTransparency", 0 },
 		{ "NoticeLabel", "TextColor3", Color3.new(1, 1, 1) },
 		{ "NoticeLabel", "FontFace", NOTICE_FONT },
 	}
@@ -132,7 +134,7 @@ end
 
 function TopbarController:Start()
 	local onMatchServer = ServerRole.IsMatchServer()
-	local settings = button("Settings", SETTINGS_IMAGE, 2, not onMatchServer, function()
+	local settings = button("Settings", SETTINGS_IMAGE, 2, function()
 		LobbyPanels.Toggle("Settings")
 	end)
 	-- The daily reward is claimed in the lobby shop, which a match server does not show.
@@ -140,7 +142,7 @@ function TopbarController:Start()
 		stepAside(settings)
 		return
 	end
-	local daily = button("Daily", DAILY_IMAGE, 1, false, function()
+	local daily = button("Daily", DAILY_IMAGE, 1, function()
 		local shop = Loader.LobbyShopController
 		if shop then
 			shop:ShowDaily()

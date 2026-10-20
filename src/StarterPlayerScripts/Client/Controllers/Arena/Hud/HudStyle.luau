@@ -12,16 +12,6 @@ local HudStyle = {
 		Punch = 1.12,
 		LimitWiggle = 6,
 	},
-	-- Health and armor: the red damage chip waits ChipDelay then drains over ChipSeconds; health at or below Low
-	-- (a fraction of max) keeps its number red and throbbing.
-	Vitals = {
-		ChipDelay = 0.35,
-		ChipSeconds = 0.45,
-		Low = 0.25,
-		HealColor = Color3.fromRGB(120, 255, 130),
-		PulseScale = 1.15,
-		PulseSeconds = 0.45,
-	},
 	-- Fractions of a full tank where the fuel number turns yellow (Warn) and red with a throbbing gauge (Low).
 	Fuel = {
 		Low = 0.25,

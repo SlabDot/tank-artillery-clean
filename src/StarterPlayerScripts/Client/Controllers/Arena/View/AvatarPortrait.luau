@@ -13,11 +13,12 @@ local THUMBNAIL_ATTRIBUTE = "Thumbnail"
 local DEFAULT_THUMBNAIL = "AvatarHeadShot"
 local VIEW_NAME = "AvatarView"
 local SHOWN_ATTRIBUTE = "ShownLook"
--- Framed like Roblox's headshots: straight on, a little above the eyes, head and shoulders in view.
-local CAMERA_FOV = 32
-local CAMERA_DISTANCE = 4.2
-local CAMERA_LIFT = 0.15
-local CAMERA_DROP = -0.35
+-- Framed like Roblox's headshots: straight on from far back with a narrow lens (a close, wide one stretched the face
+-- and cut off the hair), the whole head and the tops of the shoulders in view.
+local CAMERA_FOV = 20
+local CAMERA_DISTANCE = 7.5
+local CAMERA_LIFT = 0.25
+local CAMERA_DROP = -0.15
 -- Built rigs kept for reuse; a long session meets many bot outfits, and each rig is a whole character model.
 local MAX_RIGS = 12
 
@@ -44,7 +45,31 @@ local function keep(key: string, rig: Model)
 end
 
 local function keyOf(look: any): string
-	return `{look.skin}:{look.hair}:{look.hat or 0}:{look.glasses or 0}:{look.shirt}:{look.pants}`
+	return `{look.skin}:{look.face or 0}:{look.hair}:{look.hat or 0}:{look.glasses or 0}:{look.shirt}:{look.pants}`
+end
+
+-- A viewport never runs the rig's joints, so a classic head (and the hair and hats on it) is left where it was built,
+-- floating above the body: it is set on the neck by hand, its accessories moved with it.
+local function seatHead(rig: Model)
+	local head = rig:FindFirstChild("Head")
+	local torso = rig:FindFirstChild("UpperTorso")
+	local headNeck = head and head:FindFirstChild("NeckRigAttachment")
+	local torsoNeck = torso and torso:FindFirstChild("NeckRigAttachment")
+	if not head or not head:IsA("BasePart") or not headNeck or not headNeck:IsA("Attachment") then
+		return
+	end
+	if not torsoNeck or not torsoNeck:IsA("Attachment") then
+		return
+	end
+	local seated = torsoNeck.WorldCFrame * headNeck.CFrame:Inverse()
+	local move = seated * head.CFrame:Inverse()
+	head.CFrame = seated
+	for _, item in rig:GetChildren() do
+		local handle = if item:IsA("Accessory") then item:FindFirstChild("Handle") else nil
+		if handle and handle:IsA("BasePart") then
+			handle.CFrame = move * handle.CFrame
+		end
+	end
 end
 
 local function withRig(look: any, key: string, done: (Model) -> ())
@@ -107,6 +132,7 @@ local function show(view: ViewportFrame, rig: Model, key: string)
 	end
 	local copy = rig:Clone()
 	copy:PivotTo(CFrame.identity)
+	seatHead(copy)
 	copy.Parent = view
 	local head = copy:FindFirstChild("Head")
 	local focus = if head and head:IsA("BasePart") then head.CFrame else CFrame.new(0, 4.5, 0)

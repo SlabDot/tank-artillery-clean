@@ -17,7 +17,6 @@ local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudTypes = require("./HudTypes")
 local HudWidgets = require("./HudWidgets")
-local InputMode = require("../../Core/System/InputMode")
 
 local SHINE_NAME = "shine"
 local DAMAGE_PREFIX = "DMG "
@@ -425,17 +424,6 @@ function HudWeapons.Bind(gui: Instance)
 	root.Visible = false
 end
 
-local function bindToggle(button: GuiButton)
-	HudWidgets.PressFeedback(button)
-	button.Activated:Connect(function()
-		local open = not HudWeapons.IsOpen()
-		if open then
-			Sfx.Play("Weapon_Select")
-		end
-		HudWeapons.SetGridOpen(open)
-	end)
-end
-
 local statsHome: { size: UDim2, position: UDim2 }? = nil
 
 local function fitStats(stats: GuiObject)
@@ -529,10 +517,14 @@ local function bindStats(button: GuiButton)
 		tint(false)
 		showStats(false)
 	end)
-	-- A tap toggles the card (touch has no hover); with a mouse it follows the hover, and a click opens the grid instead.
+	-- The one weapon button: a press opens the weapon grid (the stats card follows a mouse's hover only).
 	button.Activated:Connect(function()
-		local stats = ui.stats
-		showStats(InputMode.IsTouch() and not (stats and stats.Visible))
+		showStats(false)
+		local open = not HudWeapons.IsOpen()
+		if open then
+			Sfx.Play("Weapon_Select")
+		end
+		HudWeapons.SetGridOpen(open)
 	end)
 end
 
@@ -559,7 +551,7 @@ local function paintStats(weapon: WeaponConfig.Weapon)
 	end
 end
 
-function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiButton?)
+function HudWeapons.BindButtons(weaponButton: GuiButton?)
 	if weaponButton then
 		ui.button = weaponButton
 		local face = HudWidgets.Find(weaponButton, "selected_tile")
@@ -569,9 +561,6 @@ function HudWeapons.BindButtons(weaponButton: GuiButton?, inventoryButton: GuiBu
 		ui.pips = if face then findPips(face) else {}
 		ui.stats = HudWidgets.Find(weaponButton, "weapon_stats")
 		bindStats(weaponButton)
-	end
-	if inventoryButton then
-		bindToggle(inventoryButton)
 	end
 end
 

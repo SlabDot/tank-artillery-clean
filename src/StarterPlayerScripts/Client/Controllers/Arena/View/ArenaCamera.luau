@@ -24,6 +24,8 @@ local TANK_ROOM = 12
 -- Following a tank, the view's height leans this share of the way from it toward the other tanks, so standing on a
 -- hill never pushes a rival in the valley below off screen.
 local CAMERA_RIVAL_PULL = 0.5
+-- Studs kept clear above the aim guide's highest dot.
+local AIM_HEADROOM = 10
 
 local ArenaCamera = {}
 
@@ -32,6 +34,13 @@ local panVelocity = Vector2.zero
 local zoomVelocity = 0
 local lastTarget: Vector2? = nil
 local cinematicUntil = 0
+-- How far the player has dragged the view off what the camera would follow. Shells, blasts and a weapon's own
+-- camera move take it back, and so does each new turn, so the action is never left off screen.
+local panOffset = Vector2.zero
+local panTurn: number? = nil
+-- How far the view leans to take the aim guide in. It holds still while a drag aims: a drag reads the aim from where
+-- the pointer sits in the world, so a view rising under it raised the aim, which raised the view again.
+local aimLean = Vector2.zero
 local pinchStartWidth = ArenaContext.BaseViewWidth
 
 -- A critically damped spring toward `target` that eases in and out and never moves faster than `maxSpeed`.
@@ -162,14 +171,17 @@ local function floorScreenFraction(): number
 	return math.clamp(inset / camera.ViewportSize.Y + CAMERA_FLOOR_GAP, CAMERA_FLOOR_GAP, CAMERA_FLOOR_MAX)
 end
 
--- Keeps the view inside the map sideways and the floor just above the HUD dock, so nothing past the map
--- edges or under the scenery's water is ever on screen.
+-- Keeps the view inside the map sideways, the floor just above the HUD dock, and the top no higher than the
+-- widest view's (the backdrop art is drawn to fill exactly that), so nothing past the map edges, under the scenery's
+-- water or above its art is ever on screen.
 local function clampFocus(focus: Vector2, halfWidth: number, halfHeight: number, floorFraction: number): Vector2
 	local left, right = shownSpan()
 	local x = if halfWidth * 2 >= right - left
 		then (left + right) / 2
 		else math.clamp(focus.X, left + halfWidth, right - halfWidth)
-	local y = math.max(focus.Y, halfHeight * (1 - 2 * floorFraction))
+	local widthShare = arenaWidth() / (ArenaConfig.Columns * ArenaConfig.ColumnWidth)
+	local ceiling = CAMERA.MaxViewHeight * math.max(1, widthShare) * (1 - floorFraction)
+	local y = math.max(math.min(focus.Y, ceiling - halfHeight), halfHeight * (1 - 2 * floorFraction))
 	return Vector2.new(x, y)
 end
 
@@ -185,8 +197,36 @@ local function rivalHeight(followed: Vector2): number?
 	return if count > 0 then sum / count else nil
 end
 
+-- While the player aims, the view leans up and sideways to take the aim guide in. It never zooms for it: the view
+-- changing size under a drag made the aim hard to control.
+local function aimFocus(target: Vector2, halfWidth: number, halfHeight: number, floorFraction: number): Vector2
+	local bounds, mine = ArenaContext.aimBounds, ArenaContext.MyTank()
+	if not bounds or not mine then
+		return target
+	end
+	local left, right = math.min(bounds.left, mine.displayX), math.max(bounds.right, mine.displayX)
+	local x = target.X
+	if right - left + 2 * TANK_ROOM <= halfWidth * 2 then
+		x = math.clamp(x, right + TANK_ROOM - halfWidth, left - TANK_ROOM + halfWidth)
+	end
+	-- Lifted for the guide only as far as the tank stays above the HUD.
+	local highest = mine.displayY - TANK_ROOM + halfHeight * (1 - 2 * floorFraction)
+	local y = math.max(target.Y, math.min(bounds.top + AIM_HEADROOM - halfHeight, highest))
+	return Vector2.new(x, y)
+end
+
 function ArenaCamera.WheelZoom(delta: number)
 	setViewWidth(ArenaContext.zoomGoal * CAMERA_WHEEL_ZOOM ^ -delta)
+end
+
+-- Drags the view by `pixels` of pointer movement, the ground following the pointer.
+function ArenaCamera.Pan(pixels: Vector2)
+	local camera = Workspace.CurrentCamera
+	if not camera or camera.ViewportSize.X <= 0 then
+		return
+	end
+	local studsPerPixel = ArenaContext.viewWidth / camera.ViewportSize.X
+	panOffset += Vector2.new(-pixels.X, pixels.Y) * studsPerPixel
 end
 
 function ArenaCamera.BeginPinch()
@@ -223,6 +263,7 @@ function ArenaCamera.Update(dt: number)
 	end
 	local blend = math.clamp((cinematicUntil - now) / settle, 0, 1)
 	local zoomGoal = clampViewWidth(ArenaContext.zoomGoal, aspect)
+	local floorFraction = floorScreenFraction()
 	local goal = if framedWidth then clampViewWidth(framedWidth, aspect) else zoomGoal
 	local logWidth
 	logWidth, zoomVelocity = springScalar(
@@ -237,7 +278,6 @@ function ArenaCamera.Update(dt: number)
 	ArenaContext.zoomGoal, ArenaContext.viewWidth = zoomGoal, viewWidth
 	local halfWidth = viewWidth / 2
 	local halfHeight = halfWidth / aspect
-	local floorFraction = floorScreenFraction()
 	local followed = focusTarget()
 	if followed then
 		local rivals = rivalHeight(followed)
@@ -246,7 +286,22 @@ function ArenaCamera.Update(dt: number)
 		end
 	end
 	local target = framedAt or followed or Vector2.new(arenaWidth() / 2, ArenaConfig.MaxHeight / 2)
-	target = clampFocus(target, halfWidth, halfHeight, floorFraction)
+	if not framedAt then
+		if not ArenaContext.drag then
+			aimLean = aimFocus(target, halfWidth, halfHeight, floorFraction) - target
+		end
+		target += aimLean
+	end
+	local blastFocus = ArenaContext.blastFocus
+	local action = framedAt or ArenaContext.shellFocus or (blastFocus and now < blastFocus.untilTime)
+	if action or panTurn ~= ArenaContext.turnNumber then
+		panOffset = Vector2.zero
+		panTurn = ArenaContext.turnNumber
+	end
+	local unpanned = clampFocus(target, halfWidth, halfHeight, floorFraction)
+	target = clampFocus(target + panOffset, halfWidth, halfHeight, floorFraction)
+	-- Kept to what the map edges allow, so dragging past an edge never has to be dragged back first.
+	panOffset = target - unpanned
 	if lastTarget and (target - lastTarget).Magnitude > CAMERA.JumpShare * viewWidth then
 		cinematicUntil = now + settle
 		blend = 1
@@ -281,6 +336,7 @@ end
 function ArenaCamera.Reset()
 	cameraFocus, lastTarget = nil, nil
 	panVelocity, zoomVelocity, cinematicUntil = Vector2.zero, 0, 0
+	panOffset, panTurn, aimLean = Vector2.zero, nil, Vector2.zero
 	local aspect = viewAspect()
 	local opening = clampViewWidth(maxViewWidth(aspect) / CAMERA_OPEN_ZOOM, aspect)
 	ArenaContext.zoomGoal, ArenaContext.viewWidth = opening, opening

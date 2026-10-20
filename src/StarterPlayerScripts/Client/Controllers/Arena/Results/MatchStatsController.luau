@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -35,6 +36,8 @@ type Row = {
 }
 
 local MatchStatsController = {}
+
+local log = Log.new("MatchStatsController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
@@ -188,11 +191,21 @@ local function bind(): boolean
 	local scrolling = background and background:FindFirstChild("players_scrolling")
 	local template = scrolling and scrolling:FindFirstChild("player_container")
 	if not frame or not frame:IsA("GuiObject") or not scrolling or not scrolling:IsA("ScrollingFrame") then
-		warn(`[MatchStatsController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(
+			"players_scrolling",
+			"%s/%s/background/players_scrolling (ScrollingFrame) is missing; match stats are not shown",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	if not template or not template:IsA("GuiObject") then
-		warn(`[MatchStatsController] {GUI_NAME} has no player_container row to copy`)
+		log:WarnOnce(
+			"player_container",
+			"%s/%s/background/players_scrolling/player_container row template is missing; match stats are not shown",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	frame.Visible = false

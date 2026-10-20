@@ -9,7 +9,9 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
@@ -33,6 +35,7 @@ local OpenCrate = Packet("OpenCrate")
 local CrateResult = Packet("CrateResult")
 local StarterClaimed = Packet("StarterClaimed")
 local FunnelStep = Packet("FunnelStep")
+local TutorialStep = Packet("TutorialStep")
 
 local GUI_NAME = "LobbyReveal"
 local ROOT_NAME = "Reveal"
@@ -90,6 +93,8 @@ type Parts = {
 local Rarity = RevealRewards.Rarity
 
 local RewardRevealController = {}
+
+local log = Log.new("RewardRevealController")
 
 local janitor = Janitor.new()
 local flow = Janitor.new()
@@ -520,6 +525,15 @@ local function showClaim()
 	UiMotion.Pop(collect, 1.2)
 	collectAt = os.clock() + Style.GUARD_SECONDS.Collect
 	tapHandler = claim
+	-- The first match waits on these: players who never noticed the collect prompt sat on a frozen reveal and left.
+	if shownSource == CrateConfig.Starter.id then
+		TutorialStep:Fire({ step = "RollsCollect" })
+		after(FirstMatchConfig.RollsCollectSeconds, function()
+			if tapHandler == claim then
+				claim()
+			end
+		end)
+	end
 	local preview = (parts :: Parts).preview
 	if preview and previewTarget and RevealPreview.Available() then
 		preview.Visible = true
@@ -2125,6 +2139,10 @@ onResult = function(data: any)
 		return
 	end
 	open(if count > 1 then `{count} x {name}` else name)
+	-- Reported from here rather than when the server sends them: they wait out the loading screen and the splash.
+	if sourceId == CrateConfig.Starter.id then
+		TutorialStep:Fire({ step = "Rolls" })
+	end
 	if WHEEL.Ids[sourceId] then
 		WHEEL.current = sourceId
 		wheelFlow(rewards)
@@ -2222,12 +2240,23 @@ local function bind()
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local root = gui:FindFirstChild(ROOT_NAME)
 	if not root or not root:IsA("Frame") then
-		warn(`[RewardRevealController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}`,
+			"%s/%s (Frame) is missing; crate and reward reveals are not shown",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return
 	end
 	local ok, built = pcall(collect, root)
 	if not ok then
-		warn(`[RewardRevealController] {GUI_NAME} is missing a part: {built}`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}/parts`,
+			"%s/%s is missing a part (%s); crate and reward reveals are not shown",
+			GUI_NAME,
+			ROOT_NAME,
+			tostring(built)
+		)
 		return
 	end
 	parts = built

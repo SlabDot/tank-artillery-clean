@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 
 local HudConfirm = require("../Hud/HudConfirm")
@@ -66,21 +67,34 @@ export type Handlers = HudTypes.Handlers
 
 local ArenaHudController = {}
 
+local log = Log.new("ArenaHudController")
+
 local janitor = Janitor.new()
 local entrance: { { frame: GuiObject, from: UDim2, delay: number } } = {}
 -- Refits the top of the HUD; set once the HUD is bound.
 local refitTop: (() -> ())? = nil
+-- The player is in the match with a living tank, so the dock is theirs (it still hides off their turn).
+local dockPlaying = false
 
+-- The dock (drive, fuel, weapon, FIRE) shows only while the player can act: kept simple, nothing on screen asks for
+-- a press they can't make.
 local function paintPresence(view: View)
 	local playing = view.participant and view.alive
-	local state = if playing then "play" elseif view.participant then "dead" else "watch"
+	dockPlaying = playing
+	local shown = playing and view.canMove
+	local state = if shown then "act" elseif playing then "wait" elseif view.participant then "dead" else "watch"
 	if not HudState.Changed("presence", state) then
 		return
 	end
-	if HudState.dockRoot then
-		HudState.dockRoot.Visible = playing
+	local dock = HudState.dockRoot
+	if dock then
+		dock.Visible = shown
+		local container = dock.Parent
+		if shown and container and container:IsA("GuiObject") then
+			HudFx.SlideIn(container, UDim2.fromOffset(0, HudStyle.Motion.EnterRise), 0)
+		end
 	end
-	if not playing then
+	if not shown then
 		HudWeapons.SetGridOpen(false)
 		HudWidgets.ReleaseAll()
 	end
@@ -89,10 +103,21 @@ end
 -- Pixels of the screen bottom the dock covers, so the arena camera can keep the ground floor above it.
 function ArenaHudController:GetBottomInset(): number
 	local host, frame = HudState.root, HudState.bottomCover or HudState.dockRoot
-	if not host or not frame or not host.Visible or not frame.Visible then
+	-- Measured even while the dock hides off the player's turn, so the camera's floor doesn't jump every turn.
+	if not host or not frame or not host.Visible or not (frame.Visible or dockPlaying) then
 		return 0
 	end
 	return math.max(0, host.AbsolutePosition.Y + host.AbsoluteSize.Y - frame.AbsolutePosition.Y)
+end
+
+-- Asks GIVE UP? (MatchLeaveConfirm) and leaves the match on yes; opened from the Settings panel's LEAVE MATCH.
+function ArenaHudController:ConfirmLeave()
+	HudConfirm.Open(function()
+		local current = HudState.handlers
+		if current then
+			current.leave()
+		end
+	end)
 end
 
 function ArenaHudController:SetHandlers(value: Handlers)
@@ -362,7 +387,7 @@ local function preload(playerGui: Instance)
 		ContentProvider:PreloadAsync(guis)
 	end)
 	if not ok then
-		warn(`[ArenaHudController] preload failed: {err}`)
+		log:Info("match HUD art preload failed: %s; it loads on first show instead", tostring(err))
 	end
 end
 

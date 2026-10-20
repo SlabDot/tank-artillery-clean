@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local TimerKit = require("@game/ReplicatedStorage/Shared/Util/Core/TimerKit")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
@@ -21,6 +22,8 @@ local MAX_SHUT_SECONDS = 6
 type State = "Open" | "Closing" | "Shut" | "Opening"
 
 local TransitionController = {}
+
+local log = Log.new("TransitionController")
 
 local janitor = Janitor.new()
 local wipe: ScreenWipe.Wipe? = nil
@@ -194,7 +197,12 @@ function TransitionController:Start()
 	local root = gui and gui:FindFirstChild(ROOT_NAME)
 	wipe = if root and root:IsA("GuiObject") then ScreenWipe.Bind(root) else nil
 	if not wipe then
-		warn(`[TransitionController] {GUI_NAME}/{ROOT_NAME} or its doors are missing; scene changes are not covered`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}`,
+			"%s/%s or its doors are missing; scene changes are not covered",
+			GUI_NAME,
+			ROOT_NAME
+		)
 	end
 	janitor:Add(RoundState.OnClientEvent:Connect(onRoundState), "Disconnect")
 end

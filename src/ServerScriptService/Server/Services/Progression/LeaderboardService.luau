@@ -358,7 +358,11 @@ function LeaderboardService:_snapshot(boardName: string): { { [string]: any } }
 	if ok then
 		snapshots[boardName] = { at = os.clock(), rows = rows }
 	else
-		warn(`[LeaderboardService] {boardName} fetch failed: {err}`)
+		log:Error(
+			"building the %s panel snapshot threw: %s; sending what was built, the next request retries",
+			boardName,
+			tostring(err)
+		)
 	end
 	local waiters = fetching[boardName]
 	fetching[boardName] = nil
@@ -396,7 +400,7 @@ function LeaderboardService:_renderAll()
 	for boardName in pairs(BOARDS) do
 		task.spawn(function()
 			local ok, err = pcall(function() self:_renderBoard(boardName) end)
-			if not ok then warn("[LeaderboardService] render " .. boardName .. ": " .. tostring(err)) end
+			if not ok then log:Error("rendering board %s threw: %s; retried next tick", boardName, tostring(err)) end
 		end)
 	end
 end

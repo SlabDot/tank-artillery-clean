@@ -142,7 +142,7 @@ local function bindTakeOver(root: Instance)
 	end)
 	local shown = if group and group:IsA("GuiObject") then group else robux
 	if not shown then
-		warn("[HudSpectate] spectate is missing take_over")
+		log:WarnOnce("take_over", "MatchHud HUD_1/spectate/take_over is missing; spectators cannot take over a bot")
 		return
 	end
 	addOffer(root, "take_over", shown, CAN_TAKE_OVER_ATTRIBUTE)
@@ -184,7 +184,10 @@ end
 
 function HudSpectate.Bind(root: Instance?)
 	if not root or not root:IsA("GuiObject") then
-		warn("[HudSpectate] MatchHud is missing HUD_1/spectate; a destroyed player has no LEAVE")
+		log:WarnOnce(
+			"spectate",
+			"MatchHud HUD_1/spectate is missing; a destroyed player has no spectate panel or LEAVE"
+		)
 		return
 	end
 	ui.root = root
@@ -204,7 +207,7 @@ function HudSpectate.Bind(root: Instance?)
 	paintOffers()
 	local button = HudWidgets.Find(root, "leave_button")
 	if not button or not button:IsA("GuiButton") then
-		warn("[HudSpectate] spectate is missing leave_button")
+		log:WarnOnce("leave_button", "MatchHud HUD_1/spectate/leave_button is missing; spectators have no LEAVE button")
 		return
 	end
 	for _, name in LEAVE_LABELS do

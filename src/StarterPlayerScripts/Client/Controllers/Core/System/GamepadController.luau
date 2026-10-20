@@ -4,6 +4,7 @@
 -- comes back to PLAY. B goes back: it closes the top modal or the open panel, or leaves a queue search. Battle
 -- controls live in ArenaInput; this only looks after the menus, and stays out of the arena unless a modal is up.
 local ContextActionService = game:GetService("ContextActionService")
+local GamepadService = game:GetService("GamepadService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -21,6 +22,9 @@ local HudWeapons = require("../../Arena/Hud/HudWeapons")
 local BACK_ACTION = "GamepadBack"
 -- The bumpers flip an open panel's tabs; bound only while one is open, so in battle they still switch weapons.
 local TABS_ACTION = "GamepadTabs"
+-- View/Select (Share or the touchpad on PlayStation) swaps button-to-button selection for a free cursor, for menus
+-- that are easier to point at. It needs StarterGui.VirtualCursorMode = Enabled, which scripts cannot set.
+local CURSOR_ACTION = "GamepadCursor"
 -- Above the default bindings, so B reaches menus before anything else listens for it.
 local BACK_PRIORITY = Enum.ContextActionPriority.High.Value
 local KEEP_SECONDS = 0.2
@@ -49,12 +53,22 @@ local modals: { Modal } = {}
 local glyphs: { [ImageLabel]: boolean } = setmetatable({} :: any, { __mode = "k" })
 local nextKeep = 0
 
+-- Every ancestor counts: the engine warns when the selection lands on a button inside a hidden frame.
 local function shown(object: GuiObject?): boolean
-	if not object or not object.Visible or not object:IsDescendantOf(player.PlayerGui) then
+	if not object or not object:IsDescendantOf(player.PlayerGui) then
 		return false
 	end
-	local screen = object:FindFirstAncestorOfClass("ScreenGui")
-	return screen == nil or screen.Enabled
+	local at: Instance? = object
+	while at and at ~= player.PlayerGui do
+		if at:IsA("GuiObject") and not at.Visible then
+			return false
+		end
+		if at:IsA("LayerCollector") and not at.Enabled then
+			return false
+		end
+		at = at.Parent
+	end
+	return true
 end
 
 -- The first shown GuiButton named `name` under `root`.
@@ -159,6 +173,9 @@ local function inside(root: GuiObject): boolean
 end
 
 local function choose(object: GuiObject?)
+	if object and not (object.Selectable and shown(object)) then
+		object = nil
+	end
 	if GuiService.SelectedObject ~= object then
 		GuiService.SelectedObject = object
 	end
@@ -175,6 +192,13 @@ local function keep()
 		return
 	end
 	local modal, root = topModal()
+	if GamepadService.GamepadCursorEnabled then
+		-- In battle the stick aims, so the cursor only stays while a modal is up.
+		if ArenaContext.inArena and not modal then
+			GamepadService:DisableGamepadCursor()
+		end
+		return
+	end
 	if modal and root then
 		local target = modal.pick(root)
 		if target == nil then
@@ -238,6 +262,26 @@ local function onTabs(_: string, state: Enum.UserInputState, input: InputObject)
 	end
 	local step = if input.KeyCode == Enum.KeyCode.ButtonR1 then 1 else -1
 	return if LobbyPanels.StepTabs(step) then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
+end
+
+local function onCursor(_: string, state: Enum.UserInputState): Enum.ContextActionResult
+	if state ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+	if GamepadService.GamepadCursorEnabled then
+		GamepadService:DisableGamepadCursor()
+		nextKeep = 0
+		return Enum.ContextActionResult.Sink
+	end
+	if ArenaContext.inArena and not topModal() then
+		return Enum.ContextActionResult.Pass
+	end
+	-- The cursor starts on the selected button, so switching never makes the player hunt for it.
+	local selected = GuiService.SelectedObject
+	local start = if selected and shown(selected) then selected else nil
+	choose(nil)
+	GamepadService:EnableGamepadCursor(start :: any)
+	return Enum.ContextActionResult.Sink
 end
 
 local function onPanelChanged(name: string?)
@@ -325,6 +369,7 @@ function GamepadController:Start()
 		player:WaitForChild("PlayerGui").SelectionImageObject = ring
 	end
 	ContextActionService:BindActionAtPriority(BACK_ACTION, onBack, false, BACK_PRIORITY, Enum.KeyCode.ButtonB)
+	ContextActionService:BindActionAtPriority(CURSOR_ACTION, onCursor, false, BACK_PRIORITY, Enum.KeyCode.ButtonSelect)
 	InputMode.Changed:Connect(function(mode: InputMode.Mode)
 		if mode ~= "Gamepad" then
 			choose(nil)
@@ -334,6 +379,9 @@ function GamepadController:Start()
 	end)
 	-- A different pad (an Xbox one after a PlayStation one) has different glyphs.
 	UserInputService.GamepadConnected:Connect(paintGlyphs)
+	GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(function()
+		nextKeep = 0
+	end)
 	local playerGui = player:WaitForChild("PlayerGui")
 	for _, item in playerGui:GetDescendants() do
 		watchGlyph(item)

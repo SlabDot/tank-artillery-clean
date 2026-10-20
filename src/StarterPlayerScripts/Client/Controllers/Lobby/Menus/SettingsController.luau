@@ -5,16 +5,19 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local InputMode = require("../../Core/System/InputMode")
 
 local ToggleSetting = Packet("ToggleSetting", Packet.Any)
 local SetSettingValue = Packet("SetSettingValue", Packet.Any)
@@ -30,6 +33,14 @@ local TOGGLE_ROW_NAME = "toggle_frame"
 local PROFILE_ROW_NAME = "profile_frame"
 -- Holds two `stat_cell`s; one row is cloned per pair of ACCOUNT_STATS.
 local STATS_ROW_NAME = "stats_row"
+-- The gamepad controls (CURSOR MODE and its View button), in the Game tab.
+local CONTROLS_ROW_NAME = "controls_row"
+-- A row with this attribute only shows while the player is on a gamepad.
+local GAMEPAD_ONLY_ATTRIBUTE = "GamepadOnly"
+-- Leaving a match lives here rather than on the match HUD, which is kept to aim, move and fire.
+local LEAVE_HOLDER_NAME = "leave_background"
+local LEAVE_BUTTON_NAME = "leave_button"
+local IN_MATCH_ATTRIBUTE = "InMatch"
 -- Set on buttons_frame in Studio: the open tab swaps to this image instead of the others darkening.
 local ACTIVE_TAB_ATTRIBUTE = "ActiveImage"
 -- An authored UIStroke on each tab, switched on only for the open one.
@@ -134,9 +145,12 @@ local player = Players.LocalPlayer
 
 local SettingsController = {}
 
+local log = Log.new("SettingsController")
+
 local postEffectDefaults: { [Instance]: boolean } = {}
 local uiJanitor = Janitor.new()
 local panelRoot: GuiObject? = nil
+local leaveHolder: GuiObject? = nil
 local currentTab: TabId = "Audio"
 local showTab: ((TabId) -> ())? = nil
 
@@ -594,7 +608,7 @@ local function bindTabs(
 		currentTab = tab
 		for id, frames in tabRows do
 			for _, frame in frames do
-				frame.Visible = id == tab
+				frame.Visible = id == tab and (frame:GetAttribute(GAMEPAD_ONLY_ATTRIBUTE) ~= true or InputMode.IsGamepad())
 			end
 		end
 		for id, button in tabButtons do
@@ -623,7 +637,8 @@ local function bindTabs(
 		if resetHolder then
 			local hasReset = #resets[tab] > 0
 			resetHolder.Visible = hasReset
-			scroll.Size = if hasReset then listSize else fullListSize
+			local leaving = leaveHolder ~= nil and leaveHolder.Visible
+			scroll.Size = if hasReset or leaving then listSize else fullListSize
 		end
 		scroll.CanvasPosition = Vector2.zero
 		UiMotion.Stagger(tabRows[tab])
@@ -684,18 +699,30 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	local background = guiChild(panel, "background")
 	local found = background and background:FindFirstChild("settings_scroll")
 	if not panel or not background or not found or not found:IsA("ScrollingFrame") then
-		warn("[SettingsController] LobbySettings is missing Settings/background/settings_scroll")
+		log:WarnOnce(
+			"settings_scroll",
+			"%s/%s/background/settings_scroll is missing; the settings panel has no rows",
+			GUI_NAME,
+			PANEL_NAME
+		)
 		return
 	end
 	local scroll = found :: ScrollingFrame
 	local authored = findTemplate(scroll, ROW_NAME)
 	if not authored then
-		warn("[SettingsController] settings_scroll has no setting_frame row template")
+		log:WarnOnce(
+			ROW_NAME,
+			"%s/%s/background/settings_scroll has no %s template; the settings panel has no rows",
+			GUI_NAME,
+			PANEL_NAME,
+			ROW_NAME
+		)
 		return
 	end
 	local authoredToggle = findTemplate(scroll, TOGGLE_ROW_NAME)
 	local authoredProfile = findTemplate(scroll, PROFILE_ROW_NAME)
 	local authoredStats = findTemplate(scroll, STATS_ROW_NAME)
+	local authoredControls = findTemplate(scroll, CONTROLS_ROW_NAME)
 
 	local template = authored:Clone()
 	uiJanitor:Add(template)
@@ -711,9 +738,19 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	if statsTemplate then
 		uiJanitor:Add(statsTemplate)
 	end
+	local controlsTemplate = if authoredControls then authoredControls:Clone() else nil
+	if controlsTemplate then
+		uiJanitor:Add(controlsTemplate)
+	end
 	for _, child in scroll:GetChildren() do
 		local name = child.Name
-		if name == ROW_NAME or name == TOGGLE_ROW_NAME or name == PROFILE_ROW_NAME or name == STATS_ROW_NAME then
+		if
+			name == ROW_NAME
+			or name == TOGGLE_ROW_NAME
+			or name == PROFILE_ROW_NAME
+			or name == STATS_ROW_NAME
+			or name == CONTROLS_ROW_NAME
+		then
 			child:Destroy()
 		end
 	end
@@ -746,12 +783,28 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 		local row = addRow("Game", setting.name, toggleTemplate)
 		table.insert(gameResets, bindToggle(uiJanitor, row, setting, settingsFolder))
 	end
+	if controlsTemplate then
+		addFrame("Game", controlsTemplate)
+	end
 	bindAccount(uiJanitor, addRow, addFrame, profileTemplate, statsTemplate, playerData)
 	bindTabs(background, scroll, tabRows, resets)
+	uiJanitor:Add(InputMode.Changed:Connect(function()
+		if panel.Visible and showTab then
+			showTab(currentTab)
+		end
+	end), "Disconnect")
 	fitCanvas(uiJanitor, scroll)
 
 	onClick(uiJanitor, background:FindFirstChild("close"), function()
 		LobbyPanels.Close(PANEL_NAME)
+	end)
+	leaveHolder = guiChild(background, LEAVE_HOLDER_NAME)
+	onClick(uiJanitor, leaveHolder and leaveHolder:FindFirstChild(LEAVE_BUTTON_NAME), function()
+		LobbyPanels.Close(PANEL_NAME)
+		local hud = Loader.ArenaHudController
+		if hud then
+			hud:ConfirmLeave()
+		end
 	end)
 
 	panel.Visible = LobbyPanels.Current() == PANEL_NAME
@@ -770,6 +823,9 @@ local function setOpen(open: boolean)
 	panel.Visible = open
 	if open then
 		RequestPlayerStats:Fire({})
+	end
+	if open and leaveHolder then
+		leaveHolder.Visible = player:GetAttribute(IN_MATCH_ATTRIBUTE) == true
 	end
 	if open and showTab then
 		showTab(currentTab)
@@ -817,7 +873,7 @@ function SettingsController:Start()
 	ClientReady.BindPlayerData(function(playerData)
 		local settingsFolder = playerData:WaitForChild("Settings", 10)
 		if not settingsFolder then
-			warn("[SettingsController] PlayerData.Settings never replicated")
+			log:Warn("PlayerData.Settings did not replicate within 10s; saved settings are not applied")
 			return
 		end
 		local playerGui = player:WaitForChild("PlayerGui")

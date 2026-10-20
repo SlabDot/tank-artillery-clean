@@ -9,6 +9,7 @@ local DevProducts = require("@game/ReplicatedStorage/Shared/Config/Economy/DevPr
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local HudFx = require("../Hud/HudFx")
@@ -47,6 +48,8 @@ local OFFER = MatchOffersConfig.DoubleMedals
 -- card moves into the choice's empty `double_slot` if the player is choosing alone, and makes way for the player list
 -- if not. A choice on the screen, never a popup.
 local DoubleMedalsController = {}
+
+local log = Log.new("DoubleMedalsController")
 
 local screen: GuiObject? = nil
 local card: GuiObject? = nil
@@ -230,7 +233,12 @@ local function bind(gui: Instance)
 	end
 	local found = node and node:FindFirstChild("double_button")
 	if not node or not node:IsA("GuiObject") or not found or not found:IsA("ImageButton") then
-		warn(`[DoubleMedalsController] {GUI_NAME}/{table.concat(CARD_PATH, "/")}/double_button is missing`)
+		log:WarnOnce(
+			"double_button",
+			"%s/%s/double_button (ImageButton) is missing; the double medals offer is not shown",
+			GUI_NAME,
+			table.concat(CARD_PATH, "/")
+		)
 		return
 	end
 	card = node

@@ -45,6 +45,9 @@ local TOUCH_SNAP_ANGLE = 9
 local TOUCH_SNAP_POWER = 12
 -- Zoom steps (mouse-wheel notches) per second with a trigger fully pulled.
 local TRIGGER_ZOOM_RATE = 4
+-- Screen pixels a second the view pans with the right stick fully pushed, when the stick is not aiming (off your
+-- turn, or with the stick held in).
+local PAD_PAN_RATE = 900
 local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.ButtonA] = "Fire",
 	[Enum.KeyCode.ButtonL1] = "PreviousWeapon",
@@ -53,6 +56,10 @@ local PAD_ACTIONS: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.ButtonX] = "Scoreboard",
 	[Enum.KeyCode.DPadDown] = "Stickers",
 }
+
+-- The view is dragged around the map by a press that is not aiming (one finger or the left button off your turn),
+-- by the right button at any time, and by two fingers (which also pinch-zoom).
+local PAN_BUTTON = Enum.UserInputType.MouseButton2
 
 -- Opens the emote panel; works while spectating too, when the HUD's emote button is hidden.
 local STICKER_KEY = Enum.KeyCode.T
@@ -74,10 +81,13 @@ local lastMoveSend = 0
 local lastSentMove = 0
 -- What the pad is doing now, and what it last wrote into ArenaContext.held (so a key held at the same time is
 -- never cleared by the pad letting go).
-local pad = { driveX = 0, aimX = 0, aimY = 0, nudge = 0, zoomIn = 0, zoomOut = 0 }
+local pad = { driveX = 0, aimX = 0, aimY = 0, nudge = 0, zoomIn = 0, zoomOut = 0, look = false }
 local padHeld: { [string]: number } = { move = 0, angle = 0, power = 0 }
 -- When each aim key's current press began, and which way it pushes.
 local aimPress: { [string]: { at: number, dir: number }? } = {}
+local pan: { input: InputObject, at: Vector2 }? = nil
+local touches: { [InputObject]: Vector2 } = {}
+local touchMiddle: Vector2? = nil
 
 local function sendAim(force: boolean?)
 	local now = os.clock()
@@ -166,6 +176,20 @@ local function aimToward(point: Vector2)
 	setAim(angle, power)
 end
 
+local function pointerAt(input: InputObject): Vector2
+	return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+-- The middle of the two fingers down, or nil unless exactly two are.
+local function twoFingerMiddle(): Vector2?
+	local sum, count = Vector2.zero, 0
+	for _, at in touches do
+		sum += at
+		count += 1
+	end
+	return if count == 2 then sum / 2 else nil
+end
+
 local function isGamepad(input: InputObject): boolean
 	return string.sub(input.UserInputType.Name, 1, 7) == "Gamepad"
 end
@@ -195,10 +219,11 @@ end
 local function refreshPad()
 	local free = GuiService.SelectedObject == nil
 	local drive = if free and math.abs(pad.driveX) >= DRIVE_THRESHOLD then math.sign(pad.driveX) else 0
-	local angle = if free then (if pad.aimX ~= 0 then -pad.aimX else pad.nudge) else 0
+	local aiming = free and not pad.look
+	local angle = if free then (if aiming and pad.aimX ~= 0 then -pad.aimX else pad.nudge) else 0
 	setPadHold("move", drive)
 	setPadHold("angle", angle)
-	setPadHold("power", if free then pad.aimY else 0)
+	setPadHold("power", if aiming then pad.aimY else 0)
 end
 
 local function toggleWeapons()
@@ -249,6 +274,11 @@ local function onPadButton(input: InputObject, processed: boolean, down: boolean
 		end
 		return
 	end
+	if key == Enum.KeyCode.ButtonR3 then
+		pad.look = down and not processed
+		refreshPad()
+		return
+	end
 	if sideways then
 		local value = if key == Enum.KeyCode.DPadLeft then DPAD_AIM else -DPAD_AIM
 		if down and not processed then
@@ -275,6 +305,16 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		return
 	end
 	if processed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.Touch then
+		touches[input] = pointerAt(input)
+		touchMiddle = twoFingerMiddle()
+	end
+	if input.UserInputType == PAN_BUTTON or (isPointer(input) and not ArenaContext.CanAim()) then
+		if not pan then
+			pan = { input = input, at = pointerAt(input) }
+		end
 		return
 	end
 	if isPointer(input) then
@@ -322,6 +362,7 @@ local function onPinch(scale: number, state: Enum.UserInputState, processed: boo
 	end
 	if state == Enum.UserInputState.Begin then
 		ArenaCamera.BeginPinch()
+		pan = nil
 		local current = ArenaContext.drag
 		if current and ArenaContext.MyTank() and ArenaContext.CanAim() then
 			setAim(current.angle, current.power, true)
@@ -329,6 +370,30 @@ local function onPinch(scale: number, state: Enum.UserInputState, processed: boo
 		ArenaContext.drag = nil
 	elseif scale > 0 then
 		ArenaCamera.Pinch(scale)
+	end
+end
+
+local function onPanMoved(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.Touch and touches[input] then
+		touches[input] = pointerAt(input)
+		local middle = twoFingerMiddle()
+		if middle and touchMiddle then
+			ArenaCamera.Pan(middle - touchMiddle)
+		end
+		touchMiddle = middle
+		if middle then
+			return
+		end
+	end
+	local current = pan
+	if not current then
+		return
+	end
+	local mouse = current.input.UserInputType ~= Enum.UserInputType.Touch
+	if input == current.input or (mouse and input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local at = pointerAt(input)
+		ArenaCamera.Pan(at - current.at)
+		current.at = at
 	end
 end
 
@@ -357,6 +422,13 @@ local function onInputEnded(input: InputObject)
 		end
 		return
 	end
+	touches[input] = nil
+	touchMiddle = twoFingerMiddle()
+	local panning = pan
+	local panType = panning and panning.input.UserInputType
+	if panning and (input == panning.input or (panType ~= Enum.UserInputType.Touch and input.UserInputType == panType)) then
+		pan = nil
+	end
 	local current = ArenaContext.drag
 	local released = current ~= nil
 		and (
@@ -384,6 +456,7 @@ function ArenaInput.Connect()
 		onPinch(scale, state, processed)
 	end)
 	UserInputService.InputChanged:Connect(onDragMoved)
+	UserInputService.InputChanged:Connect(onPanMoved)
 	UserInputService.InputChanged:Connect(onPadChanged)
 	UserInputService.InputEnded:Connect(onInputEnded)
 	-- A menu taking or giving back the pad's selection hands the sticks over.
@@ -423,6 +496,10 @@ function ArenaInput.Step(dt: number)
 		- (if pad.zoomOut > TRIGGER_DEADZONE then pad.zoomOut else 0)
 	if zoom ~= 0 and ArenaContext.inArena then
 		ArenaCamera.WheelZoom(zoom * TRIGGER_ZOOM_RATE * dt)
+	end
+	local stickFree = GuiService.SelectedObject == nil and (pad.look or not ArenaContext.CanAim())
+	if ArenaContext.inArena and stickFree and (pad.aimX ~= 0 or pad.aimY ~= 0) then
+		ArenaCamera.Pan(Vector2.new(-pad.aimX, pad.aimY) * PAD_PAN_RATE * dt)
 	end
 	local held = ArenaContext.held
 	for _, key in { "angle", "power" } do

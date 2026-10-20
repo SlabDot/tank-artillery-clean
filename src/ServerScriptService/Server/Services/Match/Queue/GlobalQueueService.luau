@@ -271,7 +271,7 @@ local function launchOwn(
 			return true
 		end)
 		if not ok then
-			log:Error("launching %s's practice match failed: %s", player.Name, tostring(sent))
+			log:Error("launching a practice match threw: %s; not sent", tostring(sent))
 		elseif sent then
 			task.wait(LAUNCH_HOLD_SECONDS)
 		end

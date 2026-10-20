@@ -73,10 +73,10 @@ function MedalStoreService:Buy(player: Player, kind: string, id: string): (boole
 	end
 	if not grant(player, kind, id) then
 		if not Loader.CurrencyService:Grant(player, "Medals", price, `{reason}:Refund`) then
-			log:Error("%s:%s unlock and %d Medal refund failed for %s (%d)", kind, id, price, player.Name, player.UserId)
+			log:Error("%s:%s unlock failed and so did the %d Medal refund; the Medals are lost", kind, id, price)
 			return false, "Couldn't unlock it"
 		end
-		log:Error("%s:%s unlock failed for %s (%d); %d Medals refunded", kind, id, player.Name, player.UserId, price)
+		log:Error("%s:%s unlock failed; %d Medals refunded", kind, id, price)
 		return false, "Couldn't unlock it, Medals refunded"
 	end
 	return true
@@ -87,12 +87,12 @@ function MedalStoreService:Init() end
 function MedalStoreService:Start()
 	BuyWithMedals.OnServerEvent:Connect(function(player: Player, data: any)
 		if type(data) ~= "table" or type(data.kind) ~= "string" or type(data.id) ~= "string" then
-			log:WarnOnce(`payload:{player.UserId}`, "%s (%d) sent a malformed BuyWithMedals", player.Name, player.UserId)
+			log:WarnOnce(`payload:{player.UserId}`, "a client sent a malformed BuyWithMedals payload; ignored")
 			return
 		end
 		if not KINDS[data.kind] or #data.id > 64 then
 			local kind = string.sub(data.kind, 1, 32)
-			log:WarnOnce(`kind:{player.UserId}`, "%s (%d) asked for unsellable %s", player.Name, player.UserId, kind)
+			log:WarnOnce(`kind:{player.UserId}`, "a client asked BuyWithMedals for unsellable kind %s; ignored", kind)
 			return
 		end
 		local now = os.clock()

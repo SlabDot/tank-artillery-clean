@@ -498,7 +498,7 @@ function GroundMesh.Dig(first: number, last: number)
 	local width = ArenaConfig.ColumnWidth
 	local started = os.clock()
 	place((first - 1) * width - MESH.Spill - NORMAL_RUN, last * width + MESH.Spill + NORMAL_RUN)
-	log:Info("dig columns %d-%d in %.2f ms", first, last, (os.clock() - started) * 1000)
+	log:Debug("dig columns %d-%d in %.2f ms", first, last, (os.clock() - started) * 1000)
 end
 
 function GroundMesh.Active(): boolean

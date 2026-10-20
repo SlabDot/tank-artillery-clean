@@ -1,11 +1,13 @@
 --!strict
 -- The new-player funnel, in the order a new player meets it: the first match against the Rookie Bot (its starter
--- rolls, the drive and aim hints, the first two shots), then the lobby guide as it is spread over their first lobby
--- visits (LobbyPaceConfig: a step whose button is still locked waits for more matches): open the level road and claim
--- the level-up crate, open the garage, equip its skin and close the garage; queue for and play their 2nd match; claim
--- the victory crate from the Supply Drop, open WEAPONS, upgrade its weapon and close it; play their 3rd match; claim
--- the first Beginner quests, buy a crate and see the Starter Pack; the guide's PLAY, that match finished, a nudge to
--- invite a friend, and the Daily Challenges. The open/close steps around each panel show where a visit loses them.
+-- rolls and their collect prompt, the drive hint, the aim hint shown and done, the first three shots and the bot's turn between them, the result screen), then the
+-- lobby guide as it is spread over their first lobby visits (LobbyPaceConfig: a step whose button is still locked
+-- waits for more matches): open the level road and claim the level-up crate, open the garage, equip its skin and close
+-- the garage; open the Play menu, queue for and play their 2nd match; CLAIM the victory crate from the Supply Drop,
+-- open WEAPONS, upgrade its weapon and close it; queue for and play their 3rd match; open QUESTS and claim the first
+-- Beginner quests, open the shop, buy a crate and close it, see the Starter Pack; the guide's PLAY, that match
+-- finished, a nudge to invite a friend, and the Daily Challenges. The open/close steps around each panel show where a
+-- visit loses them (the level road and QUESTS close by themselves, so they have no close step).
 -- FirstMatchService logs every step.
 -- AnalyticsService:LogOnboardingStep dedupes against the persisted FunnelStep and keys the event by userId, so a
 -- step can land in a later session. Steps are a ladder: reaching one fills in any skipped before it, so only steps
@@ -20,32 +22,44 @@ local OnboardingFunnel = {}
 OnboardingFunnel.Started = 1
 OnboardingFunnel.MatchStarted = 2
 OnboardingFunnel.RollsShown = 3
-OnboardingFunnel.RollsClaimed = 4
-OnboardingFunnel.HintDrive = 5
-OnboardingFunnel.HintAim = 6
-OnboardingFunnel.FirstShot = 7
-OnboardingFunnel.SecondShot = 8
-OnboardingFunnel.MatchFinished = 9
-OnboardingFunnel.LobbyShown = 10
-OnboardingFunnel.GuideCrateOpen = 11
-OnboardingFunnel.GuideCrate = 12
-OnboardingFunnel.GuideTanksOpen = 13
-OnboardingFunnel.GuideTanks = 14
-OnboardingFunnel.GuideTanksClosed = 15
-OnboardingFunnel.SecondMatchQueued = 16
-OnboardingFunnel.SecondMatchFinished = 17
-OnboardingFunnel.GuideWeaponCrate = 18
-OnboardingFunnel.GuideWeaponsOpen = 19
-OnboardingFunnel.GuideWeapons = 20
-OnboardingFunnel.GuideWeaponsClosed = 21
-OnboardingFunnel.ThirdMatchFinished = 22
-OnboardingFunnel.TrainingComplete = 23
-OnboardingFunnel.GuideBuyCrate = 24
-OnboardingFunnel.GuideStarterPack = 25
-OnboardingFunnel.QueueEntered = 26
-OnboardingFunnel.RealMatchFinished = 27
-OnboardingFunnel.InviteShown = 28
-OnboardingFunnel.GuideDaily = 29
+OnboardingFunnel.RollsCollect = 4
+OnboardingFunnel.RollsClaimed = 5
+OnboardingFunnel.HintDrive = 6
+OnboardingFunnel.AimShown = 7
+OnboardingFunnel.HintAim = 8
+OnboardingFunnel.FirstShot = 9
+OnboardingFunnel.SecondTurn = 10
+OnboardingFunnel.SecondShot = 11
+OnboardingFunnel.ThirdShot = 12
+OnboardingFunnel.MatchFinished = 13
+OnboardingFunnel.ResultsShown = 14
+OnboardingFunnel.LobbyShown = 15
+OnboardingFunnel.GuideCrateOpen = 16
+OnboardingFunnel.GuideCrate = 17
+OnboardingFunnel.GuideTanksOpen = 18
+OnboardingFunnel.GuideTanks = 19
+OnboardingFunnel.GuideTanksClosed = 20
+OnboardingFunnel.PlayMenuOpened = 21
+OnboardingFunnel.SecondMatchQueued = 22
+OnboardingFunnel.SecondMatchFinished = 23
+OnboardingFunnel.GuideDropClaim = 24
+OnboardingFunnel.GuideWeaponCrate = 25
+OnboardingFunnel.GuideWeaponsOpen = 26
+OnboardingFunnel.GuideWeapons = 27
+OnboardingFunnel.GuideWeaponsClosed = 28
+OnboardingFunnel.ThirdMatchQueued = 29
+OnboardingFunnel.ThirdMatchFinished = 30
+OnboardingFunnel.GuideQuestsOpen = 31
+OnboardingFunnel.TrainingComplete = 32
+OnboardingFunnel.GuideShopOpen = 33
+OnboardingFunnel.GuideBuyCrate = 34
+OnboardingFunnel.GuideShopClosed = 35
+OnboardingFunnel.GuideStarterPackShown = 36
+OnboardingFunnel.GuideStarterPack = 37
+OnboardingFunnel.QueueEntered = 38
+OnboardingFunnel.RealMatchFinished = 39
+OnboardingFunnel.InviteShown = 40
+OnboardingFunnel.GuideDaily = 41
 
 -- Reaching this step ends the funnel.
 OnboardingFunnel.Final = OnboardingFunnel.GuideDaily
@@ -72,32 +86,44 @@ OnboardingFunnel.Names = {
 	[1] = "Started",
 	[2] = "MatchStarted",
 	[3] = "RollsShown",
-	[4] = "RollsClaimed",
-	[5] = "HintDrive",
-	[6] = "HintAim",
-	[7] = "FirstShot",
-	[8] = "SecondShot",
-	[9] = "MatchFinished",
-	[10] = "LobbyShown",
-	[11] = "GuideCrateOpen",
-	[12] = "GuideCrate",
-	[13] = "GuideTanksOpen",
-	[14] = "GuideTanks",
-	[15] = "GuideTanksClosed",
-	[16] = "SecondMatchQueued",
-	[17] = "SecondMatchFinished",
-	[18] = "GuideWeaponCrate",
-	[19] = "GuideWeaponsOpen",
-	[20] = "GuideWeapons",
-	[21] = "GuideWeaponsClosed",
-	[22] = "ThirdMatchFinished",
-	[23] = "TrainingComplete",
-	[24] = "GuideBuyCrate",
-	[25] = "GuideStarterPack",
-	[26] = "QueueEntered",
-	[27] = "RealMatchFinished",
-	[28] = "InviteShown",
-	[29] = "GuideDaily",
+	[4] = "RollsCollect",
+	[5] = "RollsClaimed",
+	[6] = "HintDrive",
+	[7] = "AimShown",
+	[8] = "HintAim",
+	[9] = "FirstShot",
+	[10] = "SecondTurn",
+	[11] = "SecondShot",
+	[12] = "ThirdShot",
+	[13] = "MatchFinished",
+	[14] = "ResultsShown",
+	[15] = "LobbyShown",
+	[16] = "GuideCrateOpen",
+	[17] = "GuideCrate",
+	[18] = "GuideTanksOpen",
+	[19] = "GuideTanks",
+	[20] = "GuideTanksClosed",
+	[21] = "PlayMenuOpened",
+	[22] = "SecondMatchQueued",
+	[23] = "SecondMatchFinished",
+	[24] = "GuideDropClaim",
+	[25] = "GuideWeaponCrate",
+	[26] = "GuideWeaponsOpen",
+	[27] = "GuideWeapons",
+	[28] = "GuideWeaponsClosed",
+	[29] = "ThirdMatchQueued",
+	[30] = "ThirdMatchFinished",
+	[31] = "GuideQuestsOpen",
+	[32] = "TrainingComplete",
+	[33] = "GuideShopOpen",
+	[34] = "GuideBuyCrate",
+	[35] = "GuideShopClosed",
+	[36] = "GuideStarterPackShown",
+	[37] = "GuideStarterPack",
+	[38] = "QueueEntered",
+	[39] = "RealMatchFinished",
+	[40] = "InviteShown",
+	[41] = "GuideDaily",
 } :: { [number]: string }
 
 function OnboardingFunnel.NameFor(step: number?): string

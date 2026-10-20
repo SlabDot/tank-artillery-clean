@@ -9,6 +9,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
@@ -26,6 +27,7 @@ local VictoryBanner = require("../View/VictoryBanner")
 local VictoryStage = require("../View/VictoryStage")
 local AvatarPortrait = require("../View/AvatarPortrait")
 local XpPop = require("../../Core/Ui/XpPop")
+local UiMotion = require("../../Core/Ui/UiMotion")
 local MapVote = require("./MapVote")
 local PlayerChips = require("./PlayerChips")
 
@@ -37,6 +39,7 @@ local MatchStats = Packet("MatchStats")
 local RequestMatchStats = Packet("RequestMatchStats")
 local RematchState = Packet("RematchState")
 local RematchSeen = Packet("RematchSeen")
+local TutorialStep = Packet("TutorialStep")
 
 local RESULTS_GUI = "MatchResults"
 local RESULTS_ROOT = "Results"
@@ -158,6 +161,8 @@ type StatRow = {
 }
 
 local ResultsController = {}
+
+local log = Log.new("ResultsController")
 
 local janitor = Janitor.new()
 local screen: Screen? = nil
@@ -293,6 +298,14 @@ local function paintPlayAgain()
 	current.play.Visible = not tutorialRound
 	if current.lobby then
 		current.lobby.Size = if tutorialRound then current.playSize else current.lobbySize
+	end
+	-- The first match has no rematch to fill this card; it shows the level-up reward waiting in the lobby instead.
+	local waiting = current.root:FindFirstChild("tutorial_next", true)
+	if waiting and waiting:IsA("GuiObject") and waiting.Visible ~= tutorialRound then
+		waiting.Visible = tutorialRound
+		if tutorialRound then
+			UiMotion.Pop(waiting, 1.15)
+		end
 	end
 	local labels = ResultsConfig.PlayAgain
 	setTexts(current.choiceTitle, if tutorialRound then labels.DoneTitle else labels.Title)
@@ -777,6 +790,9 @@ local function show(data: { [string]: any }, withSound: boolean)
 		end
 		playEntrance(current)
 		RequestMatchStats:Fire({})
+		if tutorialRound then
+			TutorialStep:Fire({ step = "Results" })
+		end
 	end
 end
 
@@ -826,7 +842,13 @@ local function bindSplash(key: string, spec: { gui: string, root: string, level:
 	local gui = ClientReady.WaitForGui(spec.gui)
 	local frame = gui and gui:FindFirstChild(spec.root)
 	if not frame or not frame:IsA("GuiObject") then
-		warn(`[ResultsController] {spec.gui}/{spec.root} is missing`)
+		log:WarnOnce(
+			`{spec.gui}/{spec.root}`,
+			"%s/%s is missing; the %s splash is not shown",
+			spec.gui,
+			spec.root,
+			key
+		)
 		return
 	end
 	local level = childAt(frame, spec.level)
@@ -1023,7 +1045,12 @@ end
 local function bindScreen(gui: Instance)
 	local root = gui:FindFirstChild(RESULTS_ROOT)
 	if not root or not root:IsA("GuiObject") then
-		warn(`[ResultsController] {RESULTS_GUI}/{RESULTS_ROOT} is missing`)
+		log:WarnOnce(
+			`{RESULTS_GUI}/{RESULTS_ROOT}`,
+			"%s/%s is missing; the results screen is not shown",
+			RESULTS_GUI,
+			RESULTS_ROOT
+		)
 		return
 	end
 	root.Visible = false
@@ -1106,7 +1133,12 @@ local function bindScreen(gui: Instance)
 	if current.lobby then
 		bindLobby(current.lobby)
 	else
-		warn(`[ResultsController] {RESULTS_GUI}/{RESULTS_ROOT}/choice/buttons/lobby_button is missing: no early LOBBY`)
+		log:WarnOnce(
+			"lobby_button",
+			"%s/%s/choice/buttons/lobby_button is missing; players cannot leave to the lobby early",
+			RESULTS_GUI,
+			RESULTS_ROOT
+		)
 	end
 	paintPlayAgain()
 end

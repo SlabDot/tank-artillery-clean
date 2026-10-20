@@ -4,6 +4,7 @@
 -- point at it, and gets its NEW! moment when the lobby's pace gives it a turn: the buttons pop and a toast names them.
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local LobbyPaceConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/LobbyPaceConfig")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
@@ -17,6 +18,8 @@ local POLL_SECONDS = 0.5
 local UNLOCK_SOUND = "Reveal_Chime"
 
 local LobbyUnlockController = {}
+
+local log = Log.new("LobbyUnlockController")
 
 local root: Instance? = nil
 local known = 0
@@ -40,7 +43,14 @@ local function apply()
 			if target then
 				target.Visible = shown
 			else
-				warn(`[LobbyUnlockController] {HUD_GUI}/{HUD_ROOT}/{path} is missing`)
+				log:WarnOnce(
+					path,
+					"%s/%s/%s is missing; the %s unlock cannot show or hide it",
+					HUD_GUI,
+					HUD_ROOT,
+					path,
+					feature
+				)
 			end
 		end
 	end
@@ -101,7 +111,7 @@ function LobbyUnlockController:Start()
 	local gui = ClientReady.WaitForGui(HUD_GUI)
 	root = gui:FindFirstChild(HUD_ROOT)
 	if not root then
-		warn(`[LobbyUnlockController] {HUD_GUI}/{HUD_ROOT} is missing`)
+		log:WarnOnce(HUD_ROOT, "%s/%s is missing; lobby HUD unlocks are not applied", HUD_GUI, HUD_ROOT)
 		return
 	end
 	apply()

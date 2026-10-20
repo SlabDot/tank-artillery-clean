@@ -10,6 +10,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local DraftConfig = require("@game/ReplicatedStorage/Shared/Config/Match/DraftConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
@@ -173,6 +174,8 @@ type Offer = {
 }
 
 local DraftController = {}
+
+local log = Log.new("DraftController")
 
 local janitor = Janitor.new()
 local guiJanitor = Janitor.new()
@@ -964,7 +967,7 @@ local function bind(gui: Instance)
 
 	local root = guiAt(gui, ROOT_NAME)
 	if not root then
-		warn(`[DraftController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(`{GUI_NAME}/{ROOT_NAME}`, "%s/%s is missing; the weapon draft is not shown", GUI_NAME, ROOT_NAME)
 		return
 	end
 	root.Visible = false
@@ -974,7 +977,13 @@ local function bind(gui: Instance)
 	for _, name in CARD_NAMES do
 		local item = guiAt(container, name)
 		if not item then
-			warn(`[DraftController] {ROOT_NAME}/Background/Cards_container/{name} is missing`)
+			log:WarnOnce(
+				`Cards_container/{name}`,
+				"%s/%s/Background/Cards_container/%s is missing; the draft offers one card fewer",
+				GUI_NAME,
+				ROOT_NAME,
+				name
+			)
 			continue
 		end
 		-- The weapon's picture (rays, model or render, crate) sits in `art`; the card itself is only a hit area.

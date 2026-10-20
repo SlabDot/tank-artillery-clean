@@ -58,7 +58,7 @@ local function grant(player: Player, reward: VipTrackConfig.Reward, source: stri
 	local grants = VipTrackConfig.Grants(reward)
 	local paid = inventory:Grant(player, grants, source)
 	if paid and #paid < #grants then
-		log:Error("%s paid %d of %d grants to %s", source, #paid, #grants, player.Name)
+		log:Error("%s paid %d of %d grants; the rest is lost", source, #paid, #grants)
 	end
 	return paid ~= nil
 end
@@ -77,7 +77,12 @@ local function claim(player: Player, level: number): boolean
 	-- Marked before granting, so a second request racing this one can never pay twice.
 	data:SetValue(player, `{CLAIMED_KEY}.{level}`, true)
 	if not grant(player, reward, `Vip:{level}`) then
-		log:Error("could not pay %s VIP level %d (%s %s)", player.Name, level, reward.kind, tostring(reward.id))
+		log:Error(
+			"paying VIP level %d (%s %s) failed; the claim is undone so it can be claimed again",
+			level,
+			reward.kind,
+			tostring(reward.id)
+		)
 		data:SetValue(player, `{CLAIMED_KEY}.{level}`, nil)
 		return false
 	end
@@ -128,7 +133,7 @@ function VipTrackService:Start()
 		end
 		-- No toast: the reveal and the coins flying to the counter already show the claim.
 		if not claim(player, level) and player:GetAttribute("DataLoaded") == true and level > reached(player) then
-			log:Warn("%s claimed VIP level %d at level %d", player.Name, level, reached(player))
+			log:Warn("a client claimed VIP level %d before reaching it; refused", level)
 		end
 	end)
 	ClaimAllVipRewards.OnServerEvent:Connect(function(player: Player)

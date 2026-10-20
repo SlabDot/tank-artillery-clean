@@ -5,7 +5,11 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local ClientReady = {}
+
+local log = Log.new("ClientReady")
 
 local function localPlayer(): Player
 	assert(RunService:IsClient(), "[ClientReady] client-only")
@@ -102,7 +106,11 @@ function ClientReady.WaitForGui(name: string, warnAfter: number?): Instance
 	if found then return found end
 
 	local warnThread = task.delay(warnAfter or 15, function()
-		warn(("[ClientReady] still waiting for PlayerGui.%s — ClientLoader copies it from StarterGui; check it exists there"):format(name))
+		log:WarnOnce(
+			name,
+			"PlayerGui.%s has not arrived; still waiting (ClientLoader copies it from StarterGui, is it there?)",
+			name
+		)
 	end)
 	local gui = waitUntil(function()
 		return playerGui:FindFirstChild(name)

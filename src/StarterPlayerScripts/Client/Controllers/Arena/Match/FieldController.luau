@@ -43,6 +43,8 @@ local END_ATTACHMENT = "ENd"
 local PLACE_BIND = "FieldFxPlace"
 local LABEL_TEMPLATE = "FieldLabel"
 local LABEL_OUTLINE_DARKEN = 0.55
+-- The authored label's share: at full size its scaled text stood about three times the tanks' name tags.
+local LABEL_SCALE = 0.6
 -- Airdrop crates (AirdropConfig): their models, and how their centre sits over the ground (as FieldService places it).
 local AIRDROP = "AirdropCrate"
 local CRATE_FOLDER = "AirdropCrates"
@@ -267,7 +269,7 @@ local function addLabel(view: View, anchor: BasePart, spec: FieldConfig.Spec, li
 	end
 	local label = source:Clone()
 	ArenaScale.Fit(label)
-	local fit = ScreenFit.Scale()
+	local fit = ScreenFit.Scale() * LABEL_SCALE
 	label.Size = UDim2.fromOffset(source.Size.X.Offset * fit, source.Size.Y.Offset * fit)
 	label.StudsOffsetWorldSpace = ArenaScale.Vector(Vector3.new(0, lift, 0))
 	local text = label:FindFirstChild("name_text")

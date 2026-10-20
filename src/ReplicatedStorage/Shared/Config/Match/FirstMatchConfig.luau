@@ -14,6 +14,13 @@ FirstMatchConfig.TeleportGiveUpSeconds = 25
 FirstMatchConfig.RollsDelaySeconds = 1.5
 -- The first turn never waits longer than this for the starter rolls to be claimed.
 FirstMatchConfig.ClaimWaitSeconds = 45
+-- The starter rolls collect themselves this long after TAP TO COLLECT shows.
+FirstMatchConfig.RollsCollectSeconds = 4
+-- The lobby guide's Supply Drop step not reported this long after it starts: the server fills the drop itself.
+FirstMatchConfig.DropStepSeconds = 30
+-- The first match's result screen closes into the lobby after this, counted from the last shot (a real match waits
+-- RoundConfig Ending + EndingChoice for a rematch vote the first match never has). It must hold the victory scene.
+FirstMatchConfig.ResultsSeconds = 25
 
 -- An opponent the new player always beats: it aims MissDistance studs short of them (the server also never lets its
 -- blasts hurt them), and has little health and no armour, so a few hits finish it.
@@ -139,6 +146,8 @@ FirstMatchConfig.LobbyHints = {
 	Shop = { title = "SPEND MEDALS", keys = "Click CRATES", touch = "Tap CRATES", pad = "Press A on CRATES" },
 	Buy = { title = "GET A SKIN!", keys = "Click 150", touch = "Tap 150", pad = "Press A on 150" },
 	Play = { title = "READY?", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
+	-- Inside the Play menu, where the right mode is already picked: the second and last tap.
+	PlayGo = { title = "LET'S GO!", keys = "Click PLAY", touch = "Tap PLAY", pad = "Press A on PLAY" },
 	Invite = {
 		title = "PLAY WITH FRIENDS!",
 		keys = "Click your party",
@@ -170,6 +179,7 @@ FirstMatchConfig.Hints = {
 		keys = "Hold the arrow to the flag",
 		pad = "Left stick to the flag",
 	},
+	KeepGoing = { title = "KEEP GOING!", keys = "All the way to the flag" },
 	WrongWay = {
 		title = "OTHER WAY!",
 		keys = "Hold the other arrow, toward the flag",
@@ -192,9 +202,9 @@ FirstMatchConfig.Hints = {
 	Wind = { title = "MIND THE WIND!", keys = "The ring allows for it" },
 	YourTurn = {
 		title = "YOUR TURN",
-		keys = "Adjust, then Space",
-		touch = "Adjust, then FIRE",
-		pad = "Adjust, then A",
+		keys = "Press Space to fire",
+		touch = "Tap FIRE",
+		pad = "Press A to fire",
 	},
 } :: { [string]: Hint }
 

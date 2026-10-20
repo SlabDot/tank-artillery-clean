@@ -85,7 +85,11 @@ function CurrencyService:Init()
 						return false
 					end
 					if Loader.DataManager:AdjustValue(player, PROFILE_KEY, amount) == nil then
-						log:Error("adding %d Medals to %s (%d) for %s failed", amount, player.Name, player.UserId, source)
+						log:Error(
+							"adding %d Medals for %s failed: the profile write was refused; not paid",
+							amount,
+							source
+						)
 						return false
 					end
 					GameEvents.CurrencyEarned:Fire(player, amount, source)
@@ -97,7 +101,7 @@ function CurrencyService:Init()
 						return false
 					end
 					if Loader.DataManager:AdjustValue(player, PROFILE_KEY, -amount) == nil then
-						log:Error("taking %d Medals from %s (%d) failed", amount, player.Name, player.UserId)
+						log:Error("taking %d Medals failed: the profile write was refused; nothing charged", amount)
 						return false
 					end
 					return true

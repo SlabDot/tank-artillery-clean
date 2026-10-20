@@ -16,6 +16,7 @@ local HudWind = {}
 type Strip = { ImageLabel }
 
 local ui: {
+	gauge: GuiObject?,
 	valueText: TextLabel?,
 	punch: UIScale?,
 	chevrons: Strip,
@@ -91,6 +92,7 @@ function HudWind.Bind(gauge: Instance?)
 	if gauge:IsA("ImageLabel") and gauge.ScaleType == Enum.ScaleType.Slice then
 		keepSlice(gauge)
 	end
+	ui.gauge = if gauge:IsA("GuiObject") then gauge else nil
 	ui.valueText = HudWidgets.Find(gauge, "value_box/value_text")
 	ui.chevrons = stripOf(gauge)
 	local box = HudWidgets.Find(gauge, "value_box")
@@ -108,6 +110,11 @@ function HudWind.Paint(view: HudTypes.View)
 		return
 	end
 	local wind = view.wind
+	-- A calm match (every new player's, ArenaConfig.WindMinLevel) only ever read WIND 0: the gauge shows once there is
+	-- wind to read.
+	if ui.gauge then
+		ui.gauge.Visible = wind ~= 0
+	end
 	if ui.valueText then
 		HudWidgets.SetText(ui.valueText, tostring(math.abs(wind)))
 	end

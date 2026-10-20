@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiFocus = require("../../Core/Ui/UiFocus")
 
 local TITLE = SceneryConfig.Scenery.Title
@@ -47,6 +48,8 @@ type Parts = {
 
 local SceneryTitle = {}
 
+local log = Log.new("SceneryTitle")
+
 local parts: Parts? = nil
 local showToken = 0
 
@@ -83,7 +86,12 @@ local function bind(): Parts?
 	local name = root and line(root, "name_text")
 	local scale = name and name.main:FindFirstChildOfClass("UIScale")
 	if not root or not root:IsA("GuiObject") or not name or not scale then
-		warn(`[SceneryTitle] {GUI_NAME}/{ROOT_NAME}/name_text with a UIScale is missing`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}/name_text`,
+			"%s/%s/name_text or its UIScale is missing; the map title is not shown",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return nil
 	end
 	local ring = root:FindFirstChild("shockwave")

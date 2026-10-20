@@ -4,6 +4,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
 local LobbyPanels = require("../../Lobby/LobbyPanels")
+local ArenaContext = require("../../Arena/View/ArenaContext")
 local UiFocus = require("../Ui/UiFocus")
 
 local IN_MATCH_ATTRIBUTE = "InMatch"
@@ -18,8 +19,10 @@ local PlayerListController = {}
 local player = Players.LocalPlayer
 
 local function wanted(): boolean
+	-- InMatch clears as the result screen opens, which still stands in the arena: the list waits until it is left.
 	return not ServerRole.IsMatchServer()
 		and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true
+		and not ArenaContext.inArena
 		and player:GetAttribute(LOBBY_GUIDE_ATTRIBUTE) == nil
 		and LobbyPanels.Current() == nil
 		and not UiFocus.IsFocused()

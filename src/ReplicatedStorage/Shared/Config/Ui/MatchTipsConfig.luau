@@ -4,29 +4,31 @@
 -- hint on their first turn, ringing the HUD part it is about without dimming the battlefield. `keys` is for a mouse and
 -- keyboard, `touch` for a touch screen and `pad` for a gamepad; a missing one falls back to `keys`. `target` is a path
 -- under the MatchHud ScreenGui; a tip about something that is only read, not pressed (the last shot's mark), has
--- none, since a ring made players tap it.
-export type Tip = { title: string, keys: string?, touch: string?, pad: string?, target: string? }
+-- none, since a ring made players tap it. `afterShot` holds a tip back to the player's second turn, for one about what
+-- their first shot left behind. Keep them to a few words: a long tip mid-match went unread.
+export type Tip = { title: string, keys: string?, touch: string?, pad: string?, target: string?, afterShot: boolean? }
 
 local MatchTipsConfig = {}
 
 -- Keyed by matches already played (the tutorial match counts), so [1] shows in the second match.
 MatchTipsConfig.Tips = {
 	[1] = {
-		title = "AIM FROM YOUR LAST SHOT!",
-		keys = "The X marks where it landed. Short? Add power. Long? Take some off",
+		title = "CHECK THE X!",
+		keys = "Too short? More power. Too far? Less",
+		afterShot = true,
 	},
 	[2] = {
 		title = "SWITCH WEAPONS!",
-		keys = "Click your inventory to pick one. Each blasts differently",
-		touch = "Tap your inventory to pick one. Each blasts differently",
-		pad = "Press Y to pick one. Each blasts differently",
-		target = "HUD_1/Container_Bottom/Battle_HUD/inventory_button",
+		keys = "Click your weapon",
+		touch = "Tap your weapon",
+		pad = "Press Y",
+		target = "HUD_1/Container_Bottom/Battle_HUD/weapon_button",
 	},
 	[3] = {
-		title = "DRIVE FOR A BETTER SHOT!",
-		keys = "A / D to move. Fuel refills every turn",
-		touch = "Hold the arrows to move. Fuel refills every turn",
-		pad = "Left stick to move. Fuel refills every turn",
+		title = "DRIVE CLOSER!",
+		keys = "A / D to move",
+		touch = "Hold the arrows",
+		pad = "Left stick",
 		target = "HUD_1/Container_Bottom/Battle_HUD/fuel_bar",
 	},
 } :: { [number]: Tip }

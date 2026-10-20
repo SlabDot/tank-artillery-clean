@@ -29,10 +29,10 @@ local function send(players: { Player }, options: TeleportOptions): boolean
 		if ok then
 			return true
 		end
-		warn(`[Teleporter] teleport failed (attempt {attempt}): {err}`)
+		log:Info("TeleportAsync failed (attempt %d of %d): %s; retrying", attempt, GLOBAL.Retries, tostring(err))
 		task.wait(GLOBAL.RetrySeconds)
 	end
-	log:Error("teleport gave up after %d attempts", GLOBAL.Retries)
+	log:Warn("TeleportAsync gave up after %d attempts; the players stay on this server", GLOBAL.Retries)
 	return false
 end
 
@@ -64,10 +64,10 @@ function Teleporter.Reserve(): (string?, string?)
 		if ok and type(code) == "string" and type(serverId) == "string" then
 			return code, serverId
 		end
-		warn(`[Teleporter] reserving a match server failed (attempt {attempt}): {code}`)
+		log:Info("ReserveServer failed (attempt %d of %d): %s; retrying", attempt, GLOBAL.Retries, tostring(code))
 		task.wait(GLOBAL.RetrySeconds)
 	end
-	log:Error("reserving a match server gave up after %d attempts", GLOBAL.Retries)
+	log:Warn("ReserveServer gave up after %d attempts; no match server reserved", GLOBAL.Retries)
 	return nil, nil
 end
 

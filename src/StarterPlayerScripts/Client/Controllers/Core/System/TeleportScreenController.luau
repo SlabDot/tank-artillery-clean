@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local SCREEN_NAME = "TeleportScreen"
 local TO_MATCH_TEXT = "JOINING YOUR MATCH..."
@@ -13,13 +14,19 @@ local TO_LOBBY_TEXT = "BACK TO THE LOBBY..."
 
 local TeleportScreenController = {}
 
+local log = Log.new("TeleportScreenController")
+
 function TeleportScreenController:Init() end
 
 function TeleportScreenController:Start()
 	local assets = ReplicatedStorage:WaitForChild("Assets", 30)
 	local template = assets and assets:WaitForChild(SCREEN_NAME, 30)
 	if not template or not template:IsA("ScreenGui") then
-		warn(`[TeleportScreenController] Assets/{SCREEN_NAME} is missing; the default teleport screen shows instead`)
+		log:WarnOnce(
+			SCREEN_NAME,
+			"ReplicatedStorage.Assets.%s is missing or not a ScreenGui; the default teleport screen shows instead",
+			SCREEN_NAME
+		)
 		return
 	end
 	-- The Workspace attribute saying this is a match server can replicate a moment after the controllers start.

@@ -13,6 +13,7 @@ local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfi
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local SoundMixConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SoundMixConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local InputMode = require("../System/InputMode")
 local SfxDebugOverlay = require("./SfxDebugOverlay")
 local SfxThrottle = require("./SfxThrottle")
@@ -138,6 +139,7 @@ local player = Players.LocalPlayer
 
 local SFXController = {}
 
+local log = Log.new("SFXController")
 local soundEffects: Instance? = nil
 local sfxValue: BoolValue? = nil
 local volumeValues: { [string]: NumberValue } = {}
@@ -179,7 +181,7 @@ end
 local function warnMissing(soundName: string)
 	if not warned[soundName] then
 		warned[soundName] = true
-		warn(("[SFXController] Sound '%s' not found in SoundEffects"):format(soundName))
+		log:WarnOnce(soundName, "sound '%s' is not in SoundService.SoundEffects; it is not played", soundName)
 	end
 end
 
@@ -553,7 +555,7 @@ end
 function SFXController:_bindUiSounds()
 	local playerGui = player:WaitForChild("PlayerGui", 30) :: Instance?
 	if not playerGui then
-		warn("[SFXController] PlayerGui not found; click sounds not bound")
+		log:Warn("PlayerGui did not appear within 30s; button click and hover sounds are not bound")
 		return
 	end
 	for _, d in ipairs(playerGui:GetDescendants()) do

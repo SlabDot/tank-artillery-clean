@@ -2,7 +2,11 @@
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local LobbyRig = {}
+
+local log = Log.new("LobbyRig")
 
 -- Roblox's stock R15 animations; an avatar's own animation packs are package ids the client cannot load.
 LobbyRig.Idle = "rbxassetid://507766388"
@@ -27,7 +31,7 @@ function LobbyRig.Build(userId: number, spot: BasePart, name: string): (Model?, 
 	end
 	local made, rig = pcall(Players.CreateHumanoidModelFromDescription, Players, description, Enum.HumanoidRigType.R15)
 	if not made then
-		warn(`[LobbyRig] could not build the avatar for {userId}: {rig}`)
+		log:Warn("CreateHumanoidModelFromDescription failed: %s; that lobby avatar rig is not built", tostring(rig))
 		return nil, nil
 	end
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
@@ -75,7 +79,7 @@ function LobbyRig.Load(animator: Animator, id: string, priority: Enum.AnimationP
 	animation.AnimationId = id
 	local ok, track = pcall(animator.LoadAnimation, animator, animation)
 	if not ok then
-		warn(`[LobbyRig] could not load {id}: {track}`)
+		log:WarnOnce(id, "LoadAnimation(%s) failed: %s; that animation does not play", id, tostring(track))
 		return nil
 	end
 	track.Priority = priority

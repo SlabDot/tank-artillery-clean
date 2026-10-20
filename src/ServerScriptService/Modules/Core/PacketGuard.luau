@@ -21,6 +21,7 @@ local Players = game:GetService("Players")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local Notify = Packet("Notify")
 
@@ -29,6 +30,8 @@ local FAILED_TEXT = "Something went wrong - please try again"
 local FAILED_NOTICE_GAP = 10
 
 local PacketGuard = {}
+
+local log = Log.new("PacketGuard")
 
 -- [player][key] = os.clock() of the last ACCEPTED call.
 local lastAccepted: { [Player]: { [string]: number } } = {}
@@ -111,8 +114,7 @@ function PacketGuard.connect(packet: any, key: string, minGap: number, handler: 
 			handler(player, table.unpack(args, 1, args.n))
 		end)
 		if not ok then
-			warn(("[PacketGuard] %s handler errored for %s: %s")
-				:format(key, player and player.Name or "?", tostring(err)))
+			log:Error("%s handler threw: %s; the player is told to try again", key, tostring(err))
 			-- The player pressed something and nothing happened: say so instead of leaving them guessing.
 			if PacketGuard.allow(player, "FailedNotice", FAILED_NOTICE_GAP) then
 				Notify:FireClient(player, { text = FAILED_TEXT, kind = "error" })

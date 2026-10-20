@@ -5,9 +5,11 @@
 local MemoryStoreService = game:GetService("MemoryStoreService")
 
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local GLOBAL = MatchmakingConfig.Global
 local RANGE_LIMIT = 100
+local NOT_RETRIED: { [string]: boolean } = { SaveRoster = true, Assign = true }
 
 -- What a queued party publishes: its members (leader first) with their levels, the lobby holding it, and when it
 -- queued (unix seconds).
@@ -26,6 +28,7 @@ export type Roster = {
 
 local QueueStore = {}
 
+local log = Log.new("QueueStore")
 local queues: { [string]: MemoryStoreSortedMap } = {}
 local locks = MemoryStoreService:GetSortedMap("MatchLocks")
 local assignments = MemoryStoreService:GetHashMap("MatchAssignments")
@@ -43,7 +46,15 @@ end
 local function try(label: string, run: () -> ...any): (boolean, any)
 	local ok, result = pcall(run)
 	if not ok then
-		warn(`[QueueStore] {label} failed: {result}`)
+		if NOT_RETRIED[label] then
+			log:Warn(
+				"MemoryStore %s failed: %s; not retried, that party's match will not start",
+				label,
+				tostring(result)
+			)
+		else
+			log:Info("MemoryStore %s failed: %s; the next poll tries again", label, tostring(result))
+		end
 		return false, nil
 	end
 	return true, result

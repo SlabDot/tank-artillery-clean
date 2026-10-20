@@ -64,6 +64,10 @@ local ARENA_STUCK_SECONDS = 8
 -- the screen waits this long for InMatch and then for the arena too, rather than opening onto the empty lobby.
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local FIRST_MATCH_WAIT_SECONDS = 3
+-- ClientLoader sets this once every controller is loaded; opening before it shows screens nothing has bound.
+local CLIENT_READY_ATTRIBUTE = "ClientFrameworkReady"
+local STAGE_ATTRIBUTE = "LoadingStage"
+local STAGE_TIMES_ATTRIBUTE = "LoadingStageTimes"
 -- LobbyReveal plays the first match's starter rolls and their YOU GOT 5 WEAPONS! cards moments after the doors open.
 local MATCH_GUIS =
 	{ MatchHud = true, MatchVersus = true, MatchMapTitle = true, MatchWeaponRoll = true, LobbyReveal = true }
@@ -501,6 +505,23 @@ local function setStage(base: number, cap: number, label: string)
 	end
 end
 
+-- JoinTelemetryController reports these to the server's join log: where a stuck join sits, and how long each took.
+local stageName: string? = nil
+local stageStartedAt = os.clock()
+local stageTimes: { string } = {}
+local function enterStage(name: string)
+	if name == stageName then
+		return
+	end
+	if stageName then
+		table.insert(stageTimes, `{stageName}={math.round(os.clock() - stageStartedAt)}`)
+		player:SetAttribute(STAGE_TIMES_ATTRIBUTE, table.concat(stageTimes, " "))
+	end
+	stageName = name
+	stageStartedAt = os.clock()
+	player:SetAttribute(STAGE_ATTRIBUTE, name)
+end
+
 local tankY = if tank and tank:IsA("GuiObject") then tank.Position.Y else UDim.new()
 
 local function placeTank(progress: number)
@@ -584,6 +605,7 @@ local skipConn: RBXScriptConnection? = nil
 local function reveal()
 	if revealed then return end
 	revealed = true
+	enterStage("Done")
 	leaving = true
 
 	for _, t in ipairs(sideThreads) do
@@ -680,7 +702,8 @@ local function skipText(): string
 	return if ok and SKIP_TEXT[preferred] then SKIP_TEXT[preferred] else SKIP_TEXT_DEFAULT
 end
 
--- Only past the server and save waits: skipping those would open onto screens no controller has bound.
+-- Offered only once the screen is just preloading art: skipping the server, save, controllers or arena would open
+-- onto screens nothing has bound, an empty lobby before the first match, or a half-drawn battlefield.
 local function offerSkip()
 	local wait = SKIP_AFTER_SECONDS - (os.clock() - shownAt)
 	if wait > 0 then
@@ -721,7 +744,11 @@ task.delay(FAILSAFE_SECONDS, function()
 	if revealed then
 		return
 	end
-	if ReplicatedStorage:GetAttribute("ServerFrameworkReady") and player:GetAttribute("DataLoaded") == true then
+	if
+		ReplicatedStorage:GetAttribute("ServerFrameworkReady")
+		and player:GetAttribute("DataLoaded") == true
+		and player:GetAttribute(CLIENT_READY_ATTRIBUTE) == true
+	then
 		warn(("[LoadingHandler] %ds failsafe hit: revealing before the arena or art finished"):format(FAILSAFE_SECONDS))
 		reveal()
 	else
@@ -732,6 +759,7 @@ end)
 
 task.spawn(function()
 	setStage(0, 0.2, "LOADING THE GAME")
+	enterStage("Download")
 	sideThread(function()
 		task.wait(STUCK_SECONDS)
 		if not game:IsLoaded() then
@@ -754,6 +782,7 @@ task.spawn(function()
 	-- ServerLoader sets this once every service has Init'd, so controllers and
 	-- their packets are live from here on.
 	setStage(0.2, 0.45, "WAKING THE SERVER")
+	enterStage("Server")
 	sideThread(function()
 		task.wait(STUCK_SECONDS)
 		if not ReplicatedStorage:GetAttribute("ServerFrameworkReady") then
@@ -769,6 +798,7 @@ task.spawn(function()
 	-- kicks), so the wait is unbounded but safe. Fail closed: a slow save gets a
 	-- status line, never a dataless reveal.
 	setStage(0.45, 0.7, "LOADING YOUR SAVE")
+	enterStage("Save")
 	sideThread(function()
 		task.wait(STUCK_SECONDS)
 		if player:GetAttribute("DataLoaded") == nil then
@@ -782,9 +812,11 @@ task.spawn(function()
 		return
 	end
 	setStuck(nil)
-	task.spawn(offerSkip)
+	enterStage("Controllers")
+	waitAttr(CLIENT_READY_ATTRIBUTE, function(v) return v == true end)
 
 	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) ~= true and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true then
+		enterStage("FirstMatch")
 		local data = player:WaitForChild("PlayerData", FIRST_MATCH_WAIT_SECONDS)
 		local xp = data and data:WaitForChild("Xp", FIRST_MATCH_WAIT_SECONDS)
 		if xp and xp:IsA("NumberValue") and xp.Value <= 0 then
@@ -797,6 +829,7 @@ task.spawn(function()
 
 	if Workspace:GetAttribute(MATCH_SERVER_ATTRIBUTE) == true or player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
 		setStage(0.7, 1, "BUILDING THE BATTLEFIELD")
+		enterStage("Arena")
 		local giveUp = os.clock() + ARENA_WAIT_SECONDS
 		local warnAt = os.clock() + ARENA_STUCK_SECONDS
 		while player:GetAttribute(ARENA_DRAWN_ATTRIBUTE) ~= true and os.clock() < giveUp do
@@ -806,6 +839,8 @@ task.spawn(function()
 			task.wait(0.05)
 		end
 		setStuck(nil)
+		enterStage("Art")
+		task.spawn(offerSkip)
 		local matchArt: { any } = weaponIcons()
 		for _, item in starterWeaponArt() do
 			table.insert(matchArt, item)
@@ -819,6 +854,8 @@ task.spawn(function()
 	else
 		-- The HUD stays hidden behind the doors, so its art would only start loading once it shows; fetch it now.
 		setStage(0.7, 1, "PREPARING THE LOBBY")
+		enterStage("Lobby")
+		task.spawn(offerSkip)
 		local hudGiveUp = os.clock() + ASSET_WAIT_SECONDS
 		local lobbyGiveUp = os.clock() + LOBBY_WAIT_SECONDS
 		while

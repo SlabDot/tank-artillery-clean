@@ -5,6 +5,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
@@ -40,6 +41,8 @@ local TITLE_STYLE = "Fire"
 -- The authored StreakSave popup: the lost streak on a flame, a countdown, and a restore for Medals or Robux at the
 -- player's price step for today (the server says which; each restore that day costs the next step).
 local StreakSaveController = {}
+
+local log = Log.new("StreakSaveController")
 
 type Ui = {
 	backdrop: GuiObject,
@@ -245,7 +248,7 @@ local function bind(gui: Instance)
 	local backdrop = gui:FindFirstChild("Backdrop")
 	local window = backdrop and backdrop:FindFirstChild("Window")
 	if not backdrop or not backdrop:IsA("GuiObject") or not window or not window:IsA("GuiObject") then
-		warn(`[StreakSaveController] {GUI_NAME} is missing its Backdrop/Window`)
+		log:WarnOnce("Window", "%s/Backdrop/Window is missing; the streak save offer is not bound", GUI_NAME)
 		return
 	end
 	backdrop.Visible = false

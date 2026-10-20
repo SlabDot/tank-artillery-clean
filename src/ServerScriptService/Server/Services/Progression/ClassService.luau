@@ -114,7 +114,7 @@ function ClassService:Grant(player: Player, classId: string): boolean
 		return false
 	end
 	if Loader.DataManager:SetValue(player, `OwnedClasses.{classId}`, true) == nil then
-		log:Error("granting class %s to %s failed to save", classId, player.Name)
+		log:Warn("saving class %s ownership failed; not granted", classId)
 		return false
 	end
 	GameEvents.ClassUnlocked:Fire(player, classId :: any)
@@ -134,7 +134,7 @@ function ClassService:Equip(player: Player, classId: string): (boolean, string?)
 		return false, "InRound"
 	end
 	if Loader.DataManager:SetValue(player, "EquippedClass", classId) == nil then
-		log:Warn("equipping class %s for %s failed to save", classId, player.Name)
+		log:Warn("saving equipped class %s failed; not equipped", classId)
 		return false, "NotLoaded"
 	end
 	GameEvents.ClassEquipped:Fire(player, classId :: any)

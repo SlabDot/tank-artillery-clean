@@ -12,6 +12,7 @@ local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapo
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local ExplosionConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/ExplosionConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local UiFocus = require("../../Core/Ui/UiFocus")
@@ -53,6 +54,8 @@ local CATEGORIES: { [string]: { total: number, go: () -> () } } = {
 }
 
 local CollectionController = {}
+
+local log = Log.new("CollectionController")
 CollectionController.Changed = Signal.new()
 
 local janitor = Janitor.new()
@@ -264,7 +267,7 @@ local function bind(gui: Instance)
 	table.clear(categoryRows)
 	local frame = gui:FindFirstChild(ROOT_NAME)
 	if not frame or not frame:IsA("GuiObject") then
-		warn(`[CollectionController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; the collection panel is not bound", GUI_NAME, ROOT_NAME)
 		return
 	end
 	root = frame

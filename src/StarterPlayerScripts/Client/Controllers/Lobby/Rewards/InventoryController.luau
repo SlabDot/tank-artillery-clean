@@ -6,6 +6,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
@@ -40,6 +41,8 @@ local ICON_BOB = 0.025
 local SELECTED_ICON_PULSE = 0.07
 
 local InventoryController = {}
+
+local log = Log.new("InventoryController")
 
 local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
@@ -304,11 +307,16 @@ local function bind(): boolean
 	local scroller = background and background:FindFirstChild("items_scroll")
 	local card = scroller and scroller:FindFirstChild("item_card")
 	if not frame or not frame:IsA("GuiObject") or not background then
-		warn(`[InventoryController] {GUI_NAME}/{ROOT_NAME}/background is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s/background is missing; the inventory panel is not bound", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	if not scroller or not scroller:IsA("ScrollingFrame") or not card or not card:IsA("GuiObject") then
-		warn(`[InventoryController] {GUI_NAME} is missing items_scroll/item_card`)
+		log:WarnOnce(
+			"item_card",
+			"%s/%s/background/items_scroll/item_card is missing; the inventory panel is not bound",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	frame.Visible = false

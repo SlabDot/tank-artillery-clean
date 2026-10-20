@@ -8,6 +8,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local LevelConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/LevelConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
@@ -75,6 +76,8 @@ type HudProgress = {
 }
 
 local LevelRewardsController = {}
+
+local log = Log.new("LevelRewardsController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
@@ -254,7 +257,12 @@ local function bind(): boolean
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	if not frame or not frame:IsA("GuiObject") or not background then
-		warn(`[LevelRewardsController] {GUI_NAME}/{ROOT_NAME}/background is missing`)
+		log:WarnOnce(
+			ROOT_NAME,
+			"%s/%s/background is missing; the level rewards panel is not bound",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	frame.Visible = false

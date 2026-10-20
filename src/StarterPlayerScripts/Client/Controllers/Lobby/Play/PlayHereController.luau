@@ -11,6 +11,7 @@ local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundCo
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local GuideGate = require("@game/ReplicatedStorage/Shared/Util/Match/GuideGate")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local SpectateConfig = require("@game/ReplicatedStorage/Shared/Config/Match/SpectateConfig")
@@ -38,8 +39,8 @@ local RequestWatchList = Packet("RequestWatchList")
 local MODES_GUI = "QueueGameModes"
 local MODES_PANEL = "GameModes"
 local CHALLENGE_GUI = "LobbyChallenge"
--- The ONLINE tab is the mode grid QueueController binds; these are its parts.
-local ONLINE_PARTS = { "Mode_FFA", "first_row", "second_row", "selected_text", "party_bar", "party_open" }
+-- The party bar shows on the home page only, beside its PLAY (moved to `home_page/party_spot`).
+local PARTY_PARTS = { "party_bar", "party_open" }
 local CREATE_MODES = { "Duel", "Teams", "Teams3", "Teams4", "FFA" }
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local QUEUE_MODE_ATTRIBUTE = "QueueMode"
@@ -52,10 +53,10 @@ local BOTS_ON = Color3.fromRGB(170, 95, 255)
 -- In the create popup every choice reads the same way: the picked one blue, the rest grey, green kept for CREATE.
 local CREATE_PICKED = Color3.fromRGB(60, 150, 255)
 -- The tab bar is a slider: a green `pill` glides under the open tab, the closed ones fade back.
-local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily", "tab_challenges" }
+local TAB_ORDER = { "tab_home", "tab_here", "tab_campaign", "tab_daily", "tab_challenges" }
 local TAB_IDS: { [string]: string } = {
+	tab_home = "Home",
 	tab_here = "Here",
-	tab_online = "Online",
 	tab_campaign = "Campaign",
 	tab_daily = "Daily",
 	tab_challenges = "Challenges",
@@ -118,6 +119,8 @@ local listJanitor = Janitor.new()
 local rowJanitor = Janitor.new()
 local background: Instance? = nil
 local herePage: GuiObject? = nil
+local homePage: GuiObject? = nil
+local partySpot: GuiObject? = nil
 local roomList: Instance? = nil
 local roomTemplate: GuiObject? = nil
 local peopleList: Instance? = nil
@@ -136,7 +139,7 @@ local seatTemplate: GuiObject? = nil
 local offerRoom: number? = nil
 local thumbs: { [number]: string } = {}
 local watching: { [Player]: { RBXScriptConnection } } = {}
-local tab = "Here"
+local tab = "Home"
 -- The pill's authored width as a share of a tab's, so it keeps fitting when the tabs are resized.
 local pillShare: number? = nil
 local TERRAIN_UNPICKED_FADE = 0.35
@@ -256,7 +259,7 @@ end
 -- `leaderAction` is something only a party's leader may do, so a member gets a LEAVE PARTY button with the note.
 local function blocked(leaderAction: boolean?): boolean
 	local player = Players.LocalPlayer
-	local reason = if player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then "Finish the tutorial first"
+	local reason = if GuideGate.Busy(player) then "Finish the tutorial first"
 		elseif player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then "You're in a match - finish it first"
 		else nil
 	local action: string? = nil
@@ -671,7 +674,7 @@ local function statusOf(player: Player): Status
 		local fill = if here and config and localSizes[mode] then ` {localSizes[mode]}/{config.maxPlayers}` else ""
 		return { text = `{level}QUEUED {modeName(mode)}{fill}`, style = "Green", join = if here then mode else nil, free = false }
 	end
-	if player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+	if GuideGate.Busy(player) then
 		return { text = level .. "LEARNING", style = "White", free = false }
 	end
 	return { text = level .. "LOBBY", style = "White", free = true }
@@ -773,11 +776,22 @@ local function paintTabs(instant: boolean?)
 	if not root then
 		return
 	end
-	for _, name in ONLINE_PARTS do
-		show(root, name, tab == "Online")
+	local home = tab == "Home"
+	local spot = partySpot
+	for _, name in PARTY_PARTS do
+		local part = root:FindFirstChild(name)
+		if part and part:IsA("GuiObject") then
+			part.Visible = home and spot ~= nil
+			if spot then
+				part.Position = spot.Position
+			end
+		end
 	end
 	if herePage then
 		herePage.Visible = tab == "Here"
+	end
+	if homePage then
+		homePage.Visible = home
 	end
 	show(root, "campaign_page", tab == "Campaign")
 	show(root, "daily_page", tab == "Daily")
@@ -851,6 +865,10 @@ end
 local function setTab(next: string, instant: boolean?)
 	tab = next
 	paintTabs(instant)
+	if next == "Home" and homePage then
+		UiMotion.StaggerChildren(find(homePage, "top_row"))
+		UiMotion.StaggerChildren(find(homePage, "bottom_row"))
+	end
 	paintHere()
 	local campaign = Loader.CampaignController
 	if campaign and (next == "Campaign" or next == "Daily") then
@@ -862,7 +880,7 @@ local function setTab(next: string, instant: boolean?)
 	end
 end
 
--- Opens the Play menu on one of its tabs: "Here", "Online", "Campaign", "Daily" or "Challenges".
+-- Opens the Play menu on one of its pages: "Home", "Here", "Campaign", "Daily" or "Challenges".
 local opening: string? = nil
 function PlayHereController:ShowTab(name: string)
 	if LobbyPanels.Current() == MODES_PANEL then
@@ -1044,7 +1062,7 @@ local function onOffer(data: any)
 	if type(data) ~= "table" or type(data.fromId) ~= "number" or not view then
 		return
 	end
-	if Players.LocalPlayer:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+	if GuideGate.Busy(Players.LocalPlayer) then
 		return
 	end
 	offerFrom = data.fromId
@@ -1165,7 +1183,7 @@ local function bind(): boolean
 	local root = find(gui, "background")
 	local page = find(root, "here_page")
 	if not root or not page or not page:IsA("GuiObject") then
-		warn(`[PlayHereController] {MODES_GUI}/.../here_page is missing`)
+		log:WarnOnce("here_page", "%s/.../background/here_page is missing; the Play Here page is not bound", MODES_GUI)
 		return false
 	end
 	background = root
@@ -1199,13 +1217,17 @@ local function bind(): boolean
 			end
 		end)
 	end
+	local home = find(root, "home_page")
+	homePage = if home and home:IsA("GuiObject") then home else nil
+	local spot = find(home, "party_spot")
+	partySpot = if spot and spot:IsA("GuiObject") then spot else nil
+	connect(find(root, "tab_home"), function()
+		Sfx.Play("UI_Pop")
+		setTab("Home")
+	end)
 	connect(find(root, "tab_here"), function()
 		Sfx.Play("UI_Pop")
 		setTab("Here")
-	end)
-	connect(find(root, "tab_online"), function()
-		Sfx.Play("UI_Pop")
-		setTab("Online")
 	end)
 	connect(find(root, "tab_campaign"), function()
 		Sfx.Play("UI_Pop")
@@ -1231,7 +1253,7 @@ local function bind(): boolean
 			evenTabText(tabs)
 		end), "Disconnect")
 	end
-	-- Every visit opens on PLAY HERE (or the tab asked for), with the create panel folded away.
+	-- Every visit opens on the home page (or the page asked for), with the create panel folded away.
 	janitor:Add(LobbyPanels.Changed:Connect(function(name: string?)
 		if name == MODES_PANEL then
 			if createPanel then
@@ -1239,11 +1261,11 @@ local function bind(): boolean
 			end
 			RequestRooms:Fire({})
 			RequestWatchList:Fire({})
-			setTab(opening or "Here", true)
+			setTab(opening or "Home", true)
 			opening = nil
 		end
 	end), "Disconnect")
-	setTab("Here", true)
+	setTab("Home", true)
 	return true
 end
 

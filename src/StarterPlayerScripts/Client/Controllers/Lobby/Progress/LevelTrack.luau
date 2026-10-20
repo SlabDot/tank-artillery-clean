@@ -13,6 +13,7 @@ local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local LevelUnlocks = require("@game/ReplicatedStorage/Shared/Util/Data/LevelUnlocks")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local RewardFly = require("../../Core/Ui/RewardFly")
 local UiMotion = require("../../Core/Ui/UiMotion")
 
@@ -162,6 +163,8 @@ type NextCard = {
 }
 
 local LevelTrack = {}
+
+local log = Log.new("LevelTrack")
 
 local road: ScrollingFrame? = nil
 local trackFill: GuiObject? = nil
@@ -816,7 +819,12 @@ function LevelTrack.Bind(background: Instance)
 	local content = found and found:FindFirstChild("content")
 	local holder = content and content:FindFirstChild("columns")
 	if not found or not found:IsA("ScrollingFrame") or not content or not holder then
-		warn(`[LevelTrack] {ROAD_NAME}/content/columns is missing, so the level rewards are not shown`)
+		log:WarnOnce(
+			`{background.Name}/{ROAD_NAME}`,
+			"%s/%s/content/columns is missing; the level rewards are not shown",
+			background.Name,
+			ROAD_NAME
+		)
 		return
 	end
 	road = found
@@ -833,7 +841,13 @@ function LevelTrack.Bind(background: Instance)
 		end
 	end
 	if not template then
-		warn(`[LevelTrack] {ROAD_NAME} has no {COLUMN_NAME}`)
+		log:WarnOnce(
+			`{background.Name}/{COLUMN_NAME}`,
+			"%s/%s/content/columns has no %s template; the level rewards are not shown",
+			background.Name,
+			ROAD_NAME,
+			COLUMN_NAME
+		)
 		return
 	end
 	local count = LevelConfig.MaxLevel

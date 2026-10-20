@@ -39,7 +39,7 @@ local function assetFolder(name: string): Instance?
 	return if assets then assets:FindFirstChild(name) else nil
 end
 
-local function addChildren(list: { Instance }, names: { string })
+local function addChildren(list: { any }, names: { string })
 	for _, name in names do
 		local folder = assetFolder(name)
 		for _, item in if folder then folder:GetChildren() else {} do
@@ -52,7 +52,7 @@ local function isSkinArt(item: Instance): boolean
 	return item:IsA("MeshPart") or item:IsA("Decal") or item:IsA("SurfaceAppearance") or item:IsA("SpecialMesh")
 end
 
-local function addSkinArt(list: { Instance }, model: Instance)
+local function addSkinArt(list: { any }, model: Instance)
 	for _, item in model:GetDescendants() do
 		if isSkinArt(item) then
 			table.insert(list, item)
@@ -60,7 +60,7 @@ local function addSkinArt(list: { Instance }, model: Instance)
 	end
 end
 
-local function addTanks(list: { Instance })
+local function addTanks(list: { any })
 	local folder = assetFolder(TANK_FOLDER)
 	if not folder then
 		return
@@ -77,8 +77,19 @@ local function addTanks(list: { Instance })
 	end
 end
 
-local function collect(): { Instance }
-	local list: { Instance } = {}
+-- Every screen's art: a picture fetched the first time its screen showed came up blurry, then sharpened. They go
+-- first, being what the player sees soonest (the stickers' sheet is StickerController's).
+local function addInterface(list: { any })
+	for _, gui in Players.LocalPlayer:WaitForChild("PlayerGui"):GetChildren() do
+		if gui:IsA("ScreenGui") then
+			table.insert(list, gui)
+		end
+	end
+end
+
+local function collect(): { any }
+	local list: { any } = {}
+	addInterface(list)
 	addTanks(list)
 	addChildren(list, ASSET_FOLDERS)
 	addChildren(list, LATER_FOLDERS)
@@ -93,7 +104,7 @@ local function collect(): { Instance }
 	return list
 end
 
-local function preload(list: { Instance })
+local function preload(list: { any })
 	for first = 1, #list, BATCH_SIZE do
 		local batch = table.move(list, first, math.min(first + BATCH_SIZE - 1, #list), 1, {})
 		pcall(ContentProvider.PreloadAsync, ContentProvider, batch)

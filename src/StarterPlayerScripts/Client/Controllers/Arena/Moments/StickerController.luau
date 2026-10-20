@@ -9,11 +9,13 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
 local ArenaScale = require("../Fx/ArenaScale")
 local ArenaContext = require("../View/ArenaContext")
@@ -35,7 +37,7 @@ local GRID_NAME = "grid"
 local ROW_NAME = "row"
 local STICKER_NAME = "sticker"
 local ICON_NAME = "icon"
-local HUD_PATH = { "HUD_1", "Container_Bottom", "Battle_HUD", "icon_button" }
+local HUD_PATH = { "HUD_1", "Button_Container", "icon_button" }
 -- The battle dock (and its emote button) hides once the player's tank is destroyed; the spectate strip has its own.
 local SPECTATE_PATH = { "HUD_1", "spectate" }
 local SPECTATE_BUTTON = "emote_button"
@@ -52,7 +54,7 @@ local ICON_HOVER_TILT = -8
 local ICON_SEND_SCALE = 1.4
 local VFX_ASSETS = "Assets"
 local VFX_FOLDER = "Emojis"
--- The authored emoji particle is this many studs wide; the effect is scaled from it to POP.Size pixels.
+-- The authored emoji particle is this many studs wide; the effect is scaled from it to POP.Size pixels (ScreenFit).
 local VFX_EMOJI_STUDS = 3
 local VFX_EMOJI_EMITTER = "em"
 local POP = StickerConfig.Pop
@@ -78,6 +80,8 @@ type Button = {
 }
 
 local StickerController = {}
+
+local log = Log.new("StickerController")
 
 local janitor = Janitor.new()
 local pops = Janitor.new()
@@ -308,11 +312,28 @@ local function buildGrid(scrolling: ScrollingFrame): boolean
 	local rowTemplate = scrolling:FindFirstChild(ROW_NAME)
 	local buttonTemplate = rowTemplate and rowTemplate:FindFirstChild(STICKER_NAME)
 	if not rowTemplate or not rowTemplate:IsA("GuiObject") then
-		warn(`[StickerController] {GUI_NAME} has no {ROW_NAME} to copy`)
+		log:WarnOnce(
+			ROW_NAME,
+			"%s/%s/%s/%s/%s template is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME,
+			ROW_NAME
+		)
 		return false
 	end
 	if not buttonTemplate or not buttonTemplate:IsA("GuiButton") then
-		warn(`[StickerController] {GUI_NAME} has no {STICKER_NAME} to copy`)
+		log:WarnOnce(
+			STICKER_NAME,
+			"%s/%s/%s/%s/%s/%s button template is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME,
+			ROW_NAME,
+			STICKER_NAME
+		)
 		return false
 	end
 	local perRow = 0
@@ -382,7 +403,14 @@ local function bind(): boolean
 	local background = frame and frame:FindFirstChild(PANEL_NAME)
 	local scrolling = background and background:FindFirstChild(GRID_NAME)
 	if not frame or not frame:IsA("GuiObject") or not background or not scrolling or not scrolling:IsA("ScrollingFrame") then
-		warn(`[StickerController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(
+			ROOT_NAME,
+			"%s/%s/%s/%s (ScrollingFrame) is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME
+		)
 		return false
 	end
 	frame.Visible = false
@@ -403,7 +431,11 @@ end
 local function bindHudButton()
 	local found = waitPath(ClientReady.WaitForGui("MatchHud"), HUD_PATH)
 	if not found or not found:IsA("GuiButton") then
-		warn("[StickerController] MatchHud sticker icon_button not found")
+		log:WarnOnce(
+			"icon_button",
+			"MatchHud %s is missing; the HUD has no emote button",
+			table.concat(HUD_PATH, "/")
+		)
 		return
 	end
 	hudButton = found
@@ -416,7 +448,12 @@ local function bindSpectateButton()
 	local strip = waitPath(ClientReady.WaitForGui("MatchHud"), SPECTATE_PATH)
 	local found = strip and strip:FindFirstChild(SPECTATE_BUTTON)
 	if not found or not found:IsA("GuiButton") then
-		warn(`[StickerController] MatchHud spectate/{SPECTATE_BUTTON} not found; spectators open emotes with T or D-pad down`)
+		log:WarnOnce(
+			SPECTATE_BUTTON,
+			"MatchHud %s/%s is missing; spectators open emotes with T or D-pad down",
+			table.concat(SPECTATE_PATH, "/"),
+			SPECTATE_BUTTON
+		)
 		return
 	end
 	HudFx.Hover(found)
@@ -494,7 +531,7 @@ local function studsForPopSize(hull: BasePart): number
 	local camera = workspace.CurrentCamera
 	local distance = (camera.CFrame.Position - hull.Position).Magnitude
 	local visibleStuds = 2 * distance * math.tan(math.rad(camera.FieldOfView) / 2)
-	return POP.Size / camera.ViewportSize.Y * visibleStuds
+	return POP.Size * ScreenFit.Scale() / camera.ViewportSize.Y * visibleStuds
 end
 
 local function playEffect(userId: number, id: string, hull: BasePart, scale: number): boolean
@@ -562,9 +599,10 @@ local function popOn(key: number, id: string, hull: BasePart, size: number)
 		return
 	end
 
+	local fit = ScreenFit.Scale()
 	local gui = UiTheme.New("BillboardGui", {
 		Name = "StickerPop",
-		Size = UDim2.fromOffset(POP.Size * size, POP.Size * size),
+		Size = UDim2.fromOffset(POP.Size * fit * size, POP.Size * fit * size),
 		StudsOffset = ArenaScale.Vector(Vector3.new(0, POP.StudsOffsetY * size, 0)),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -622,20 +660,34 @@ end
 -- A particle emitted before its texture has loaded shows nothing, and panel icons first appear blurry,
 -- so the emoji textures and sticker images load up front.
 local function preloadStickers()
+	-- Through image instances, never bare ids: PreloadAsync does not reliably fetch an id string (RewardArtController),
+	-- so the stickers kept showing blurry on first sight. The stickers share sheets, so each sheet is fetched once.
 	local content: { any } = {}
+	local sheets: { [string]: boolean } = {}
 	for _, sticker in StickerConfig.List do
-		table.insert(content, IconArt.Image(sticker.image))
+		local image = IconArt.Image(sticker.image)
+		if not sheets[image] then
+			sheets[image] = true
+			local holder = Instance.new("ImageLabel")
+			holder.Image = image
+			table.insert(content, holder)
+		end
 	end
 	local assets = ReplicatedStorage:WaitForChild(VFX_ASSETS, WAIT_SECONDS)
 	local folder = assets and assets:WaitForChild(VFX_FOLDER, WAIT_SECONDS)
 	if folder then
 		table.insert(content, folder)
 	else
-		warn(`[StickerController] ReplicatedStorage.{VFX_ASSETS}.{VFX_FOLDER} not found`)
+		log:WarnOnce(
+			VFX_FOLDER,
+			"ReplicatedStorage.%s.%s is missing; emotes show without their emoji particles",
+			VFX_ASSETS,
+			VFX_FOLDER
+		)
 	end
 	local ok, err = pcall(ContentProvider.PreloadAsync, ContentProvider, content)
 	if not ok then
-		warn(`[StickerController] emoji preload failed: {err}`)
+		log:Info("emote art preload failed: %s; emotes may show blank until their art loads", tostring(err))
 	end
 end
 

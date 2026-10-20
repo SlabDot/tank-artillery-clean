@@ -82,30 +82,48 @@ function PlaytimeRewardService:_armReadyNotice(player: Player)
 	end)
 end
 
-function PlaytimeRewardService:ClaimReward(player: Player): boolean
-	if not joinedAt[player] or not PlayerProfile.IsLoaded(player) then
-		return false
-	end
-	-- One gift per press, in order: the player opens each one.
-	local index = currentIndex(player)
-	local gift = RewardsConfig.Playtime[index]
-	if not gift or elapsed(player) < giftSeconds(gift) then
-		self:SendUpdate(player)
-		return false
-	end
+local function payGift(player: Player, index: number, gift: RewardsConfig.Gift): boolean
 	-- Advanced before paying, so a gift whose claim could not be saved is never paid again and again.
 	if not Loader.DataManager:SetValue(player, INDEX_PATH, index + 1) then
-		log:Error("could not save %s's gift %d claim; nothing paid", player.Name, index)
+		log:Warn("saving the playtime gift %d claim failed; nothing paid", index)
 		return false
 	end
 	local paid = Loader.InventoryService:Grant(player, gift.grants, "Playtime")
 	if not paid or #paid < #gift.grants then
-		log:Error("gift %d paid %s of %d grants to %s", index, tostring(paid and #paid), #gift.grants, player.Name)
+		log:Error(
+			"playtime gift %d paid %s of %d grants; the rest is lost",
+			index,
+			tostring(paid and #paid),
+			#gift.grants
+		)
 	end
 	log:Info("%s claimed gift %d", player.Name, index)
+	return true
+end
+
+-- Gifts open in order (only the next one is saved), so a press on a later earned gift opens it together with every
+-- earned gift before it; without `upTo` only the next one opens.
+function PlaytimeRewardService:ClaimReward(player: Player, upTo: number?): boolean
+	if not joinedAt[player] or not PlayerProfile.IsLoaded(player) then
+		return false
+	end
+	local index = currentIndex(player)
+	local last = upTo or index
+	local target = RewardsConfig.Playtime[last]
+	if last < index or not target or elapsed(player) < giftSeconds(target) then
+		self:SendUpdate(player)
+		return false
+	end
+	local claimed = false
+	for gift = index, last do
+		if not payGift(player, gift, RewardsConfig.Playtime[gift]) then
+			break
+		end
+		claimed = true
+	end
 	self:SendUpdate(player)
 	self:_armReadyNotice(player)
-	return true
+	return claimed
 end
 
 -- The gift list runs for the day (the daily quests' UTC day), not per server: a match is a teleport to a match server
@@ -144,13 +162,17 @@ function PlaytimeRewardService:Start()
 	PacketGuard.connect(RequestPlaytimeData, "RequestPlaytimeData", 1, function(player)
 		self:SendUpdate(player)
 	end)
-	ClaimPlaytimeReward.OnServerEvent:Connect(function(player: Player)
+	ClaimPlaytimeReward.OnServerEvent:Connect(function(player: Player, data: any)
 		local now = os.clock()
 		if now - (lastClaim[player] or 0) < CLAIM_GAP then
 			return
 		end
 		lastClaim[player] = now
-		self:ClaimReward(player)
+		local upTo = if type(data) == "table" then data.upTo else nil
+		if upTo ~= nil and (type(upTo) ~= "number" or upTo % 1 ~= 0) then
+			return
+		end
+		self:ClaimReward(player, upTo)
 	end)
 	PlayerProfile.OnLoaded(function(player)
 		self:_beginSession(player)

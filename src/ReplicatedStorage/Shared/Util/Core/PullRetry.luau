@@ -1,11 +1,15 @@
 --!strict
 -- Client pull that re-asks until the reply arrives, so one dropped packet can't leave a panel empty all session.
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local DEFAULT_TRIES = 5
 -- Above the server's PacketGuard gap on request endpoints, so retries aren't spent on dropped packets.
 local DEFAULT_GAP = 6
 local POLL_SECONDS = 0.5
 
 local PullRetry = {}
+
+local log = Log.new("PullRetry")
 
 function PullRetry.Run(packet: any, isDone: () -> boolean, label: string, tries: number?, gap: number?)
 	local attempts = tries or DEFAULT_TRIES
@@ -25,7 +29,7 @@ function PullRetry.Run(packet: any, isDone: () -> boolean, label: string, tries:
 			end
 		end
 		if not isDone() then
-			warn(("[%s] no reply after %d requests"):format(label, attempts))
+			log:Warn("%s got no reply after %d requests; giving up, so what it asked for stays empty this session", label, attempts)
 		end
 	end)
 end

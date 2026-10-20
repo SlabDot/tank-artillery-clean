@@ -11,7 +11,15 @@ local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/Weap
 local CONFIG = BotIdentityConfig
 
 -- Item ids, plus the index of the skin tone in BotIdentityConfig.SkinTones. Plain numbers, so it travels in packets.
-export type Look = { skin: number, hair: number, hat: number?, glasses: number?, shirt: number, pants: number }
+export type Look = {
+	skin: number,
+	face: number?,
+	hair: number,
+	hat: number?,
+	glasses: number?,
+	shirt: number,
+	pants: number,
+}
 export type Identity = {
 	userId: number,
 	name: string,
@@ -66,6 +74,7 @@ end
 local function look(random: Random): Look
 	return {
 		skin = random:NextInteger(1, #CONFIG.SkinTones),
+		face = pick(random, CONFIG.Faces),
 		hair = pick(random, CONFIG.Hair),
 		hat = if random:NextNumber() < CONFIG.HatChance then pick(random, CONFIG.Hats) else nil,
 		glasses = if random:NextNumber() < CONFIG.GlassesChance then pick(random, CONFIG.Glasses) else nil,
@@ -183,6 +192,8 @@ function BotIdentity.Description(data: any): HumanoidDescription?
 	description.RightArmColor = skin
 	description.LeftLegColor = skin
 	description.RightLegColor = skin
+	description.Head = CONFIG.Head
+	description.Face = if type(data.face) == "number" then data.face else CONFIG.Faces[1]
 	description.HairAccessory = if type(data.hair) == "number" then tostring(data.hair) else ""
 	description.HatAccessory = if type(data.hat) == "number" then tostring(data.hat) else ""
 	description.FaceAccessory = if type(data.glasses) == "number" then tostring(data.glasses) else ""

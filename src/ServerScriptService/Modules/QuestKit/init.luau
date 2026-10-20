@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 
 local Types = require("@game/ServerScriptService/Modules/QuestKit/Types")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local DEFAULT_CHANGED_DELAY = 0.2
 
@@ -27,6 +28,8 @@ BoardClass.__index = BoardClass
 export type Board = typeof(setmetatable({} :: BoardData, BoardClass))
 
 local QuestKit = {}
+
+local log = Log.new("QuestKit")
 
 local function deepCopy(value: any): any
 	if type(value) ~= "table" then
@@ -113,7 +116,7 @@ function BoardClass.Track(self: Board, signal: any, kind: string, map: (...any) 
 				end
 			end)
 			if not ok then
-				warn(("[QuestKit] %s: %s tracker errored: %s"):format(self.name, kind, tostring(err)))
+				log:Error("board %s: '%s' tracker threw: %s; the event is not counted", self.name, kind, tostring(err))
 			end
 		end)
 	)
@@ -199,7 +202,7 @@ function BoardClass._changed(self: Board, player: Player)
 			onChanged(player)
 		end)
 		if not ok then
-			warn(("[QuestKit] %s: onChanged errored: %s"):format(self.name, tostring(err)))
+			log:Error("board %s: onChanged threw: %s; this change is not pushed", self.name, tostring(err))
 		end
 	end)
 end
@@ -268,7 +271,12 @@ function BoardClass.Refresh(self: Board, player: Player, kind: string?)
 			if ok and type(value) == "number" and value == value then
 				changed = self:_setProgress(player, state, quest, value) or changed
 			elseif not ok then
-				warn(("[QuestKit] %s: %s read errored: %s"):format(self.name, quest.kind, tostring(value)))
+				log:Error(
+					"board %s: '%s' read threw: %s; progress left unchanged",
+					self.name,
+					quest.kind,
+					tostring(value)
+				)
 			end
 		end
 	end
@@ -281,14 +289,14 @@ function BoardClass._tryGrant(self: Board, player: Player, reward: string, value
 	local handler = self._rewards[reward]
 	if not handler then
 		if not quiet then
-			warn(("[QuestKit] %s: no handler for reward '%s'"):format(self.name, reward))
+			log:Error("board %s: no handler for reward '%s'; not granted", self.name, reward)
 		end
 		return false
 	end
 	local ok, result = pcall(handler, player, value, quest)
 	if not ok then
 		if not quiet then
-			warn(("[QuestKit] %s: '%s' reward deferred: %s"):format(self.name, reward, tostring(result)))
+			log:Error("board %s: '%s' reward handler threw: %s; not granted", self.name, reward, tostring(result))
 		end
 		return false
 	end
@@ -323,7 +331,7 @@ function BoardClass.Claim(self: Board, player: Player, id: QuestId): (boolean, s
 	self._claiming[player] = true
 	for reward, value in pairs(quest.rewards or {}) do
 		if not self:_tryGrant(player, reward, value, quest) then
-			warn(("[QuestKit] %s: %s's '%s' reward for %s kept pending"):format(self.name, player.Name, reward, key))
+			log:Warn("board %s: '%s' reward for quest %s not granted; kept pending for a retry", self.name, reward, key)
 			table.insert(state.Pending, { quest = key, reward = reward, value = deepCopy(value) })
 		end
 	end

@@ -10,6 +10,7 @@ local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ArenaScale = require("../Fx/ArenaScale")
 local HudStyle = require("../Hud/HudStyle")
@@ -26,14 +27,7 @@ local AIM_DOT_MIN_GAP_PIXELS = 22
 -- A cone weapon's straight guide places a dot every this many studs.
 local CONE_DOT_SPACING = 5.5
 local AIM_DOTS_PER_SHELL = 40
--- A weapon firing several shells at once (Spread) shows a guide for each.
-local MAX_SHELLS = 1
-for _, weapon in WeaponConfig.Weapons do
-	if weapon.behavior == "Spread" then
-		MAX_SHELLS = math.max(MAX_SHELLS, weapon.tune.count)
-	end
-end
-local AIM_DOT_POOL = AIM_DOTS_PER_SHELL * MAX_SHELLS
+local AIM_DOT_POOL = AIM_DOTS_PER_SHELL
 -- These turn into something else at the top of their climb, so their guide ends there.
 local APEX_BEHAVIORS: { [string]: boolean } = { Seeker = true, Splitter = true }
 -- Dots are sized in screen pixels, so they read the same at every zoom: the first this big, shrinking to the last.
@@ -64,6 +58,8 @@ local PEER_SLOTS = 5
 
 local AimGuide = {}
 
+local log = Log.new("AimGuide")
+
 type Dot = { core: Part, ink: Part }
 type TankView = ArenaContext.TankView
 
@@ -83,7 +79,12 @@ local function buildReadout(screen: ScreenGui): TextLabel?
 	local template = folder and folder:FindFirstChild(AIM_TEMPLATE)
 	local source = template and template:FindFirstChild("readout")
 	if not source or not source:IsA("TextLabel") then
-		warn(`[AimGuide] ReplicatedStorage.{AIM_TEMPLATE_FOLDER}.{AIM_TEMPLATE}.readout is missing, so there is no aim readout`)
+		log:WarnOnce(
+			AIM_TEMPLATE,
+			"ReplicatedStorage.%s.%s.readout (TextLabel) is missing; there is no aim readout",
+			AIM_TEMPLATE_FOLDER,
+			AIM_TEMPLATE
+		)
 		return nil
 	end
 	local label = source:Clone()
@@ -200,7 +201,8 @@ local function conePoints(
 	return points
 end
 
--- One stub of dots per shell the weapon fires, each the way that shell flies at first (PlanCore.Muzzle).
+-- The guide's stubs of dots, the way the shell flies at first (PlanCore.Muzzle). A weapon firing several shells at
+-- once (Spread) shows only its middle shell: one arc per shell crowded the screen.
 local function guideStubs(
 	x: number,
 	y: number,
@@ -216,12 +218,6 @@ local function guideStubs(
 		return { conePoints(startX, startY, angle, power, weapon, math.max(CONE_DOT_SPACING, minGap)) }
 	end
 	local offsets = { 0 }
-	if weapon and weapon.behavior == "Spread" then
-		offsets = {}
-		for index = 1, weapon.tune.count do
-			table.insert(offsets, (index - (weapon.tune.count + 1) / 2) * weapon.tune.spread)
-		end
-	end
 	local speed = power * ArenaConfig.SpeedPerPower * (if weapon then weapon.speedMul else 1)
 	local share = math.min(1, PEER_AIM.GuideShare + PEER_AIM.GuideSharePerLevel * (level - 1))
 	local stubs = {}
@@ -275,6 +271,7 @@ local function updateDots()
 		placed = flatten(stubs, #dots)
 	end
 	local width = Terrain.Width(ArenaContext.heights)
+	local bounds: { left: number, right: number, top: number }? = nil
 	for index, dot in dots do
 		local entry = placed[index]
 		local x, y = if entry then entry.point.X else -1, if entry then entry.point.Y else 0
@@ -283,6 +280,9 @@ local function updateDots()
 			continue
 		end
 		dotShown[index] = true
+		bounds = if bounds
+			then { left = math.min(bounds.left, x), right = math.max(bounds.right, x), top = math.max(bounds.top, y) }
+			else { left = x, right = x, top = y }
 		local along = entry.along
 		local pixels = (AIM_DOT_PIXELS + (AIM_DOT_END_PIXELS - AIM_DOT_PIXELS) * along) * screenScale
 		local size = pixels * studsPerPixel
@@ -297,6 +297,7 @@ local function updateDots()
 		dot.ink.Position = ArenaScale.Out(position + look * inkSize)
 		dot.ink.Transparency = fade
 	end
+	ArenaContext.aimBounds = bounds
 end
 
 local function placeReadout(label: TextLabel, tank: TankView?, angle: number, power: number)

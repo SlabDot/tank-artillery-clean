@@ -7,7 +7,9 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -77,6 +79,8 @@ local PARTY_BOTS_TEXT = "VS BOTS %s"
 local BOT_SKILL_TEXT = "BOTS: %s"
 local LEADER_ONLY_TEXT = "Only your party leader can start a match"
 local NO_PARTY_MODE_TEXT = "Your party is too big for VS BOTS"
+-- New players are shown this mode on the home page until they pick another.
+local BEGINNER_MODE: RoundConfig.ModeId = "Beginner"
 
 type Card = {
 	root: ImageLabel,
@@ -96,6 +100,8 @@ type Card = {
 }
 
 local QueueController = {}
+
+local log = Log.new("QueueController")
 
 local janitor = Janitor.new()
 local modesRoot: GuiObject? = nil
@@ -135,6 +141,8 @@ local scopeToggle: GuiObject? = nil
 local scopeButtons: { [string]: GuiButton } = {}
 local hovered: RoundConfig.ModeId? = nil
 local inMatch = false
+-- Set once the player picks a mode; until then the home page picks the mode a new player belongs in.
+local picked = false
 
 local function child(parent: Instance?, name: string): any
 	return parent and parent:FindFirstChild(name)
@@ -151,20 +159,30 @@ local function describe(mode: RoundConfig.ModeId): string
 	elseif fits[mode] == false then
 		return "PARTY TOO BIG"
 	elseif config.maxLevel then
-		return `LV {config.maxLevel} AND UNDER`
+		-- Locked above its level, where the limit is the reason; open, it says who it is for.
+		return if allowed[mode] == false then `LV {config.maxLevel} AND UNDER` else "NEW PLAYERS"
 	elseif config.teamSize > 1 then
-		return `TEAMS OF {config.teamSize}`
+		return `YOU + {config.teamSize - 1} VS {config.teamSize}`
 	elseif config.teamSize == 0 and config.maxPlayers == 2 then
-		return "1 VS 1"
+		return "YOU VS 1"
 	end
-	return `{config.minPlayers}-{config.maxPlayers} PLAYERS`
+	return "NO TEAMS"
+end
+
+-- The mode the home page's PLAY queues: the one picked, else BEGINNER while the player may still play it.
+local function featuredMode(): RoundConfig.ModeId
+	if not picked and allowed[BEGINNER_MODE] == true and fits[BEGINNER_MODE] ~= false then
+		return BEGINNER_MODE
+	end
+	return selected
 end
 
 local function paintCards()
+	local featured = featuredMode()
 	for mode, card in cards do
 		local open = playable(mode)
-		-- Tapping a card queues at once, so the only card that stays marked is the one being searched for.
-		local chosen = queue.inQueue and mode == queue.mode
+		-- The card PLAY queues is marked, or while searching the one being searched for.
+		local chosen = if queue.inQueue then mode == queue.mode else mode == featured
 		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
 		local lit = chosen or (hovered == mode and open)
 		local art = if lit then card.hoverImage or card.colorImage else card.colorImage
@@ -228,7 +246,8 @@ local function paintCards()
 		end
 	end
 	if hudChip then
-		hudChip.Text = SHORT_NAMES[selected] or string.upper(GameModes.Name(selected))
+		local shown = featuredMode()
+		hudChip.Text = SHORT_NAMES[shown] or string.upper(GameModes.Name(shown))
 	end
 end
 
@@ -276,13 +295,17 @@ local function paintSlots()
 	local filled = frame:GetAttribute("FilledColor")
 	local empty = frame:GetAttribute("EmptyColor")
 	local seats = seatsShown()
+	-- Each seat is a round chip: the seat colour, and a tank in it once someone has taken it.
 	for _, dot in frame:GetChildren() do
-		if dot.Name == "slot" and dot ~= template and dot:IsA("ImageLabel") then
+		if dot.Name == "slot" and dot ~= template and dot:IsA("GuiObject") then
 			local taken = dot.LayoutOrder <= seats
 			local color = if taken then filled else empty
-			if typeof(color) == "Color3" and dot.ImageColor3 ~= color then
-				dot.ImageColor3 = color
-				dot.ImageTransparency = if taken then 0 else 0.35
+			if typeof(color) == "Color3" and dot.BackgroundColor3 ~= color then
+				dot.BackgroundColor3 = color
+				local tank = dot:FindFirstChild("icon")
+				if tank and tank:IsA("GuiObject") then
+					tank.Visible = taken
+				end
 				if taken then
 					UiMotion.Pop(dot, 1.4)
 				end
@@ -317,7 +340,7 @@ local function paintSearch()
 		return
 	end
 	if searchMode then
-		searchMode.Text = SHORT_NAMES[queue.mode] or string.upper(GameModes.Name(queue.mode))
+		searchMode.Text = string.upper(GameModes.Name(queue.mode))
 		if queue.size > shownSize then
 			UiMotion.Pop(searchMode)
 		end
@@ -335,9 +358,9 @@ local function paintSearch()
 		searchTitle.RichText = true
 		searchTitle.Text = if found
 			then "MATCH FOUND"
-			elseif waitingHere then `WAITING FOR A FREE ARENA{dots}`
+			elseif waitingHere then `WAITING FOR AN ARENA{dots}`
 			elseif seatsShown() > queue.size then `PLAYERS JOINING{dots}`
-			else `SEARCHING FOR PLAYERS{dots}`
+			else `FINDING PLAYERS{dots}`
 		if found and not shownFound then
 			UiMotion.Pop(searchTitle, 1.35)
 			Sfx.Play("UI_Pop")
@@ -494,12 +517,15 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 			return
 		end
 		selected = mode
+		picked = true
 		local entry = cards[mode]
 		if entry then
 			entry.pop.Scale = PRESS_SCALE
 			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = if hovered == mode then HOVER_SCALE else 1 }, Enum.EasingStyle.Back)
 		end
-		play()
+		-- A card picks the mode; PLAY queues it, so playing is the same one button every time.
+		Sfx.Play("UI_Pop")
+		paintCards()
 	end), "Disconnect")
 	local stroke = card:FindFirstChild("select_stroke")
 	local info = card:FindFirstChild("info_text")
@@ -578,28 +604,71 @@ local function startPartyBots(button: GuiObject)
 	end
 end
 
+-- The most Medals one won match pays before boosts: the longest match's payout, the win bonus and the performance cap.
+local function bestWinMedals(): number
+	local payouts = GameConfig.Payouts
+	local longest = 0
+	for _, row in payouts.ByTurns do
+		longest = math.max(longest, row.medals)
+	end
+	return longest + payouts.WinBonus + payouts.PerformanceCap
+end
+
+local function bindHome(background: Instance)
+	local home = child(background, "home_page")
+	if not home then
+		log:WarnOnce("home_page", "%s/.../background/home_page is missing; the Play home page is not bound", MODES_GUI)
+		return
+	end
+	local winAmount = child(child(home, "win_rewards"), "win_amount")
+	if winAmount and winAmount:IsA("TextLabel") then
+		winAmount.Text = tostring(bestWinMedals())
+	end
+	local playBackground = child(home, "play_background")
+	local playButton = child(playBackground, "play_button")
+	if playBackground and playBackground:IsA("GuiObject") then
+		UiMotion.Breathe(playBackground)
+	end
+	if playButton and playButton:IsA("GuiButton") then
+		UiMotion.Button(playButton)
+		janitor:Add(playButton.Activated:Connect(function()
+			if party.size > 1 and not party.leader then
+				refuse(playButton, LEADER_ONLY_TEXT)
+				return
+			end
+			local mode = featuredMode()
+			if not playable(mode) then
+				refuse(playButton, describe(mode))
+				return
+			end
+			selected = mode
+			play()
+		end), "Disconnect")
+	end
+end
+
 local function bindModes()
 	local gui = ClientReady.WaitForGui(MODES_GUI)
 	local root = child(gui, "Game_Modes")
 	local background = child(root, "background")
 	if not root or not background then
-		warn(`[QueueController] {MODES_GUI}/Game_Modes/background is missing`)
+		log:WarnOnce("Game_Modes", "%s/Game_Modes/background is missing; the Play menu is not bound", MODES_GUI)
 		return
 	end
 	root.Visible = false
 	modesRoot = root
 	modesPop = UiTheme.New("UIScale", { Name = "Pop" }, root)
 	selectedLabel = child(background, "selected_text")
-	local duel = child(child(background, "first_row"), "Mode_Duel")
+	local grid = child(child(background, "home_page"), "mode_grid")
+	local duel = grid and grid:FindFirstChild("Mode_Duel", true)
 	local checkTemplate = child(duel, "check_icon")
-	for _, container in { child(background, "first_row"), child(background, "second_row"), background } do
-		for name, mode in CARD_MODES do
-			local card = child(container, name)
-			if card and not cards[mode] then
-				bindCard(card, mode, checkTemplate)
-			end
+	for name, mode in CARD_MODES do
+		local card = grid and grid:FindFirstChild(name, true)
+		if card then
+			bindCard(card, mode, checkTemplate)
 		end
 	end
+	bindHome(background)
 	local close = child(background, "close")
 	if close then
 		janitor:Add(close.Activated:Connect(function()
@@ -677,7 +746,11 @@ local function bindSearch()
 	local root = child(gui, "Searching_For_Players")
 	local background = child(root, "Background")
 	if not root or not background then
-		warn(`[QueueController] {SEARCH_GUI}/Searching_For_Players/Background is missing`)
+		log:WarnOnce(
+			"Searching_For_Players",
+			"%s/Searching_For_Players/Background is missing; the queue search screen is not bound",
+			SEARCH_GUI
+		)
 		return
 	end
 	root.Visible = false

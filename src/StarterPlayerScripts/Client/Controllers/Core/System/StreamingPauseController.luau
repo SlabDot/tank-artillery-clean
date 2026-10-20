@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local GUI_NAME = "Notifications"
 local NOTICE_PATH = { "Toasts", "streaming" }
@@ -12,6 +13,8 @@ local PULSE = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InO
 local player = Players.LocalPlayer
 
 local StreamingPauseController = {}
+
+local log = Log.new("StreamingPauseController")
 
 local function findNotice(gui: Instance): GuiObject?
 	local node: Instance? = gui
@@ -30,7 +33,12 @@ function StreamingPauseController:Start()
 
 	local notice = findNotice(ClientReady.WaitForGui(GUI_NAME))
 	if not notice then
-		warn(`[StreamingPauseController] {GUI_NAME}/{table.concat(NOTICE_PATH, "/")} is missing`)
+		log:WarnOnce(
+			"notice",
+			"%s/%s is missing; no streaming-pause notice is shown",
+			GUI_NAME,
+			table.concat(NOTICE_PATH, "/")
+		)
 		return
 	end
 	notice.Visible = false

@@ -5,9 +5,13 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local player = Players.LocalPlayer
 
 local PerfDebugController = {}
+
+local log = Log.new("PerfDebugController")
 
 local TOGGLE_KEY = Enum.KeyCode.F8
 
@@ -225,7 +229,7 @@ local function applyToggle(t: Toggle)
 	local fn = t.active and t.on or t.off
 	local ok, err = pcall(fn)
 	if not ok then
-		warn("[PerfDebug] toggle '" .. t.label .. "' failed: " .. tostring(err))
+		log:Error("perf toggle '%s' threw: %s; it stays as it was", t.label, tostring(err))
 		t.active = not t.active
 	end
 	if t.button then styleButton(t.button, t) end

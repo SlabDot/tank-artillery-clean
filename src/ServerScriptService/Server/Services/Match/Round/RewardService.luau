@@ -112,7 +112,7 @@ local function grantAccountXp(player: Player, amount: number)
 	end
 	local before = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 	if Loader.DataManager:AdjustValue(player, "Xp", amount) == nil then
-		log:Error("could not give %s %d account XP", player.Name, amount)
+		log:Warn("saving %d account XP failed; the XP is lost", amount)
 		return
 	end
 	local after = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
@@ -132,7 +132,7 @@ local function openClubCrate(player: Player, crateId: string, level: number)
 	if rewards then
 		Crates:SendResult(player, crateId, rewards, { count = 1 })
 	else
-		log:Error("Club road crate %s for level %d did not open for %s", crateId, level, player.Name)
+		log:Error("Club road crate %s for level %d did not open; not paid", crateId, level)
 	end
 end
 
@@ -178,7 +178,7 @@ local function claimLevel(player: Player, level: number): boolean
 			return false
 		end
 		if #granted < #paid then
-			log:Error("level %d paid %d of %d grants to %s", level, #granted, #paid, player.Name)
+			log:Error("level %d reward paid %d of %d grants; the rest is lost", level, #granted, #paid)
 		end
 	end
 	local Crates = Loader.CrateService
@@ -187,7 +187,7 @@ local function claimLevel(player: Player, level: number): boolean
 		if rewards then
 			Crates:SendResult(player, fixed.id, rewards, { count = fixed.count })
 		else
-			log:Error("level %d Club copy of %s did not pay %s", level, fixed.id, player.Name)
+			log:Error("level %d Club copy of %s did not open; not paid", level, fixed.id)
 		end
 	end
 	if crateId then
@@ -267,7 +267,7 @@ function RewardService:Settle(
 
 	local paid = currency <= 0 or Loader.CurrencyService:Grant(player, "Medals", currency, "Round")
 	if not paid then
-		log:Error("could not pay %s %d match Medals (%s)", player.Name, currency, outcome)
+		log:Error("paying %d match Medals (%s) failed; not paid", currency, tostring(outcome))
 	end
 	-- The 2x MEDALS offer doubles only Medals that were actually banked.
 	lastPayout[player] = { medals = if paid then currency else 0, at = os.clock(), doubled = false }
@@ -328,7 +328,7 @@ function RewardService:DoublePayout(player: Player): boolean
 	end
 	payout.doubled = true
 	if not Loader.CurrencyService:Grant(player, "Medals", payout.medals, "DoubleMedals") then
-		log:Error("could not pay %s the doubled %d Medals", player.Name, payout.medals)
+		log:Error("paying the doubled %d Medals failed; the offer is left unused", payout.medals)
 		payout.doubled = false
 		return false
 	end
@@ -361,14 +361,14 @@ function RewardService:Start()
 		local level = if type(data) == "table" then tonumber(data.level) else nil
 		if not level or level ~= math.floor(level) or not RewardsConfig.LevelRewards[level] then
 			local raw = if type(data) == "table" then data.level else data
-			log:Warn("%s claimed unknown level reward %s", player.Name, tostring(raw))
+			log:Warn("a client claimed unknown level reward %s; refused", string.sub(tostring(raw), 1, 32))
 			return
 		end
 		-- No toast: the reveal and the coins flying to the counter already show the claim.
 		if not claimLevel(player, level) and player:GetAttribute("DataLoaded") == true then
 			local reached = PlayerLevel.FromXp(tonumber(Loader.DataManager:GetValue(player, "Xp")) or 0)
 			if level > reached then
-				log:Warn("%s claimed level %d reward at level %d", player.Name, level, reached)
+				log:Warn("a client claimed the level %d reward before reaching it; refused", level)
 			else
 				log:Debug("%s's level %d claim was refused (already claimed or nothing to pay)", player.Name, level)
 			end

@@ -1,5 +1,7 @@
 --!strict
 -- Point ladders: points are summed from named sources and placed on ascending tier thresholds.
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 export type Options = {
 	name: string,
 	-- Ascending; tier 1 starts at thresholds[1].
@@ -24,6 +26,8 @@ LadderClass.__index = LadderClass
 export type Ladder = typeof(setmetatable({} :: LadderData, LadderClass))
 
 local Ladder = {}
+
+local log = Log.new("ProgressionKit")
 
 function Ladder.new(options: Options): Ladder
 	return setmetatable({
@@ -56,7 +60,7 @@ function LadderClass.Recompute(self: Ladder, player: Player): (number, number)
 		if ok and type(value) == "number" and value == value then
 			total += value
 		elseif not ok then
-			warn(("[ProgressionKit] %s: source '%s' errored: %s"):format(self.name, name, tostring(value)))
+			log:Error("ladder %s: source '%s' threw: %s; counting it as 0 points", self.name, name, tostring(value))
 		end
 	end
 	local index = self:IndexFor(total)

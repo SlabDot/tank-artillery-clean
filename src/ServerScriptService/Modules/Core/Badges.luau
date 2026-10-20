@@ -1,7 +1,11 @@
 --!strict
 local BadgeService = game:GetService("BadgeService")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local Badges = {}
+
+local log = Log.new("Badges")
 
 -- Awards badge `id` once; web calls can fail, so a failure only warns and the next attempt tries again.
 function Badges:AwardBadge(player: Player, id: number)
@@ -12,7 +16,11 @@ function Badges:AwardBadge(player: Player, id: number)
 		return BadgeService:UserHasBadgeAsync(player.UserId, id)
 	end)
 	if not ok then
-		warn(`[Badges] ownership check for {id} failed: {owned}`)
+		log:Info(
+			"UserHasBadgeAsync for badge %d failed: %s; not awarding now, the next trigger tries again",
+			id,
+			tostring(owned)
+		)
 		return
 	end
 	if owned then
@@ -22,7 +30,7 @@ function Badges:AwardBadge(player: Player, id: number)
 		BadgeService:AwardBadge(player.UserId, id)
 	end)
 	if not awarded then
-		warn(`[Badges] awarding {id} to {player.Name} failed: {err}`)
+		log:Warn("AwardBadge for badge %d failed: %s; the next trigger tries again", id, tostring(err))
 	end
 end
 

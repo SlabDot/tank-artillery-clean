@@ -116,17 +116,21 @@ function WalletClass.Spend(self: Wallet, player: Player, cost: Cost, reason: str
 					self:_notify(player, refundCurrency, refund, "Refund")
 				else
 					log:Error(
-						"%s refund of %d %s for %s (%d) failed after %s could not be charged: the player lost it",
+						"%s refund of %d %s failed after %s could not be charged; the player lost it",
 						self.name,
 						refund,
 						refundCurrency,
-						player.Name,
-						player.UserId,
 						currency
 					)
 				end
 			end
-			log:Warn("%s charge of %d %s for %s failed (%s)", self.name, amount, currency, player.Name, reason)
+			log:Warn(
+				"%s charge of %d %s for %s failed; earlier charges refunded",
+				self.name,
+				amount,
+				currency,
+				tostring(reason)
+			)
 			return false, "CantAfford"
 		end
 		charged[currency] = amount

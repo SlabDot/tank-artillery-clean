@@ -89,7 +89,7 @@ end
 
 function WeaponUpgradeService:AddXp(player: Player, weaponId: string, amount: number)
 	if type(amount) ~= "number" or amount ~= amount or amount == math.huge then
-		log:WarnOnce(`xp:{weaponId}`, "%s got a bad XP amount %s for %s", player.Name, tostring(amount), weaponId)
+		log:WarnOnce(`xp:{weaponId}`, "AddXp got a bad XP amount %s for weapon %s; ignored", tostring(amount), weaponId)
 		return
 	end
 	local gained = math.floor(amount)
@@ -100,7 +100,7 @@ function WeaponUpgradeService:AddXp(player: Player, weaponId: string, amount: nu
 	if writeEntry(player, "WeaponXp", weaponId, current + gained) then
 		xpChanged[player] = true
 	else
-		log:Error("%s lost %d %s weapon XP: the save write failed", player.Name, gained, weaponId)
+		log:Warn("saving %s weapon XP failed; the XP is lost", weaponId)
 	end
 end
 
@@ -134,7 +134,7 @@ function WeaponUpgradeService:_upgrade(player: Player, weaponId: string): (numbe
 		return nil, `Needs {needed - xp} more weapon XP`
 	end
 	if not writeEntry(player, "WeaponLevels", weaponId, level) then
-		log:Error("%s's %s upgrade to LV %d failed to save", player.Name, weaponId, level)
+		log:Warn("saving the %s upgrade to LV %d failed; the player is told to try again", weaponId, level)
 		return nil, "Upgrade failed, try again"
 	end
 	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
@@ -145,11 +145,11 @@ end
 function WeaponUpgradeService:GrantPaidLevel(player: Player, weaponId: string): number?
 	local level, reason = self:NextLevel(player, weaponId)
 	if not level then
-		log:Warn("%s's paid %s upgrade refused: %s", player.Name, weaponId, tostring(reason))
+		log:Warn("paid %s upgrade refused: %s; not granted", weaponId, tostring(reason))
 		return nil
 	end
 	if not writeEntry(player, "WeaponLevels", weaponId, level) then
-		log:Error("%s's paid %s upgrade to LV %d failed to save", player.Name, weaponId, level)
+		log:Warn("saving the paid %s upgrade to LV %d failed; not granted", weaponId, level)
 		return nil
 	end
 	GameEvents.WeaponUpgraded:Fire(player, weaponId, level)
@@ -165,7 +165,7 @@ function WeaponUpgradeService:_onUpgrade(player: Player, payload: any)
 	local weaponId = payload.weaponId
 	if type(weaponId) ~= "string" or #weaponId > MAX_ID_LENGTH or not WeaponConfig.Weapons[weaponId] then
 		local shown = string.sub(tostring(weaponId), 1, MAX_ID_LENGTH)
-		log:WarnOnce(`unknown:{player.UserId}`, "%s asked to upgrade an unknown weapon %s", player.Name, shown)
+		log:WarnOnce(`unknown:{player.UserId}`, "a client asked to upgrade unknown weapon %s; refused", shown)
 		UpgradeResult:FireClient(player, { ok = false, reason = "Unknown weapon" })
 		return
 	end

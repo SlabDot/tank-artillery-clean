@@ -143,6 +143,8 @@ local ArenaContext = {
 	watching = false,
 	-- The tank a spectator's camera stays on between shots; nil follows whoever's turn it is.
 	followUserId = nil :: number?,
+	-- Where the player's aim guide reaches while it shows, so the camera keeps the whole arc on screen.
+	aimBounds = nil :: { left: number, right: number, top: number }?,
 }
 
 function ArenaContext.WorldPosition(x: number, y: number): Vector3
@@ -265,6 +267,7 @@ function ArenaContext.Clear()
 	ArenaContext.turnSpent = false
 	ArenaContext.shotId += 1
 	ArenaContext.shellFocus, ArenaContext.blastFocus = nil, nil
+	ArenaContext.aimBounds = nil
 	local held = ArenaContext.held
 	held.angle, held.power, held.move = 0, 0, 0
 	local camera = Workspace.CurrentCamera

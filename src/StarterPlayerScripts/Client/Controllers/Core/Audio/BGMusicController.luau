@@ -1,4 +1,5 @@
 --!strict
+local Players = game:GetService("Players")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -6,6 +7,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local SoundMixConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SoundMixConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaContext = require("../../Arena/View/ArenaContext")
 
 -- Each Sound in SoundService.Bgmusic names its playlist in this attribute; one without it plays in the lobby.
@@ -17,6 +19,10 @@ local LOAD_TIMEOUT = 10
 local SWITCH_FADE = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local BGMusicController = {}
+
+local log = Log.new("BGMusicController")
+
+local player = Players.LocalPlayer
 
 local duckValue = Instance.new("NumberValue")
 duckValue.Value = 1
@@ -71,7 +77,7 @@ function BGMusicController:Init() end
 function BGMusicController:Start()
 	local folder = SoundService:WaitForChild("Bgmusic", 30)
 	if not folder then
-		warn("[BGMusicController] SoundService.Bgmusic not found")
+		log:WarnOnce("Bgmusic", "SoundService.Bgmusic did not appear within 30s; there is no background music")
 		return
 	end
 
@@ -82,7 +88,7 @@ function BGMusicController:Start()
 		end
 	end
 	if #songs == 0 then
-		warn("[BGMusicController] No songs found in Bgmusic folder")
+		log:WarnOnce("songs", "SoundService.Bgmusic has no Sound children; there is no background music")
 		return
 	end
 
@@ -191,16 +197,31 @@ function BGMusicController:Start()
 			ended = true
 		end)
 		local started = os.clock()
+		local skipped = false
 		while not ended and currentScene() == scene do
 			task.wait(SCENE_POLL_SECONDS)
+			-- The join's download crowds the song out, so its load time only counts once the loading screen is gone,
+			-- and not while the music is switched off.
+			if player:GetAttribute("LoadingScreenDone") ~= true or not musicOn() then
+				started = os.clock()
+			end
 			-- A song that never loads never ends either: skip it rather than sit in silence.
 			if os.clock() - started > LOAD_TIMEOUT and (not song.IsLoaded or song.TimeLength == 0) then
-				warn(`[BGMusicController] {song.Name} ({song.SoundId}) did not load; skipping it`)
+				log:Info(
+					"song %s (%s) did not load within %ds; skipping to the next song",
+					song.Name,
+					song.SoundId,
+					LOAD_TIMEOUT
+				)
 				ended = true
+				skipped = true
 			end
 		end
 		connection:Disconnect()
-		if not ended then
+		if skipped then
+			-- Still playing, so it would start over the next song once it loads.
+			song:Stop()
+		elseif not ended then
 			local fade = TweenService:Create(song, SWITCH_FADE, { Volume = 0 })
 			fade:Play()
 			fade.Completed:Wait()

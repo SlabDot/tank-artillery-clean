@@ -86,17 +86,22 @@ function DailyRewardService:Claim(player: Player): boolean
 		not DataManager:SetValue(player, "DailyRewards.Streak", status.streak + 1)
 		or not DataManager:SetValue(player, "DailyRewards.LastClaimed", os.time())
 	then
-		log:Error("could not save %s's day %d claim; nothing paid", player.Name, status.day)
+		log:Warn("saving the daily reward day %d claim failed; nothing paid", status.day)
 		return false
 	end
 	local paid = Loader.InventoryService:Grant(player, reward.grants, "Daily")
 	if not paid or #paid < #reward.grants then
-		log:Error("day %d paid %s of %d grants to %s", status.day, tostring(paid and #paid), #reward.grants, player.Name)
+		log:Error(
+			"daily reward day %d paid %s of %d grants; the rest is lost",
+			status.day,
+			tostring(paid and #paid),
+			#reward.grants
+		)
 	end
 	local Club = Loader.SubscriptionService
 	if Club and Club:IsMember(player) then
 		if not Loader.InventoryService:AddMedals(player, SubscriptionConfig.DailyMedals, "ClubDaily") then
-			log:Error("could not pay %s the Club daily Medals", player.Name)
+			log:Error("paying the Club daily Medals failed; not paid")
 		end
 	end
 	GameEvents.DailyRewardClaimed:Fire(player, status.day)

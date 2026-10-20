@@ -1,10 +1,13 @@
 --!strict
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FxArena = require("./FxArena")
 local FxDraw = require("./FxDraw")
 local FxFlame = require("./FxFlame")
 local FxWeaponKits = require("./FxWeaponKits")
 
 local FxWeapons = {}
+
+local log = Log.new("FxWeapons")
 
 function FxWeapons.Reset(folder: Folder?)
 	FxDraw.Reset(folder)
@@ -27,7 +30,11 @@ function FxWeapons.Blast(data: { [string]: any }, style: FxArena.Style)
 	if kit and kit.Blast then
 		local ok, err = pcall(kit.Blast, data, style)
 		if not ok then
-			warn("[FxWeapons] weapon kit Blast failed:", err)
+			log:Error(
+				"weapon kit Blast failed for %s: %s; the blast draws without its extras",
+				tostring(data.weaponId),
+				tostring(err)
+			)
 		end
 	end
 end

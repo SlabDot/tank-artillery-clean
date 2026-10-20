@@ -40,3 +40,5 @@ ModuleLoader.Ignite({
 	ReplicatedStorage:WaitForChild("Shared"),
 	PlayerScripts:WaitForChild("Client"):WaitForChild("Controllers")
 })
+-- LoadingHandler keeps the loading screen up until this: every controller is loaded and has run Init.
+Players.LocalPlayer:SetAttribute("ClientFrameworkReady", true)

@@ -93,7 +93,7 @@ end
 function ShopService:Buy(player: Player, entryId: string): (boolean, string?)
 	local entry = entries[entryId]
 	if not entry then
-		log:Warn("%s asked to buy unknown entry %s", player.Name, entryId)
+		log:Warn("a client asked to buy unknown shop entry %s; refused", tostring(entryId))
 		return false, "UnknownEntry"
 	end
 	if not PlayerProfile.IsLoaded(player) then
@@ -117,9 +117,13 @@ function ShopService:Buy(player: Player, entryId: string): (boolean, string?)
 		else Loader.DataManager:SetValue(player, `OwnedCosmetics.{entry.id}`, true) ~= nil
 	if not granted then
 		if entry.price > 0 and not Loader.CurrencyService:Grant(player, "Medals", entry.price, "ShopRefund") then
-			log:Error("%s lost %d Medals: granting %s and the refund failed", player.Name, entry.price, entry.id)
+			log:Error(
+				"granting shop entry %s failed and so did the %d Medal refund; the Medals are lost",
+				entry.id,
+				entry.price
+			)
 		else
-			log:Error("granting %s to %s failed; refunded %d Medals", entry.id, player.Name, entry.price)
+			log:Error("granting shop entry %s failed; refunded %d Medals", entry.id, entry.price)
 		end
 		return false, "GrantFailed"
 	end
@@ -137,7 +141,7 @@ function ShopService:Equip(player: Player, slot: string, cosmeticId: string): (b
 	end
 	if cosmeticId == "" then
 		if not EQUIP_SLOTS[slot] then
-			log:Warn("%s asked to unequip unknown slot %s", player.Name, slot)
+			log:Warn("a client asked to unequip unknown slot %s; refused", tostring(slot))
 			return false, "WrongSlot"
 		end
 		Loader.DataManager:SetValue(player, `EquippedCosmetics.{slot}`, nil)
@@ -146,7 +150,11 @@ function ShopService:Equip(player: Player, slot: string, cosmeticId: string): (b
 	end
 	local entry = entries[cosmeticId]
 	if not entry or entry.kind == "Class" or entry.slot ~= slot then
-		log:Warn("%s asked to equip %s in slot %s, which doesn't fit", player.Name, cosmeticId, slot)
+		log:Warn(
+			"a client asked to equip %s in slot %s, which doesn't fit; refused",
+			tostring(cosmeticId),
+			tostring(slot)
+		)
 		return false, "WrongSlot"
 	end
 	if not self:Owns(player, entry) then

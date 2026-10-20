@@ -50,7 +50,7 @@ local function addPlayer(player: Player)
 			return player:IsFriendsWithAsync(other.UserId)
 		end)
 		if not ok then
-			log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(isFriend))
+			log:Warn("IsFriendsWithAsync for the friend boost failed: %s; that pair gets no boost", tostring(isFriend))
 		end
 		if ok and isFriend and player.Parent and other.Parent and friendsOf[other] then
 			mine[other] = true

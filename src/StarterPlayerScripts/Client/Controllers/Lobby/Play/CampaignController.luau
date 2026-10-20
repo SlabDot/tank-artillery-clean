@@ -392,15 +392,12 @@ local function playCount(): number
 	return dailyLeft()
 end
 
--- The count shows on the DAILY tab and on the home page's DAILY row.
 local function paintBadges()
 	local left = dailyLeft()
-	for _, name in { "tab_daily", "link_daily" } do
-		local daily = find(root, name)
-		local badge = daily and daily:FindFirstChild("badge")
-		if badge and badge:IsA("GuiObject") then
-			Badge.Set(badge, left)
-		end
+	local daily = find(root, "tab_daily")
+	local badge = daily and daily:FindFirstChild("badge")
+	if badge and badge:IsA("GuiObject") then
+		Badge.Set(badge, left)
 	end
 end
 

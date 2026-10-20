@@ -16,6 +16,7 @@ local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLeve
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
+local InputMode = require("../../Core/System/InputMode")
 
 local ToggleSetting = Packet("ToggleSetting", Packet.Any)
 local SetSettingValue = Packet("SetSettingValue", Packet.Any)
@@ -31,6 +32,10 @@ local TOGGLE_ROW_NAME = "toggle_frame"
 local PROFILE_ROW_NAME = "profile_frame"
 -- Holds two `stat_cell`s; one row is cloned per pair of ACCOUNT_STATS.
 local STATS_ROW_NAME = "stats_row"
+-- The gamepad controls (CURSOR MODE and its View button), in the Game tab.
+local CONTROLS_ROW_NAME = "controls_row"
+-- A row with this attribute only shows while the player is on a gamepad.
+local GAMEPAD_ONLY_ATTRIBUTE = "GamepadOnly"
 -- Set on buttons_frame in Studio: the open tab swaps to this image instead of the others darkening.
 local ACTIVE_TAB_ATTRIBUTE = "ActiveImage"
 -- An authored UIStroke on each tab, switched on only for the open one.
@@ -597,7 +602,7 @@ local function bindTabs(
 		currentTab = tab
 		for id, frames in tabRows do
 			for _, frame in frames do
-				frame.Visible = id == tab
+				frame.Visible = id == tab and (frame:GetAttribute(GAMEPAD_ONLY_ATTRIBUTE) ~= true or InputMode.IsGamepad())
 			end
 		end
 		for id, button in tabButtons do
@@ -710,6 +715,7 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	local authoredToggle = findTemplate(scroll, TOGGLE_ROW_NAME)
 	local authoredProfile = findTemplate(scroll, PROFILE_ROW_NAME)
 	local authoredStats = findTemplate(scroll, STATS_ROW_NAME)
+	local authoredControls = findTemplate(scroll, CONTROLS_ROW_NAME)
 
 	local template = authored:Clone()
 	uiJanitor:Add(template)
@@ -725,9 +731,19 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	if statsTemplate then
 		uiJanitor:Add(statsTemplate)
 	end
+	local controlsTemplate = if authoredControls then authoredControls:Clone() else nil
+	if controlsTemplate then
+		uiJanitor:Add(controlsTemplate)
+	end
 	for _, child in scroll:GetChildren() do
 		local name = child.Name
-		if name == ROW_NAME or name == TOGGLE_ROW_NAME or name == PROFILE_ROW_NAME or name == STATS_ROW_NAME then
+		if
+			name == ROW_NAME
+			or name == TOGGLE_ROW_NAME
+			or name == PROFILE_ROW_NAME
+			or name == STATS_ROW_NAME
+			or name == CONTROLS_ROW_NAME
+		then
 			child:Destroy()
 		end
 	end
@@ -760,8 +776,16 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 		local row = addRow("Game", setting.name, toggleTemplate)
 		table.insert(gameResets, bindToggle(uiJanitor, row, setting, settingsFolder))
 	end
+	if controlsTemplate then
+		addFrame("Game", controlsTemplate)
+	end
 	bindAccount(uiJanitor, addRow, addFrame, profileTemplate, statsTemplate, playerData)
 	bindTabs(background, scroll, tabRows, resets)
+	uiJanitor:Add(InputMode.Changed:Connect(function()
+		if panel.Visible and showTab then
+			showTab(currentTab)
+		end
+	end), "Disconnect")
 	fitCanvas(uiJanitor, scroll)
 
 	onClick(uiJanitor, background:FindFirstChild("close"), function()

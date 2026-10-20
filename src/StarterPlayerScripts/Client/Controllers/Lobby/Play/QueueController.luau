@@ -9,6 +9,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
+local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -80,13 +81,6 @@ local LEADER_ONLY_TEXT = "Only your party leader can start a match"
 local NO_PARTY_MODE_TEXT = "Your party is too big for VS BOTS"
 -- New players are shown this mode on the home page until they pick another.
 local BEGINNER_MODE: RoundConfig.ModeId = "Beginner"
--- The home page's arrows step through the modes in the grid's reading order.
-local FEATURED_ORDER: { RoundConfig.ModeId } = { "FFA", "Duel", "Teams", "Teams3", "Teams4", "Teams5", "Beginner" }
-local FEATURED_POP = 1.08
--- A sideways drag across this share of the featured card's width flips the mode.
-local SWIPE_SHARE = 0.18
--- Parts of a card copy that only mean something in the grid.
-local FEATURED_HIDDEN = { "lock_icon", "check_icon", "queue_badge", "select_stroke" }
 
 type Card = {
 	root: ImageLabel,
@@ -147,13 +141,8 @@ local scopeToggle: GuiObject? = nil
 local scopeButtons: { [string]: GuiButton } = {}
 local hovered: RoundConfig.ModeId? = nil
 local inMatch = false
--- Set once the player picks a mode in the grid; until then the home page features the mode a new player belongs in.
+-- Set once the player picks a mode; until then the home page picks the mode a new player belongs in.
 local picked = false
--- An untouched copy of each card, shown big on the home page, and where that copy sits.
-local featuredArt: { [RoundConfig.ModeId]: ImageLabel } = {}
-local featuredSlot: GuiObject? = nil
-local featuredHome: { anchor: Vector2, position: UDim2, size: UDim2 }? = nil
-local featuredShown: RoundConfig.ModeId? = nil
 
 local function child(parent: Instance?, name: string): any
 	return parent and parent:FindFirstChild(name)
@@ -170,13 +159,14 @@ local function describe(mode: RoundConfig.ModeId): string
 	elseif fits[mode] == false then
 		return "PARTY TOO BIG"
 	elseif config.maxLevel then
-		return `LV {config.maxLevel} AND UNDER`
+		-- Locked above its level, where the limit is the reason; open, it says who it is for.
+		return if allowed[mode] == false then `LV {config.maxLevel} AND UNDER` else "NEW PLAYERS"
 	elseif config.teamSize > 1 then
-		return `TEAMS OF {config.teamSize}`
+		return `YOU + {config.teamSize - 1} VS {config.teamSize}`
 	elseif config.teamSize == 0 and config.maxPlayers == 2 then
-		return "1 VS 1"
+		return "YOU VS 1"
 	end
-	return `{config.minPlayers}-{config.maxPlayers} PLAYERS`
+	return "NO TEAMS"
 end
 
 -- The mode the home page's PLAY queues: the one picked, else BEGINNER while the player may still play it.
@@ -187,36 +177,12 @@ local function featuredMode(): RoundConfig.ModeId
 	return selected
 end
 
-local function paintFeatured(mode: RoundConfig.ModeId)
-	local slot, home = featuredSlot, featuredHome
-	local art = featuredArt[mode]
-	if not slot or not home or not art then
-		return
-	end
-	if featuredShown ~= mode then
-		local previous = if featuredShown then featuredArt[featuredShown] else nil
-		if previous then
-			previous.Parent = nil
-		end
-		art.AnchorPoint, art.Position, art.Size = home.anchor, home.position, home.size
-		art.Parent = slot
-		if featuredShown then
-			UiMotion.Pop(art, FEATURED_POP)
-		end
-		featuredShown = mode
-	end
-	local info = art:FindFirstChild("info_text")
-	if info and info:IsA("TextLabel") then
-		info.Text = describe(mode)
-	end
-end
-
 local function paintCards()
-	paintFeatured(featuredMode())
+	local featured = featuredMode()
 	for mode, card in cards do
 		local open = playable(mode)
-		-- Tapping a card queues at once, so the only card that stays marked is the one being searched for.
-		local chosen = queue.inQueue and mode == queue.mode
+		-- The card PLAY queues is marked, or while searching the one being searched for.
+		local chosen = if queue.inQueue then mode == queue.mode else mode == featured
 		card.root.ImageTransparency = if open then 0 else LOCKED_TRANSPARENCY
 		local lit = chosen or (hovered == mode and open)
 		local art = if lit then card.hoverImage or card.colorImage else card.colorImage
@@ -553,13 +519,9 @@ local function bindCard(card: Instance, mode: RoundConfig.ModeId, checkTemplate:
 			entry.pop.Scale = PRESS_SCALE
 			UiTheme.Tween(entry.pop, POP_SECONDS, { Scale = if hovered == mode then HOVER_SCALE else 1 }, Enum.EasingStyle.Back)
 		end
-		-- The grid picks the mode; the home page's PLAY queues it, so playing is the same one button every time.
+		-- A card picks the mode; PLAY queues it, so playing is the same one button every time.
 		Sfx.Play("UI_Pop")
 		paintCards()
-		local playHere = Loader.PlayHereController
-		if playHere then
-			playHere:ShowTab("Home")
-		end
 	end), "Disconnect")
 	local stroke = card:FindFirstChild("select_stroke")
 	local info = card:FindFirstChild("info_text")
@@ -638,82 +600,26 @@ local function startPartyBots(button: GuiObject)
 	end
 end
 
--- Features the next (`step` 1) or previous (-1) mode the player can queue, in the grid's order.
-local function stepMode(step: number, from: GuiObject?)
-	if party.size > 1 and not party.leader then
-		if from then
-			refuse(from, "Only your party leader can pick the mode")
-		end
-		return
+-- The most Medals one won match pays before boosts: the longest match's payout, the win bonus and the performance cap.
+local function bestWinMedals(): number
+	local payouts = GameConfig.Payouts
+	local longest = 0
+	for _, row in payouts.ByTurns do
+		longest = math.max(longest, row.medals)
 	end
-	local at = table.find(FEATURED_ORDER, featuredMode()) or 1
-	for _ = 1, #FEATURED_ORDER do
-		at = (at - 1 + step) % #FEATURED_ORDER + 1
-		local mode = FEATURED_ORDER[at]
-		if playable(mode) and not RoundConfig.Modes[mode].comingSoon then
-			selected = mode
-			picked = true
-			Sfx.Play("UI_Pop")
-			paintCards()
-			return
-		end
-	end
-end
-
-function QueueController:StepMode(step: number)
-	stepMode(step)
+	return longest + payouts.WinBonus + payouts.PerformanceCap
 end
 
 local function bindHome(background: Instance)
 	local home = child(background, "home_page")
-	local slot = child(home, "featured")
-	local sample = child(slot, "featured_card")
-	if not home or not slot or not sample or not sample:IsA("GuiObject") then
-		log:WarnOnce("home_page", "%s/.../background/home_page/featured/featured_card is missing; the Play home page is not bound", MODES_GUI)
+	if not home then
+		log:WarnOnce("home_page", "%s/.../background/home_page is missing; the Play home page is not bound", MODES_GUI)
 		return
 	end
-	featuredSlot = slot
-	featuredHome = { anchor = sample.AnchorPoint, position = sample.Position, size = sample.Size }
-	sample:Destroy()
-	for _, art in featuredArt do
-		for _, name in FEATURED_HIDDEN do
-			local part = art:FindFirstChild(name)
-			if part and part:IsA("GuiObject") then
-				part.Visible = false
-			elseif part and part:IsA("UIStroke") then
-				part.Transparency = 1
-			end
-		end
-		art.Name = "featured_card"
+	local winAmount = child(child(home, "win_rewards"), "win_amount")
+	if winAmount and winAmount:IsA("TextLabel") then
+		winAmount.Text = tostring(bestWinMedals())
 	end
-	-- ◀ ▶ (LB / RB on a gamepad, a swipe on a phone) flip through the modes without leaving the home page.
-	for name, step in { mode_prev = -1, mode_next = 1 } do
-		local arrow = child(slot, name)
-		if not arrow or not arrow:IsA("GuiButton") then
-			continue
-		end
-		UiMotion.Button(arrow)
-		janitor:Add(arrow.Activated:Connect(function()
-			stepMode(step, arrow)
-		end), "Disconnect")
-	end
-	local swipeFrom: number? = nil
-	janitor:Add(slot.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.Touch then
-			swipeFrom = input.Position.X
-		end
-	end), "Disconnect")
-	janitor:Add(slot.InputEnded:Connect(function(input: InputObject)
-		local from = swipeFrom
-		if input.UserInputType ~= Enum.UserInputType.Touch or not from then
-			return
-		end
-		swipeFrom = nil
-		local moved = input.Position.X - from
-		if math.abs(moved) >= slot.AbsoluteSize.X * SWIPE_SHARE then
-			stepMode(if moved < 0 then 1 else -1)
-		end
-	end), "Disconnect")
 	local playBackground = child(home, "play_background")
 	local playButton = child(playBackground, "play_button")
 	if playBackground and playBackground:IsA("GuiObject") then
@@ -749,17 +655,13 @@ local function bindModes()
 	modesRoot = root
 	modesPop = UiTheme.New("UIScale", { Name = "Pop" }, root)
 	selectedLabel = child(background, "selected_text")
-	local duel = child(child(background, "first_row"), "Mode_Duel")
+	local grid = child(child(background, "home_page"), "mode_grid")
+	local duel = grid and grid:FindFirstChild("Mode_Duel", true)
 	local checkTemplate = child(duel, "check_icon")
-	for _, container in { child(background, "first_row"), child(background, "second_row"), background } do
-		for name, mode in CARD_MODES do
-			local card = child(container, name)
-			if card and not cards[mode] then
-				if card:IsA("ImageLabel") then
-					featuredArt[mode] = card:Clone()
-				end
-				bindCard(card, mode, checkTemplate)
-			end
+	for name, mode in CARD_MODES do
+		local card = grid and grid:FindFirstChild(name, true)
+		if card then
+			bindCard(card, mode, checkTemplate)
 		end
 	end
 	bindHome(background)

@@ -92,7 +92,6 @@ local DAILY_TAB = "tab_daily"
 -- The Play menu's home page and its parts the guide points at.
 local MODES_HOME = "home_page"
 local HOME_PLAY = "play_background"
-local HOME_DAILY = "link_daily"
 local DAILY_PAGE = "daily_page"
 -- How long the shop gets to paint its crate cards before the guide points at one.
 local CARDS_WAIT = 3
@@ -731,8 +730,7 @@ local function daily(): boolean
 		return page ~= nil and page.Visible and LobbyPanels.Current() == MODES_PANEL
 	end
 	if not onDaily() then
-		local home = findIn(MODES_GUI, MODES_HOME)
-		show("DailyTab", findIn(MODES_GUI, if home and home.Visible then HOME_DAILY else DAILY_TAB))
+		show("DailyTab", findIn(MODES_GUI, DAILY_TAB))
 		waitUntil(function()
 			return onDaily() or LobbyPanels.Current() ~= MODES_PANEL
 		end)

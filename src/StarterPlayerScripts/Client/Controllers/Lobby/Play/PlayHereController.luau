@@ -39,20 +39,8 @@ local RequestWatchList = Packet("RequestWatchList")
 local MODES_GUI = "QueueGameModes"
 local MODES_PANEL = "GameModes"
 local CHALLENGE_GUI = "LobbyChallenge"
--- The ONLINE tab is the mode grid QueueController binds; these are its parts. The party bar shows on the home page too.
-local ONLINE_PARTS = { "Mode_FFA", "first_row", "second_row", "selected_text", "party_bar", "party_open" }
-local HOME_PARTS: { [string]: boolean } = { party_bar = true, party_open = true }
-local ICON_LEAN_SECONDS = 0.2
-local ICON_HOVER_ROTATION = 4
-local ICON_POP = 1.15
-local HOME_POP = 1.05
--- The home page's rows, and the page each one opens.
-local HOME_LINKS: { [string]: string } = {
-	link_campaign = "Campaign",
-	link_daily = "Daily",
-	link_challenges = "Challenges",
-	link_server = "Here",
-}
+-- The party bar shows on the home page only, beside its PLAY (moved to `home_page/party_spot`).
+local PARTY_PARTS = { "party_bar", "party_open" }
 local CREATE_MODES = { "Duel", "Teams", "Teams3", "Teams4", "FFA" }
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local QUEUE_MODE_ATTRIBUTE = "QueueMode"
@@ -65,10 +53,10 @@ local BOTS_ON = Color3.fromRGB(170, 95, 255)
 -- In the create popup every choice reads the same way: the picked one blue, the rest grey, green kept for CREATE.
 local CREATE_PICKED = Color3.fromRGB(60, 150, 255)
 -- The tab bar is a slider: a green `pill` glides under the open tab, the closed ones fade back.
-local TAB_ORDER = { "tab_here", "tab_online", "tab_campaign", "tab_daily", "tab_challenges" }
+local TAB_ORDER = { "tab_home", "tab_here", "tab_campaign", "tab_daily", "tab_challenges" }
 local TAB_IDS: { [string]: string } = {
+	tab_home = "Home",
 	tab_here = "Here",
-	tab_online = "Online",
 	tab_campaign = "Campaign",
 	tab_daily = "Daily",
 	tab_challenges = "Challenges",
@@ -132,6 +120,7 @@ local rowJanitor = Janitor.new()
 local background: Instance? = nil
 local herePage: GuiObject? = nil
 local homePage: GuiObject? = nil
+local partySpot: GuiObject? = nil
 local roomList: Instance? = nil
 local roomTemplate: GuiObject? = nil
 local peopleList: Instance? = nil
@@ -788,21 +777,21 @@ local function paintTabs(instant: boolean?)
 		return
 	end
 	local home = tab == "Home"
-	for _, name in ONLINE_PARTS do
-		show(root, name, tab == "Online" or (home and HOME_PARTS[name] == true))
+	local spot = partySpot
+	for _, name in PARTY_PARTS do
+		local part = root:FindFirstChild(name)
+		if part and part:IsA("GuiObject") then
+			part.Visible = home and spot ~= nil
+			if spot then
+				part.Position = spot.Position
+			end
+		end
 	end
 	if herePage then
 		herePage.Visible = tab == "Here"
 	end
 	if homePage then
 		homePage.Visible = home
-	end
-	-- The home page is the menu's front: its title instead of the tab bar, which the other pages share with BACK.
-	for name, visible in { title = home, tabs = not home, back_button = not home } do
-		local part = root:FindFirstChild(name)
-		if part and part:IsA("GuiObject") then
-			part.Visible = visible
-		end
 	end
 	show(root, "campaign_page", tab == "Campaign")
 	show(root, "daily_page", tab == "Daily")
@@ -877,11 +866,8 @@ local function setTab(next: string, instant: boolean?)
 	tab = next
 	paintTabs(instant)
 	if next == "Home" and homePage then
-		UiMotion.StaggerChildren(find(homePage, "links"))
-		local featured = find(homePage, "featured")
-		if featured then
-			UiMotion.Pop(featured, HOME_POP)
-		end
+		UiMotion.StaggerChildren(find(homePage, "top_row"))
+		UiMotion.StaggerChildren(find(homePage, "bottom_row"))
 	end
 	paintHere()
 	local campaign = Loader.CampaignController
@@ -894,7 +880,7 @@ local function setTab(next: string, instant: boolean?)
 	end
 end
 
--- Opens the Play menu on one of its pages: "Home", "Here", "Online", "Campaign", "Daily" or "Challenges".
+-- Opens the Play menu on one of its pages: "Home", "Here", "Campaign", "Daily" or "Challenges".
 local opening: string? = nil
 function PlayHereController:ShowTab(name: string)
 	if LobbyPanels.Current() == MODES_PANEL then
@@ -907,13 +893,7 @@ end
 
 -- L1 / R1 on a gamepad: the next or previous tab, wrapping round.
 function PlayHereController:StepTab(step: number)
-	-- The home page has no tab bar: there the bumpers flip the featured mode, as its LB / RB prompts say.
-	local queue = Loader.QueueController
-	if tab == "Home" and queue then
-		queue:StepMode(step)
-		return
-	end
-	local ids = { "Home" }
+	local ids = {}
 	for _, name in TAB_ORDER do
 		table.insert(ids, TAB_IDS[name])
 	end
@@ -1239,48 +1219,15 @@ local function bind(): boolean
 	end
 	local home = find(root, "home_page")
 	homePage = if home and home:IsA("GuiObject") then home else nil
-	for name, page in HOME_LINKS do
-		local row = find(home, name)
-		connect(row, function()
-			Sfx.Play("UI_Pop")
-			setTab(page)
-		end)
-		local icon = find(row, "icon")
-		if row and row:IsA("GuiButton") and icon and icon:IsA("GuiObject") then
-			-- Hovering a row (a gamepad's selection) straightens its tilted icon and gives it a bounce.
-			local rest = icon.Rotation
-			local function lean(rotation: number)
-				TweenService:Create(icon, TweenInfo.new(ICON_LEAN_SECONDS, Enum.EasingStyle.Back), { Rotation = rotation }):Play()
-			end
-			local function enter()
-				lean(ICON_HOVER_ROTATION)
-				UiMotion.Pop(icon, ICON_POP)
-			end
-			janitor:Add(row.MouseEnter:Connect(enter), "Disconnect")
-			janitor:Add(row.SelectionGained:Connect(enter), "Disconnect")
-			janitor:Add(row.MouseLeave:Connect(function()
-				lean(rest)
-			end), "Disconnect")
-			janitor:Add(row.SelectionLost:Connect(function()
-				lean(rest)
-			end), "Disconnect")
-		end
-	end
-	connect(find(home, "change_mode"), function()
+	local spot = find(home, "party_spot")
+	partySpot = if spot and spot:IsA("GuiObject") then spot else nil
+	connect(find(root, "tab_home"), function()
 		Sfx.Play("UI_Pop")
-		setTab("Online")
-	end)
-	connect(root:FindFirstChild("back_button"), function()
-		Sfx.Play("UI_Close")
 		setTab("Home")
 	end)
 	connect(find(root, "tab_here"), function()
 		Sfx.Play("UI_Pop")
 		setTab("Here")
-	end)
-	connect(find(root, "tab_online"), function()
-		Sfx.Play("UI_Pop")
-		setTab("Online")
 	end)
 	connect(find(root, "tab_campaign"), function()
 		Sfx.Play("UI_Pop")

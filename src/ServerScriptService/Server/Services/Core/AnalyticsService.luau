@@ -15,6 +15,7 @@ local JoinTelemetryPacket = Packet("JoinTelemetry")
 
 local AnalyticsService = {}
 
+local serviceLog = Log.new("AnalyticsService")
 local RobloxAnalytics: any
 
 -- Session-scoped. Joined, DataLoaded and Spawned fire server-side on the join path; Revealed is the client saying
@@ -31,14 +32,26 @@ local JOIN_REVEALED = table.find(JOIN_STEPS, "Revealed") :: number
 
 -- FunnelStep is saved as STORED_BASE + step. Anything lower was saved under an older numbering of the funnel,
 -- whose numbers mean other steps now. The numberings kept here, newest first, each map their steps onto the one
--- after them: base 7000 had no second shot, no panel open/close steps and no SecondMatchQueued (GuideTanks and
+-- after them: base 9000 had no RollsCollect or AimShown; base 8000 had no SecondTurn, ThirdShot or ResultsShown, no Play menu, Supply Drop CLAIM, QUESTS or
+-- shop marks, no ThirdMatchQueued and no StarterPackShown; base 7000 had no second shot, no panel open/close steps and no SecondMatchQueued (GuideTanks and
 -- GuideWeapons map to the panel closed, which they had to be to get further); base 6000 had no Starter Pack or Daily
 -- step (a player who had finished it stays finished); base 5000 had no match milestones (a player past a guide step
 -- had played the matches it waits for); base 4000 had no HintDrive and a GuideLevels nobody reached (it resumes at
 -- GuideTanks); base 3000 still had the tutorial rematch's three steps (a player inside them resumes at TRAINING
 -- DONE!). A player saved under anything older is past onboarding if they have played, else starts over.
-local STORED_BASE = 8000
+local STORED_BASE = 10000
 local OLDER_NUMBERINGS: { { base: number, steps: { number } } } = {
+	{
+		base = 9000,
+		steps = {
+			1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+			23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+		},
+	},
+	{
+		base = 8000,
+		steps = { 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 14, 15, 16, 17, 18, 20, 21, 23, 24, 25, 26, 28, 30, 32, 35, 36, 37, 38, 39 },
+	},
 	{ base = 7000, steps = { 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 15, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 29 } },
 	{ base = 6000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 22 } },
 	{ base = 5000, steps = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17, 18, 19, 20 } },
@@ -67,7 +80,7 @@ local function withinBudget(): boolean
 	local now = os.clock()
 	if now - budgetStart >= BUDGET_WINDOW then
 		if budgetDropped > 0 then
-			warn(`[AnalyticsService] dropped {budgetDropped} event(s) over the per-minute budget`)
+			serviceLog:Warn("analytics events went over the per-minute budget; %d dropped last minute", budgetDropped)
 		end
 		budgetStart, budgetUsed, budgetDropped = now, 0, 0
 	end
@@ -85,7 +98,7 @@ local function safeLog(fn: (...any) -> ...any, ...)
 	end
 	local ok, err = pcall(fn, ...)
 	if not ok then
-		warn("[AnalyticsService] Log failed: " .. tostring(err))
+		serviceLog:Warn("a Roblox AnalyticsService call failed: %s; that event is dropped", tostring(err))
 	end
 end
 
@@ -407,7 +420,7 @@ function AnalyticsService:Init()
 	if ok and svc then
 		RobloxAnalytics = svc
 	else
-		warn("[AnalyticsService] Roblox AnalyticsService unavailable; logging disabled")
+		serviceLog:Warn("Roblox AnalyticsService is unavailable; every analytics event is skipped on this server")
 	end
 end
 
@@ -424,6 +437,20 @@ local log = Log.new("Join")
 -- os.clock() at join, and the loading screen's own time once it handed off, by UserId.
 local joinedAt: { [number]: number } = {}
 local revealedAfter: { [number]: number } = {}
+-- The loading screen's stage as the client last reported it. Nothing reported means its controllers have not
+-- started: the game is still downloading or the client is still copying its screens.
+local loadingStage: { [number]: string } = {}
+local LOADING_STAGES: { [string]: true } = {
+	Download = true,
+	Server = true,
+	Save = true,
+	Controllers = true,
+	FirstMatch = true,
+	Arena = true,
+	Art = true,
+	Lobby = true,
+}
+local MAX_STAGE_TIMES = 12
 
 local PHASE_NAMES: { [string]: string } = { Countdown = "Starting", Active = "Playing", Ending = "Results" }
 
@@ -433,7 +460,7 @@ local function stageOf(player: Player): string
 		return "Loading:Profile"
 	end
 	if revealedAfter[player.UserId] == nil then
-		return "Loading:Screen"
+		return `Loading:Screen:{loadingStage[player.UserId] or "Download"}`
 	end
 	local ok, match = pcall(function()
 		return Loader.RoundService:MatchOf(player)
@@ -510,6 +537,25 @@ local function logLeave(player: Player)
 	if leaveTotal % TALLY_EVERY == 0 then dumpTally("rolling") end
 end
 
+-- The client's "Stage=secs ..." list, rebuilt from known stage names only, and the stage that took longest.
+local function stageTimesOf(raw: any): (string, string)
+	if type(raw) ~= "string" then
+		return "", "?"
+	end
+	local parts = {}
+	local slowest, slowestSecs = "?", -1
+	for name, digits in string.gmatch(string.sub(raw, 1, 250), "(%a+)=(%d+)") do
+		local secs = tonumber(digits) or 0
+		if LOADING_STAGES[name] and #parts < MAX_STAGE_TIMES then
+			table.insert(parts, `{name}={secs}`)
+			if secs > slowestSecs then
+				slowest, slowestSecs = name, secs
+			end
+		end
+	end
+	return table.concat(parts, " "), slowest
+end
+
 -- Warns while a join sits on the loading screen, and reports it as an error once it is plainly stuck.
 local function watchLoading(player: Player)
 	local userId = player.UserId
@@ -572,6 +618,12 @@ function AnalyticsService:Start()
 
 	-- LogJoinStep dedupes, so a repeated or spoofed packet cannot spam the custom event.
 	JoinTelemetryPacket.OnServerEvent:Connect(function(player, data)
+		if type(data) == "table" and data.revealSeconds == nil then
+			if LOADING_STAGES[data.stage] and revealedAfter[player.UserId] == nil then
+				loadingStage[player.UserId] = data.stage
+			end
+			return
+		end
 		if AnalyticsService:LogJoinStep(player, JOIN_REVEALED) then
 			-- Past the loading screen even when the reported time is missing or garbled.
 			revealedAfter[player.UserId] = math.floor(os.clock() - (joinedAt[player.UserId] or os.clock()))
@@ -580,11 +632,17 @@ function AnalyticsService:Start()
 				secs = math.clamp(math.round(secs), 0, 600)
 				revealedAfter[player.UserId] = secs
 				AnalyticsService:LogCustom(player, "JoinRevealSeconds", secs)
+				local stages, slowest = stageTimesOf(data.stages)
 				if secs > SLOW_REVEAL_SECONDS then
-					log:Warn("slow loading screen: %ds before the game showed (funnel=%s)", secs, funnelName(player))
+					log:Warn(
+						"slow loading screen: %ds before the game showed (funnel=%s, slowest=%s)",
+						secs,
+						funnelName(player),
+						slowest
+					)
 				end
-				print(("[JoinTiming] #%s client REVEALED after %ds (loading screen handed off)")
-					:format(tostring(player:GetAttribute("JoinTag") or "?"), secs))
+				print(("[JoinTiming] #%s client REVEALED after %ds (loading screen handed off) %s")
+					:format(tostring(player:GetAttribute("JoinTag") or "?"), secs, stages))
 			end
 		end
 	end)
@@ -603,6 +661,7 @@ function AnalyticsService:Start()
 		funnelStep[player.UserId] = nil
 		joinedAt[player.UserId] = nil
 		revealedAfter[player.UserId] = nil
+		loadingStage[player.UserId] = nil
 	end)
 
 	game:BindToClose(function()

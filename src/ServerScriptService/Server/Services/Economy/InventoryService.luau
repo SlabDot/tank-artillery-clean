@@ -52,7 +52,11 @@ end
 
 function InventoryService:AddItem(player: Player, itemId: string, amount: number): boolean
 	if not CrateConfig.Items[itemId] or not isCount(amount) then
-		log:Error("refused to give %s %s x%s: bad item or count", player.Name, tostring(itemId), tostring(amount))
+		log:Error(
+			"AddItem refused %s x%s: unknown item or bad count; nothing given",
+			tostring(itemId),
+			tostring(amount)
+		)
 		return false
 	end
 	if not data(player) then
@@ -65,7 +69,7 @@ end
 function InventoryService:TakeItem(player: Player, itemId: string, amount: number): boolean
 	local count = self:ItemCount(player, itemId)
 	if not isCount(amount) then
-		log:Error("refused to take %s x%s from %s: bad count", tostring(itemId), tostring(amount), player.Name)
+		log:Error("TakeItem refused %s x%s: bad count; nothing taken", tostring(itemId), tostring(amount))
 		return false
 	end
 	if count < amount then
@@ -85,7 +89,7 @@ function InventoryService:TakeKeys(player: Player, amount: number, reason: strin
 		return true
 	end
 	if not isCount(amount) then
-		log:Error("refused to take %s keys from %s for %s: bad count", tostring(amount), player.Name, reason)
+		log:Error("taking keys for %s refused: bad count %s; nothing taken", tostring(reason), tostring(amount))
 		return false
 	end
 	if self:Keys(player) < amount or Loader.DataManager:AdjustValue(player, "Keys", -amount) == nil then
@@ -104,7 +108,7 @@ end
 function InventoryService:GrantCosmetic(player: Player, kind: string, id: string): boolean
 	local key = OWNED_KEYS[kind]
 	if not key or not COSMETIC_EXISTS[kind](id) then
-		log:Error("refused to give %s unknown %s %s", player.Name, tostring(kind), tostring(id))
+		log:Error("GrantCosmetic refused unknown %s %s; nothing given", tostring(kind), tostring(id))
 		return false
 	end
 	if not data(player) or self:Owns(player, kind, id) then
@@ -203,7 +207,7 @@ function InventoryService:GrantOne(player: Player, grant: RewardsConfig.Grant, s
 	elseif grant.kind == "XpBoost" then
 		return self:AddXpBoost(player, amount)
 	end
-	log:Error("unknown grant kind %s from %s for %s", tostring(grant.kind), source, player.Name)
+	log:Error("unknown grant kind %s from %s; not granted", tostring(grant.kind), source)
 	return false
 end
 

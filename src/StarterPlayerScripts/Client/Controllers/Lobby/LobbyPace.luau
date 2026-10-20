@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local LobbyPaceConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/LobbyPaceConfig")
 local ServerRole = require("@game/ReplicatedStorage/Shared/Util/Match/ServerRole")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiFocus = require("../Core/Ui/UiFocus")
 local ArenaContext = require("../Arena/View/ArenaContext")
 local LobbyPanels = require("./LobbyPanels")
@@ -18,6 +19,8 @@ local WATCH_SECONDS = 0.25
 local KNOWN_POLL_SECONDS = 0.25
 
 local LobbyPace = {}
+
+local log = Log.new("LobbyPace")
 
 local player = Players.LocalPlayer
 -- When each moment last asked to open.
@@ -101,7 +104,7 @@ function LobbyPace.Ready(kind: string): boolean
 	watch()
 	local moment = LobbyPaceConfig.Moments[kind]
 	if not moment then
-		warn(`[LobbyPace] no moment named {kind}`)
+		log:WarnOnce(kind, "LobbyPaceConfig.Moments has no %s; that moment never opens by itself", kind)
 		return clear()
 	end
 	if not allowed(moment) then

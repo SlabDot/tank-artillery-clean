@@ -10,6 +10,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local GuideGate = require("@game/ReplicatedStorage/Shared/Util/Match/GuideGate")
 local LobbyPanels = require("../LobbyPanels")
 local UiMotion = require("../../Core/Ui/UiMotion")
 
@@ -27,7 +28,6 @@ local FIGHT_TEXT = "FIGHT!"
 local LEADER_TEXT = "LEADER STARTS"
 local LEADER_ONLY_TEXT = "Only your party leader can start a challenge"
 local IN_MATCH_ATTRIBUTE = "InMatch"
-local GUIDE_ATTRIBUTE = "LobbyGuide"
 -- Difficulty reads as gradient text in its own hue (a TextStyle preset), like the daily cards.
 local DIFFICULTY: { [string]: { text: string, style: string } } = {
 	Easy = { text = "EASY", style = "Uncommon" },
@@ -99,7 +99,7 @@ end
 -- Only what the client can already see is refused here; the server checks everything again.
 local function blocked(): string?
 	local player = Players.LocalPlayer
-	if player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+	if GuideGate.Busy(player) then
 		return "Finish the tutorial first"
 	elseif player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
 		return "You're in a match - finish it first"

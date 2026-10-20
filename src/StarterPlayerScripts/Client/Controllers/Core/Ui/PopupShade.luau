@@ -5,6 +5,7 @@
 local TweenService = game:GetService("TweenService")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local SHADE_NAME = "popup_shade"
 local FADE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -12,6 +13,8 @@ local FADE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 export type Shade = { show: () -> (), hide: () -> () }
 
 local PopupShade = {}
+
+local log = Log.new("PopupShade")
 
 -- Turns scrolling off in every list outside `gui`; the returned function turns back on the ones it turned off.
 local function lockScrolling(gui: Instance): () -> ()
@@ -34,7 +37,12 @@ end
 function PopupShade.Bind(gui: Instance, close: () -> (), janitor: Janitor.Janitor): Shade
 	local found = gui:FindFirstChild(SHADE_NAME)
 	if not found or not found:IsA("GuiButton") then
-		warn(`[PopupShade] {gui.Name} has no {SHADE_NAME} button: the panel under the popup stays clickable`)
+		log:WarnOnce(
+			gui.Name,
+			"%s has no %s button; the panel under the popup stays clickable",
+			gui.Name,
+			SHADE_NAME
+		)
 		return { show = function() end, hide = function() end }
 	end
 	local shade: GuiButton = found

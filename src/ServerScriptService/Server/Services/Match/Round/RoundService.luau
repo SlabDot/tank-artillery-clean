@@ -12,6 +12,7 @@ local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
+local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
@@ -1052,7 +1053,10 @@ function RoundService:EndRound(
 
 	closeRespawn(match)
 	match.earned = earnedWins(match)
-	setPhase(match, "Ending", RoundConfig.Phases.Ending + RoundConfig.Phases.EndingChoice)
+	local ending = if match.practice == "First"
+		then FirstMatchConfig.ResultsSeconds
+		else RoundConfig.Phases.Ending + RoundConfig.Phases.EndingChoice
+	setPhase(match, "Ending", ending)
 	for player in match.players do
 		clearSeat(player)
 	end

@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
@@ -33,6 +34,8 @@ type Chip = {
 
 -- The running 2x Medals / 2x XP boosts as icon tiles in the lobby's bottom-left corner, counting down.
 local BoostChipController = {}
+
+local log = Log.new("BoostChipController")
 
 local chips: { Chip } = {}
 local snapshot: { [string]: any }? = nil
@@ -109,7 +112,7 @@ local function bind(row: Instance)
 	} do
 		local frame = guiChild(row, spec.name)
 		if not frame then
-			warn(`[BoostChipController] {GUI_NAME} boosts/{spec.name} is missing`)
+			log:WarnOnce(spec.name, "%s boosts/%s is missing; that boost chip never shows", GUI_NAME, spec.name)
 			continue
 		end
 		local tile = guiChild(frame, "tile")
@@ -156,7 +159,7 @@ function BoostChipController:Start()
 	end)
 	local row = ClientReady.WaitForGui(GUI_NAME):FindFirstChild("boosts", true)
 	if not row then
-		warn(`[BoostChipController] {GUI_NAME} has no boosts row`)
+		log:WarnOnce("boosts", "%s has no boosts row; boost chips never show", GUI_NAME)
 		return
 	end
 	bind(row)

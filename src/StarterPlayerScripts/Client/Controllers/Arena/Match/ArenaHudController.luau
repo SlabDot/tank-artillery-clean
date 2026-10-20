@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 
 local HudConfirm = require("../Hud/HudConfirm")
@@ -65,6 +66,8 @@ export type View = HudTypes.View
 export type Handlers = HudTypes.Handlers
 
 local ArenaHudController = {}
+
+local log = Log.new("ArenaHudController")
 
 local janitor = Janitor.new()
 local entrance: { { frame: GuiObject, from: UDim2, delay: number } } = {}
@@ -362,7 +365,7 @@ local function preload(playerGui: Instance)
 		ContentProvider:PreloadAsync(guis)
 	end)
 	if not ok then
-		warn(`[ArenaHudController] preload failed: {err}`)
+		log:Info("match HUD art preload failed: %s; it loads on first show instead", tostring(err))
 	end
 end
 

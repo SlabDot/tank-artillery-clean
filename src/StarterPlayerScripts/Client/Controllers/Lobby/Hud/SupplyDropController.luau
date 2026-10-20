@@ -9,6 +9,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local SupplyDropConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/SupplyDropConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -59,6 +60,8 @@ local ANNOUNCE_SETTLE = 1
 -- a new set deals in; the recharge starts with a jolt and ends with every card bouncing free. Back from a match on
 -- another server, the drop shows where it stood and the match's Medals fly into it.
 local SupplyDropController = {}
+
+local log = Log.new("SupplyDropController")
 
 type Prize = {
 	root: GuiObject,
@@ -486,7 +489,12 @@ local function bind(gui: Instance)
 	local back1 = bindPrize(guiChild(root, "back_1"))
 	local back2 = bindPrize(guiChild(root, "back_2"))
 	if not root or not hero or not back1 or not back2 then
-		warn(`[SupplyDropController] {GUI_NAME} needs {CARD_NAME} with hero, back_1 and back_2`)
+		log:WarnOnce(
+			CARD_NAME,
+			"%s has no %s with hero, back_1 and back_2 prize cards; the supply drop is not bound",
+			GUI_NAME,
+			CARD_NAME
+		)
 		return
 	end
 	-- back_2 is authored as the BEST card; every card takes the plain outline until it holds the last prize.

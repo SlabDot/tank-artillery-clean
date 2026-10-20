@@ -588,7 +588,7 @@ function LobbyHudController:Start()
 	local gui = ClientReady.WaitForGui(GUI_NAME)
 	local frame = child(gui, ROOT_NAME)
 	if not frame then
-		warn(`[LobbyHudController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; the lobby HUD is not bound", GUI_NAME, ROOT_NAME)
 		return
 	end
 	frame.Visible = true

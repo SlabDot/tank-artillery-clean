@@ -9,6 +9,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local PartyConfig = require("@game/ReplicatedStorage/Shared/Config/Core/PartyConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -109,6 +110,8 @@ type Prompt = {
 }
 
 local PartyController = {}
+
+local log = Log.new("PartyController")
 
 local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
@@ -265,7 +268,10 @@ local function inviteFriends(friendId: number?)
 			SocialService:PromptGameInvite(me, options)
 		end)
 		if not sent then
-			warn(`[PartyController] game invite failed: {err}`)
+			log:Warn(
+				"SocialService:PromptGameInvite failed: %s; the player is told the invite could not be sent",
+				tostring(err)
+			)
 			notify(LABELS.CantInvite, "error")
 		end
 	end)
@@ -297,7 +303,10 @@ local function loadFriends()
 				end
 			end
 		else
-			warn(`[PartyController] couldn't load online friends: {online}`)
+			log:Info(
+				"GetFriendsOnline failed: %s; the invite list shows no online friends until it refreshes",
+				tostring(online)
+			)
 		end
 		table.sort(result, function(a, b)
 			if a.inGame ~= b.inGame then
@@ -754,11 +763,21 @@ function bindCard(gui: Instance)
 	local icon = members and members:FindFirstChild("player_icon")
 	local add = members and members:FindFirstChild("add_button")
 	if not root or not root:IsA("GuiObject") or not members or not icon or not icon:IsA("GuiObject") then
-		warn(`[PartyController] {HUD_NAME}/{table.concat(CARD_PATH, "/")} needs party_members with a player_icon`)
+		log:WarnOnce(
+			"party_members",
+			"%s/%s has no party_members with a player_icon; the HUD party card is not bound",
+			HUD_NAME,
+			table.concat(CARD_PATH, "/")
+		)
 		return
 	end
 	if not add or not add:IsA("GuiButton") then
-		warn("[PartyController] party_members needs an add_button")
+		log:WarnOnce(
+			"add_button",
+			"%s/%s/party_members has no add_button; the HUD party card is not bound",
+			HUD_NAME,
+			table.concat(CARD_PATH, "/")
+		)
 		return
 	end
 	for _, child in members:GetChildren() do
@@ -818,7 +837,11 @@ local function bindStrip(gui: Instance)
 	local icon = bar and bar:FindFirstChild("player_icon")
 	local add = bar and bar:FindFirstChild("add_button")
 	if not bar or not icon or not icon:IsA("GuiObject") or not add or not add:IsA("GuiButton") then
-		warn(`[PartyController] {STRIP_GUI} needs a party_bar with a player_icon and an add_button`)
+		log:WarnOnce(
+			"party_bar",
+			"%s has no party_bar with a player_icon and an add_button; the queue party strip is not bound",
+			STRIP_GUI
+		)
 		return
 	end
 	for _, child in bar:GetChildren() do
@@ -855,11 +878,16 @@ local function bindPanel(gui: Instance)
 	local row = find(list, "player_row")
 	local tabsFrame = find(root, "tabs")
 	if not root or not root:IsA("GuiObject") or not slots or not slot or not slot:IsA("GuiObject") then
-		warn(`[PartyController] {GUI_NAME}/{PANEL_NAME} needs slots with a slot template`)
+		log:WarnOnce("slots", "%s/%s has no slots/slot template; the party panel is not bound", GUI_NAME, PANEL_NAME)
 		return
 	end
 	if not list or not list:IsA("ScrollingFrame") or not row or not row:IsA("GuiObject") or not tabsFrame then
-		warn(`[PartyController] {GUI_NAME}/{PANEL_NAME} needs party_list with player_row, and tabs`)
+		log:WarnOnce(
+			"party_list",
+			"%s/%s has no party_list ScrollingFrame with player_row, or no tabs; the party panel is not bound",
+			GUI_NAME,
+			PANEL_NAME
+		)
 		return
 	end
 	root.Visible = false
@@ -1000,7 +1028,7 @@ local function bindPopups(gui: Instance)
 			respond(false)
 		end)
 	else
-		warn(`[PartyController] {GUI_NAME}/Invite is missing`)
+		log:WarnOnce("Invite", "%s/Invite is missing; party invites cannot be accepted or declined", GUI_NAME)
 	end
 	local leaveConfirm = gui:FindFirstChild("LeaveConfirm")
 	if leaveConfirm and leaveConfirm:IsA("GuiObject") then
@@ -1015,7 +1043,7 @@ local function bindPopups(gui: Instance)
 		end)
 		bindButton(leaveConfirm, "stay_button", closeConfirm)
 	else
-		warn(`[PartyController] {GUI_NAME}/LeaveConfirm is missing`)
+		log:WarnOnce("LeaveConfirm", "%s/LeaveConfirm is missing; leaving the party is not confirmed", GUI_NAME)
 	end
 end
 

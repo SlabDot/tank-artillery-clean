@@ -11,6 +11,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundConfig")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiMotion = require("../../Core/Ui/UiMotion")
 local AvatarPortrait = require("../View/AvatarPortrait")
 
@@ -46,6 +47,8 @@ type Ui = {
 }
 
 local MatchWaitingController = {}
+
+local log = Log.new("MatchWaitingController")
 
 local janitor = Janitor.new()
 local cardJanitor = Janitor.new()
@@ -227,7 +230,13 @@ local function bind(): boolean
 	local second = seatsFrame and seatsFrame:FindFirstChild("team_b")
 	local sample = first and first:FindFirstChild(SEAT_NAME)
 	if not root or not root:IsA("GuiObject") or not first or not second or not sample or not sample:IsA("GuiObject") then
-		warn(`[MatchWaitingController] {GUI_NAME}/{ROOT_NAME} is missing seats/team_a and seats/team_b with a sample seat`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}/seats`,
+			"%s/%s/seats/team_a, team_b or a sample %s is missing; the waiting room is not shown",
+			GUI_NAME,
+			ROOT_NAME,
+			SEAT_NAME
+		)
 		return false
 	end
 	local template = sample:Clone()

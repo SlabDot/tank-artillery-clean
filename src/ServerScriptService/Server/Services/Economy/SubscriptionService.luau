@@ -35,8 +35,14 @@ local function lookUp(player: Player, id: string): boolean
 		if ok and type(status) == "table" then
 			return status.IsSubscribed == true
 		end
-		log:Warn("subscription lookup %d/%d for %s failed: %s", attempt, LOOKUP_ATTEMPTS, player.Name, tostring(status))
+		log:Info(
+			"GetUserSubscriptionStatusAsync failed (attempt %d of %d): %s",
+			attempt,
+			LOOKUP_ATTEMPTS,
+			tostring(status)
+		)
 		if attempt == LOOKUP_ATTEMPTS then
+			log:Warn("GetUserSubscriptionStatusAsync failed %d times; treating the player as not subscribed", attempt)
 			break
 		end
 		task.wait(LOOKUP_RETRY_SECONDS)
@@ -115,7 +121,7 @@ function SubscriptionService:Start()
 			MarketplaceService:PromptSubscriptionPurchase(player, id)
 		end)
 		if not ok then
-			log:Warn("subscription prompt for %s (%d) failed: %s", player.Name, player.UserId, tostring(err))
+			log:Warn("PromptSubscriptionPurchase failed: %s; no prompt shown", tostring(err))
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

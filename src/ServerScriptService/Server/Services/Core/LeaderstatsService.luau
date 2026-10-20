@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 -- Polled rather than written per change: leaderstats replicate to every client, so a tick
 -- coalesces bursts into at most one broadcast.
@@ -9,6 +10,7 @@ local TICK_INTERVAL = 1
 
 local LeaderstatsService = {}
 
+local log = Log.new("LeaderstatsService")
 local stats: {
 	[Player]: { folder: Folder, time: StringValue, currency: IntValue, wins: IntValue, streak: IntValue },
 } = {}
@@ -129,7 +131,7 @@ function LeaderstatsService:Start()
 					local ok, err = pcall(function()
 						self:_push(player)
 					end)
-					if not ok then warn("[LeaderstatsService] push failed:", err) end
+					if not ok then log:Error("updating leaderstats threw: %s; retrying next tick", tostring(err)) end
 				end
 			end
 		end

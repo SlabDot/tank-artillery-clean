@@ -13,6 +13,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local UiFocus = require("../../Core/Ui/UiFocus")
 local ArenaContext = require("../../Arena/View/ArenaContext")
@@ -36,6 +37,8 @@ local PANEL_PREFIX = "Panel:"
 local MENU_KEYS: { [string]: boolean } = { Collection = true, Mastery = true, CodePanel = true }
 
 local AutoOpenController = {}
+
+local log = Log.new("AutoOpenController")
 
 local player = Players.LocalPlayer
 local items: { [string]: number } = {}
@@ -89,18 +92,24 @@ end
 local function open(itemId: string)
 	local before = items[itemId] or 0
 	local item = CrateConfig.Items[itemId]
-	if item and item.opener == "PickCard" then
+	local isPick = item ~= nil and item.opener == "PickCard"
+	if isPick then
 		-- Pick-a-card asks the player to choose before anything is opened.
 		Loader.RewardRevealController:PickCard(itemId)
 	else
 		OpenCrate:Fire({ crateId = itemId, count = math.min(before, CrateConfig.MaxOpenPerRequest) })
 	end
+	-- The count only drops once a card is chosen, which can take the player longer than ANSWER_SECONDS.
 	local opened = waitUntil(function()
-		return (items[itemId] or 0) < before
+		return (items[itemId] or 0) < before or (isPick and busy())
 	end, ANSWER_SECONDS)
 	if not opened then
 		refused[itemId] = items[itemId] or before
-		warn(`[AutoOpenController] the server would not open {itemId}; leaving it until the count changes`)
+		log:Info(
+			"auto-open of %s got no answer within %ds; leaving it until its count changes",
+			itemId,
+			ANSWER_SECONDS
+		)
 		return
 	end
 	-- Its reveal (or the cards) takes the screen; the next one waits until it is claimed.

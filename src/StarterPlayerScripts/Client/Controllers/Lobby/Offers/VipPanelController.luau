@@ -9,6 +9,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local RandomOdds = require("@game/ReplicatedStorage/Shared/Util/Data/RandomOdds")
@@ -37,6 +38,8 @@ local OWNED_POP = 1.15
 -- already waiting), a Robux buy button, and once owned a way to the Level Rewards panel. Beside it the Tank Club
 -- monthly subscription (SubscriptionService). Roblox Premium members get their own small line.
 local VipPanelController = {}
+
+local log = Log.new("VipPanelController")
 
 type Ui = {
 	root: GuiObject,
@@ -161,7 +164,7 @@ local function bind(): boolean
 	local screen = ClientReady.WaitForGui(GUI_NAME)
 	local root = screen and screen:FindFirstChild(ROOT_NAME)
 	if not root or not root:IsA("GuiObject") then
-		warn(`[VipPanelController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; the VIP panel is not bound", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	root.Visible = false

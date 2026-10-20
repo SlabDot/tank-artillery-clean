@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
@@ -77,6 +78,8 @@ type Gift = {
 }
 
 local GiftsController = {}
+
+local log = Log.new("GiftsController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
@@ -422,7 +425,7 @@ local function bind(): boolean
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	if not frame or not frame:IsA("GuiObject") or not background then
-		warn(`[GiftsController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(ROOT_NAME, "%s/%s/background is missing; the gifts panel is not bound", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	frame.Visible = false
@@ -435,7 +438,13 @@ local function bind(): boolean
 		if gift then
 			gifts[index] = gift
 		else
-			warn(`[GiftsController] {GUI_NAME}/{ROOT_NAME} has no gift_{index} card; that gift is never shown`)
+			log:WarnOnce(
+				`gift_{index}`,
+				"%s/%s has no gift_%d card; that gift is never shown",
+				GUI_NAME,
+				ROOT_NAME,
+				index
+			)
 		end
 	end
 	local closeButton = background:FindFirstChild("close")

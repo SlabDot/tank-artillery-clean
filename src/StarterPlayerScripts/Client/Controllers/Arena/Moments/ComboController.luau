@@ -6,6 +6,7 @@ local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local ArenaScale = require("../Fx/ArenaScale")
@@ -22,6 +23,8 @@ type Pop = { frame: GuiObject, scale: UIScale, token: number }
 
 local ComboController = {}
 
+local log = Log.new("ComboController")
+
 local view: { root: GuiObject?, combo: Pop?, perfect: Pop?, count: TextLabel? } = {}
 -- Each player's run of enemy hits across their shots; a shot that hits no enemy ends it.
 local streaks: { [number]: number } = {}
@@ -33,7 +36,13 @@ local function popOf(root: Instance, name: string): Pop?
 	local frame = root:FindFirstChild(name)
 	local scale = frame and frame:FindFirstChildOfClass("UIScale")
 	if not frame or not frame:IsA("GuiObject") or not scale then
-		warn(`[ComboController] {GUI}/{ROOT}/{name} or its UIScale is missing`)
+		log:WarnOnce(
+			`{GUI}/{ROOT}/{name}`,
+			"%s/%s/%s or its UIScale is missing; that pop is not shown",
+			GUI,
+			ROOT,
+			name
+		)
 		return nil
 	end
 	frame.Visible = false
@@ -160,7 +169,7 @@ function ComboController:Start()
 	ClientReady.BindGui(GUI, function(gui: Instance)
 		local root = gui:FindFirstChild(ROOT)
 		if not root then
-			warn(`[ComboController] {GUI}/{ROOT} is missing, so combos are not shown`)
+			log:WarnOnce(`{GUI}/{ROOT}`, "%s/%s is missing; combos are not shown", GUI, ROOT)
 			return
 		end
 		local combo = popOf(root, "combo")

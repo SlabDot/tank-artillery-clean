@@ -16,6 +16,7 @@ local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/Skin
 local SubscriptionConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/SubscriptionConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local MedalPrice = require("@game/ReplicatedStorage/Shared/Util/Data/MedalPrice")
@@ -95,6 +96,8 @@ type Ui = {
 }
 
 local HudOfferController = {}
+
+local log = Log.new("HudOfferController")
 
 local janitor = Janitor.new()
 local ui: Ui? = nil
@@ -526,7 +529,12 @@ local function bind(gui: Instance): boolean
 		node = node and node:FindFirstChild(name)
 	end
 	if not node or not node:IsA("ImageLabel") then
-		warn(`[HudOfferController] {GUI_NAME}/{table.concat(CARD_PATH, "/")} is missing`)
+		log:WarnOnce(
+			"offer_card",
+			"%s/%s ImageLabel is missing; the HUD offer card never shows",
+			GUI_NAME,
+			table.concat(CARD_PATH, "/")
+		)
 		return false
 	end
 	local card = node

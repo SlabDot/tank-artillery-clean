@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local HudFx = require("../Hud/HudFx")
 local HudStyle = require("../Hud/HudStyle")
 local HudWidgets = require("../Hud/HudWidgets")
@@ -40,6 +41,8 @@ type Option = {
 -- The terrain vote between PLAY AGAIN and the rematch: one authored `option` card per ArenaConfig map style, each with
 -- its votes and the heads of who picked it, the player's pick standing out, who has voted, and a countdown.
 local MapVote = {}
+
+local log = Log.new("MapVote")
 
 local ui: {
 	root: GuiObject?,
@@ -179,7 +182,7 @@ end
 function MapVote.Bind(gui: Instance)
 	local root = gui:FindFirstChild(ROOT_NAME)
 	if not root or not root:IsA("GuiObject") then
-		warn(`[MapVote] {gui.Name}/{ROOT_NAME} is missing`)
+		log:WarnOnce(`{gui.Name}/{ROOT_NAME}`, "%s/%s is missing; there is no map vote", gui.Name, ROOT_NAME)
 		return
 	end
 	ui.root = root
@@ -195,7 +198,12 @@ function MapVote.Bind(gui: Instance)
 		ui.template = template
 		template.Visible = false
 	else
-		warn("[MapVote] Vote is missing its option template")
+		log:WarnOnce(
+			`{gui.Name}/{ROOT_NAME}/option`,
+			"%s/%s has no option GuiButton template; the map vote shows no choices",
+			gui.Name,
+			ROOT_NAME
+		)
 	end
 end
 

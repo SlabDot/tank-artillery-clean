@@ -9,6 +9,7 @@ local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageConfig")
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+local GuideGate = require("@game/ReplicatedStorage/Shared/Util/Match/GuideGate")
 local RandomItemPolicy = require("@game/ServerScriptService/Modules/Economy/RandomItemPolicy")
 
 local RequestStages = Packet("RequestStages")
@@ -131,7 +132,7 @@ function StageService:Play(player: Player, stageId: string): boolean
 		Notify:FireClient(player, { text = "That stage is still locked", kind = "warn" })
 		return false
 	end
-	if player:GetAttribute("LobbyGuide") ~= nil then
+	if GuideGate.Busy(player) then
 		Notify:FireClient(player, { text = "Finish the tutorial first", kind = "warn" })
 		return false
 	end
@@ -158,7 +159,7 @@ local function pay(player: Player, medals: number, source: string): number
 		return medals
 	end
 	if medals > 0 then
-		log:Error("could not pay %s %d Medals for %s", player.Name, medals, source)
+		log:Error("paying %d Medals for %s failed; paid 0", medals, source)
 	end
 	return 0
 end
@@ -223,7 +224,7 @@ local function scoreDaily(
 			return medals, true
 		end
 		if prize.kind == "Item" and prize.id ~= nil and randomAllowed then
-			log:Error("could not give %s daily prize %s; paying Medals instead", player.Name, prize.id)
+			log:Error("giving daily challenge prize %s failed; paying Medals instead", prize.id)
 		end
 		local amount = if prize.kind == "Medals" then prize.amount or 0 else StageConfig.DailyPrizeNoRandomMedals
 		return medals + pay(player, amount, "DailyPrize"), true

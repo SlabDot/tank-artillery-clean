@@ -120,10 +120,8 @@ function MonetizationService:_refresh(player: Player)
 				local passes = DataManager and DataManager:GetValue(player, "GamePasses")
 				owned[passKey] = type(passes) == "table" and passes[pass.DataKey] == true
 				log:Warn(
-					"gamepass %s check for %s failed, saved ownership %s used: %s",
+					"UserOwnsGamePassAsync for pass %s failed: %s; using the saved ownership",
 					passKey,
-					player.Name,
-					tostring(owned[passKey]),
 					tostring(result)
 				)
 			end
@@ -250,15 +248,9 @@ function MonetizationService:_grantItems(player: Player, items: { [string]: numb
 				Crates:SendResult(player, itemId, rewards, { count = count })
 			end
 		elseif paid then
-			log:Error("bought item %s x%d for %s (%d) could not be granted", itemId, count, player.Name, player.UserId)
+			log:Error("bought item %s x%d was paid for but could not be granted", itemId, count)
 		else
-			log:Error(
-				"bought item %s x%d for %s (%d) not granted; receipt left for a retry",
-				itemId,
-				count,
-				player.Name,
-				player.UserId
-			)
+			log:Error("bought item %s x%d not granted; receipt left for a retry", itemId, count)
 			return false
 		end
 	end
@@ -291,7 +283,7 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 		local sku = "RobuxPack:" .. tostring(key)
 		if not CurrencyService or not CurrencyService:Grant(player, "Medals", amount, sku) then
 			if not grant.Items then return false end
-			log:Error("product %s paid its items but not %d Medals to %s (%d)", key, amount, player.Name, player.UserId)
+			log:Error("product %s paid its items but granting its %d Medals failed; the Medals are lost", key, amount)
 		end
 	end
 	local weapon = grant.Weapon and WeaponConfig.Weapons[grant.Weapon]
@@ -299,14 +291,7 @@ function MonetizationService:_grantProduct(player: Player, key: string): boolean
 		local medals = tonumber(grant.WeaponDuplicateMedals) or 0
 		notify(player, `You already have {weapon.name}: +{medals} Medals instead`, "success")
 		if medals > 0 and not Loader.InventoryService:AddMedals(player, medals, "WeaponDuplicate") then
-			log:Error(
-				"product %s duplicate %s: %d Medals to %s (%d) failed",
-				key,
-				weapon.id,
-				medals,
-				player.Name,
-				player.UserId
-			)
+			log:Error("product %s: paying %d duplicate Medals for owned weapon %s failed", key, medals, weapon.id)
 		end
 	end
 	-- Marked only once paid out: a receipt that fails above is retried, and must still find the pack unbought.
@@ -576,13 +561,7 @@ function MonetizationService:_processReceipt(receiptInfo: any)
 	return ReceiptLedger.Process(profile, purchaseId, function()
 		local granted = self:_grantById(player, pid)
 		if not granted then
-			log:Warn(
-				"receipt %s: product %s for %s (%d) not granted; Roblox retries it",
-				purchaseId,
-				tostring(pid),
-				player.Name,
-				player.UserId
-			)
+			log:Warn("receipt for product %s not granted; Roblox retries it", tostring(pid))
 		end
 		return granted
 	end)
@@ -710,7 +689,11 @@ function MonetizationService:_onPromptBoost(player: Player, boostName: string)
 	elseif tier.DevProductId and tier.DevProductId > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, tier.DevProductId) end)
 		if not ok then
-			log:Warn("boost prompt %d for %s failed: %s", tier.DevProductId, player.Name, tostring(err))
+			log:Warn(
+				"PromptProductPurchase for boost product %d failed: %s; player told",
+				tier.DevProductId,
+				tostring(err)
+			)
 			notify(player, "Something went wrong.", "error")
 		end
 	else
@@ -748,7 +731,7 @@ function MonetizationService:_onPromptWeaponUpgrade(player: Player, weaponId: an
 	if pid > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, pid) end)
 		if not ok then
-			log:Warn("upgrade prompt %d for %s failed: %s", pid, player.Name, tostring(err))
+			log:Warn("PromptProductPurchase for upgrade product %d failed: %s; player told", pid, tostring(err))
 			notify(player, "Something went wrong.", "error")
 		end
 	elseif FAKE_PURCHASES then
@@ -783,7 +766,7 @@ function MonetizationService:_onPromptProduct(player: Player, data: any)
 	if productId and productId > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptProductPurchase(player, productId) end)
 		if not ok then
-			log:Warn("product prompt %d for %s failed: %s", productId, player.Name, tostring(err))
+			log:Warn("PromptProductPurchase for product %d failed: %s; player told", productId, tostring(err))
 			notify(player, "Something went wrong.", "error")
 		end
 	elseif FAKE_PURCHASES then
@@ -815,7 +798,7 @@ function MonetizationService:_onPromptGamepass(player: Player, data: any)
 	if id > 0 then
 		local ok, err = pcall(function() MarketplaceService:PromptGamePassPurchase(player, id) end)
 		if not ok then
-			log:Warn("gamepass prompt %d for %s failed: %s", id, player.Name, tostring(err))
+			log:Warn("PromptGamePassPurchase for pass %d failed: %s; player told", id, tostring(err))
 			notify(player, "Something went wrong.", "error")
 		end
 	else
@@ -878,12 +861,12 @@ function MonetizationService:Start()
 	PromptProductPacket.OnServerEvent:Connect(function(player, data)
 		if not PacketGuard.allow(player, "PromptProduct", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptProduct(player, data) end)
-		if not ok then log:Error("PromptProduct from %s errored: %s", player.Name, tostring(err)) end
+		if not ok then log:Error("PromptProduct handler threw: %s; no prompt shown", tostring(err)) end
 	end)
 	PromptGamepassPacket.OnServerEvent:Connect(function(player, data)
 		if not PacketGuard.allow(player, "PromptGamepass", PROMPT_GAP) then return end
 		local ok, err = pcall(function() self:_onPromptGamepass(player, data) end)
-		if not ok then log:Error("PromptGamepass from %s errored: %s", player.Name, tostring(err)) end
+		if not ok then log:Error("PromptGamepass handler threw: %s; no prompt shown", tostring(err)) end
 	end)
 	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, isPurchased)
 		local player = Players:GetPlayerByUserId(userId)

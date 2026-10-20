@@ -7,6 +7,8 @@ local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local DIM = 0.5
 local DIM_FADE = TweenInfo.new(0.22)
 local RING_PAD = 10
@@ -33,6 +35,8 @@ export type Pointer = {
 }
 
 local GuidePointer = {}
+
+local log = Log.new("GuidePointer")
 
 -- `object`'s top-left in the guide screen's pixels. Measured against the screen's full-size `Overlay` frame rather
 -- than the ScreenGui itself: a ScreenGui's AbsolutePosition shifts with its ScreenInsets mode, a frame's never does.
@@ -168,7 +172,7 @@ end
 function GuidePointer.Bind(screen: ScreenGui): Pointer?
 	local ring = screen:FindFirstChild("highlight")
 	if not ring or not ring:IsA("GuiObject") then
-		warn(`[GuidePointer] {screen.Name} needs a 'highlight'`)
+		log:WarnOnce(screen.Name, "%s has no 'highlight' GuiObject; its guide shows no pointer", screen.Name)
 		return nil
 	end
 	ring.Visible = false

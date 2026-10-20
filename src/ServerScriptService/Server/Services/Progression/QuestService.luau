@@ -231,7 +231,7 @@ local function retryPending(runtime: Runtime, player: Player)
 	local left = runtime.kit:RetryPending(player)
 	if left > 0 then
 		local key = `{player.UserId}:{runtime.id}`
-		log:WarnOnce(key, "%s still has %d unpaid %s quest rewards", player.Name, left, runtime.id)
+		log:WarnOnce(key, "%s quest rewards still unpaid after a retry; kept pending for the next retry", runtime.id)
 	end
 end
 
@@ -518,7 +518,10 @@ function QuestService:ResetDaily(player: Player, free: boolean?): boolean
 	-- Claimed before paying: a finished quest that can't be claimed blocks the reset rather than being rolled away.
 	for _, entry in rows(runtime, player) do
 		if entry.complete and not entry.claimed and not self:Claim(player, "Daily", entry.id) then
-			log:Warn("%s's daily reset stopped: finished quest %s could not be claimed", player.Name, entry.id)
+			log:Warn(
+				"daily quest reset stopped: finished quest %s could not be claimed; player told",
+				tostring(entry.id)
+			)
 			notify(player, "Claim your finished quests first.", "error")
 			return false
 		end
@@ -617,7 +620,7 @@ end
 function QuestService:Start()
 	for id, runtime in boards do
 		for _, problem in runtime.kit:Validate() do
-			warn(`[QuestService] {id}: {problem}`)
+			log:Error("QuestConfig.%s is invalid: %s", id, tostring(problem))
 		end
 	end
 

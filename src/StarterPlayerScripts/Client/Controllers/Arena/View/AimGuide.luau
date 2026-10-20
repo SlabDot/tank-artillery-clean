@@ -10,6 +10,7 @@ local Terrain = require("@game/ReplicatedStorage/Shared/Util/Match/Terrain")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local WeaponUpgradeConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponUpgradeConfig")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
 local ArenaScale = require("../Fx/ArenaScale")
 local HudStyle = require("../Hud/HudStyle")
@@ -64,6 +65,8 @@ local PEER_SLOTS = 5
 
 local AimGuide = {}
 
+local log = Log.new("AimGuide")
+
 type Dot = { core: Part, ink: Part }
 type TankView = ArenaContext.TankView
 
@@ -83,7 +86,12 @@ local function buildReadout(screen: ScreenGui): TextLabel?
 	local template = folder and folder:FindFirstChild(AIM_TEMPLATE)
 	local source = template and template:FindFirstChild("readout")
 	if not source or not source:IsA("TextLabel") then
-		warn(`[AimGuide] ReplicatedStorage.{AIM_TEMPLATE_FOLDER}.{AIM_TEMPLATE}.readout is missing, so there is no aim readout`)
+		log:WarnOnce(
+			AIM_TEMPLATE,
+			"ReplicatedStorage.%s.%s.readout (TextLabel) is missing; there is no aim readout",
+			AIM_TEMPLATE_FOLDER,
+			AIM_TEMPLATE
+		)
 		return nil
 	end
 	local label = source:Clone()

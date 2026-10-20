@@ -9,6 +9,7 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local SettingsConfig = require("@game/ReplicatedStorage/Shared/Config/Core/SettingsConfig")
 local StickerConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/StickerConfig")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
@@ -78,6 +79,8 @@ type Button = {
 }
 
 local StickerController = {}
+
+local log = Log.new("StickerController")
 
 local janitor = Janitor.new()
 local pops = Janitor.new()
@@ -308,11 +311,28 @@ local function buildGrid(scrolling: ScrollingFrame): boolean
 	local rowTemplate = scrolling:FindFirstChild(ROW_NAME)
 	local buttonTemplate = rowTemplate and rowTemplate:FindFirstChild(STICKER_NAME)
 	if not rowTemplate or not rowTemplate:IsA("GuiObject") then
-		warn(`[StickerController] {GUI_NAME} has no {ROW_NAME} to copy`)
+		log:WarnOnce(
+			ROW_NAME,
+			"%s/%s/%s/%s/%s template is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME,
+			ROW_NAME
+		)
 		return false
 	end
 	if not buttonTemplate or not buttonTemplate:IsA("GuiButton") then
-		warn(`[StickerController] {GUI_NAME} has no {STICKER_NAME} to copy`)
+		log:WarnOnce(
+			STICKER_NAME,
+			"%s/%s/%s/%s/%s/%s button template is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME,
+			ROW_NAME,
+			STICKER_NAME
+		)
 		return false
 	end
 	local perRow = 0
@@ -382,7 +402,14 @@ local function bind(): boolean
 	local background = frame and frame:FindFirstChild(PANEL_NAME)
 	local scrolling = background and background:FindFirstChild(GRID_NAME)
 	if not frame or not frame:IsA("GuiObject") or not background or not scrolling or not scrolling:IsA("ScrollingFrame") then
-		warn(`[StickerController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(
+			ROOT_NAME,
+			"%s/%s/%s/%s (ScrollingFrame) is missing; the emote panel is not available",
+			GUI_NAME,
+			ROOT_NAME,
+			PANEL_NAME,
+			GRID_NAME
+		)
 		return false
 	end
 	frame.Visible = false
@@ -403,7 +430,11 @@ end
 local function bindHudButton()
 	local found = waitPath(ClientReady.WaitForGui("MatchHud"), HUD_PATH)
 	if not found or not found:IsA("GuiButton") then
-		warn("[StickerController] MatchHud sticker icon_button not found")
+		log:WarnOnce(
+			"icon_button",
+			"MatchHud %s is missing; the HUD has no emote button",
+			table.concat(HUD_PATH, "/")
+		)
 		return
 	end
 	hudButton = found
@@ -416,7 +447,12 @@ local function bindSpectateButton()
 	local strip = waitPath(ClientReady.WaitForGui("MatchHud"), SPECTATE_PATH)
 	local found = strip and strip:FindFirstChild(SPECTATE_BUTTON)
 	if not found or not found:IsA("GuiButton") then
-		warn(`[StickerController] MatchHud spectate/{SPECTATE_BUTTON} not found; spectators open emotes with T or D-pad down`)
+		log:WarnOnce(
+			SPECTATE_BUTTON,
+			"MatchHud %s/%s is missing; spectators open emotes with T or D-pad down",
+			table.concat(SPECTATE_PATH, "/"),
+			SPECTATE_BUTTON
+		)
 		return
 	end
 	HudFx.Hover(found)
@@ -631,11 +667,16 @@ local function preloadStickers()
 	if folder then
 		table.insert(content, folder)
 	else
-		warn(`[StickerController] ReplicatedStorage.{VFX_ASSETS}.{VFX_FOLDER} not found`)
+		log:WarnOnce(
+			VFX_FOLDER,
+			"ReplicatedStorage.%s.%s is missing; emotes show without their emoji particles",
+			VFX_ASSETS,
+			VFX_FOLDER
+		)
 	end
 	local ok, err = pcall(ContentProvider.PreloadAsync, ContentProvider, content)
 	if not ok then
-		warn(`[StickerController] emoji preload failed: {err}`)
+		log:Info("emote art preload failed: %s; emotes may show blank until their art loads", tostring(err))
 	end
 end
 

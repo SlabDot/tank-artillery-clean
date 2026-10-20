@@ -7,6 +7,7 @@ local Debris = game:GetService("Debris")
 local EffectRegistry = require("@game/ReplicatedStorage/Shared/EffectRegistry")
 local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
 local Loader = require("@game/ReplicatedStorage/ModuleLoader")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
@@ -14,6 +15,8 @@ local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 type Params = { [string]: any }
 
 local EffectController = {}
+
+local log = Log.new("EffectController")
 
 local trauma = 0
 local MAX_OFFSET = 1.2    -- studs
@@ -189,7 +192,7 @@ end
 function EffectController:Play(effectId: string, cfOrPosition: any?, params: Params?)
 	local effect = EffectRegistry.Effects[effectId]
 	if not effect then
-		warn(("[EffectController] Unknown effect '%s'"):format(tostring(effectId)))
+		log:WarnOnce(tostring(effectId), "unknown effect '%s' in EffectRegistry; it is not played", tostring(effectId))
 		return
 	end
 

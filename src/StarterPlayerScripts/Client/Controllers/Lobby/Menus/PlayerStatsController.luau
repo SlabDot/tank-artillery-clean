@@ -8,6 +8,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
@@ -79,6 +80,8 @@ local ROWS: { [string]: { StatSpec } } = {
 }
 
 local PlayerStatsController = {}
+
+local log = Log.new("PlayerStatsController")
 
 local janitor = Janitor.new()
 local root: GuiObject? = nil
@@ -343,7 +346,7 @@ local function bind(): boolean
 	local frame = gui and gui:FindFirstChild(ROOT_NAME)
 	local background = frame and frame:FindFirstChild("background")
 	if not frame or not frame:IsA("GuiObject") or not background then
-		warn(`[PlayerStatsController] {GUI_NAME}/{ROOT_NAME}/background is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s/background is missing; the stats panel is not bound", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	frame.Visible = false

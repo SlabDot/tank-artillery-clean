@@ -60,7 +60,7 @@ end
 function LobbyPanels.Open(name: string)
 	local panel = panels[name]
 	if not panel then
-		warn(`[LobbyPanels] no panel named {name}`)
+		log:WarnOnce(`open_{name}`, "Open(%s): no panel is registered under that name; nothing opens", name)
 		return
 	end
 	if current and current ~= name then

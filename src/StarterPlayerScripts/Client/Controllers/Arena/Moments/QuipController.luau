@@ -10,6 +10,7 @@ local QuipConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/QuipConfig"
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ScreenFit = require("@game/ReplicatedStorage/Shared/Util/Ui/ScreenFit")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
@@ -88,6 +89,8 @@ type Stats = {
 export type AwardView = { icon: string, title: string, name: string, detail: string }
 
 local QuipController = {}
+
+local log = Log.new("QuipController")
 
 local janitor = Janitor.new()
 local rng = Random.new()
@@ -227,7 +230,12 @@ local function buildBubble(hull: BasePart, text: string): BillboardGui?
 	local assets = ReplicatedStorage:FindFirstChild(ASSETS)
 	local template = assets and assets:FindFirstChild(BUBBLE_TEMPLATE)
 	if not template or not template:IsA("BillboardGui") then
-		warn(`[QuipController] ReplicatedStorage.{ASSETS}.{BUBBLE_TEMPLATE} is missing, so quips are not shown`)
+		log:WarnOnce(
+			BUBBLE_TEMPLATE,
+			"ReplicatedStorage.%s.%s (BillboardGui) is missing; quips are not shown",
+			ASSETS,
+			BUBBLE_TEMPLATE
+		)
 		return nil
 	end
 	local gui = template:Clone()
@@ -651,11 +659,23 @@ local function bindFeed(gui: Instance)
 	local title = ko and ko:FindFirstChild("title")
 	local pop = ko and ko:FindFirstChild("Pop")
 	if not root or not root:IsA("GuiObject") or not ko or not ko:IsA("GuiObject") then
-		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH} is missing, so kills are not announced`)
+		log:WarnOnce(
+			`{FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH}`,
+			"%s/%s/%s is missing; kills are not announced",
+			FEED_GUI,
+			FEED_ROOT,
+			FEED_SPLASH
+		)
 		return
 	end
 	if not title or not title:IsA("TextLabel") or not pop or not pop:IsA("UIScale") then
-		warn(`[QuipController] {FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH} needs a title and a Pop UIScale`)
+		log:WarnOnce(
+			`{FEED_GUI}/{FEED_ROOT}/{FEED_SPLASH}/title`,
+			"%s/%s/%s is missing its title TextLabel or Pop UIScale; kills are not announced",
+			FEED_GUI,
+			FEED_ROOT,
+			FEED_SPLASH
+		)
 		return
 	end
 	local shadow = ko:FindFirstChild("title_shadow")

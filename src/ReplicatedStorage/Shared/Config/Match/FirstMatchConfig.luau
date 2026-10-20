@@ -14,6 +14,13 @@ FirstMatchConfig.TeleportGiveUpSeconds = 25
 FirstMatchConfig.RollsDelaySeconds = 1.5
 -- The first turn never waits longer than this for the starter rolls to be claimed.
 FirstMatchConfig.ClaimWaitSeconds = 45
+-- The starter rolls collect themselves this long after TAP TO COLLECT shows.
+FirstMatchConfig.RollsCollectSeconds = 4
+-- The lobby guide's Supply Drop step not reported this long after it starts: the server fills the drop itself.
+FirstMatchConfig.DropStepSeconds = 30
+-- The first match's result screen closes into the lobby after this, counted from the last shot (a real match waits
+-- RoundConfig Ending + EndingChoice for a rematch vote the first match never has). It must hold the victory scene.
+FirstMatchConfig.ResultsSeconds = 25
 
 -- An opponent the new player always beats: it aims MissDistance studs short of them (the server also never lets its
 -- blasts hurt them), and has little health and no armour, so a few hits finish it.

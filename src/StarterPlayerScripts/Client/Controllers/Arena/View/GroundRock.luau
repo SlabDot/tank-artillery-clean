@@ -357,7 +357,7 @@ local function work()
 				return nil
 			end)
 			if not ok then
-				log:Warn("rebuilding %s at column %d failed: %s", kind, chunk.first, tostring(problem))
+				log:Error("rebuilding %s rock failed: %s; that chunk may show stale ground", kind, tostring(problem))
 			end
 		end
 	end

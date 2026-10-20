@@ -95,7 +95,12 @@ function CollectionRewardService:_claim(player: Player): string?
 		local grants = CollectionConfig.RewardFor(nextLevel)
 		local paid = Loader.InventoryService:Grant(player, grants, `Collection:{nextLevel}`)
 		if not paid or #paid < #grants then
-			log:Error("level %d paid %s of %d grants to %s", nextLevel, tostring(paid and #paid), #grants, player.Name)
+			log:Error(
+				"collection level %d paid %s of %d grants; the rest is lost",
+				nextLevel,
+				tostring(paid and #paid),
+				#grants
+			)
 		end
 	end
 	Loader.InventoryService:SendInventory(player)

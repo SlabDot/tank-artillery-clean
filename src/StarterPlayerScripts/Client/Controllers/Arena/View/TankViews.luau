@@ -291,7 +291,12 @@ local function buildTag(tank: TankView, hull: Part)
 	local assets = ReplicatedStorage:FindFirstChild(TAG_ASSETS)
 	local template = assets and assets:FindFirstChild(TAG_TEMPLATE)
 	if not template or not template:IsA("BillboardGui") then
-		warn(`[TankViews] ReplicatedStorage.{TAG_ASSETS}.{TAG_TEMPLATE} is missing, so tanks have no tags`)
+		log:WarnOnce(
+			TAG_TEMPLATE,
+			"ReplicatedStorage.%s.%s (BillboardGui) is missing; tanks have no name tags",
+			TAG_ASSETS,
+			TAG_TEMPLATE
+		)
 		return
 	end
 	local billboard = template:Clone()
@@ -300,7 +305,12 @@ local function buildTag(tank: TankView, hull: Part)
 	local label = root and root:FindFirstChild("player_name")
 	local marker = root and root:FindFirstChild("turn_marker")
 	if not root or not root:IsA("GuiObject") or not uiScale or not label or not label:IsA("TextLabel") then
-		warn(`[TankViews] {TAG_TEMPLATE} is missing tag, its UIScale or player_name`)
+		log:WarnOnce(
+			`{TAG_TEMPLATE}/tag`,
+			"ReplicatedStorage.%s.%s is missing tag, its UIScale or tag/player_name; tanks have no name tags",
+			TAG_ASSETS,
+			TAG_TEMPLATE
+		)
 		billboard:Destroy()
 		return
 	end

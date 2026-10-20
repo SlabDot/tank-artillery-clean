@@ -53,7 +53,7 @@ local function isFriend(player: Player, other: Player): boolean
 		return player:IsFriendsWithAsync(other.UserId)
 	end)
 	if not ok then
-		log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(result))
+		log:Warn("IsFriendsWithAsync for watching a friend failed: %s; treating them as not friends", tostring(result))
 		return false
 	end
 	known[other.UserId] = result == true

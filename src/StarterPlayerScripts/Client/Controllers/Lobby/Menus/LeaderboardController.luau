@@ -5,6 +5,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local WinStreakConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/WinStreakConfig")
 local LobbyPanels = require("../LobbyPanels")
@@ -33,6 +34,8 @@ type Board = { rows: { Entry }, mine: number, myRank: number? }
 type Tab = { button: GuiButton, board: string, icon: string, label: string, outline: UIStroke? }
 
 local LeaderboardController = {}
+
+local log = Log.new("LeaderboardController")
 
 local janitor = Janitor.new()
 local rowJanitor = Janitor.new()
@@ -218,7 +221,7 @@ end
 local function bindTabs(background: Instance)
 	local holder = background:FindFirstChild("tabs")
 	if not holder then
-		warn(`[LeaderboardController] {GUI_NAME}/{ROOT_NAME}/background/tabs is missing; only win streaks show`)
+		log:WarnOnce("tabs", "%s/%s/background/tabs is missing; only win streaks show", GUI_NAME, ROOT_NAME)
 		return
 	end
 	for _, button in holder:GetChildren() do
@@ -251,12 +254,23 @@ local function bind(): boolean
 	local background = frame and frame:FindFirstChild("background")
 	local scrolling = background and background:FindFirstChild("players_scrolling")
 	if not frame or not frame:IsA("GuiObject") or not scrolling or not scrolling:IsA("ScrollingFrame") then
-		warn(`[LeaderboardController] {GUI_NAME}/{ROOT_NAME} is missing a part`)
+		log:WarnOnce(
+			ROOT_NAME,
+			"%s/%s/background/players_scrolling is missing; the leaderboard panel is not bound",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	local template = scrolling:FindFirstChild(ROW_NAME)
 	if not template or not template:IsA("GuiObject") then
-		warn(`[LeaderboardController] {GUI_NAME} has no {ROW_NAME} row to copy`)
+		log:WarnOnce(
+			ROW_NAME,
+			"%s/%s/background/players_scrolling has no %s row to copy; the leaderboard panel is not bound",
+			GUI_NAME,
+			ROOT_NAME,
+			ROW_NAME
+		)
 		return false
 	end
 	frame.Visible = false

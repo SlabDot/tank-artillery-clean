@@ -4,8 +4,11 @@
 
 local Players = game:GetService("Players")
 
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
+
 local Wallet = {}
 
+local log = Log.new("Wallet")
 local player = Players.LocalPlayer
 
 local function currencyValue(): ValueBase?
@@ -45,7 +48,7 @@ function Wallet.OnChanged(fn: (number) -> ())
 		local folder = player:WaitForChild("PlayerData", 60)
 		if folder then folder:WaitForChild("Medals", 60) end
 		if not bind() then
-			warn("[Wallet] PlayerData.Medals mirror never arrived; prices stay unpriced")
+			log:Warn("PlayerData.Medals mirror did not arrive within 60s; this balance listener never binds")
 		end
 	end)
 end

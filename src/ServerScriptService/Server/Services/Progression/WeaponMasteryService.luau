@@ -108,7 +108,11 @@ function WeaponMasteryService:_claim(player: Player, weaponId: string): string?
 	end
 	local weapon = WeaponConfig.Weapons[weaponId]
 	if not weapon or not Arsenal.Has(player, weapon) then
-		log:WarnOnce(`unowned:{player.UserId}`,"%s claimed mastery of unowned weapon %s", player.Name, weaponId)
+		log:WarnOnce(
+			`unowned:{player.UserId}`,
+			"a client claimed mastery of unowned weapon %s; refused",
+			tostring(weaponId)
+		)
 		return "You don't have that weapon"
 	end
 	local progress: { [string]: number } = self:Progress(player, weaponId)
@@ -131,14 +135,19 @@ function WeaponMasteryService:_claim(player: Player, weaponId: string): string?
 	end
 	-- The star is saved first so a failed grant can never be claimed twice; Grant never yields.
 	if DataManager:SetValue(player, `WeaponStars.{weaponId}`, earned) == nil then
-		log:Warn("%s's %s star %d failed to save; nothing granted", player.Name, weaponId, earned)
+		log:Warn("saving %s mastery star %d failed; nothing granted, the player is told to try again", weaponId, earned)
 		return "Try again"
 	end
 	local paid = Loader.InventoryService:Grant(player, star.grants, `Mastery:{weaponId}:{earned}`)
 	if not paid or #paid < #star.grants then
 		local paidCount = if paid then #paid else 0
-		log:Error("%s star %d paid %d of %d grants to %s; the rest is lost", weaponId, earned, paidCount, #star.grants,
-			player.Name)
+		log:Error(
+			"%s mastery star %d paid %d of %d grants; the rest is lost",
+			weaponId,
+			earned,
+			paidCount,
+			#star.grants
+		)
 	end
 	Loader.InventoryService:SendInventory(player)
 	GameEvents.WeaponAscended:Fire(player, weaponId, earned)

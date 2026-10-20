@@ -7,6 +7,7 @@ local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local MasteryConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/MasteryConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
@@ -43,6 +44,8 @@ local STAR_GREY = Color3.fromRGB(70, 72, 84)
 type Progress = { stars: number, Uses: number, Damage: number, Kills: number }
 
 local MasteryController = {}
+
+local log = Log.new("MasteryController")
 MasteryController.Changed = Signal.new()
 
 local janitor = Janitor.new()
@@ -376,7 +379,7 @@ local function bind(gui: Instance)
 	table.clear(rows)
 	local frame = gui:FindFirstChild(ROOT_NAME)
 	if not frame or not frame:IsA("GuiObject") then
-		warn(`[MasteryController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; the mastery panel is not bound", GUI_NAME, ROOT_NAME)
 		return
 	end
 	root = frame

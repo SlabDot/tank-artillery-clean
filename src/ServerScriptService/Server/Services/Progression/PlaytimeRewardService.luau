@@ -95,12 +95,17 @@ function PlaytimeRewardService:ClaimReward(player: Player): boolean
 	end
 	-- Advanced before paying, so a gift whose claim could not be saved is never paid again and again.
 	if not Loader.DataManager:SetValue(player, INDEX_PATH, index + 1) then
-		log:Error("could not save %s's gift %d claim; nothing paid", player.Name, index)
+		log:Warn("saving the playtime gift %d claim failed; nothing paid", index)
 		return false
 	end
 	local paid = Loader.InventoryService:Grant(player, gift.grants, "Playtime")
 	if not paid or #paid < #gift.grants then
-		log:Error("gift %d paid %s of %d grants to %s", index, tostring(paid and #paid), #gift.grants, player.Name)
+		log:Error(
+			"playtime gift %d paid %s of %d grants; the rest is lost",
+			index,
+			tostring(paid and #paid),
+			#gift.grants
+		)
 	end
 	log:Info("%s claimed gift %d", player.Name, index)
 	self:SendUpdate(player)

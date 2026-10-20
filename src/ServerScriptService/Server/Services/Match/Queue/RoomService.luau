@@ -10,6 +10,7 @@ local GameEvents = require("@game/ReplicatedStorage/Shared/GameEvents")
 local ArenaConfig = require("@game/ReplicatedStorage/Shared/Config/Match/ArenaConfig")
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
 local GameModes = require("@game/ReplicatedStorage/Shared/Util/Match/GameModes")
+local GuideGate = require("@game/ReplicatedStorage/Shared/Util/Match/GuideGate")
 local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local MatchmakingConfig = require("@game/ReplicatedStorage/Shared/Config/Match/MatchmakingConfig")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
@@ -26,7 +27,6 @@ local Notify = Packet("Notify")
 -- The modes a room can be made for; Beginner keeps its own level cap, so it stays a queue.
 local ROOM_MODES: { [string]: boolean } = { Duel = true, Teams = true, Teams3 = true, Teams4 = true, Teams5 = true, FFA = true }
 local ROOM_ATTRIBUTE = "RoomId"
-local GUIDE_ATTRIBUTE = "LobbyGuide"
 local IN_MATCH_ATTRIBUTE = "InMatch"
 local QUEUE_MODE_ATTRIBUTE = "QueueMode"
 local CHALLENGE_SECONDS = 20
@@ -113,7 +113,7 @@ end
 local function free(player: Player): boolean
 	return player.Parent ~= nil
 		and player:GetAttribute("DataLoaded") == true
-		and player:GetAttribute(GUIDE_ATTRIBUTE) == nil
+		and not GuideGate.Busy(player)
 		and player:GetAttribute(IN_MATCH_ATTRIBUTE) ~= true
 end
 
@@ -121,7 +121,7 @@ end
 local function whyNot(player: Player): string?
 	if player:GetAttribute("DataLoaded") ~= true then
 		return "Still loading - try again in a second"
-	elseif player:GetAttribute(GUIDE_ATTRIBUTE) ~= nil then
+	elseif GuideGate.Busy(player) then
 		return "Finish the tutorial first"
 	elseif player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
 		return "You're in a match - finish it first"
@@ -366,7 +366,7 @@ local function isFriend(player: Player, other: Player): boolean
 		return player:IsFriendsWithAsync(other.UserId)
 	end)
 	if not ok then
-		log:Warn("friend check %s -> %s failed: %s", player.Name, other.Name, tostring(result))
+		log:Warn("IsFriendsWithAsync for a room failed: %s; treating them as not friends", tostring(result))
 	end
 	return ok and result == true
 end
@@ -830,7 +830,7 @@ function RoomService:Start()
 				tickRooms()
 			end)
 			if not ok then
-				log:Error("room timer failed: %s", tostring(err))
+				log:Error("room tick threw: %s; retrying next tick", tostring(err))
 			end
 		end
 	end)

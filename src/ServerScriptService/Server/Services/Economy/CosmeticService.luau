@@ -190,7 +190,7 @@ end
 function CosmeticService:Equip(player: Player, kind: any, id: any): (boolean, string?)
 	local slot = if type(kind) == "string" then SLOTS[kind :: SlotKind] else nil
 	if not slot or type(id) ~= "string" or #id > 64 then
-		log:Warn("%s asked to equip a malformed %s", player.Name, tostring(kind))
+		log:Warn("a client asked to equip a malformed %s; refused", string.sub(tostring(kind), 1, 32))
 		return false, "Unknown item"
 	end
 	local data = PlayerProfile.Get(player)
@@ -198,7 +198,7 @@ function CosmeticService:Equip(player: Player, kind: any, id: any): (boolean, st
 		return false, "Your data is still loading"
 	end
 	if not slot.exists(id) then
-		log:Warn("%s asked to equip unknown %s %s", player.Name, kind, id)
+		log:Warn("a client asked to equip unknown %s %s; refused", kind, id)
 		return false, "Unknown item"
 	end
 	if not ownsIn(data, slot, id) then

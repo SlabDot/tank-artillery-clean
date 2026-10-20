@@ -288,7 +288,7 @@ end
 local function refundCall(call: Call)
 	local player = call.player
 	if not player.Parent then
-		log:Warn("%s left before their %s airdrop call could be refunded", player.Name, call.paid)
+		log:Info("%s left before their %s airdrop call could be refunded; no refund", player.Name, tostring(call.paid))
 		return
 	end
 	local offer = MatchOffersConfig.SpectatorAirdrop

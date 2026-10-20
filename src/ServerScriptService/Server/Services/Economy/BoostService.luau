@@ -47,7 +47,7 @@ function BoostService:ApplyTier(player: Player, boostName: string, tierIndex: nu
 	if not dm then return false end
 	if tierIndex <= self:GetTier(player, boostName) then return false end
 	if dm:SetValue(player, "Boosts." .. boostName, tierIndex) == nil then
-		log:Error("saving %s tier %d for %s (%d) failed", boostName, tierIndex, player.Name, player.UserId)
+		log:Warn("saving boost %s tier %d failed; tier not applied", boostName, tierIndex)
 		return false
 	end
 	self:_syncAttributes(player)
@@ -58,7 +58,7 @@ function BoostService:GrantByProductId(player: Player, productId: number): boole
 	if typeof(productId) ~= "number" then return false end
 	local boostName, tierIndex = BoostConfig.FindByProductId(productId)
 	if not boostName or not tierIndex then
-		log:Error("product %d for %s (%d) is not a boost tier", productId, player.Name, player.UserId)
+		log:Error("dev product %d is not a boost tier in BoostConfig; not granted", productId)
 		return false
 	end
 	-- Only the next tier is sold; a client can prompt any tier's product itself, so anything else is refunded.
@@ -67,15 +67,18 @@ function BoostService:GrantByProductId(player: Player, productId: number): boole
 	end
 	local tier = BoostConfig.Tiers(boostName)[tierIndex]
 	local medals = if tier then tier.Price else 0
-	log:Warn("%s bought %s tier %d out of order; refunding %d Medals", player.Name, boostName, tierIndex, medals)
+	log:Warn(
+		"boost %s tier %d was bought out of order or did not apply; refunding %d Medals",
+		boostName,
+		tierIndex,
+		medals
+	)
 	if medals <= 0 or Loader.InventoryService:AddMedals(player, medals, "RobuxRefund:Boost") then
 		return true
 	end
 	log:Error(
-		"refunding %d Medals to %s (%d) for %s tier %d failed",
+		"refunding %d Medals for boost %s tier %d failed; the purchase reports failure",
 		medals,
-		player.Name,
-		player.UserId,
 		boostName,
 		tierIndex
 	)

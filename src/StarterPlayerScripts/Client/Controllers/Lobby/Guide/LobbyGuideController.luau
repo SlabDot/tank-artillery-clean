@@ -17,6 +17,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FirstMatchConfig = require("@game/ReplicatedStorage/Shared/Config/Match/FirstMatchConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local GuideHand = require("../../Core/Guide/GuideHand")
@@ -83,10 +84,15 @@ local CRATES_BUTTON = "crates_button"
 local LEVEL_PLATE = "level_plate"
 local PLAY_BUTTON = "play_button"
 local STARTER_PANEL = "StarterPack"
+local STARTER_GUI = "LobbyStarterPack"
 local STARTER_ATTRIBUTE = "StarterOfferEndsAt"
 local MODES_PANEL = "GameModes"
 local MODES_GUI = "QueueGameModes"
 local DAILY_TAB = "tab_daily"
+-- The Play menu's home page and its parts the guide points at.
+local MODES_HOME = "home_page"
+local HOME_PLAY = "play_background"
+local HOME_DAILY = "link_daily"
 local DAILY_PAGE = "daily_page"
 -- How long the shop gets to paint its crate cards before the guide points at one.
 local CARDS_WAIT = 3
@@ -114,6 +120,8 @@ type Parts = {
 }
 
 local LobbyGuideController = {}
+
+local log = Log.new("LobbyGuideController")
 
 local player = Players.LocalPlayer
 local parts: Parts? = nil
@@ -313,9 +321,14 @@ local function panelOpened(): boolean
 	return LobbyPanels.Current() ~= nil or not wanted()
 end
 
--- Spotlights a HUD button with hint `name` until some panel opens; true when it is `panel`.
+-- Spotlights a HUD button with hint `name` until some panel opens; true when it is `panel`. A button still being
+-- bound as the lobby comes back is waited for, so it never uses up the step's tries.
 local function pressButton(name: string, button: string, panel: string, number: number): boolean
-	local target = findButton(button)
+	local target: GuiObject? = nil
+	waitUntil(function()
+		target = findButton(button)
+		return target ~= nil
+	end, REVEAL_WAIT)
 	if not target then
 		return false
 	end
@@ -377,6 +390,7 @@ local function claimFromDrop(number: number)
 		return player:GetAttribute(SUPPLY_OPENED) ~= before
 	end
 	if button then
+		report("DropClaim")
 		show("Claim", button, number)
 		waitUntil(function()
 			return opened() or not wanted()
@@ -385,6 +399,9 @@ local function claimFromDrop(number: number)
 		if drop and not opened() and clear() then
 			drop:Claim()
 		end
+	elseif drop and victoryWaiting() and clear() then
+		-- Its CLAIM never showed (the HUD card still hidden, say): the crate is claimed for them rather than left.
+		drop:Claim()
 	end
 	awaitReveal()
 end
@@ -558,6 +575,7 @@ local function buyCrate(number: number): boolean
 	if not pressButton("Shop", CRATES_BUTTON, SHOP_PANEL, number) then
 		return false
 	end
+	report("ShopOpen")
 	local shop = Loader.LobbyShopController
 	local bought = false
 	stepJanitor:Add(CrateResult.OnClientEvent:Connect(function(data: any)
@@ -582,6 +600,9 @@ local function buyCrate(number: number): boolean
 		nice()
 	end
 	closeWhenDone(SHOP_PANEL, SHOP_GUI, SHOP_CLOSE, number)
+	if LobbyPanels.Current() ~= SHOP_PANEL then
+		report("ShopClosed")
+	end
 	return true
 end
 
@@ -593,6 +614,7 @@ local function claimQuests(number: number): boolean
 		if not pressButton("Quests", QUESTS_BUTTON, QUESTS_PANEL, number) then
 			return false
 		end
+		report("QuestsOpen")
 		quests:SelectBoard(BEGINNER_BOARD)
 		local function open(): boolean
 			return LobbyPanels.Current() == QUESTS_PANEL
@@ -667,8 +689,8 @@ local function invite(): boolean
 	return true
 end
 
--- The Starter Pack opens as a popup (the server started its clock with this step); it counts once it closes, bought
--- or not, and is skipped when it can't open.
+-- The Starter Pack opens as a popup (the server started its clock with this step); once they have looked at it a while
+-- its close button is rung like any panel's. It counts once it closes, bought or not, and is skipped when it can't open.
 local function starterPack(): boolean
 	local packs = Loader.StarterPackPanelController
 	local function onOffer(): boolean
@@ -676,6 +698,13 @@ local function starterPack(): boolean
 		return type(endsAt) == "number" and endsAt > os.time()
 	end
 	if packs and waitUntil(onOffer, CARDS_WAIT) and packs:OfferOnce() then
+		report("StarterShown")
+		local function open(): boolean
+			return LobbyPanels.Current() == STARTER_PANEL and wanted()
+		end
+		if lingered(open) then
+			ringClose(open, STARTER_GUI, CLOSE_BUTTON)
+		end
 		waitUntil(function()
 			return LobbyPanels.Current() ~= STARTER_PANEL
 		end)
@@ -702,7 +731,8 @@ local function daily(): boolean
 		return page ~= nil and page.Visible and LobbyPanels.Current() == MODES_PANEL
 	end
 	if not onDaily() then
-		show("DailyTab", findIn(MODES_GUI, DAILY_TAB))
+		local home = findIn(MODES_GUI, MODES_HOME)
+		show("DailyTab", findIn(MODES_GUI, if home and home.Visible then HOME_DAILY else DAILY_TAB))
 		waitUntil(function()
 			return onDaily() or LobbyPanels.Current() ~= MODES_PANEL
 		end)
@@ -726,6 +756,19 @@ local function play(step: string, number: number?): boolean
 	show("Play", target, number)
 	waitUntil(panelOpened)
 	show(nil)
+	if LobbyPanels.Current() == MODES_PANEL then
+		report("PlayOpen")
+		-- The menu opens on its home page with the right mode already picked: one more PLAY queues it.
+		local home = findIn(MODES_GUI, MODES_HOME)
+		local menuPlay = findIn(MODES_GUI, HOME_PLAY)
+		if home and home.Visible and menuPlay then
+			show("Play", menuPlay, number)
+			waitUntil(function()
+				return LobbyPanels.Current() ~= MODES_PANEL or not wanted()
+			end)
+			show(nil)
+		end
+	end
 	report(step)
 	return true
 end
@@ -758,6 +801,18 @@ local function runStep(step: string, number: number): boolean
 	return false
 end
 
+-- A step that errors is retried like one that never started, instead of ending the guide's thread for the session.
+local function runStepSafely(step: string, number: number): boolean
+	local ok, result = pcall(runStep, step, number)
+	if ok then
+		return result
+	end
+	log:Error("guide step %s threw: %s; it will be retried", step, tostring(result))
+	stepJanitor:Cleanup()
+	show(nil)
+	return false
+end
+
 local function finish()
 	running = false
 	stepJanitor:Cleanup()
@@ -773,7 +828,7 @@ local function run()
 	skipStep = nil
 	guide:Add(task.spawn(function()
 		ClientReady.WaitForLoadingDone(FirstMatchConfig.ClaimWaitSeconds)
-		task.wait(FirstMatchConfig.LobbyGuideDelay)
+		local settled = false
 		local triedStep: string? = nil
 		local tries = 0
 		while running do
@@ -784,19 +839,26 @@ local function run()
 			if not waitUntil(clear) then
 				continue
 			end
+			-- The beat comes once the lobby is clear, so the first hint never lands while the HUD is still sliding in.
+			if not settled then
+				settled = true
+				task.wait(FirstMatchConfig.LobbyGuideDelay)
+				continue
+			end
 			if current() ~= step then
 				continue
 			end
 			local number = table.find(FirstMatchConfig.LobbyFlow, step) or 1
 			tries = if step == triedStep then tries + 1 else 1
 			triedStep = step
-			if tries > MAX_TRIES then
-				warn(`[LobbyGuideController] step {step} never started; moving on`)
+			-- The PLAY nudge comes back every time the Play menu closes without a queue, so its repeats are expected.
+			if tries > MAX_TRIES and step ~= PLAY_NUDGE then
+				log:Warn("guide step %s did not start after %d tries; skipping it", step, MAX_TRIES)
 				report(step)
 				waitUntil(function()
 					return current() ~= step or not wanted()
 				end, STEP_TIMEOUT)
-			elseif runStep(step, number) then
+			elseif runStepSafely(step, number) and step ~= PLAY_NUDGE then
 				waitUntil(function()
 					return current() ~= step or not wanted()
 				end, STEP_TIMEOUT)
@@ -824,7 +886,12 @@ local function bind(): boolean
 	local title = root and root:FindFirstChild("title_text")
 	local keys = root and root:FindFirstChild("keys_text")
 	if not root or not root:IsA("GuiObject") or not title or not title:IsA("TextLabel") or not keys or not keys:IsA("TextLabel") then
-		warn(`[LobbyGuideController] {GUI_NAME}/{ROOT_NAME} with title_text and keys_text is missing`)
+		log:WarnOnce(
+			ROOT_NAME,
+			"%s/%s with title_text and keys_text TextLabels is missing; the lobby guide has no hint",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	local stepLabel = root:FindFirstChild("step_text")

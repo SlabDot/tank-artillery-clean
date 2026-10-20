@@ -11,6 +11,7 @@ local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/Crate
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local QuestConfig = require("@game/ReplicatedStorage/Shared/Config/Progression/QuestConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
@@ -108,6 +109,8 @@ type Tab = {
 type Row = { frame: GuiObject, quest: QuestRow, janitor: any, tint: Color3, breathing: boolean }
 
 local QuestController = {}
+
+local log = Log.new("QuestController")
 QuestController.Changed = Signal.new()
 
 local janitor = Janitor.new()
@@ -788,7 +791,7 @@ local function bindTabs(background: Instance)
 	for _, spec in TABS do
 		local button: GuiButton? = child(track, spec.button, "GuiButton") or child(background, spec.button, "GuiButton")
 		if not button then
-			warn(`[QuestController] {GUI_NAME} is missing {spec.button}`)
+			log:WarnOnce(spec.button, "%s has no %s button; that quest tab can't be opened", GUI_NAME, spec.button)
 			continue
 		end
 		local text = child(button, "quest_text", "TextLabel")
@@ -857,11 +860,21 @@ local function bind(): boolean
 	local scroll = background and background:FindFirstChild("quests_scroll")
 	local template = scroll and scroll:FindFirstChild("quest_container")
 	if not frame or not frame:IsA("GuiObject") or not scroll or not scroll:IsA("ScrollingFrame") then
-		warn(`[QuestController] {GUI_NAME}/{ROOT_NAME}/background/quests_scroll is missing`)
+		log:WarnOnce(
+			"quests_scroll",
+			"%s/%s/background/quests_scroll is missing; the quests panel is not bound",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	if not template or not template:IsA("GuiObject") then
-		warn(`[QuestController] {GUI_NAME} has no quest_container to copy`)
+		log:WarnOnce(
+			"quest_container",
+			"%s/%s/background/quests_scroll has no quest_container to copy; the quests panel is not bound",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return false
 	end
 	frame.Visible = false

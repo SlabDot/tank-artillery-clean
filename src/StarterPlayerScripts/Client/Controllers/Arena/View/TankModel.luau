@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local SkinConfig = require("@game/ReplicatedStorage/Shared/Config/Cosmetics/SkinConfig")
 local TankConfig = require("@game/ReplicatedStorage/Shared/Config/Match/TankConfig")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ArenaScale = require("../Fx/ArenaScale")
 local SkinFlair = require("./SkinFlair")
 
@@ -117,6 +118,8 @@ export type Model = {
 
 local TankModel = {}
 
+local log = Log.new("TankModel")
+
 -- An arena tank's track length, matching TankConfig.BodySize.
 TankModel.TrackStuds = TankConfig.BodySize.X * TRACK_FILL
 
@@ -127,7 +130,14 @@ local function template(skinId: string): Model?
 	if found and found:IsA("Model") then
 		return found
 	end
-	warn(`[TankModel] ReplicatedStorage.{ASSETS}.{MODELS}.{skinId} is missing`)
+	log:WarnOnce(
+		`{MODELS}.{skinId}`,
+		"ReplicatedStorage.%s.%s.%s and the default %s Model are missing; the tank is drawn without a model",
+		ASSETS,
+		MODELS,
+		skinId,
+		SkinConfig.Default
+	)
 	return nil
 end
 

@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 
 local BotIdentity = require("@game/ReplicatedStorage/Shared/Util/Match/BotIdentity")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local THUMBNAIL = "rbxthumb://type=%s&id=%d&w=150&h=150"
 -- A slot can ask for another thumbnail type in its `Thumbnail` attribute: the Versus cards take AvatarBust, whose
@@ -21,6 +22,8 @@ local CAMERA_DROP = -0.35
 local MAX_RIGS = 12
 
 local AvatarPortrait = {}
+
+local log = Log.new("AvatarPortrait")
 
 -- Built avatars by look, so every slot showing the same bot clones one rig instead of building its own.
 local rigs: { [string]: Model } = {}
@@ -72,7 +75,7 @@ local function withRig(look: any, key: string, done: (Model) -> ())
 		local queue = building[key]
 		building[key] = nil
 		if not ok then
-			warn(`[AvatarPortrait] could not build an avatar: {made}`)
+			log:Info("building a bot portrait rig failed: %s; its avatar slots stay empty", tostring(made))
 			return
 		end
 		-- The built rig carries an Animate LocalScript, which runs (and errors) once cloned into a PlayerGui portrait.

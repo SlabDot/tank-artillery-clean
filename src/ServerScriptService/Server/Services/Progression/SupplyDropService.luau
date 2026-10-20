@@ -142,7 +142,7 @@ function SupplyDropService:AddPoints(player: Player, points: number)
 	-- Written as "not >" so a NaN is refused too: saved once, it would stall the bar for good.
 	if not (points > 0) or not PlayerProfile.IsLoaded(player) then
 		if points ~= points then
-			log:Error("NaN supply points for %s", player.Name)
+			log:Error("AddPoints got NaN supply points; ignored")
 		end
 		return
 	end
@@ -203,7 +203,7 @@ function SupplyDropService:Skip(player: Player): boolean
 		return false
 	end
 	if not RandomItemPolicy.Cached(player) then
-		log:Warn("%s bought a Supply Drop skip without paid random items allowed: refused", player.Name)
+		log:Warn("Supply Drop skip bought by an account without paid random items allowed; refused")
 		return false
 	end
 	local state = read(player)
@@ -241,7 +241,7 @@ function SupplyDropService:Claim(player: Player): (boolean, string?)
 	end
 	write(player, state)
 	if not Loader.InventoryService:AddItem(player, itemId, 1) then
-		log:Error("could not give %s supply prize %s", player.Name, tostring(itemId))
+		log:Error("giving supply prize %s failed; the drop is rolled back", tostring(itemId))
 		write(player, before)
 		return false, "Failed"
 	end
@@ -249,7 +249,7 @@ function SupplyDropService:Claim(player: Player): (boolean, string?)
 	-- The prize is already in the inventory; if it can't be opened here it stays there to open later.
 	local opened, reason = Loader.CrateService:OpenItem(player, itemId, 1)
 	if not opened then
-		log:Warn("supply %s for %s left unopened: %s", itemId, player.Name, tostring(reason))
+		log:Warn("supply prize %s did not open: %s; it stays in the inventory to open later", itemId, tostring(reason))
 	end
 	return true
 end

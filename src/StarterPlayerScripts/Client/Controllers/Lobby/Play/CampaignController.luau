@@ -10,10 +10,12 @@ local StageConfig = require("@game/ReplicatedStorage/Shared/Config/Match/StageCo
 local CrateConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/CrateConfig")
 local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PullRetry = require("@game/ReplicatedStorage/Shared/Util/Core/PullRetry")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
+local GuideGate = require("@game/ReplicatedStorage/Shared/Util/Match/GuideGate")
 local LobbyPanels = require("../LobbyPanels")
 local LobbyPace = require("../LobbyPace")
 local UiMotion = require("../../Core/Ui/UiMotion")
@@ -61,6 +63,8 @@ type State = {
 
 -- The Campaign and Daily Challenges panel (StageService decides everything; this only shows it and asks to play).
 local CampaignController = {}
+
+local log = Log.new("CampaignController")
 
 local janitor = Janitor.new()
 local root: Instance? = nil
@@ -388,12 +392,15 @@ local function playCount(): number
 	return dailyLeft()
 end
 
+-- The count shows on the DAILY tab and on the home page's DAILY row.
 local function paintBadges()
 	local left = dailyLeft()
-	local daily = find(root, "tab_daily")
-	local badge = daily and daily:FindFirstChild("badge")
-	if badge and badge:IsA("GuiObject") then
-		Badge.Set(badge, left)
+	for _, name in { "tab_daily", "link_daily" } do
+		local daily = find(root, name)
+		local badge = daily and daily:FindFirstChild("badge")
+		if badge and badge:IsA("GuiObject") then
+			Badge.Set(badge, left)
+		end
 	end
 end
 
@@ -418,7 +425,7 @@ local function blocked(stageId: string): string?
 		return "The Campaign is coming soon!"
 	elseif not state then
 		return "Still loading your progress - try again in a second"
-	elseif player:GetAttribute("LobbyGuide") ~= nil then
+	elseif GuideGate.Busy(player) then
 		return "Finish the tutorial first"
 	elseif player:GetAttribute(IN_MATCH_ATTRIBUTE) == true then
 		return "You're in a match - finish it first"
@@ -702,7 +709,11 @@ local function bindNodes(page: Instance)
 	end
 	local chapter = StageConfig.Chapters[1]
 	if not template or not chapter then
-		warn(`[CampaignController] {MODES_GUI} has no stage_node`)
+		log:WarnOnce(
+			"stage_node",
+			"%s has no stage_node template or StageConfig has no chapter 1; the campaign map is empty",
+			MODES_GUI
+		)
 		return
 	end
 	for index, stage in chapter.stages do
@@ -762,7 +773,11 @@ local function bind(): boolean
 	local gui = ClientReady.WaitForGui(MODES_GUI)
 	local view = find(gui, "background")
 	if not view or not find(view, "campaign_page") then
-		warn(`[CampaignController] {MODES_GUI}/.../campaign_page is missing`)
+		log:WarnOnce(
+			"campaign_page",
+			"%s/.../background/campaign_page is missing; the campaign page is not bound",
+			MODES_GUI
+		)
 		return false
 	end
 	root = view

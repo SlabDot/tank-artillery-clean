@@ -2,6 +2,7 @@
 local TweenService = game:GetService("TweenService")
 
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local HudState = require("./HudState")
 local HudStyle = require("./HudStyle")
 local HudFx = require("./HudFx")
@@ -11,6 +12,8 @@ local Palette = HudStyle.Palette
 local Timing = HudStyle.Timing
 
 local HudWidgets = {}
+
+local log = Log.new("HudWidgets")
 
 function HudWidgets.SetText(label: TextLabel, text: string)
 	if label.Text ~= text then
@@ -50,7 +53,9 @@ function HudWidgets.Find(parent: Instance, path: string): any
 		node = node and node:FindFirstChild(name)
 	end
 	if not node then
-		warn(`[ArenaHudController] MatchHud is missing {parent:GetFullName()}/{path}`)
+		local guiPath = string.gsub(parent:GetFullName(), "^Players%.[^%.]+%.PlayerGui%.", "")
+		local where = `{guiPath}/{path}`
+		log:WarnOnce(where, "%s is missing; that part of the match HUD is skipped", where)
 	end
 	return node
 end

@@ -39,8 +39,7 @@ function ReceiptLedger.Process(profile: any, purchaseId: string, grant: () -> bo
 		local ok, granted = pcall(grant)
 		if not ok then
 			log:Error(
-				"grant for purchase %s errored; anything paid before the error is paid again on the retry: %s",
-				purchaseId,
+				"purchase grant threw: %s; receipt left for a retry, anything paid before the error is paid again",
 				tostring(granted)
 			)
 			return Enum.ProductPurchaseDecision.NotProcessedYet
@@ -58,7 +57,7 @@ function ReceiptLedger.Process(profile: any, purchaseId: string, grant: () -> bo
 	local waited = 0
 	while not isSaved(profile, purchaseId) do
 		if not profile:IsActive() or waited >= SAVE_WAIT_SECONDS then
-			log:Warn("purchase %s granted but its save is unconfirmed after %.1fs; receipt left for a retry", purchaseId, waited)
+			log:Warn("purchase granted but its profile save is unconfirmed; receipt left for a retry")
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		task.wait(POLL_SECONDS)

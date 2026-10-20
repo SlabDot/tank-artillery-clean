@@ -11,6 +11,7 @@ local RoundConfig = require("@game/ReplicatedStorage/Shared/Config/Match/RoundCo
 local SceneryConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/SceneryConfig")
 local TransitionConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/TransitionConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
@@ -181,6 +182,8 @@ type Shot = {
 type Shown = { side: Side, shots: { Shot }, pops: { UIScale } }
 
 local VersusController = {}
+
+local log = Log.new("VersusController")
 
 local janitor = Janitor.new()
 local showJanitor = Janitor.new()
@@ -816,7 +819,14 @@ local function bindSide(root: GuiObject, sideName: string, bandName: string, fro
 	local card = find(list, "player_card")
 	local layout = list and list:FindFirstChildOfClass("UIListLayout")
 	if not sideRoot or not band or not view or not view:IsA("ViewportFrame") or not list or not card then
-		warn(`[VersusController] {GUI_NAME}/{root.Name}/{sideName} is missing a part`)
+		log:WarnOnce(
+			`{root.Name}/{sideName}`,
+			"%s/%s/%s, %s, tank_view or players/player_card is missing; that versus layout is skipped",
+			GUI_NAME,
+			root.Name,
+			sideName,
+			bandName
+		)
 		return nil
 	end
 	view.Parent = nil
@@ -860,7 +870,7 @@ local function bindLayout(gui: Instance, name: string): Versus?
 	local root = find(gui, name)
 	local logo = find(root, "logo")
 	if not root or not logo then
-		warn(`[VersusController] {GUI_NAME}/{name} or its logo is missing`)
+		log:WarnOnce(name, "%s/%s or its logo is missing; that versus layout is skipped", GUI_NAME, name)
 		return nil
 	end
 	root.Visible = false
@@ -918,7 +928,12 @@ local function bind(): boolean
 	local splash = splashGui and splashGui:FindFirstChild(DEATHMATCH_ROOT)
 	deathmatch = if splash and splash:IsA("GuiObject") then DeathmatchBanner.Bind(splash) else nil
 	if splash and not deathmatch then
-		warn(`[VersusController] {DEATHMATCH_GUI}/{DEATHMATCH_ROOT}/Background is missing`)
+		log:WarnOnce(
+			DEATHMATCH_ROOT,
+			"%s/%s/Background is missing; the deathmatch banner is not shown",
+			DEATHMATCH_GUI,
+			DEATHMATCH_ROOT
+		)
 	end
 	if deathmatch then
 		DeathmatchBanner.Hide(deathmatch)

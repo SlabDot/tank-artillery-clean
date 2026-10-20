@@ -225,7 +225,7 @@ local function finish(shell: Shell)
 		local last = shell.samples[#shell.samples]
 		local ok, err = pcall(rider.Finish, FxArena.World(last[1], last[2], 0))
 		if not ok then
-			warn("[FxShells] weapon kit Finish failed:", err)
+			log:Error("weapon kit Finish failed: %s; the shell's landing extras are skipped", tostring(err))
 		end
 	end
 	shell.tracer.Transparency = 1
@@ -301,7 +301,7 @@ local function move(shell: Shell, elapsed: number)
 	if rider and rider.Step then
 		local ok, err = pcall(rider.Step, elapsed, position, body)
 		if not ok then
-			warn("[FxShells] weapon kit Step failed:", err)
+			log:Error("weapon kit Step failed: %s; its in-flight effect stops for this shell", tostring(err))
 			rider.Step = nil
 		end
 	end

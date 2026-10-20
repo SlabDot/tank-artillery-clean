@@ -150,6 +150,7 @@ local buttons: { [string]: GuiObject } = {}
 local aimFrom: { angle: number, power: number }? = nil
 -- Set once the AIM step has put the aim near the answer, so it does it only once a match.
 local aimStarted = false
+local aimShownReported = false
 local flag: Model? = nil
 local flagHeight = 0
 -- Seconds of the player's own turn spent on the current step, and when that was last counted.
@@ -449,6 +450,7 @@ local function stop()
 	ArenaContext.moveAssist = 0
 	assistStarted = nil
 	aimStarted = false
+	aimShownReported = false
 	nudge(false)
 	step, coaching = 0, false
 	niceUntil, resultUntil, result, healthAtShot, shots = 0, 0, nil, nil, 0
@@ -475,10 +477,7 @@ end
 
 local function checkOnTarget()
 	local now = os.clock()
-	-- The wind lesson (the second shot) keeps the ring, so it still turns green.
-	if coaching and shots ~= 1 then
-		onTarget = false
-	elseif now - checkedAt >= ON_TARGET_SECONDS then
+	if now - checkedAt >= ON_TARGET_SECONDS then
 		checkedAt = now
 		onTarget = ArenaContext.CanAim() and AimCoach.OnTarget()
 	end
@@ -554,6 +553,10 @@ local function lessonStep(name: string)
 	elseif name == "Aim" then
 		local known = AimCoach.Known(ArenaContext.weaponId)
 		show(if known and solution() == nil then "AimFree" else name)
+		if not aimShownReported then
+			aimShownReported = true
+			TutorialStep:Fire({ step = "AimShown" })
+		end
 		if not known then
 			return
 		end
@@ -593,9 +596,11 @@ local function windLesson(): boolean
 	return coaching and shots == 1 and turn ~= nil and turn.wind ~= 0
 end
 
--- Whose turn it is is the match header's job; the coaching only speaks on the player's own turns.
+-- Whose turn it is is the match header's job; the coaching only speaks on the player's own turns. Once their aim is off
+-- the one that hits (they drove, or a new turn moved the bot) the ring's hint comes back until they are on it again.
 local function coach()
-	show(if not ArenaContext.CanAim() then nil elseif windLesson() then "Wind" else "YourTurn")
+	local offAim = solution() ~= nil and not onTarget
+	show(if not ArenaContext.CanAim() then nil elseif windLesson() then "Wind" elseif offAim then "Aim" else "YourTurn")
 end
 
 local function update()
@@ -632,7 +637,7 @@ local function update()
 	lastAim.angle, lastAim.power, lastAim.weaponId = ArenaContext.angle, ArenaContext.power, ArenaContext.weaponId
 	watchShot(ArenaContext.shotActive)
 	checkOnTarget()
-	local aiming = ArenaContext.CanAim() and ((not coaching and (name == "Aim" or name == "Fire")) or windLesson())
+	local aiming = ArenaContext.CanAim() and (coaching or name == "Aim" or name == "Fire")
 	-- On a touch screen the arrows teach aiming too, and the ring shows bigger there. Any aim that comes near the one
 	-- that hits locks onto it (ArenaInput), more readily on touch.
 	ArenaContext.aimLock = if aiming then solution() else nil
@@ -773,7 +778,12 @@ local function bind()
 	local title = root and root:FindFirstChild("title_text", true)
 	local keys = root and root:FindFirstChild("keys_text", true)
 	if not root or not root:IsA("GuiObject") or not title or not title:IsA("TextLabel") or not keys or not keys:IsA("TextLabel") then
-		warn(`[FirstMatchController] {GUI_NAME}/{ROOT_NAME} with title_text and keys_text is missing`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}`,
+			"%s/%s or its title_text/keys_text TextLabels are missing; the first match shows no tutorial steps",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return
 	end
 	local stepLabel = root:FindFirstChild("step_text", true)
@@ -782,7 +792,7 @@ local function bind()
 	local ringDot = ring and ring:FindFirstChild("dot", true)
 	local ringScale = ring and ring:FindFirstChildOfClass("UIScale")
 	if not ring or not ring:IsA("GuiObject") then
-		warn(`[FirstMatchController] {GUI_NAME}/{RING_NAME} is missing, so there is no aim ring`)
+		log:WarnOnce(RING_NAME, "%s/%s is missing; the tutorial has no aim ring", GUI_NAME, RING_NAME)
 	end
 	root.Visible = false
 	if ring and ring:IsA("GuiObject") then

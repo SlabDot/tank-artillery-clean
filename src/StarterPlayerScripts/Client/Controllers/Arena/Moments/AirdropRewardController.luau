@@ -9,6 +9,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local Badge = require("../../Core/Ui/Badge")
@@ -56,6 +57,8 @@ type Card = {
 -- A weapon from an airdrop crate shows what it is: its card pops up in the middle of the screen, holds, then flies
 -- into the INVENTORY button, which pops and wears a NEW badge until it is opened, so players see where it went.
 local AirdropRewardController = {}
+
+local log = Log.new("AirdropRewardController")
 
 local ui = {
 	root = nil :: GuiObject?,
@@ -296,7 +299,12 @@ local function bind()
 	local root = guiAt(gui, ROOT_NAME)
 	local card = guiAt(root, "card")
 	if not root or not card then
-		warn(`[AirdropRewardController] {GUI_NAME}/{ROOT_NAME}/card is missing`)
+		log:WarnOnce(
+			`{GUI_NAME}/{ROOT_NAME}/card`,
+			"%s/%s/card is missing; airdrop weapons are not revealed",
+			GUI_NAME,
+			ROOT_NAME
+		)
 		return
 	end
 	root.Visible = false

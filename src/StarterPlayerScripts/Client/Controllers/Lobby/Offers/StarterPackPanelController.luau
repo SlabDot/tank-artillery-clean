@@ -11,6 +11,7 @@ local ImagesConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ImagesCon
 local PremiumShopConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/PremiumShopConfig")
 local WeaponConfig = require("@game/ReplicatedStorage/Shared/Config/Weapons/WeaponConfig")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local FixedPrize = require("@game/ReplicatedStorage/Shared/Util/Data/FixedPrize")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local IconArt = require("@game/ReplicatedStorage/Shared/Util/Ui/IconArt")
@@ -39,6 +40,8 @@ local LANDED_POP = 1.15
 
 -- The limited Starter Pack in the VIP panel's style: what is in it, the countdown, and a Robux buy button.
 local StarterPackPanelController = {}
+
+local log = Log.new("StarterPackPanelController")
 
 type Ui = {
 	root: GuiObject,
@@ -270,7 +273,7 @@ local function bind(): boolean
 	local screen = ClientReady.WaitForGui(GUI_NAME)
 	local root = screen and screen:FindFirstChild(ROOT_NAME)
 	if not root or not root:IsA("GuiObject") then
-		warn(`[StarterPackPanelController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; the Starter Pack panel is not bound", GUI_NAME, ROOT_NAME)
 		return false
 	end
 	root.Visible = false

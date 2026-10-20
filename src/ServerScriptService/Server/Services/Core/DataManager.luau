@@ -40,7 +40,7 @@ local function createSignal()
 		Fire = function(_, ...)
 			for fn in pairs(handlers) do
 				local ok, err = pcall(fn, ...)
-				if not ok then warn("[DataManager.Changed]", err) end
+				if not ok then log:Error("a Changed/Releasing handler threw: %s; the rest still run", tostring(err)) end
 			end
 		end,
 	}
@@ -165,7 +165,7 @@ function DataManager:SetValue(player: Player, path: string, value: any)
 	for i = 1, #parts - 1 do
 		local k = parts[i]
 		if node[k] == nil then
-			warn("[DataManager] invalid path segment '" .. tostring(k) .. "' in " .. path)
+			log:Error("SetValue: profile has no '%s' along path '%s'; value not written", tostring(k), path)
 			return nil
 		end
 		node = node[k]
@@ -192,7 +192,7 @@ function DataManager:AdjustValue(player: Player, path: string, amount: number)
 	for i = 1, #parts - 1 do
 		local k = parts[i]
 		if node[k] == nil then
-			warn("[DataManager] invalid path segment '" .. tostring(k) .. "' in " .. path)
+			log:Error("AdjustValue: profile has no '%s' along path '%s'; value not adjusted", tostring(k), path)
 			return nil
 		end
 		node = node[k]
@@ -283,7 +283,13 @@ local function onPlayerAdded(player: Player)
 	local profile = profileStore:LoadProfileAsync("Player_" .. player.UserId)
 	loadingPlayers[player] = nil
 	if not profile then
-		log:Error("profile for %s (%d) could not be loaded; kicking", player.Name, player.UserId)
+		-- ForceLoad also returns nil while the server shuts down, or to a load a fast rejoin superseded.
+		if shuttingDown or not player:IsDescendantOf(Players) then
+			log:Info("profile load for %d dropped (server closing or player gone)", player.UserId)
+			pcall(function() player:SetAttribute("DataLoaded", false) end)
+			return
+		end
+		log:Warn("LoadProfileAsync returned no profile; kicking the player to rejoin")
 		-- Set even on failure: threads parked on the DataLoaded change signal would otherwise hang,
 		-- and false still reads as not loaded to every gate.
 		player:SetAttribute("DataLoaded", false)
@@ -298,7 +304,7 @@ local function onPlayerAdded(player: Player)
 		-- ProfileService also fires this for our own release on leave and shutdown; only a release forced by
 		-- another server means the player has to go.
 		if not shuttingDown and player.Parent then
-			log:Warn("profile for %s was taken by another server; kicking", player.Name)
+			log:Warn("profile was force-released by another server; kicking the player")
 			player:Kick("Your data was loaded on another server.")
 		end
 	end)
@@ -321,7 +327,10 @@ local function onPlayerAdded(player: Player)
 	end)
 	if not ok then
 		-- Without this the loading screen would wait on DataLoaded until its failsafe.
-		log:Error("setting up %s's profile failed: %s", player.Name, tostring(err))
+		log:Error(
+			"profile setup (migrate/mirror) threw: %s; releasing the profile and kicking the player",
+			tostring(err)
+		)
 		profiles[player] = nil
 		profile:Release()
 		pcall(function() player:SetAttribute("DataLoaded", false) end)
@@ -345,7 +354,11 @@ local function onPlayerAdded(player: Player)
 							DataManager:SetValue(player, path, owned)
 						end
 					else
-						log:Warn("gamepass %s ownership check for %s failed: %s", passName, player.Name, tostring(owned))
+						log:Warn(
+							"UserOwnsGamePassAsync for pass %s failed: %s; keeping the saved ownership until next join",
+							passName,
+							tostring(owned)
+						)
 					end
 				end)
 			end

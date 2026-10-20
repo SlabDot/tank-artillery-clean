@@ -11,6 +11,7 @@ local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientRead
 local RoundView = require("@game/ReplicatedStorage/Shared/Util/Match/RoundView")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local UiMotion = require("./UiMotion")
 local UiFocus = require("./UiFocus")
 
@@ -63,6 +64,7 @@ type Queued = { text: string, kind: string?, bottom: boolean?, action: string?, 
 
 local NotificationController = {}
 
+local log = Log.new("NotificationController")
 local janitor = Janitor.new()
 local ui: { top: GuiObject?, bottom: GuiObject?, match: GuiObject?, templates: { [string]: GuiObject } } = {
 	top = nil,
@@ -114,7 +116,7 @@ end
 local function bindScreen(gui: Instance)
 	local root = gui:FindFirstChild(ROOT_NAME)
 	if not root then
-		warn(`[NotificationController] {GUI_NAME}/{ROOT_NAME} is missing`)
+		log:WarnOnce(ROOT_NAME, "%s/%s is missing; toasts are not shown", GUI_NAME, ROOT_NAME)
 		return
 	end
 	-- A Studio preview that hides the stack and gets saved would silence every toast while their sounds still play.
@@ -141,7 +143,13 @@ local function bindScreen(gui: Instance)
 		end
 	end
 	if not ui.top or not ui.templates[TEMPLATE_NAME] then
-		warn(`[NotificationController] {GUI_NAME}/{ROOT_NAME} needs a 'top' frame and a '{TEMPLATE_NAME}' template`)
+		log:WarnOnce(
+			"top_template",
+			"%s/%s needs a 'top' frame and a '%s' template; top toasts can't be shown",
+			GUI_NAME,
+			ROOT_NAME,
+			TEMPLATE_NAME
+		)
 	end
 end
 
@@ -359,7 +367,7 @@ function NotificationController:Start()
 		end
 	end), "Disconnect")
 	if not StarterGui:FindFirstChild(GUI_NAME) then
-		warn(`[NotificationController] StarterGui.{GUI_NAME} is not authored; notifications are hidden`)
+		log:WarnOnce(GUI_NAME, "StarterGui.%s is not authored; notifications are hidden", GUI_NAME)
 		return
 	end
 	bindScreen(ClientReady.WaitForGui(GUI_NAME))

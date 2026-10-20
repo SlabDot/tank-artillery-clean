@@ -9,6 +9,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local Janitor = require("@game/ReplicatedStorage/Packages/Janitor")
 local ClientReady = require("@game/ReplicatedStorage/Shared/Util/Core/ClientReady")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local ClientSettings = require("@game/ReplicatedStorage/Shared/Util/Data/ClientSettings")
 local Format = require("@game/ReplicatedStorage/Shared/Util/Ui/Format")
 local PlayerLevel = require("@game/ReplicatedStorage/Shared/Util/Data/PlayerLevel")
@@ -133,6 +134,8 @@ local TABS: { { id: TabId, button: string } } = {
 local player = Players.LocalPlayer
 
 local SettingsController = {}
+
+local log = Log.new("SettingsController")
 
 local postEffectDefaults: { [Instance]: boolean } = {}
 local uiJanitor = Janitor.new()
@@ -684,13 +687,24 @@ local function bind(gui: Instance, playerData: Instance, settingsFolder: Instanc
 	local background = guiChild(panel, "background")
 	local found = background and background:FindFirstChild("settings_scroll")
 	if not panel or not background or not found or not found:IsA("ScrollingFrame") then
-		warn("[SettingsController] LobbySettings is missing Settings/background/settings_scroll")
+		log:WarnOnce(
+			"settings_scroll",
+			"%s/%s/background/settings_scroll is missing; the settings panel has no rows",
+			GUI_NAME,
+			PANEL_NAME
+		)
 		return
 	end
 	local scroll = found :: ScrollingFrame
 	local authored = findTemplate(scroll, ROW_NAME)
 	if not authored then
-		warn("[SettingsController] settings_scroll has no setting_frame row template")
+		log:WarnOnce(
+			ROW_NAME,
+			"%s/%s/background/settings_scroll has no %s template; the settings panel has no rows",
+			GUI_NAME,
+			PANEL_NAME,
+			ROW_NAME
+		)
 		return
 	end
 	local authoredToggle = findTemplate(scroll, TOGGLE_ROW_NAME)
@@ -817,7 +831,7 @@ function SettingsController:Start()
 	ClientReady.BindPlayerData(function(playerData)
 		local settingsFolder = playerData:WaitForChild("Settings", 10)
 		if not settingsFolder then
-			warn("[SettingsController] PlayerData.Settings never replicated")
+			log:Warn("PlayerData.Settings did not replicate within 10s; saved settings are not applied")
 			return
 		end
 		local playerGui = player:WaitForChild("PlayerGui")

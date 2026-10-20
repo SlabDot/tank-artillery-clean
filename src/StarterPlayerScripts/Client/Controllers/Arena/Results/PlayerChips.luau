@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 
 local ResultsConfig = require("@game/ReplicatedStorage/Shared/Config/Ui/ResultsConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local HudFx = require("../Hud/HudFx")
 local AvatarPortrait = require("../View/AvatarPortrait")
 
@@ -44,6 +45,8 @@ local DOTS_SECONDS = 0.4
 
 local PlayerChips = {}
 
+local log = Log.new("PlayerChips")
+
 local function labelsNamed(parent: Instance, name: string): { TextLabel }
 	local list = {}
 	for _, child in parent:GetChildren() do
@@ -65,7 +68,9 @@ function PlayerChips.Bind(frame: GuiObject): Strip
 	if template and template:IsA("GuiObject") then
 		template.Visible = false
 	else
-		warn(`[PlayerChips] {frame:GetFullName()}/{TEMPLATE} is missing`)
+		local guiPath = string.gsub(frame:GetFullName(), "^Players%.[^%.]+%.PlayerGui%.", "")
+		local where = `{guiPath}/{TEMPLATE}`
+		log:WarnOnce(where, "%s is missing; this list shows no player chips", where)
 	end
 	local bots = frame:FindFirstChild("bots")
 	return {

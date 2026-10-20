@@ -6,6 +6,7 @@ require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local MatchOffersConfig = require("@game/ReplicatedStorage/Shared/Config/Economy/MatchOffersConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local TextStyle = require("@game/ReplicatedStorage/Shared/Util/Ui/TextStyle")
 local UiTheme = require("@game/ReplicatedStorage/Shared/Util/Ui/UiTheme")
 local ShopText = require("../../Shop/Views/ShopText")
@@ -36,6 +37,8 @@ local BUTTON_DELAY = 0.35
 -- The CONTINUE? moment a Campaign or Daily Challenge stage pauses on once your tank is destroyed: the screen dims, a
 -- big countdown drains, RESPAWN buys your tank back (MatchOffersConfig.StageRespawn) and NO THANKS ends the stage.
 local HudContinue = {}
+
+local log = Log.new("HudContinue")
 
 type Ui = {
 	root: GuiObject?,
@@ -132,7 +135,11 @@ end
 local function bindButton(root: Instance, name: string, action: () -> ()): GuiButton?
 	local found = HudWidgets.Find(root, name)
 	if not found or not found:IsA("GuiButton") then
-		warn(`[HudContinue] continue_panel is missing {name}`)
+		log:WarnOnce(
+			`continue_panel/{name}`,
+			"MatchHud HUD_1/continue_panel/%s is missing; that button does nothing",
+			name
+		)
 		return nil
 	end
 	HudWidgets.PressFeedback(found)
@@ -147,7 +154,10 @@ end
 
 function HudContinue.Bind(root: Instance?)
 	if not root or not root:IsA("GuiObject") then
-		warn("[HudContinue] MatchHud is missing HUD_1/continue_panel; a destroyed stage player can't respawn")
+		log:WarnOnce(
+			"continue_panel",
+			"MatchHud HUD_1/continue_panel is missing; a destroyed stage player cannot respawn"
+		)
 		return
 	end
 	ui.root = root

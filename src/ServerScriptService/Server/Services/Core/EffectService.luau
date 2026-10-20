@@ -3,10 +3,13 @@
 require("@game/ReplicatedStorage/Shared/PacketSync")
 local Packet = require("@game/ReplicatedStorage/Packages/Packet")
 local EffectRegistry = require("@game/ReplicatedStorage/Shared/EffectRegistry")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 
 local PlayEffectPacket = Packet("PlayEffect", Packet.Any)
 
 local EffectService = {}
+
+local log = Log.new("EffectService")
 
 local function resolvePosition(where: any): Vector3?
 	if typeof(where) == "Vector3" then
@@ -27,7 +30,7 @@ end
 function EffectService:PlayAt(effectId: string, where: any?)
 	if type(effectId) ~= "string" then return end
 	if not EffectRegistry.Effects[effectId] then
-		warn(("[EffectService] Unknown effect '%s'"):format(tostring(effectId)))
+		log:WarnOnce(effectId, "effect '%s' is not in EffectRegistry.Effects; not playing it", effectId)
 		return
 	end
 	local payload = { id = effectId, pos = resolvePosition(where) }

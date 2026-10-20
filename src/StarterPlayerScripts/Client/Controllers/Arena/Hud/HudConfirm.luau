@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 
 local GameConfig = require("@game/ReplicatedStorage/Shared/Config/Core/GameConfig")
 local Sfx = require("@game/ReplicatedStorage/Shared/Util/Ui/Sfx")
+local Log = require("@game/ReplicatedStorage/Shared/Util/Core/Log")
 local HudFx = require("./HudFx")
 local HudStyle = require("./HudStyle")
 local HudWidgets = require("./HudWidgets")
@@ -13,6 +14,8 @@ local IN_PARTY_ATTRIBUTE = "InParty"
 local PARTY_NOTE = " You'll also leave your party."
 
 local HudConfirm = {}
+
+local log = Log.new("HudConfirm")
 
 export type Text = { title: string?, message: string?, confirm: string?, stay: string? }
 
@@ -45,7 +48,11 @@ end
 local function bindButton(panel: Instance, name: string, callback: () -> ())
 	local button = HudWidgets.Find(panel, name)
 	if not button or not button:IsA("GuiButton") then
-		warn(`[HudConfirm] MatchLeaveConfirm is missing {name}`)
+		log:WarnOnce(
+			`Confirm/panel/{name}`,
+			"MatchLeaveConfirm Confirm/panel/%s is missing; that button does nothing",
+			name
+		)
 		return
 	end
 	HudWidgets.PressFeedback(button)
@@ -87,7 +94,7 @@ function HudConfirm.Bind(gui: Instance)
 	local root = HudWidgets.Find(gui, ROOT_NAME)
 	local panel = root and HudWidgets.Find(root, "panel")
 	if not root or not panel then
-		warn("[HudConfirm] MatchLeaveConfirm is missing Confirm/panel; leaving will not ask first")
+		log:WarnOnce("Confirm/panel", "MatchLeaveConfirm Confirm/panel is missing; leaving will not ask first")
 		return
 	end
 	ui.root, ui.panel = root, panel

@@ -71,7 +71,10 @@ local function saveBest(userId: number, best: number)
 		ordered:SetAsync(tostring(userId), math.floor(best))
 	end)
 	if not ok then
-		log:Warn("save %d failed: %s", userId, tostring(err))
+		log:Warn(
+			"saving a best win streak to the ordered store failed: %s; the board keeps the old value",
+			tostring(err)
+		)
 	end
 end
 
@@ -92,7 +95,10 @@ local function refresh()
 		return ordered:GetSortedAsync(false, WinStreakConfig.BoardSize):GetCurrentPage()
 	end)
 	if not ok or type(page) ~= "table" then
-		log:Warn("refresh failed: %s", tostring(page))
+		log:Info(
+			"reading the win streak board failed: %s; keeping the last board until the next refresh",
+			tostring(page)
+		)
 		return
 	end
 	local rows: { Entry } = {}
@@ -161,7 +167,7 @@ local function grantMilestone(player: Player, streak: number)
 				local text = `{streak} win streak! +{milestone.Medals} Medals`
 				Notify:FireClient(player, { text = text, kind = "success" })
 			else
-				log:Error("could not pay %s the %d win streak's %d Medals", player.Name, streak, milestone.Medals)
+				log:Error("paying the %d win streak milestone (%d Medals) failed; not paid", streak, milestone.Medals)
 			end
 		end
 	end
@@ -354,7 +360,7 @@ local function restoreWithMedals(player: Player)
 	end
 	if not WinStreakService:RestoreLost(player) then
 		if not Loader.CurrencyService:Grant(player, "Medals", step.Medals, "StreakSaveRefund") then
-			log:Error("could not refund %s %d Medals for a failed streak save", player.Name, step.Medals)
+			log:Error("refunding %d Medals for a failed streak save failed; the Medals are lost", step.Medals)
 		end
 		Notify:FireClient(player, { text = "The streak couldn't be saved, Medals refunded.", kind = "error" })
 		return
@@ -371,7 +377,10 @@ function WinStreakService:Start()
 	if ok then
 		store = result
 	else
-		log:Warn("ordered store unavailable: %s", tostring(result))
+		log:Warn(
+			"GetOrderedDataStore for win streaks failed: %s; the streak board is off on this server",
+			tostring(result)
+		)
 	end
 
 	PacketGuard.connect(RequestWinStreaks, "RequestWinStreaks", 1, function(player)

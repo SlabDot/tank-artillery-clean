@@ -790,7 +790,7 @@ local function joinFromInvite(player: Player)
 		friends = player:IsFriendsWithAsync(inviter.UserId)
 	end)
 	if not checked then
-		log:Warn("friend check for %s's invite to %s failed: %s", player.Name, inviter.Name, tostring(err))
+		log:Warn("IsFriendsWithAsync for a party invite failed: %s; treating them as not friends", tostring(err))
 	end
 	if not friends or not PlayerProfile.IsLoaded(inviter) then
 		return
@@ -987,7 +987,7 @@ local function guarded(name: string, handler: (Player, any) -> ()): (Player, any
 			handler(player, data)
 		end)
 		if not ok then
-			log:Error("%s failed for %s: %s", name, player.Name, tostring(err))
+			log:Error("%s handler threw: %s; request dropped", name, tostring(err))
 		end
 	end
 end
@@ -1113,7 +1113,10 @@ function PartyService:Start()
 			onLoaded(player)
 		end)
 		if not ok then
-			log:Error("party join for %s failed: %s", player.Name, tostring(err))
+			log:Error(
+				"restoring a joining player's party (rejoin/invite) threw: %s; they may start without their party",
+				tostring(err)
+			)
 		end
 	end)
 end

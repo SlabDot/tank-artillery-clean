@@ -49,3 +49,6 @@ $RECYCLE.BIN/
 
 __pycache__/
 *.pyc
+
+# Local tool files
+node_modules/
